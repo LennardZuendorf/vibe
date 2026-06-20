@@ -1,5 +1,10 @@
 # AGENTS.md — vibe Engineering Guide
 
+<!-- vibe:instructions:start -->
+<!-- Managed by vibe-setup (merge-agents.sh). Edits inside these markers are
+     replaced on the next setup.apply / install. Content outside the markers
+     (above this line, or inside vibe:active-rules) is user-owned. -->
+
 **Repository:** vibe — self-hosting bash/Markdown/JSON workflow harness (in active build).
 **Canonical:** this file. `CLAUDE.md` symlinks here.
 
@@ -34,9 +39,9 @@ Know what exists before you read or create files.
 | `.agents/flow/state.example.json` | **Present** — template for the cursor file |
 | `.agents/flow/state.json` | **Often absent** — gitignored runtime cursor; missing is normal |
 | `.agents/skills/vibe-*` | **Present** — skill shims; bodies may be ahead of wiring |
-| `.claude/` hooks, plugin, `install.sh` | **Partial** — see [platform-adapters](.spec/features/platform-adapters/plan.md) |
+| `.claude/` hooks, plugin, `install.sh` | **Present** — Claude Code adapter (plugin + three hooks + installer) |
 | **`flow.json`** | **Does not exist** — never expect, read, or create this file |
-| Per-turn inject / D12 orders-in-skills | **Not wired** — Stage 1 still uses frozen machine `inject` strings |
+| Per-turn inject / D12 orders-in-skills | **Live** — orders sourced from linked `vibe-*` skill via `orders.sh` |
 
 When in doubt, read [.spec/plan.md](.spec/plan.md) for spec-vs-repo gaps.
 
@@ -90,7 +95,7 @@ Route by **intent**, not by flow cursor.
 `vibe-*` skills are **helpers** for their domains. Read the matching feature spec first;
 the skill does not override `.spec/`.
 
-## Target harness (under construction)
+## Target harness
 
 This is the **end-state** the repo is building. Reference when implementing
 [vibe-flow](.spec/features/vibe-flow/product.md) or [platform-adapters](.spec/features/platform-adapters/product.md) — not for ordinary feature work.
@@ -100,9 +105,9 @@ This is the **end-state** the repo is building. Reference when implementing
 - **Machine:** `.agents/flow/state-machine.json` — static states, skills, legal `next`.
 - **Transitions:** only via `bash .agents/flow/scripts/set-state.sh <flow.phase> [feature]`;
   never edit `state.json` by hand.
-- **Routing (future):** per-turn orders live in `vibe-*` skill bodies (D12); machine
-  holds links, not prose. Not live in dogfood yet.
-- **Adapters (future):** hooks read `.agents/flow`, not `.claude/state.json`.
+- **Routing:** per-turn orders live in `vibe-*` skill bodies (D12, `## Orders`); the machine
+  holds the `skill` link, not prose. `orders.sh` resolves the current state's orders.
+- **Adapters:** hooks read `.agents/flow`, not `.claude/state.json`.
 
 `.claude/` is a runtime adapter — not canonical.
 
@@ -125,8 +130,8 @@ bash .agents/flow/scripts/detect-context.sh decide <path>
 ```text
 .spec/                 # durable memory (product/tech/design/plan/lessons + features/)
 .agents/skills/spec/   # bundled spec framework
-.agents/skills/vibe-*  # workflow shims (orchestration — under construction)
-.agents/flow/          # state machine + scripts (under construction)
+.agents/skills/vibe-*  # workflow shims (orchestration)
+.agents/flow/          # state machine + scripts
 AGENTS.md              # this file (canonical)
 CLAUDE.md              # symlink → AGENTS.md
 ```
@@ -193,6 +198,7 @@ docs(agents): rewrite instruction set
 Root: `.spec/{product,tech,design,plan,lessons}.md`.
 Features: `.spec/features/<feature>/{product,tech}.md` required; `design.md`,
 `plan.md`, `research.md` optional.
+<!-- vibe:instructions:end -->
 
 <!-- vibe:active-rules:start -->
 <!-- Generated from .spec/lessons.md by regen-active-rules.sh. Do not edit by hand;
@@ -200,5 +206,9 @@ Features: `.spec/features/<feature>/{product,tech}.md` required; `design.md`,
 
 ### Active Rules
 
+- **An installer must preserve per-project runtime state across a re-copy** — A provisioner that refreshes managed files must snapshot per-project runtime state (the flow cursor) before the copy and restore it after, seeding only when genuinely absent. "Idempotent" has to hold for *user* state, not just managed files; pin it with a regression test that a live cursor (`feature.impl <feature>`) survives a re-install.
+- **Marker-bounded merge must validate marker pairing before rewriting** — Any tool that rewrites a region between managed markers must confirm the markers exist as exact lines AND that start precedes end before mutating — refuse (never mangle) on reversed/overlapping markers, and always write via temp + atomic rename. Pair it with a test that a reversed-marker file is left byte-untouched.
+- **A Claude Code plugin cannot bundle skills outside ./skills/** — Let the *plugin* carry only the Claude-specific runtime wiring it uniquely provides (`commands` + `hooks` via `${CLAUDE_PLUGIN_ROOT}`); deliver the platform-neutral core (the `spec`/`vibe-*` skills and `.agents/flow`) as project files through `install.sh`. "Single install" = run the installer. Keeps adapters thin and the core canonical.
+- **Single-source the per-turn orders; don't duplicate them in the machine** — Author the orders once, in the linked skill, as a machine-extractable `<!-- vibe:orders:<state> -->` block; carry `inject: null` in the machine for skill-owning states (only `idle` keeps an inline fallback); resolve via `orders.sh` (cursor → `skill` link → block → interpolate `<feature>` only, so the prompt cache stays byte-stable). Hooks are thin shells over that resolver.
 - **Spec strictness: warn-first, then migrate** — Ship structural validators warn-first; promote warn→error only after live specs are migrated during compound. Pair every validator with a behaviour test in `tests/spec/run.sh`.
 <!-- vibe:active-rules:end -->
