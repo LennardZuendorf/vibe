@@ -145,3 +145,15 @@ assert_rc "skill-revision/1" "resolve_links passes when source and layout resolv
 # --- population guard ---------------------------------------------------------
 out="$(assert_population "skill-revision/1" "fixture population" 0 1 2>&1)"
 assert_contains "skill-revision/1" "assert_population fails under its floor" "$out" "FAIL"
+
+# --- setup orders carry the cloud clauses (cloud-install/13) --------------------
+_detect="$(grep -A1 '^<!-- vibe:orders:setup.detect -->$' "$REPO_ROOT/flow/SKILL.md" | tail -1)"
+_apply="$(grep -A1 '^<!-- vibe:orders:setup.apply -->$' "$REPO_ROOT/flow/SKILL.md" | tail -1)"
+assert_contains "cloud-install/13" "setup.detect asks whether the setup script installs vibe" "$_detect" "preflight plugins · in a cloud session, report whether the setup script installs vibe ·"
+assert_contains "cloud-install/13" "setup.apply points cloud sessions at the README recipe" "$_apply" "never clobber (diff+ask) · cloud session: propose the README setup-script recipe to the user; commit no hooks or settings ·"
+_tools=0
+for _o in "$_detect" "$_apply"; do
+  [[ "$_o" == *$'\n'* ]] && _tools=1
+  printf '%s' "$_o" | grep -qE '\b(bash|curl|claude plugin|WebFetch|Edit|Write)\b' && _tools=1
+done
+assert_eq "cloud-install/13" "each setup order stays one line and names no tool" "0" "$_tools"
