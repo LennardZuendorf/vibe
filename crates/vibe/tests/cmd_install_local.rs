@@ -1390,3 +1390,45 @@ fn instruction_files_second_run_is_quiet_and_keeps_foreign_keys() {
     assert_eq!(read(&repo.join(".claude/settings.json")), before);
     assert_eq!(setting_records(&repo), 1);
 }
+
+/// cloud-install/7, discriminating: the key goes only while it holds the value vibe set;
+/// empty parents are pruned, siblings stay, and a file vibe created is removed once `{}`.
+#[test]
+fn uninstall_removes_the_setting_only_when_the_value_is_unchanged() {
+    // Created by vibe: the whole file goes.
+    let (home, kit, repo) = setup("if-uninstall-created");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    assert!(repo.join(".claude/settings.json").is_file());
+    assert_ok(&uninstall_local(&home, &repo, &[]));
+    assert!(!repo.join(".claude/settings.json").exists());
+    assert!(!repo.join(".claude").exists() || repo.join(".claude").read_dir().unwrap().count() > 0);
+
+    // A sibling key under the same plugin entry: only instructionFiles goes, parents stay.
+    let (home, kit, repo) = setup("if-uninstall-sibling");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let mut doc = read(&repo.join(".claude/settings.json"));
+    doc = doc.replace(
+        "\"instructionFiles\": \"claude-md-and-agents-md\"",
+        "\"instructionFiles\": \"claude-md-and-agents-md\",\n        \"keep\": \"me\"",
+    );
+    assert!(doc.contains("\"keep\""), "{doc}");
+    write(&repo.join(".claude/settings.json"), &doc);
+    assert_ok(&uninstall_local(&home, &repo, &[]));
+    let after = read(&repo.join(".claude/settings.json"));
+    assert!(after.contains("\"keep\": \"me\""), "{after}");
+    assert!(!after.contains("instructionFiles"), "{after}");
+
+    // An edited value is the user's: kept with a Note, the record is dropped.
+    let (home, kit, repo) = setup("if-uninstall-edited");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let edited = read(&repo.join(".claude/settings.json")).replace(IF_VALUE, "agents-md-only");
+    write(&repo.join(".claude/settings.json"), &edited);
+    let out = uninstall_local(&home, &repo, &[]);
+    assert_ok(&out);
+    assert_eq!(read(&repo.join(".claude/settings.json")), edited);
+    assert!(out.text().contains("instructionFiles"), "{}", out.text());
+    assert!(!repo.join(".vibe/install-state.json").exists());
+}

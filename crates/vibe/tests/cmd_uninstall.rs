@@ -820,3 +820,88 @@ fn uninstall_keeps_the_marketplace_while_a_global_record_uses_it() {
         ]
     );
 }
+
+// cloud-install/7: `vibe uninstall --local` reverses the repo-scope `instructionFiles` key.
+fn local_setting_repo(name: &str) -> (Home, std::path::PathBuf) {
+    let home = Home::with_store(name);
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let r = repo(&home);
+    fs::write(r.join("CLAUDE.md"), "# mine\n").unwrap();
+    assert_ok(&install(
+        &home,
+        &kit,
+        &["--claude", "--local", r.to_str().unwrap()],
+    ));
+    assert!(
+        fs::read_to_string(r.join(SETTINGS))
+            .unwrap()
+            .contains("claude-md-and-agents-md")
+    );
+    (home, r)
+}
+
+#[test]
+fn setting_reversal_fails_on_symlink_unreadable_or_invalid_json() {
+    use std::os::unix::fs::PermissionsExt;
+    for case in ["symlink", "invalid", "unreadable"] {
+        let (home, r) = local_setting_repo(&format!("local-setting-fail-{case}"));
+        let file = r.join(SETTINGS);
+        let other = home.path("elsewhere.json");
+        match case {
+            "symlink" => {
+                fs::rename(&file, &other).unwrap();
+                std::os::unix::fs::symlink(&other, &file).unwrap();
+            }
+            "invalid" => fs::write(&file, "{not json").unwrap(),
+            _ => fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap(),
+        }
+        if case == "unreadable" && fs::read_to_string(&file).is_ok() {
+            continue; // running as root: mode 000 does not stop the read
+        }
+        let out = home.vibe(&["uninstall", "--local", r.to_str().unwrap()], &[]);
+        assert_eq!(out.code, 1, "{case}: {}\n{}", out.text(), out.stderr);
+        assert!(
+            out.text().contains("settings.json"),
+            "{case}: {}",
+            out.text()
+        );
+        assert!(
+            r.join(".vibe/install-state.json").exists(),
+            "{case}: the records stay for a re-run"
+        );
+        if case == "symlink" {
+            assert!(
+                fs::read_to_string(&other)
+                    .unwrap()
+                    .contains("claude-md-and")
+            );
+        }
+    }
+}
+
+#[test]
+fn local_setting_uninstall_keeps_a_user_owned_settings_file() {
+    let home = Home::with_store("local-setting-user-owned");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let r = repo(&home);
+    fs::write(r.join("CLAUDE.md"), "# mine\n").unwrap();
+    fs::create_dir_all(r.join(".claude")).unwrap();
+    fs::write(
+        r.join(SETTINGS),
+        "{\"theme\":\"dark\",\"pluginConfigs\":{\"other@x\":{\"options\":{\"a\":1}}}}\n",
+    )
+    .unwrap();
+    assert_ok(&install(
+        &home,
+        &kit,
+        &["--claude", "--local", r.to_str().unwrap()],
+    ));
+    assert_ok(&home.vibe(&["uninstall", "--local", r.to_str().unwrap()], &[]));
+    let text = fs::read_to_string(r.join(SETTINGS)).unwrap();
+    assert!(text.contains("\"theme\""), "{text}");
+    assert!(text.contains("other@x"), "{text}");
+    assert!(!text.contains("instructionFiles"), "{text}");
+    assert!(!text.contains("cc-plugin-agents-md"), "{text}");
+}
