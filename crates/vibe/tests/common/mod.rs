@@ -317,9 +317,19 @@ impl Home {
     }
 
     fn run(&self, args: &[&str], env: &[(&str, &str)], path: std::ffi::OsString) -> Out {
+        self.run_in(&self.dir, args, env, path)
+    }
+
+    fn run_in(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        env: &[(&str, &str)],
+        path: std::ffi::OsString,
+    ) -> Out {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_vibe"));
         cmd.args(args)
-            .current_dir(&self.dir)
+            .current_dir(cwd)
             .env_clear()
             .env("PATH", path)
             .env("HOME", &self.dir)
@@ -351,6 +361,11 @@ impl Home {
     /// `PATH` is `<home>/bin` plus the system directories only, so a real harness CLI is never reached.
     pub fn vibe(&self, args: &[&str], env: &[(&str, &str)]) -> Out {
         self.run(args, env, self.default_path())
+    }
+
+    /// Like [`Home::vibe`], run in `cwd` instead of the home directory.
+    pub fn vibe_in(&self, cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Out {
+        self.run_in(cwd, args, env, self.default_path())
     }
 
     /// Like [`Home::vibe`], with `prefix` prepended to the default `PATH`.

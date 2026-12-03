@@ -459,6 +459,37 @@ fn plan(
     })
 }
 
+/// True when `dir/AGENTS.md` is a file inside `dir` with the whole-line vibe block start
+/// marker. A symlink whose target leaves `dir` does not count, and nothing is written.
+fn holds_vibe_block(dir: &Path) -> bool {
+    let file = dir.join("AGENTS.md");
+    let (Ok(root), Ok(real)) = (fs::canonicalize(dir), fs::canonicalize(&file)) else {
+        return false;
+    };
+    if !real.starts_with(&root) {
+        return false;
+    }
+    fs::read_to_string(&real)
+        .is_ok_and(|text| text.lines().any(|l| l.trim_end() == repoinit::START))
+}
+
+/// The vibe repositories a cloud install can see: `cwd` and its immediate subdirectories whose
+/// `AGENTS.md` holds the vibe instructions block. Read-only; `cwd` comes first, the rest by name.
+pub(crate) fn vibe_repos(cwd: &Path) -> Vec<PathBuf> {
+    let mut subs: Vec<PathBuf> = fs::read_dir(cwd)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+        .collect();
+    subs.sort();
+    std::iter::once(cwd.to_path_buf())
+        .chain(subs)
+        .filter(|d| holds_vibe_block(d))
+        .collect()
+}
+
 /// The `vibe-spec` and `vibe-flow` links beside the running binary.
 const MULTICALL: [&str; 2] = ["vibe-spec", "vibe-flow"];
 
@@ -695,6 +726,15 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
     }));
     let mut notes = select_notes;
     notes.extend(planned_notes);
+    if opts.cloud
+        && let Ok(cwd) = std::env::current_dir()
+        && vibe_repos(&cwd).is_empty()
+    {
+        notes.push(Note::Info(format!(
+            "no vibe instructions block in AGENTS.md under {} \u{2014} commit it from a dev machine with `vibe install --claude --local`",
+            cwd.display()
+        )));
+    }
     let local = match &opts.scope {
         Scope::Local(repo) => Some((repo.clone(), plan_local(&scoped, repo, &mut proj))),
         Scope::Global => None,
@@ -767,6 +807,10 @@ pub fn install(
         let _ = writeln!(err, "vibe: --local {}: not a directory", dir.display());
         return exit::USAGE;
     }
+    if opts.cloud && matches!(opts.scope, Scope::Local(_)) {
+        let _ = writeln!(err, "vibe: --cloud takes no --local scope");
+        return exit::USAGE;
+    }
     let work = || run(paths, &opts, claude_bin);
     let result = if opts.dry_run {
         Ok(Some(work()))
@@ -774,4 +818,73 @@ pub fn install(
         exec::with_lock(paths, work)
     };
     common::finish(result, opts.dry_run, false, out, err)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use vibe_core::testscratch::scratch;
+
+    const BLOCK: &str = "<!-- vibe:instructions:start -->\nx\n<!-- vibe:instructions:end -->\n";
+
+    fn tree(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        names.sort();
+        for p in names {
+            let meta = fs::symlink_metadata(&p).unwrap();
+            if meta.is_dir() {
+                out.push((p.clone(), Vec::new()));
+                tree(&p, out);
+            } else if meta.file_type().is_symlink() {
+                out.push((
+                    p.clone(),
+                    fs::read_link(&p)
+                        .unwrap()
+                        .into_os_string()
+                        .into_encoded_bytes(),
+                ));
+            } else {
+                out.push((p.clone(), fs::read(&p).unwrap()));
+            }
+        }
+    }
+
+    #[test]
+    fn vibe_repo_scan_reads_cwd_and_immediate_subdirs_only() {
+        let root = scratch("vibe-test", "vibe-repo-scan");
+        let cwd = root.join("work");
+        let outside = root.join("outside");
+        for d in [
+            cwd.join("a"),
+            cwd.join("prose"),
+            cwd.join("linked"),
+            cwd.join("deep/inner"),
+            outside.clone(),
+        ] {
+            fs::create_dir_all(&d).unwrap();
+        }
+        fs::write(cwd.join("AGENTS.md"), BLOCK).unwrap();
+        fs::write(cwd.join("a/AGENTS.md"), format!("# a\n{BLOCK}")).unwrap();
+        fs::write(cwd.join("deep/inner/AGENTS.md"), BLOCK).unwrap();
+        fs::write(
+            cwd.join("prose/AGENTS.md"),
+            "see `<!-- vibe:instructions:start -->` in prose\n",
+        )
+        .unwrap();
+        fs::write(outside.join("AGENTS.md"), BLOCK).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.join("AGENTS.md"), cwd.join("linked/AGENTS.md"))
+            .unwrap();
+        let mut before = Vec::new();
+        tree(&root, &mut before);
+        let found = vibe_repos(&cwd);
+        assert_eq!(found, [cwd.clone(), cwd.join("a")]);
+        let mut after = Vec::new();
+        tree(&root, &mut after);
+        assert_eq!(before, after, "the scan wrote something");
+    }
 }

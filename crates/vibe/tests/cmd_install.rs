@@ -1909,3 +1909,105 @@ fn cloud_flag_without_claude_exits_one() {
     assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
     assert!(out.text().contains("claude"), "{}", out.text());
 }
+
+// cloud-install/5: a cloud install acts at user scope and never writes the repository.
+fn cloud_repo(home: &Home, block: bool) -> std::path::PathBuf {
+    let dir = home.path("work/repo");
+    common::git::init_repo(&dir);
+    if block {
+        fs::write(
+            dir.join("AGENTS.md"),
+            "# repo\n<!-- vibe:instructions:start -->\nx\n<!-- vibe:instructions:end -->\n",
+        )
+        .unwrap();
+        common::git::commit_all(&dir, "agents");
+    }
+    dir
+}
+
+fn cloud_install(home: &Home, cwd: &Path, extra: &[&str]) -> Out {
+    let kit = home.path("kit");
+    if !kit.is_dir() {
+        toolkit(home);
+    }
+    let mut args = vec!["install", "--toolkit", kit.to_str().unwrap(), "--cloud"];
+    args.extend_from_slice(extra);
+    home.vibe_in(cwd, &args, &[])
+}
+
+#[test]
+fn cloud_install_writes_nothing_in_the_repo() {
+    let home = Home::with_store("cloud-no-repo-writes");
+    common::fake_claude(&home);
+    let repo = cloud_repo(&home, true);
+    let out = cloud_install(&home, &repo, &[]);
+    assert_ok(&out);
+    assert_eq!(common::git::git(&repo, &["status", "--porcelain"]), "");
+    assert!(!repo.join(".vibe").exists());
+    assert!(!repo.join(".claude").exists());
+    assert_eq!(
+        plugin_calls(&home, "claude"),
+        [
+            s(&[
+                "marketplace",
+                "add",
+                &marketplace_dir(&home),
+                "--scope",
+                "user"
+            ]),
+            s(&["install", "vibe@vibe", "-s", "user", "-y"]),
+        ]
+    );
+}
+
+#[test]
+fn cloud_install_second_run_plans_nothing() {
+    let home = Home::with_store("cloud-second-run");
+    common::fake_claude(&home);
+    let repo = cloud_repo(&home, true);
+    assert_ok(&cloud_install(&home, &repo, &[]));
+    mirror_claude_json(&home);
+    clear_claude_log(&home);
+    let again = cloud_install(&home, &repo, &[]);
+    assert_ok(&again);
+    assert!(home.claude_calls().is_empty(), "{:?}", home.claude_calls());
+    let st = state(&home);
+    assert!(st.path(&["owned", "plugin_actions", "claude"]).is_some());
+}
+
+#[test]
+fn cloud_dry_run_prints_the_plan_and_writes_nothing() {
+    let home = Home::with_store("cloud-dry");
+    common::fake_claude(&home);
+    let repo = cloud_repo(&home, true);
+    toolkit(&home);
+    let before = snapshot(&home);
+    let out = cloud_install(&home, &repo, &["--dry-run"]);
+    assert_ok(&out);
+    assert!(out.text().contains("marketplace add"), "{}", out.text());
+    assert!(
+        out.text().contains("install vibe@vibe -s user"),
+        "{}",
+        out.text()
+    );
+    assert_eq!(snapshot(&home), before);
+    assert!(home.claude_calls().is_empty());
+}
+
+#[test]
+fn cloud_reports_a_missing_agents_block_as_a_note() {
+    let note = "no vibe instructions block in AGENTS.md";
+    let bare = Home::with_store("cloud-note-bare");
+    common::fake_claude(&bare);
+    let repo = cloud_repo(&bare, false);
+    let out = cloud_install(&bare, &repo, &[]);
+    assert_ok(&out);
+    assert!(out.text().contains(note), "{}", out.text());
+    assert!(out.text().contains("--local"), "{}", out.text());
+    let ready = Home::with_store("cloud-note-block");
+    common::fake_claude(&ready);
+    let repo = cloud_repo(&ready, true);
+    let out = cloud_install(&ready, &repo, &[]);
+    assert_ok(&out);
+    assert!(!out.text().contains(note), "{}", out.text());
+}
