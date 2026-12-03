@@ -127,3 +127,20 @@ fn recipe_pins_the_workspace_version() {
     assert!(!r.contains("--global"), "{r}");
     assert!(r.trim_end().ends_with("exit 0"), "{r}");
 }
+
+#[test]
+fn readme_does_not_claim_no_release() {
+    let text = readme();
+    for s in [
+        "No release has been published",
+        "returns 404",
+        "has nothing to download",
+        "starts working the day",
+    ] {
+        assert!(!text.contains(s), "README still says {s:?}");
+    }
+    let install = &text[text.find("### Install").expect("Install section")..];
+    let curl = install.find("curl -fsSL").expect("two-line install");
+    let src = install.find("--from-source").expect("from-source fallback");
+    assert!(curl < src, "two-line install must come before --from-source");
+}
