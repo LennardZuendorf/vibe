@@ -40,6 +40,9 @@ enum Command {
         hosts: HostArgs,
         #[command(flatten)]
         scope: ScopeArgs,
+        /// Claude Code on the web: wire Claude at user scope and write nothing in the repository.
+        #[arg(long, conflicts_with_all = ["global", "local"])]
+        cloud: bool,
         /// Directory holding vibe's own skills.
         #[arg(long, value_name = "DIR")]
         toolkit: Option<PathBuf>,
@@ -425,14 +428,21 @@ fn sync_command(harness: &[String], dry_run: bool, json: bool) -> ExitCode {
 fn install_command(
     hosts: &HostArgs,
     scope: &ScopeArgs,
+    cloud: bool,
     toolkit: Option<PathBuf>,
     plugins: (Vec<String>, bool),
     dry_run: bool,
 ) -> ExitCode {
-    let named = match hosts.named() {
+    let mut named = match hosts.named() {
         Ok(h) => h,
         Err(e) => return usage(&e),
     };
+    if cloud {
+        if hosts.all || named.iter().any(|h| *h != Harness::Claude) {
+            return usage("--cloud wires Claude Code only");
+        }
+        named = vec![Harness::Claude];
+    }
     let scope = match scope.resolve() {
         Ok(s) => s,
         Err(e) => return usage(&e),
@@ -460,6 +470,7 @@ fn install_command(
         plugins,
         dry_run,
         scope,
+        cloud,
     };
     code(cmd::install::install(
         &paths,
@@ -611,11 +622,12 @@ fn main() -> ExitCode {
         Command::Install {
             hosts,
             scope,
+            cloud,
             toolkit,
             plugin,
             no_plugins,
             dry_run,
-        } => install_command(&hosts, &scope, toolkit, (plugin, no_plugins), dry_run),
+        } => install_command(&hosts, &scope, cloud, toolkit, (plugin, no_plugins), dry_run),
         Command::Uninstall {
             hosts,
             scope,

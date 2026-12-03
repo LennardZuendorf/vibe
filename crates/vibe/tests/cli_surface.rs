@@ -398,3 +398,11 @@ fn config_init_and_import_forward_options() {
             .contains("sk-test-secret")
     );
 }
+
+#[test]
+fn install_help_lists_cloud() {
+    let home = Home::new("install-help-cloud");
+    let out = home.vibe(&["install", "--help"], &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().contains("--cloud"), "{}", out.text());
+}

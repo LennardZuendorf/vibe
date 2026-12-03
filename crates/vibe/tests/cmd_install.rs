@@ -1848,3 +1848,64 @@ fn plugin_flag_picks_the_set() {
         "{claude:?}"
     );
 }
+
+// cloud-install/4: the `--cloud` flag and its exclusive group.
+#[test]
+fn cloud_flag_combinations() {
+    let home = Home::with_store("cloud-flags");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let ok = install(&home, &kit, &["--cloud"]);
+    assert_ok(&ok);
+    // Five: vibe's own marketplace and plugin, the official marketplace, and the two plugins the
+    // flow delegates to (feature-dev, superpowers). A cloud session needs them most: a fresh
+    // container starts with none, so every `superpowers:*` delegation would silently do nothing.
+    let cloud_calls = plugin_calls(&home, "claude");
+    assert_eq!(cloud_calls.len(), 5, "{}", ok.text());
+    for needle in ["claude-plugins-official", "feature-dev@", "superpowers@"] {
+        assert!(
+            cloud_calls.iter().any(|c| c.iter().any(|a| a.contains(needle))),
+            "{needle} missing from the cloud install: {cloud_calls:?}"
+        );
+    }
+    let both = install(&home, &kit, &["--cloud", "--claude"]);
+    assert_ok(&both);
+    for args in [
+        &["--cloud", "--codex"][..],
+        &["--cloud", "--all"][..],
+        &["--cloud", "--claude", "--droid"][..],
+    ] {
+        let out = install(&home, &kit, args);
+        assert_eq!(out.code, 2, "{args:?}: {}\n{}", out.text(), out.stderr);
+        assert!(
+            out.stderr.contains("--cloud wires Claude Code only"),
+            "{args:?}: {}",
+            out.stderr
+        );
+    }
+    for args in [&["--cloud", "--global"][..], &["--cloud", "--local"][..]] {
+        let out = install(&home, &kit, args);
+        assert_eq!(out.code, 2, "{args:?}: {}\n{}", out.text(), out.stderr);
+    }
+}
+
+#[test]
+fn cloud_flag_dry_run_writes_nothing() {
+    let home = Home::with_store("cloud-flags-dry");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let before = snapshot(&home);
+    let out = install(&home, &kit, &["--cloud", "--dry-run"]);
+    assert_ok(&out);
+    assert_eq!(snapshot(&home), before);
+    assert!(home.claude_calls().is_empty());
+}
+
+#[test]
+fn cloud_flag_without_claude_exits_one() {
+    let home = Home::with_store("cloud-flags-noclaude");
+    let kit = toolkit(&home);
+    let out = install(&home, &kit, &["--cloud"]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    assert!(out.text().contains("claude"), "{}", out.text());
+}

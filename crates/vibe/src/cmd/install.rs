@@ -43,6 +43,8 @@ pub struct InstallOpts {
     /// The plugins to install from the official marketplace; `Default` defers to `store.json`
     /// and then the host's own set.
     pub plugins: SetChoice,
+    /// `--cloud`: Claude Code on the web. User scope only; nothing is written in the repository.
+    pub cloud: bool,
 }
 
 /// The hosts `vibe install` acts on, and whether the user named them.
