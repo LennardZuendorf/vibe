@@ -106,6 +106,38 @@ The full command guide is in [docs/cli.md](docs/cli.md).
 
 Any other agent that reads `AGENTS.md` still gets the rules as prose, without the hooks.
 
+### Claude Code on the web
+
+A web session starts in a fresh container, so vibe has to be installed by the
+environment's setup script. Commit the repository's `AGENTS.md` vibe block first,
+from a local checkout: `vibe install --claude --local`. The script installs only
+the Claude plugin at user scope (`vibe install --cloud`) and writes nothing to the repo.
+
+Paste the script into the environment's settings (Claude Code on the web, environment,
+setup script), not a committed hook:
+
+```bash
+#!/bin/bash
+# vibe for Claude Code on the web. Never stops the session from starting.
+VIBE_VERSION=0.4.0
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v claude >/dev/null 2>&1; then
+  for d in /opt/*/bin; do [ -x "$d/claude" ] && PATH="$d:$PATH"; done
+fi
+tmp=$(mktemp) || exit 0
+if curl -fsSL "https://raw.githubusercontent.com/LennardZuendorf/vibe/v${VIBE_VERSION}/install.sh" -o "$tmp" \
+  && sh "$tmp" --version "$VIBE_VERSION"; then
+  if command -v claude >/dev/null 2>&1; then
+    vibe install --cloud || echo "vibe: install --cloud failed; session continues without vibe" >&2
+  else
+    echo "vibe: claude CLI not on PATH; plugin skipped" >&2
+  fi
+else
+  echo "vibe: download failed; session continues without vibe" >&2
+fi
+rm -f "$tmp"
+```
+
 ## Roadmap
 
 Phases 0–4 and the v0.5 CLI front door are tracked in [docs/roadmap](docs/roadmap/README.md); release notes are in the [changelog](CHANGELOG.md).
