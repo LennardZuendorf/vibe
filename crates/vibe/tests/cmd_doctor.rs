@@ -124,6 +124,13 @@ fn listing_extras_only(id: &str) -> String {
         .collect()
 }
 
+/// Puts `vibe` on the fixture's `PATH`, resolving to the recorded hook binary.
+fn path_vibe(home: &Home, bin: &Path) {
+    let link = home.bin_dir().join("vibe");
+    let _ = fs::remove_file(&link);
+    std::os::unix::fs::symlink(bin, link).unwrap();
+}
+
 struct Fx {
     home: Home,
     kit: PathBuf,
@@ -152,6 +159,7 @@ fn fixture(name: &str) -> Fx {
         "--omp",
     ]);
     assert_ok(&out);
+    path_vibe(&fx.home, &fx.bin);
     for id in ["claude", "codex", "droid", "omp"] {
         fx.home.write(&format!("{id}-list.txt"), &listing(id));
     }
@@ -348,7 +356,11 @@ fn broken_fixtures() -> Vec<(&'static str, Mutate, &'static [&'static str])> {
             |fx| {
                 fs::rename(&fx.bin, fx.home.path("pkg/moved")).unwrap();
             },
-            &["hook-binary-missing", "multicall-links-missing"],
+            &[
+                "hook-binary-missing",
+                "multicall-links-missing",
+                "vibe-not-on-path",
+            ],
         ),
         (
             "hook binary of another minor",
@@ -446,7 +458,7 @@ fn strict_fixtures() -> Vec<Strict> {
                 common::own_exec(Path::new(env!("CARGO_BIN_EXE_vibe")), &fx.bin);
                 fs::set_permissions(&fx.bin, fs::Permissions::from_mode(0o644)).unwrap();
             },
-            &["hook-binary-unrunnable"],
+            &["hook-binary-unrunnable", "vibe-not-on-path"],
             "--version",
         ),
         (
@@ -594,6 +606,7 @@ fn doctor_names_each_broken_wiring_fixture() {
             "state-invalid",
             "store-invalid",
             "store-not-projected",
+            "vibe-not-on-path",
         ])
     );
 }
@@ -783,6 +796,7 @@ fn local_fixture(name: &str) -> (Fx, PathBuf) {
         repo.to_str().unwrap(),
     ]);
     assert_ok(&out);
+    path_vibe(&fx.home, &fx.bin);
     fx.home
         .write("claude-list.txt", &listing_scoped("claude", "project"));
     fx.home.write("codex-list.txt", &listing("codex"));
@@ -1330,4 +1344,182 @@ mod context {
         assert_eq!(out.code, 0, "{}", out.text());
         assert!(lock_lines(&out.text()).is_empty(), "{}", out.text());
     }
+}
+
+// --- cloud-install/10: cloud checks --------------------------------------------------------
+
+const CLOUD: [(&str, &str); 1] = [("CLAUDE_CODE_REMOTE", "true")];
+
+fn severity_of(out: &Out, name: &str) -> Option<String> {
+    findings(out).into_iter().find(|f| f.0 == name).map(|f| f.1)
+}
+
+fn doctor_env(fx: &Fx, cwd: &Path, env: &[(&str, &str)]) -> Out {
+    let mut e = vec![("VIBE_DOCTOR_TIMEOUT_MS", "400")];
+    e.extend_from_slice(env);
+    fx.home.vibe_in(cwd, &["doctor", "--json"], &e)
+}
+
+const CLOUD_NAMES: [&str; 5] = [
+    "vibe-not-on-path",
+    "hook-binary-mismatch",
+    "claude-plugin-scope",
+    "repo-marketplace-dead",
+    "cloud-install-hint",
+];
+
+fn cloud_names(out: &Out) -> BTreeSet<String> {
+    names(out)
+        .into_iter()
+        .filter(|n| CLOUD_NAMES.contains(&n.as_str()))
+        .collect()
+}
+
+#[test]
+fn doctor_cloud_checks_ok_and_warn() {
+    let fx = fixture("doctor-cloud");
+    let home = fx.home.dir.clone();
+    // Clean, in and out of cloud: nothing.
+    assert!(cloud_names(&doctor_env(&fx, &home, &[])).is_empty());
+    assert!(cloud_names(&doctor_env(&fx, &home, &CLOUD)).is_empty());
+
+    // vibe is not on PATH.
+    fs::remove_file(fx.home.bin_dir().join("vibe")).unwrap();
+    let out = doctor_env(&fx, &home, &[]);
+    assert_eq!(
+        severity_of(&out, "vibe-not-on-path").as_deref(),
+        Some("warning")
+    );
+    assert_eq!(out.code, 0, "{}", out.text());
+    // PATH has another vibe than the one the hooks run, or the hooks' binary is gone.
+    let other = fx.home.bin_dir().join("vibe");
+    common::write_exec(&other, "#!/bin/sh\necho 'vibe 0.0.0'\n");
+    let out = doctor_env(&fx, &home, &[]);
+    assert_eq!(
+        severity_of(&out, "hook-binary-mismatch").as_deref(),
+        Some("warning")
+    );
+    assert!(!names(&out).contains("vibe-not-on-path"));
+    path_vibe(&fx.home, &fx.bin);
+    assert!(cloud_names(&doctor_env(&fx, &home, &[])).is_empty());
+
+    // A project-scope plugin: a warning only when cloud is suspected; the hint follows it.
+    fx.home
+        .write("claude-list.txt", &listing_scoped("claude", "project"));
+    let out = doctor_env(&fx, &home, &[]);
+    assert!(cloud_names(&out).is_empty(), "{:?}", cloud_names(&out));
+    let out = doctor_env(&fx, &home, &CLOUD);
+    assert_eq!(
+        severity_of(&out, "claude-plugin-scope").as_deref(),
+        Some("warning")
+    );
+    assert_eq!(
+        severity_of(&out, "cloud-install-hint").as_deref(),
+        Some("warning")
+    );
+    assert!(
+        findings_text(&out, &["cloud-install-hint"]).contains("vibe install --cloud"),
+        "{}",
+        out.text()
+    );
+    // The variable present but not `true`, or empty, is not cloud.
+    for v in ["false", ""] {
+        let out = doctor_env(&fx, &home, &[("CLAUDE_CODE_REMOTE", v)]);
+        assert!(cloud_names(&out).is_empty(), "{v:?}");
+    }
+    // Back at user scope: ok, and no hint in cloud.
+    fx.home.write("claude-list.txt", &listing("claude"));
+    assert!(cloud_names(&doctor_env(&fx, &home, &CLOUD)).is_empty());
+}
+
+fn dead_declaration(repo: &Path, gone: &Path) {
+    fs::create_dir_all(repo.join(".claude")).unwrap();
+    fs::write(
+        repo.join(".claude/settings.json"),
+        format!(
+            "{{\"extraKnownMarketplaces\":{{\"vibe\":{{\"source\":{{\"source\":\"directory\",\"path\":\"{}\"}}}}}}}}\n",
+            gone.display()
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn doctor_repo_marketplace_dead_is_its_own_finding() {
+    let fx = fixture("doctor-repo-dead");
+    let repo = fx.home.path("repo");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    let gone = fx.home.path("plugins-gone");
+    dead_declaration(&repo, &gone);
+    let out = doctor_env(&fx, &repo, &[]);
+    assert_eq!(
+        severity_of(&out, "repo-marketplace-dead").as_deref(),
+        Some("warning"),
+        "{}",
+        out.text()
+    );
+    let msg = findings_text(&out, &["repo-marketplace-dead"]);
+    assert!(msg.contains("extraKnownMarketplaces.vibe"), "{msg}");
+    // Not the recorded-directory check, and not the recorded-repo declaration check.
+    assert!(!names(&out).contains("marketplace-dir-missing"));
+    assert!(!names(&out).contains("claude-stale-marketplace-declaration"));
+    // A live directory is fine.
+    fs::create_dir_all(&gone).unwrap();
+    assert!(!names(&doctor_env(&fx, &repo, &[])).contains("repo-marketplace-dead"));
+    // The HOME settings file is the user's, not a repo's.
+    fs::remove_dir_all(&gone).unwrap();
+    let home = fx.home.dir.clone();
+    dead_declaration(&home, &gone);
+    assert!(!names(&doctor_env(&fx, &home, &[])).contains("repo-marketplace-dead"));
+}
+
+#[test]
+fn a_recorded_repo_keeps_the_stale_declaration_finding_only() {
+    let (fx, repo) = local_fixture("doctor-repo-dead-recorded");
+    dead_declaration(&repo, &fx.home.path("plugins-gone"));
+    let out = doctor_env(&fx, &repo, &[]);
+    assert!(
+        names(&out).contains("claude-stale-marketplace-declaration"),
+        "{}",
+        out.text()
+    );
+    assert!(!names(&out).contains("repo-marketplace-dead"));
+}
+
+#[test]
+fn doctor_names_a_user_plugin_that_claude_no_longer_lists() {
+    // The recorded user-scope plugin that plugin sync dropped is `plugin-not-listed`
+    // (an existing failure); in cloud the hint follows it.
+    let fx = fixture("doctor-dropped");
+    fx.home.write("claude-list.txt", "Installed plugins:\n");
+    let home = fx.home.dir.clone();
+    let out = doctor_env(&fx, &home, &CLOUD);
+    let hit: Vec<_> = findings(&out)
+        .into_iter()
+        .filter(|f| f.0 == "plugin-not-listed" && f.2.as_deref() == Some("claude"))
+        .collect();
+    assert_eq!(hit.len(), 1, "{}", out.text());
+    assert_eq!(hit[0].1, "failure");
+    assert!(names(&out).contains("cloud-install-hint"), "{}", out.text());
+}
+
+#[test]
+fn doctor_checks_do_not_read_the_process_env() {
+    let checks = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/cmd/doctor/checks.rs"
+    ))
+    .unwrap();
+    assert!(
+        !checks.contains("CLAUDE_CODE_REMOTE"),
+        "checks.rs names the variable"
+    );
+    assert!(!checks.contains("Env::from_process"));
+    let edge =
+        fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cmd/doctor.rs")).unwrap();
+    assert_eq!(
+        edge.matches("CLAUDE_CODE_REMOTE").count(),
+        1,
+        "read once, at the edge"
+    );
 }

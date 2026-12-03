@@ -70,6 +70,11 @@ pub struct Inputs<'a> {
     pub path_var: Option<&'a str>,
     /// The loaded store: `plugins.install` decides which marketplace plugins to expect.
     pub store: &'a Store,
+    /// True when the session is a Claude Code cloud session (the cloud variable, read
+    /// once by the caller; no check reads the process environment).
+    pub cloud: bool,
+    /// The directory doctor runs in, where a repository's own settings are looked up.
+    pub cwd: Option<&'a Path>,
 }
 
 struct Out {
@@ -434,15 +439,26 @@ fn plugin_checks(c: &Inputs, h: Harness, key: &str, project: Option<&Path>, o: &
                     format!("{} is installed but disabled in {}", a.plugin, program(h)),
                 );
             }
-            scope_checks(h, a, &ran.text, o);
+            scope_checks(c, h, a, &ran.text, o);
         }
     }
 }
 
 /// The scope the host lists against the scope vibe recorded. Hosts whose listing shows no
 /// scope get a note that says what was recorded.
-fn scope_checks(h: Harness, a: &PluginAction, listing: &str, o: &mut Out) {
+fn scope_checks(c: &Inputs, h: Harness, a: &PluginAction, listing: &str, o: &mut Out) {
     let scopes = listed_scopes(h, listing, &a.plugin);
+    if c.cloud && h == Harness::Claude && !scopes.is_empty() && !scopes.iter().any(|s| s == "user")
+    {
+        o.warn(
+            "claude-plugin-scope",
+            h,
+            format!(
+                "claude lists the plugin at {} scope, but a cloud session starts from a clean checkout and drops it \u{2014} install at user scope from the environment setup script: `vibe install --cloud`",
+                scopes.join(", ")
+            ),
+        );
+    }
     let want = if a.scope == "user" { "user" } else { "project" };
     if scopes.is_empty() {
         o.note(
@@ -537,6 +553,43 @@ fn bin_checks(h: Harness, bin: &str, o: &mut Out) {
                 theirs.0, theirs.1, theirs.2
             ),
         );
+    }
+}
+
+/// The `vibe` on `PATH` against the binary the hooks run. Said once per distinct hook binary
+/// outside a build directory; a hook binary that is gone is `hook-binary-missing` already.
+fn path_checks(c: &Inputs, bins: &BTreeSet<(Harness, String)>, o: &mut Out) {
+    let hooks: BTreeSet<&str> = bins
+        .iter()
+        .map(|(_, b)| b.as_str())
+        .filter(|b| !common::in_build_dir(Path::new(b)))
+        .collect();
+    if hooks.is_empty() {
+        return;
+    }
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    match find_on_path("vibe", c.path_var) {
+        None => o.add(
+            "vibe-not-on-path",
+            Severity::Warning,
+            None,
+            "`vibe` is not on PATH: the hooks call their recorded binary, but the `vibe flow` commands the orders name need it \u{2014} put its directory on PATH".to_string(),
+        ),
+        Some(on_path) => {
+            for hook in hooks {
+                if Path::new(hook).exists() && canon(&on_path) != canon(Path::new(hook)) {
+                    o.add(
+                        "hook-binary-mismatch",
+                        Severity::Warning,
+                        None,
+                        format!(
+                            "the hooks run {hook} but `vibe` on PATH is {} \u{2014} run `vibe install` from the one you want",
+                            on_path.display()
+                        ),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -957,6 +1010,76 @@ fn extras_checks(c: &Inputs, h: Harness, o: &mut Out) {
     }
 }
 
+/// The repository doctor looks at (`--local`, else the working directory) when its
+/// `.claude/settings.json` declares the `vibe` marketplace from a directory that is gone and
+/// vibe holds no record for it: [`declaration_checks`] covers the recorded repositories, and
+/// `marketplace-dir-missing` the recorded directory. The user's own `HOME` is not a repository.
+fn repo_marketplace_checks(c: &Inputs, o: &mut Out) {
+    let Some(repo) = c.repo.or(c.cwd) else { return };
+    let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    };
+    if same(repo, &c.paths.home)
+        || c.state
+            .owned
+            .plugin_actions
+            .contains_key(&plugin_key(Harness::Claude, Some(repo)))
+    {
+        return;
+    }
+    let file = repo.join(".claude").join("settings.json");
+    let Some(doc) = fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| json::parse(&t).ok())
+    else {
+        return;
+    };
+    let mut paths = Vec::new();
+    if let Some(v) = doc.path(&["extraKnownMarketplaces", "vibe"]) {
+        declared_paths(v, &mut paths);
+    }
+    for p in paths.iter().filter(|p| !Path::new(p).exists()) {
+        o.warn(
+            "repo-marketplace-dead",
+            Harness::Claude,
+            format!(
+                "{} declares the vibe marketplace from {p}, which is gone, and vibe has no record for this repository \u{2014} remove `extraKnownMarketplaces.vibe` from it by hand",
+                file.display()
+            ),
+        );
+    }
+}
+
+/// The cloud hint: in a cloud session, when the Claude plugin is not verified at user scope
+/// (not recorded, not listed, unreadable, or listed at another scope).
+fn cloud_hint(c: &Inputs, hosts: &[Harness], o: &mut Out) {
+    if !c.cloud {
+        return;
+    }
+    let claude_ok = hosts.contains(&Harness::Claude)
+        && !o.list.iter().any(|f| {
+            f.host == Some(Harness::Claude)
+                && matches!(
+                    f.name,
+                    "claude-plugin-scope"
+                        | "plugin-not-installed"
+                        | "plugin-not-listed"
+                        | "plugin-list-failed"
+                        | "plugin-install-incomplete"
+                        | "host-cli-missing"
+                )
+        });
+    if !claude_ok {
+        o.add(
+            "cloud-install-hint",
+            Severity::Warning,
+            None,
+            "in a cloud session use `vibe install --cloud` from the environment setup script; see README".to_string(),
+        );
+    }
+}
+
 // --- one host ---------------------------------------------------------------------------
 
 fn host_checks(c: &Inputs, h: Harness, o: &mut Out) {
@@ -1119,6 +1242,9 @@ pub fn check(c: &Inputs, hosts: &[Harness]) -> Vec<Finding> {
     for (h, bin) in &bins {
         bin_checks(*h, bin, &mut o);
     }
+    path_checks(c, &bins, &mut o);
     link_checks(c, &bins, &mut o);
+    repo_marketplace_checks(c, &mut o);
+    cloud_hint(c, hosts, &mut o);
     o.list
 }
