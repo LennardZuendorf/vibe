@@ -46,6 +46,9 @@ pub struct PluginAction {
     pub scope: String,
     /// False while only the marketplace is registered: the install call has not succeeded (yet).
     pub installed: bool,
+    /// Where the host registered the marketplace (`user`). Absent in a record an earlier vibe
+    /// wrote, where Claude's project install declared the marketplace in the repository.
+    pub marketplace_scope: Option<String>,
 }
 
 /// The key of a plugin action: the host id, plus `@<repository>` for a project scope.
@@ -148,6 +151,10 @@ fn plugin_actions(v: &Value) -> Result<BTreeMap<String, PluginAction>, String> {
                 vibe_bin: get("vibe_bin")?,
                 scope: get("scope")?,
                 installed: !matches!(entry.path(&["installed"]), Some(Value::Bool(false))),
+                marketplace_scope: entry
+                    .path(&["marketplace_scope"])
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
             },
         );
     }
@@ -302,18 +309,19 @@ pub fn to_value(state: &State) -> Value {
             .plugin_actions
             .iter()
             .map(|(k, a)| {
-                (
-                    k.as_str(),
-                    obj(vec![
-                        ("marketplace_dir", Value::str(&a.marketplace_dir)),
-                        ("marketplace", Value::str(&a.marketplace)),
-                        ("plugin", Value::str(&a.plugin)),
-                        ("version", Value::str(&a.version)),
-                        ("vibe_bin", Value::str(&a.vibe_bin)),
-                        ("scope", Value::str(&a.scope)),
-                        ("installed", Value::Bool(a.installed)),
-                    ]),
-                )
+                let mut fields = vec![
+                    ("marketplace_dir", Value::str(&a.marketplace_dir)),
+                    ("marketplace", Value::str(&a.marketplace)),
+                    ("plugin", Value::str(&a.plugin)),
+                    ("version", Value::str(&a.version)),
+                    ("vibe_bin", Value::str(&a.vibe_bin)),
+                    ("scope", Value::str(&a.scope)),
+                ];
+                if let Some(ms) = &a.marketplace_scope {
+                    fields.push(("marketplace_scope", Value::str(ms)));
+                }
+                fields.push(("installed", Value::Bool(a.installed)));
+                (k.as_str(), obj(fields))
             })
             .collect());
         owned_fields.push(("plugin_actions", actions));

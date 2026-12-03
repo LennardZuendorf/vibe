@@ -82,6 +82,7 @@ fn desired(ctx: &Ctx, h: Harness, t: &PluginTarget) -> PluginAction {
             Some(dir) => format!("project:{}", dir.display()),
         },
         installed: true,
+        marketplace_scope: None,
     }
 }
 

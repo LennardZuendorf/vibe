@@ -67,6 +67,7 @@ fn recorded(h: Harness, version: &str, scope: &str) -> State {
             vibe_bin: BIN.to_string(),
             scope: scope.to_string(),
             installed: true,
+            marketplace_scope: None,
         }),
     });
     state
@@ -296,6 +297,7 @@ fn two_scopes(h: Harness, version: &str) -> State {
             vibe_bin: BIN.to_string(),
             scope: "project:/repo".to_string(),
             installed: true,
+            marketplace_scope: None,
         }),
     });
     state
@@ -479,6 +481,7 @@ fn claude_records(home: &Home, projects: &[(&str, bool)]) -> State {
                 vibe_bin: BIN.to_string(),
                 scope: format!("project:{}", dir.display()),
                 installed: true,
+                marketplace_scope: None,
             }),
         });
     }

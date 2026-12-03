@@ -126,3 +126,69 @@ fn sync_json_has_exactly_the_contract_keys() {
     got.sort();
     assert_eq!(got, ["changes", "dry_run", "failed", "notes", "v"]);
 }
+
+fn state_with_action(extra: &str) -> String {
+    format!(
+        r#"{{
+  "v": 1,
+  "store_hash": "0123456789abcdef",
+  "mcp_hash": "",
+  "targets": {{}},
+  "owned": {{
+    "mcp": {{"claude": {{}}}},
+    "hooks": {{}},
+    "plugins": {{}},
+    "links": [],
+    "created": [],
+    "plugin_actions": {{
+      "claude": {{
+        "marketplace_dir": "/data/vibe/plugins/0.4.0",
+        "marketplace": "vibe",
+        "plugin": "vibe@vibe",
+        "version": "0.4.0",
+        "vibe_bin": "/opt/vibe/bin/vibe",
+        "scope": "project:/repo",{extra}
+        "installed": true
+      }}
+    }}
+  }}
+}}"#
+    )
+}
+
+fn load_text(name: &str, text: &str) -> (Home, Paths, vibe::state::State) {
+    let home = Home::new(name);
+    let vars = [("HOME".to_string(), home.dir.to_string_lossy().into_owned())];
+    let paths = Paths::from_env(&Env::new(vars, false)).unwrap();
+    fs::create_dir_all(paths.state_file().parent().unwrap()).unwrap();
+    fs::write(paths.state_file(), text).unwrap();
+    let state = vibe::state::load(&paths).unwrap();
+    (home, paths, state)
+}
+
+// cloud-install/1
+#[test]
+fn plugin_action_marketplace_scope_round_trips() {
+    let text = state_with_action("\n        \"marketplace_scope\": \"user\",");
+    let (_home, _paths, state) = load_text("contract-mscope", &text);
+    let action = &state.owned.plugin_actions["claude"];
+    assert_eq!(action.marketplace_scope.as_deref(), Some("user"));
+    let first = json::to_pretty(&vibe::state::to_value(&state));
+    assert!(first.contains("\"marketplace_scope\": \"user\""), "{first}");
+    // Saved bytes load back to the same state and re-save byte-exact.
+    let (_h2, _p2, again) = load_text("contract-mscope-2", &first);
+    assert_eq!(again.owned.plugin_actions, state.owned.plugin_actions);
+    assert_eq!(json::to_pretty(&vibe::state::to_value(&again)), first);
+}
+
+// cloud-install/1
+#[test]
+fn legacy_plugin_action_without_marketplace_scope_loads_as_legacy() {
+    let text = state_with_action("");
+    let (_home, _paths, state) = load_text("contract-mscope-legacy", &text);
+    let action = &state.owned.plugin_actions["claude"];
+    assert_eq!(action.marketplace_scope, None);
+    // A legacy record stays legacy on save: the field is written only when present.
+    let out = json::to_pretty(&vibe::state::to_value(&state));
+    assert!(!out.contains("marketplace_scope"), "{out}");
+}
