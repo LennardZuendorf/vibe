@@ -292,6 +292,25 @@ fn legacy_hook_path(ctx: &Ctx, h: Harness) -> Option<PathBuf> {
     }
 }
 
+/// True when the repository's `.claude/settings.json` declares a `directory` marketplace
+/// `vibe` whose path no longer exists: what a project-scope marketplace add left behind.
+fn declares_dead_marketplace(repo: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(repo.join(".claude").join("settings.json")) else {
+        return false;
+    };
+    let Ok(doc) = vibe_core::json::parse(&text) else {
+        return false;
+    };
+    let Some(source) = doc.path(&["extraKnownMarketplaces", MARKETPLACE, "source"]) else {
+        return false;
+    };
+    source.path(&["source"]).and_then(|v| v.as_str()) == Some("directory")
+        && source
+            .path(&["path"])
+            .and_then(|v| v.as_str())
+            .is_some_and(|dir| !Path::new(dir).exists())
+}
+
 /// Plans installing (or upgrading) the plugin in `h`. Does nothing for a host without a plugin
 /// CLI. A user-scope install also removes vibe's own old `hook session-start` entry: the
 /// plugin's hooks replace it.
@@ -361,6 +380,18 @@ pub fn plan_install(ctx: &Ctx, h: Harness, t: &PluginTarget) -> Projection {
                 "codex: trust the new hook with /hooks".to_string(),
             ));
         }
+    }
+    // A declaration no record owns is the user's to remove: with no record, or one made after
+    // vibe stopped declaring project marketplaces. An older record owns it, and the upgrade's
+    // removal above clears it.
+    if h == Harness::Claude
+        && current.is_none_or(|c| c.marketplace_scope.as_deref() == Some("user"))
+        && let Scope::Local(repo) = &t.scope
+        && declares_dead_marketplace(repo)
+    {
+        p.notes.push(Note::Info(format!(
+            ".claude/settings.json declares marketplace `{MARKETPLACE}` at a dead path \u{2014} remove `extraKnownMarketplaces.{MARKETPLACE}` by hand"
+        )));
     }
     if h == Harness::Codex && matches!(t.scope, Scope::Local(_)) {
         p.notes.push(Note::Info(

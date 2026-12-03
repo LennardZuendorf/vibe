@@ -1172,3 +1172,98 @@ fn local_install_leaves_no_directory_marketplace_in_the_repo() {
     // The plugin is still declared for the repo.
     assert!(read(&repo.join(".claude/settings.json")).contains("\"enabledPlugins\""));
 }
+
+fn sha(path: &Path) -> String {
+    let out = Command::new("sha256sum").arg(path).output().unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+const DEAD_DECL: &str = r#"{
+  "extraKnownMarketplaces": {
+    "vibe": { "source": { "source": "directory", "path": "/gone/machine/plugins/0.3.0" } }
+  },
+  "enabledPlugins": { "vibe@vibe": true }
+}
+"#;
+
+// cloud-install/3 (T2)
+#[test]
+fn legacy_project_marketplace_record_is_migrated() {
+    let (home, kit, repo) = setup("local-migrate-market");
+    fake_claude_scoped(&home);
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    // Make the record and the repo what an earlier vibe left: no marketplace scope recorded
+    // and a project-scope `directory` marketplace declared in the repo.
+    let state = read(&global_state(&home));
+    let legacy: String = state
+        .lines()
+        .filter(|l| !l.contains("marketplace_scope"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(state, legacy, "the record carried no marketplace_scope");
+    write(&global_state(&home), &legacy);
+    write(&repo.join(".claude/settings.json"), DEAD_DECL);
+    write(&home.path("claude-sim/pm"), "/gone/machine/plugins/0.3.0");
+    let _ = fs::remove_file(home.path("claude-argv.log"));
+    let _ = fs::remove_file(home.path("claude-cwd.log"));
+
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let calls = home.claude_calls();
+    let cwds = home.host_cwds("claude");
+    let at = |sub: &[&str]| {
+        calls
+            .iter()
+            .position(|c| c.len() > sub.len() && c[1..=sub.len()] == *sub)
+            .unwrap_or_else(|| panic!("no call {sub:?} in {calls:?}"))
+    };
+    let remove = at(&["marketplace", "remove"]);
+    let add = at(&["marketplace", "add"]);
+    let install = at(&["install"]);
+    assert!(remove < add && add < install, "{calls:?}");
+    assert!(calls[add].ends_with(&["--scope".to_string(), "user".to_string()]));
+    assert!(calls[install].windows(2).any(|w| w == ["-s", "project"]));
+    assert_eq!(cwds[remove], repo, "the removal runs in the repo: {cwds:?}");
+    // Settings end with only the plugin declaration.
+    let settings = vibe_core::json::parse(&read(&repo.join(".claude/settings.json"))).unwrap();
+    let keys: Vec<String> = settings
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(keys, ["enabledPlugins"], "{settings:?}");
+    assert!(read(&global_state(&home)).contains("\"marketplace_scope\": \"user\""));
+}
+
+// cloud-install/3 (T2)
+#[test]
+fn unowned_dead_marketplace_entry_is_untouched_with_a_note() {
+    let (home, kit, repo) = setup("local-unowned-market");
+    let settings = repo.join(".claude/settings.json");
+    write(&settings, DEAD_DECL);
+    let before = sha(&settings);
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert_eq!(sha(&settings), before, "{}", read(&settings));
+    assert!(
+        out.text().contains(
+            ".claude/settings.json declares marketplace `vibe` at a dead path \u{2014} remove `extraKnownMarketplaces.vibe` by hand"
+        ),
+        "{}",
+        out.text()
+    );
+    // The note stays on the next run, now that a (user-scope) record exists.
+    let again = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&again);
+    assert!(again.text().contains("dead path"), "{}", again.text());
+    assert_eq!(sha(&settings), before);
+    // A live directory (or no declaration at all) draws no note.
+    let (home, kit, repo) = setup("local-owned-market-quiet");
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert!(!out.text().contains("dead path"), "{}", out.text());
+}
