@@ -698,3 +698,125 @@ fn uninstall_removes_the_marketplace_plugins() {
         "{calls:?}"
     );
 }
+
+// cloud-install/15: `vibe uninstall --claude` reverses a cloud install.
+const SETTINGS: &str = ".claude/settings.json";
+
+fn cloud_home(name: &str) -> (Home, std::path::PathBuf, std::path::PathBuf) {
+    let home = Home::with_store(name);
+    common::fake_claude_with_stdin(&home);
+    let kit = toolkit(&home);
+    let work = home.path("work");
+    fs::create_dir_all(&work).unwrap();
+    let out = home.vibe_in(
+        &work,
+        &["install", "--toolkit", kit.to_str().unwrap(), "--cloud"],
+        &[],
+    );
+    assert_ok(&out);
+    (home, kit, work)
+}
+
+/// What the real `claude plugin configure` leaves behind, beside a key of the user's own.
+fn user_settings(home: &Home, value: &str) {
+    home.write_json(
+        SETTINGS,
+        &format!(
+            r#"{{"theme":"dark","pluginConfigs":{{"cc-plugin-agents-md@builtin":{{"options":{{"instructionFiles":"{value}"}}}}}}}}"#
+        ),
+    );
+}
+
+fn calls(home: &Home) -> Vec<String> {
+    home.claude_calls().iter().map(|c| c.join(" ")).collect()
+}
+
+#[test]
+fn uninstall_claude_reverses_a_cloud_install_in_order() {
+    let (home, _kit, _work) = cloud_home("uninstall-cloud-order");
+    user_settings(&home, "claude-md-and-agents-md");
+    clear_claude_log(&home);
+    let out = home.vibe(&["uninstall", "--claude"], &[]);
+    assert_ok(&out);
+    assert_eq!(
+        calls(&home),
+        [
+            // The plugins vibe installed are removed too, in reverse order of install; the
+            // official marketplace itself is Anthropic's and is never removed.
+            "plugin uninstall vibe@vibe -s user",
+            "plugin marketplace remove vibe",
+            "plugin uninstall feature-dev@claude-plugins-official -s user",
+            "plugin uninstall superpowers@claude-plugins-official -s user"
+        ]
+    );
+    let doc = vibe_core::json::parse(&home.read(SETTINGS)).unwrap();
+    assert!(doc.path(&["pluginConfigs"]).is_none(), "{doc:?}");
+    assert_eq!(
+        doc.path(&["theme"])
+            .and_then(vibe_core::json::Value::as_str),
+        Some("dark")
+    );
+    let claude_md = home.path(".claude/CLAUDE.md");
+    assert!(
+        !claude_md.exists() || !home.read(".claude/CLAUDE.md").contains("vibe:store"),
+        "store block must go"
+    );
+    assert!(home.path(".config/vibe/store.json").is_file());
+    assert!(!state_path(&home).exists());
+}
+
+#[test]
+fn uninstall_claude_keeps_an_edited_cloud_setting() {
+    let (home, _kit, _work) = cloud_home("uninstall-cloud-edited");
+    user_settings(&home, "claude-md");
+    let out = home.vibe(&["uninstall", "--claude"], &[]);
+    assert_ok(&out);
+    assert!(out.text().contains("instructionFiles"), "{}", out.text());
+    assert!(out.text().contains("kept"), "{}", out.text());
+    assert!(home.read(SETTINGS).contains("\"claude-md\""));
+    assert!(!state_path(&home).exists());
+}
+
+#[test]
+fn uninstall_claude_fails_on_a_symlinked_settings_file() {
+    let (home, _kit, _work) = cloud_home("uninstall-cloud-symlink");
+    user_settings(&home, "claude-md-and-agents-md");
+    fs::rename(home.path(SETTINGS), home.path("dotfiles-settings.json")).unwrap();
+    std::os::unix::fs::symlink(home.path("dotfiles-settings.json"), home.path(SETTINGS)).unwrap();
+    let before = home.read("dotfiles-settings.json");
+    let out = home.vibe(&["uninstall", "--claude"], &[]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    assert!(out.text().contains("settings.json"), "{}", out.text());
+    assert_eq!(home.read("dotfiles-settings.json"), before);
+    assert!(state_path(&home).exists(), "the record stays for a re-run");
+}
+
+#[test]
+fn uninstall_keeps_the_marketplace_while_a_global_record_uses_it() {
+    let (home, kit, _work) = cloud_home("uninstall-cloud-shared");
+    let repo = repo(&home);
+    let r = repo.to_str().unwrap();
+    assert_ok(&install(&home, &kit, &["--claude", "--local", r]));
+    clear_claude_log(&home);
+    let out = home.vibe(&["uninstall", "--claude", "--local", r], &[]);
+    assert_ok(&out);
+    assert_eq!(calls(&home), ["plugin uninstall vibe@vibe -s project"]);
+    assert!(
+        state(&home)
+            .path(&["owned", "plugin_actions", "claude"])
+            .is_some()
+    );
+    clear_claude_log(&home);
+    assert_ok(&home.vibe(&["uninstall", "--claude"], &[]));
+    assert_eq!(
+        calls(&home),
+        [
+            // The plugins vibe installed are removed too, in reverse order of install; the
+            // official marketplace itself is Anthropic's and is never removed.
+            "plugin uninstall vibe@vibe -s user",
+            "plugin marketplace remove vibe",
+            "plugin uninstall feature-dev@claude-plugins-official -s user",
+            "plugin uninstall superpowers@claude-plugins-official -s user"
+        ]
+    );
+}

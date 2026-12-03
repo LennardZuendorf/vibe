@@ -406,3 +406,12 @@ fn install_help_lists_cloud() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.text().contains("--cloud"), "{}", out.text());
 }
+
+// cloud-install/15
+#[test]
+fn uninstall_cloud_is_an_unknown_argument() {
+    let home = Home::new("uninstall-cloud");
+    let out = home.vibe(&["uninstall", "--cloud"], &[]);
+    assert_eq!(out.code, 2, "{}\n{}", out.text(), out.stderr);
+    assert!(out.stderr.contains("--cloud"), "{}", out.stderr);
+}
