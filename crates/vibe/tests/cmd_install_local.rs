@@ -1267,3 +1267,126 @@ fn unowned_dead_marketplace_entry_is_untouched_with_a_note() {
     assert_ok(&out);
     assert!(!out.text().contains("dead path"), "{}", out.text());
 }
+
+const IF_POINTER: &str = "/pluginConfigs/cc-plugin-agents-md@builtin/options/instructionFiles";
+const IF_VALUE: &str = "claude-md-and-agents-md";
+
+fn settings_json(repo: &Path) -> Option<serde_json_lite::Doc> {
+    fs::read_to_string(repo.join(".claude/settings.json"))
+        .ok()
+        .map(serde_json_lite::Doc)
+}
+
+/// Just enough JSON reading for these tests, on the crate's own parser.
+mod serde_json_lite {
+    pub struct Doc(pub String);
+    impl Doc {
+        pub fn get(&self, keys: &[&str]) -> Option<String> {
+            let v = vibe_core::json::parse(&self.0).ok()?;
+            v.path(keys).map(|v| {
+                v.as_str()
+                    .map_or_else(|| vibe_core::json::to_compact(v), str::to_string)
+            })
+        }
+    }
+}
+
+fn set_key(repo: &Path) -> Option<String> {
+    settings_json(repo).and_then(|d| {
+        d.get(&[
+            "pluginConfigs",
+            "cc-plugin-agents-md@builtin",
+            "options",
+            "instructionFiles",
+        ])
+    })
+}
+
+fn setting_records(repo: &Path) -> usize {
+    read(&repo.join(".vibe/install-state.json"))
+        .matches("\"kind\": \"setting\"")
+        .count()
+}
+
+/// cloud-install/6, T4: the condition matrix of the repo-scope `instructionFiles` key.
+#[test]
+fn instruction_files_condition_matrix() {
+    // (name, setup, written)
+    type Case = (&'static str, fn(&Path), bool);
+    let cases: [Case; 6] = [
+        ("no-claude-md", |_| {}, false),
+        (
+            "symlink",
+            |r| {
+                write(&r.join("AGENTS.md"), "x\n");
+                symlink("AGENTS.md", r.join("CLAUDE.md")).unwrap();
+            },
+            false,
+        ),
+        (
+            "import",
+            |r| write(&r.join("CLAUDE.md"), "# t\n@AGENTS.md\n"),
+            false,
+        ),
+        (
+            "import-dot",
+            |r| write(&r.join("CLAUDE.md"), "# t\n  @./AGENTS.md  \n"),
+            false,
+        ),
+        ("plain", |r| write(&r.join("CLAUDE.md"), "# mine\n"), true),
+        (
+            "prose-mention",
+            |r| write(&r.join("CLAUDE.md"), "see @AGENTS.md for more\n"),
+            true,
+        ),
+    ];
+    for (name, prep, written) in cases {
+        let (home, kit, repo) = setup(&format!("if-matrix-{name}"));
+        prep(&repo);
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        assert_eq!(
+            set_key(&repo).as_deref(),
+            written.then_some(IF_VALUE),
+            "{name}"
+        );
+        assert_eq!(setting_records(&repo), usize::from(written), "{name}");
+        if written {
+            let st = read(&repo.join(".vibe/install-state.json"));
+            assert!(st.contains(IF_POINTER), "{name}: {st}");
+            assert!(st.contains(".claude/settings.json"), "{name}: {st}");
+        }
+    }
+    // A different existing value is the user's: kept with a Note, no record.
+    let (home, kit, repo) = setup("if-matrix-different");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    write(
+        &repo.join(".claude/settings.json"),
+        "{\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"agents-md-only\"}}}}\n",
+    );
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert_eq!(set_key(&repo).as_deref(), Some("agents-md-only"));
+    assert_eq!(setting_records(&repo), 0);
+    assert!(out.text().contains("instructionFiles"), "{}", out.text());
+}
+
+/// cloud-install/6: a second run changes nothing and keeps the single record; the CLI's own
+/// keys in the same file survive the direct edit.
+#[test]
+fn instruction_files_second_run_is_quiet_and_keeps_foreign_keys() {
+    let (home, kit, repo) = setup("if-second");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    write(
+        &repo.join(".claude/settings.json"),
+        "{\"theme\":\"dark\"}\n",
+    );
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    assert_eq!(
+        settings_json(&repo).unwrap().get(&["theme"]).as_deref(),
+        Some("dark")
+    );
+    let before = read(&repo.join(".claude/settings.json"));
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    assert_eq!(read(&repo.join(".claude/settings.json")), before);
+    assert_eq!(setting_records(&repo), 1);
+}

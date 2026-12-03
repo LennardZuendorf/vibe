@@ -608,7 +608,12 @@ struct LocalRun {
 }
 
 /// Plans the repository part of a `--local` install: the legacy migration, then the init.
-fn plan_local(paths: &Paths, repo: &Path, proj: &mut Projection) -> LocalRun {
+fn plan_local(
+    paths: &Paths,
+    repo: &Path,
+    harnesses: &[Harness],
+    proj: &mut Projection,
+) -> LocalRun {
     let (items, notes) = legacy::plan(repo);
     let removed = legacy::removed_paths(&items);
     proj.merge(Projection {
@@ -618,14 +623,17 @@ fn plan_local(paths: &Paths, repo: &Path, proj: &mut Projection) -> LocalRun {
     });
     let init = repoinit::plan(paths, repo);
     proj.merge(init.proj);
+    let mut expect = init.expect;
+    if harnesses.contains(&Harness::Claude) {
+        let (setting, record) = adapters::claude::plan_local_instruction_files(paths, repo);
+        proj.merge(setting);
+        expect.extend(record);
+    }
     proj.notes.push(Note::Info(
         "--local: the global store is ensured and projected as well; your own config applies"
             .to_string(),
     ));
-    LocalRun {
-        expect: init.expect,
-        removed,
-    }
+    LocalRun { expect, removed }
 }
 
 /// The records a plugin install of the selected hosts left in `state` for `repo`.
@@ -747,7 +755,10 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
     let mut notes = select_notes;
     notes.extend(planned_notes);
     let local = match &opts.scope {
-        Scope::Local(repo) => Some((repo.clone(), plan_local(&scoped, repo, &mut proj))),
+        Scope::Local(repo) => Some((
+            repo.clone(),
+            plan_local(&scoped, repo, &harnesses, &mut proj),
+        )),
         Scope::Global => None,
     };
     if let Some(dir) = plan_multicall(&state, opts.dry_run, &mut proj, &mut notes) {
