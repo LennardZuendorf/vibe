@@ -82,7 +82,9 @@ fn desired(ctx: &Ctx, h: Harness, t: &PluginTarget) -> PluginAction {
             Some(dir) => format!("project:{}", dir.display()),
         },
         installed: true,
-        marketplace_scope: None,
+        // Claude's marketplace is the user's whatever the plugin scope; the other hosts take no
+        // scope on `marketplace add`, so their records say nothing.
+        marketplace_scope: (h == Harness::Claude).then(|| "user".to_string()),
     }
 }
 
@@ -116,9 +118,11 @@ pub(crate) fn push_cli(
     p.items.len() - 1
 }
 
-pub(crate) fn add_marketplace_args(h: Harness, dir: &str, flag: &str) -> Vec<String> {
+/// Claude's marketplace is always registered at user scope: a project-scope add would declare a
+/// machine-local `directory` source in the repository's `.claude/settings.json`.
+pub(crate) fn add_marketplace_args(h: Harness, dir: &str) -> Vec<String> {
     match h {
-        Harness::Claude => strings(&["marketplace", "add", dir, "--scope", flag]),
+        Harness::Claude => strings(&["marketplace", "add", dir, "--scope", "user"]),
         _ => strings(&["marketplace", "add", dir]),
     }
 }
@@ -320,7 +324,7 @@ pub fn plan_install(ctx: &Ctx, h: Harness, t: &PluginTarget) -> Projection {
                 let at = push_cli(
                     &mut p,
                     h,
-                    add_marketplace_args(h, &want.marketplace_dir, flag),
+                    add_marketplace_args(h, &want.marketplace_dir),
                     repo.clone(),
                     OnFailure::Fail,
                 );

@@ -53,6 +53,12 @@ fn calls(p: &Projection) -> Vec<String> {
         .collect()
 }
 
+/// What a current vibe records for the marketplace scope: Claude's marketplace is always the
+/// user's; the other hosts take no scope on `marketplace add`.
+fn user_market(h: Harness) -> Option<String> {
+    (h == Harness::Claude).then(|| "user".to_string())
+}
+
 fn recorded(h: Harness, version: &str, scope: &str) -> State {
     let dir = format!("/data/vibe/plugins/{version}");
     let marketplace = if h == Harness::Droid { version } else { "vibe" };
@@ -67,7 +73,7 @@ fn recorded(h: Harness, version: &str, scope: &str) -> State {
             vibe_bin: BIN.to_string(),
             scope: scope.to_string(),
             installed: true,
-            marketplace_scope: None,
+            marketplace_scope: user_market(h),
         }),
     });
     state
@@ -297,7 +303,7 @@ fn two_scopes(h: Harness, version: &str) -> State {
             vibe_bin: BIN.to_string(),
             scope: "project:/repo".to_string(),
             installed: true,
-            marketplace_scope: None,
+            marketplace_scope: user_market(h),
         }),
     });
     state
@@ -481,7 +487,7 @@ fn claude_records(home: &Home, projects: &[(&str, bool)]) -> State {
                 vibe_bin: BIN.to_string(),
                 scope: format!("project:{}", dir.display()),
                 installed: true,
-                marketplace_scope: None,
+                marketplace_scope: user_market(Harness::Claude),
             }),
         });
     }
@@ -574,5 +580,44 @@ fn an_unreadable_project_directory_is_not_reported_as_gone() {
         out.failed.iter().all(|l| !l.contains("no longer exists")),
         "{:?}",
         out.failed
+    );
+}
+
+// cloud-install/2
+#[test]
+fn claude_local_plans_user_marketplace_then_project_install() {
+    let home = Home::with_store("plug-local-user-market");
+    let repo = home.path("repo");
+    let p = plan(
+        &home,
+        &State::default(),
+        Harness::Claude,
+        &target("0.4.0", Scope::Local(repo.clone())),
+    );
+    assert_eq!(
+        calls(&p),
+        [
+            "claude marketplace add /data/vibe/plugins/0.4.0 --scope user",
+            "claude install vibe@vibe -s project -y",
+        ]
+    );
+    let key = format!("claude@{}", repo.display());
+    let recorded: Vec<&PluginAction> = p
+        .edits
+        .iter()
+        .filter_map(|(_, e)| match e {
+            OwnedEdit::PluginAction {
+                key: k,
+                action: Some(a),
+            } if *k == key => Some(a),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(recorded.len(), 2, "{recorded:?}");
+    assert!(
+        recorded
+            .iter()
+            .all(|a| a.marketplace_scope.as_deref() == Some("user")),
+        "{recorded:?}"
     );
 }

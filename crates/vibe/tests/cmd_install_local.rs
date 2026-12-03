@@ -1090,3 +1090,85 @@ fn foreign_pointer_keys_are_refused_and_act_on_nothing() {
         );
     }
 }
+
+// --- cloud-install: the marketplace is the user's, the repo gets only enabledPlugins -------
+
+/// A `claude` double that mimics where the real CLI writes: a project-scope marketplace add
+/// declares a `directory` marketplace in the cwd's `.claude/settings.json`, a user-scope add
+/// writes nothing in the repo, `marketplace remove` clears the declaration, and a project
+/// install or uninstall toggles `enabledPlugins`. Logs like `common::fake_claude`.
+fn fake_claude_scoped(home: &Home) {
+    let sim = home.path("claude-sim");
+    fs::create_dir_all(&sim).unwrap();
+    let script = format!(
+        r#"#!/bin/sh
+printf '%s\037' "$@" >> '{log}'
+printf '\n' >> '{log}'
+pwd >> '{cwd}'
+[ "$1" = plugin ] || exit 0
+sim='{sim}'
+scope=user
+prev=""
+for a in "$@"; do
+  case "$prev" in --scope|-s) scope=$a;; esac
+  prev=$a
+done
+case "$2" in
+  marketplace)
+    case "$3" in
+      add) if [ "$scope" = project ]; then printf '%s' "$4" > "$sim/pm"; fi;;
+      remove) rm -f "$sim/pm";;
+    esac;;
+  install) if [ "$scope" = project ]; then : > "$sim/pe"; fi;;
+  uninstall) if [ "$scope" = project ]; then rm -f "$sim/pe"; fi;;
+esac
+if [ -f "$sim/pm" ] || [ -f "$sim/pe" ]; then
+  mkdir -p .claude
+  {{
+    printf '{{'
+    sep=''
+    if [ -f "$sim/pm" ]; then
+      printf '%s"extraKnownMarketplaces":{{"vibe":{{"source":{{"source":"directory","path":"%s"}}}}}}' "$sep" "$(cat "$sim/pm")"
+      sep=','
+    fi
+    if [ -f "$sim/pe" ]; then
+      printf '%s"enabledPlugins":{{"vibe@vibe":true}}' "$sep"
+    fi
+    printf '}}\n'
+  }} > .claude/settings.json
+fi
+exit 0
+"#,
+        log = home.path("claude-argv.log").display(),
+        cwd = home.path("claude-cwd.log").display(),
+        sim = sim.display(),
+    );
+    common::write_exec(&home.bin_dir().join("claude"), &script);
+}
+
+// cloud-install/2
+#[test]
+fn local_install_leaves_no_directory_marketplace_in_the_repo() {
+    let (home, kit, repo) = setup("local-no-dir-market");
+    fake_claude_scoped(&home);
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let calls = home.claude_calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.iter().any(|a| a == "add") && c.windows(2).any(|w| w == ["--scope", "user"])),
+        "{calls:?}"
+    );
+    let data_dir = home.path(".local/share/vibe").display().to_string();
+    for (rel, text) in tree(&repo) {
+        assert!(
+            !text.contains("\"source\":\"directory\"")
+                && !text.contains("\"source\": \"directory\"")
+                && !text.contains(&data_dir)
+                && !text.contains("extraKnownMarketplaces"),
+            "{rel} carries a machine-local marketplace: {text}"
+        );
+    }
+    // The plugin is still declared for the repo.
+    assert!(read(&repo.join(".claude/settings.json")).contains("\"enabledPlugins\""));
+}
