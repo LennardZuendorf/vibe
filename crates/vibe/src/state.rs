@@ -27,6 +27,20 @@ pub struct Owned {
     /// Plugins vibe installed from the official marketplace, by harness id, as
     /// `<id>@<marketplace>` sorted.
     pub extra_plugins: BTreeMap<String, Vec<String>>,
+    /// The settings keys vibe wrote into a host's own settings file, by `<host>:<name>`
+    /// (`claude:instructionFiles`). Uninstall removes one only while its value is unchanged.
+    pub settings: BTreeMap<String, SettingRecord>,
+}
+
+/// One key vibe set in a host's settings file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingRecord {
+    /// The settings file (absolute).
+    pub file: String,
+    /// The JSON pointer of the key inside the file.
+    pub pointer: String,
+    /// The value vibe set.
+    pub value: String,
 }
 
 /// One plugin install vibe ran through a host's plugin CLI; uninstall and upgrade reverse it.
@@ -71,6 +85,7 @@ impl std::fmt::Debug for Owned {
             .field("created", &self.created)
             .field("plugin_actions", &self.plugin_actions)
             .field("extra_plugins", &self.extra_plugins)
+            .field("settings", &self.settings)
             .finish()
     }
 }
@@ -161,6 +176,31 @@ fn plugin_actions(v: &Value) -> Result<BTreeMap<String, PluginAction>, String> {
     Ok(out)
 }
 
+fn settings(v: &Value) -> Result<BTreeMap<String, SettingRecord>, String> {
+    let obj = v
+        .as_object()
+        .ok_or("\"owned.settings\" must be an object")?;
+    let mut out = BTreeMap::new();
+    for (key, entry) in obj.iter() {
+        let get = |k: &str| {
+            entry
+                .path(&[k])
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| format!("\"owned.settings\" entries need a \"{k}\" string"))
+        };
+        out.insert(
+            key.to_string(),
+            SettingRecord {
+                file: get("file")?,
+                pointer: get("pointer")?,
+                value: get("value")?,
+            },
+        );
+    }
+    Ok(out)
+}
+
 fn parse(root: &Value) -> Result<State, String> {
     let obj = root.as_object().ok_or("expected a JSON object")?;
     match obj.get("v") {
@@ -240,6 +280,9 @@ fn parse(root: &Value) -> Result<State, String> {
                 .extra_plugins
                 .insert(host.to_string(), strings(list, "owned.extra_plugins")?);
         }
+    }
+    if let Some(v) = owned.get("settings") {
+        state.owned.settings = settings(v)?;
     }
     Ok(state)
 }
@@ -335,6 +378,24 @@ pub fn to_value(state: &State) -> Value {
             .collect());
         owned_fields.push(("extra_plugins", extras));
     }
+    if !state.owned.settings.is_empty() {
+        let entries = obj(state
+            .owned
+            .settings
+            .iter()
+            .map(|(k, r)| {
+                (
+                    k.as_str(),
+                    obj(vec![
+                        ("file", Value::str(&r.file)),
+                        ("pointer", Value::str(&r.pointer)),
+                        ("value", Value::str(&r.value)),
+                    ]),
+                )
+            })
+            .collect());
+        owned_fields.push(("settings", entries));
+    }
     let owned = obj(owned_fields);
     obj(vec![
         ("v", json::parse("1").unwrap_or(Value::Null)),
@@ -419,6 +480,14 @@ impl State {
                         .insert(host.id().to_string(), plugins);
                 }
             }
+            OwnedEdit::Setting { key, record } => match record {
+                Some(r) => {
+                    self.owned.settings.insert(key, r);
+                }
+                None => {
+                    self.owned.settings.remove(&key);
+                }
+            },
             OwnedEdit::Target { key, hash } => match hash {
                 Some(h) => {
                     self.targets.insert(key, h);
@@ -447,6 +516,9 @@ impl State {
         let id = h.id();
         let o = &self.owned;
         o.plugin_actions.keys().any(|k| is_host_key(k, h))
+            || o.settings
+                .keys()
+                .any(|k| k.strip_prefix(id).is_some_and(|r| r.starts_with(':')))
             || o.plugins.keys().any(|k| is_host_key(k, h))
             || o.hooks.contains_key(id)
             || (h == Harness::Claude && !o.mcp_claude.is_empty())
@@ -469,6 +541,7 @@ impl State {
             + o.created.len()
             + o.plugin_actions.len()
             + o.extra_plugins.values().map(Vec::len).sum::<usize>()
+            + o.settings.len()
             + self.targets.len()
     }
 }

@@ -192,3 +192,50 @@ fn legacy_plugin_action_without_marketplace_scope_loads_as_legacy() {
     let out = json::to_pretty(&vibe::state::to_value(&state));
     assert!(!out.contains("marketplace_scope"), "{out}");
 }
+
+// cloud-install/8
+#[test]
+fn owned_settings_round_trip_and_legacy_state_loads() {
+    let legacy = state_with_action("");
+    let (_h, _p, old) = load_text("contract-settings-legacy", &legacy);
+    assert!(old.owned.settings.is_empty());
+    assert!(!json::to_pretty(&vibe::state::to_value(&old)).contains("\"settings\""));
+
+    let with = legacy.replace(
+        "\"plugin_actions\": {",
+        r#""settings": {
+      "claude:instructionFiles": {
+        "file": "/home/u/.claude/settings.json",
+        "pointer": "/pluginConfigs/cc-plugin-agents-md@builtin/options/instructionFiles",
+        "value": "claude-md-and-agents-md"
+      }
+    },
+    "plugin_actions": {"#,
+    );
+    let (_h, _p, state) = load_text("contract-settings", &with);
+    let rec = &state.owned.settings["claude:instructionFiles"];
+    assert_eq!(rec.file, "/home/u/.claude/settings.json");
+    assert_eq!(rec.value, "claude-md-and-agents-md");
+    assert!(rec.pointer.ends_with("/options/instructionFiles"));
+    let first = json::to_pretty(&vibe::state::to_value(&state));
+    let (_h2, _p2, again) = load_text("contract-settings-2", &first);
+    assert_eq!(again.owned.settings, state.owned.settings);
+    assert_eq!(json::to_pretty(&vibe::state::to_value(&again)), first);
+}
+
+// cloud-install/8
+#[test]
+fn an_owned_settings_entry_without_its_fields_is_refused() {
+    let bad = state_with_action("").replace(
+        "\"plugin_actions\": {",
+        r#""settings": {"claude:instructionFiles": {"file": "/x"}},
+    "plugin_actions": {"#,
+    );
+    let home = Home::new("contract-settings-bad");
+    let vars = [("HOME".to_string(), home.dir.to_string_lossy().into_owned())];
+    let paths = Paths::from_env(&Env::new(vars, false)).unwrap();
+    fs::create_dir_all(paths.state_file().parent().unwrap()).unwrap();
+    fs::write(paths.state_file(), bad).unwrap();
+    let err = vibe::state::load(&paths).unwrap_err();
+    assert!(err.contains("owned.settings"), "{err}");
+}

@@ -1780,10 +1780,13 @@ fn default_install_adds_the_marketplace_plugins() {
     let kit = toolkit(&home);
     assert_ok(&install(&home, &kit, &ALL));
     let claude = plugin_calls(&home, "claude");
-    assert_eq!(claude[..3], official_calls()[..], "{claude:?}");
-    // Then vibe's own marketplace and plugin, unchanged.
+    // Vibe's own marketplace and plugin come first, then the official set on top of it. Assert
+    // membership rather than offsets: the plan's order is a product decision, not this test's.
     assert_eq!(claude.len(), 5, "{claude:?}");
-    assert_eq!(claude[4], ["install", "vibe@vibe", "-s", "user", "-y"]);
+    assert_eq!(claude[1], ["install", "vibe@vibe", "-s", "user", "-y"], "{claude:?}");
+    for want in official_calls() {
+        assert!(claude.contains(&want), "{want:?} missing from {claude:?}");
+    }
     // Codex takes superpowers only.
     let codex = plugin_calls(&home, "codex");
     assert!(
@@ -1861,7 +1864,7 @@ fn cloud_flag_combinations() {
     // flow delegates to (feature-dev, superpowers). A cloud session needs them most: a fresh
     // container starts with none, so every `superpowers:*` delegation would silently do nothing.
     let cloud_calls = plugin_calls(&home, "claude");
-    assert_eq!(cloud_calls.len(), 5, "{}", ok.text());
+    assert_eq!(cloud_calls.len(), 6, "{}", ok.text());
     for needle in ["claude-plugins-official", "feature-dev@", "superpowers@"] {
         assert!(
             cloud_calls.iter().any(|c| c.iter().any(|a| a.contains(needle))),
@@ -1926,13 +1929,27 @@ fn cloud_repo(home: &Home, block: bool) -> std::path::PathBuf {
 }
 
 fn cloud_install(home: &Home, cwd: &Path, extra: &[&str]) -> Out {
+    cloud_install_env(home, cwd, extra, &[])
+}
+
+fn cloud_install_env(home: &Home, cwd: &Path, extra: &[&str], env: &[(&str, &str)]) -> Out {
     let kit = home.path("kit");
     if !kit.is_dir() {
         toolkit(home);
     }
     let mut args = vec!["install", "--toolkit", kit.to_str().unwrap(), "--cloud"];
     args.extend_from_slice(extra);
-    home.vibe_in(cwd, &args, &[])
+    home.vibe_in(cwd, &args, env)
+}
+
+/// What the real `claude plugin configure` leaves in the user's `settings.json`.
+fn write_instruction_files(home: &Home, value: &str) {
+    home.write_json(
+        ".claude/settings.json",
+        &format!(
+            r#"{{"pluginConfigs":{{"cc-plugin-agents-md@builtin":{{"options":{{"instructionFiles":"{value}"}}}}}}}}"#
+        ),
+    );
 }
 
 #[test]
@@ -1946,7 +1963,7 @@ fn cloud_install_writes_nothing_in_the_repo() {
     assert!(!repo.join(".vibe").exists());
     assert!(!repo.join(".claude").exists());
     assert_eq!(
-        plugin_calls(&home, "claude"),
+        plugin_calls(&home, "claude")[..2],
         [
             s(&[
                 "marketplace",
@@ -1958,6 +1975,17 @@ fn cloud_install_writes_nothing_in_the_repo() {
             s(&["install", "vibe@vibe", "-s", "user", "-y"]),
         ]
     );
+    // Five more, all user scope, never a project write: vibe's configure step, the official
+    // marketplace and the two plugins the flow delegates to (feature-dev, superpowers).
+    let calls = plugin_calls(&home, "claude");
+    assert_eq!(calls.len(), 6, "{calls:?}");
+    for call in &calls {
+        let joined = call.join(" ");
+        assert!(
+            !joined.contains("--scope project") && !joined.contains("-s project"),
+            "a cloud install planned a project-scope call: {joined}"
+        );
+    }
 }
 
 #[test]
@@ -1967,6 +1995,7 @@ fn cloud_install_second_run_plans_nothing() {
     let repo = cloud_repo(&home, true);
     assert_ok(&cloud_install(&home, &repo, &[]));
     mirror_claude_json(&home);
+    write_instruction_files(&home, "claude-md-and-agents-md");
     clear_claude_log(&home);
     let again = cloud_install(&home, &repo, &[]);
     assert_ok(&again);
@@ -2010,4 +2039,144 @@ fn cloud_reports_a_missing_agents_block_as_a_note() {
     let out = cloud_install(&ready, &repo, &[]);
     assert_ok(&out);
     assert!(!out.text().contains(note), "{}", out.text());
+}
+
+// cloud-install/8: `--cloud` sets instructionFiles at user scope through the host CLI.
+const IF_VALUE: &str = "claude-md-and-agents-md";
+const IF_KEY: &str = "claude:instructionFiles";
+
+fn configure_calls(home: &Home) -> Vec<Vec<String>> {
+    plugin_calls(home, "claude")
+        .into_iter()
+        .filter(|c| c.first().is_some_and(|a| a == "configure"))
+        .collect()
+}
+
+fn owned_setting(home: &Home) -> Option<Value> {
+    state(home).path(&["owned", "settings", IF_KEY]).cloned()
+}
+
+#[test]
+fn cloud_runs_plugin_configure_with_the_value_on_stdin() {
+    let home = Home::with_store("cloud-configure");
+    common::fake_claude_with_stdin(&home);
+    let repo = cloud_repo(&home, true);
+    assert_ok(&cloud_install(&home, &repo, &[]));
+    assert_eq!(
+        configure_calls(&home),
+        [s(&[
+            "configure",
+            "cc-plugin-agents-md@builtin",
+            "--values-stdin"
+        ])]
+    );
+    let stdin = home.claude_stdin();
+    assert_eq!(stdin.len(), 1, "{stdin:?}");
+    let sent = json::parse(&stdin[0]).unwrap();
+    assert_eq!(
+        sent.path(&["instructionFiles"]).and_then(Value::as_str),
+        Some(IF_VALUE)
+    );
+    let rec = owned_setting(&home).expect("recorded in owned.settings");
+    assert_eq!(
+        rec.path(&["file"]).and_then(Value::as_str),
+        Some(home.shown(".claude/settings.json").as_str())
+    );
+    assert_eq!(
+        rec.path(&["pointer"]).and_then(Value::as_str),
+        Some("/pluginConfigs/cc-plugin-agents-md@builtin/options/instructionFiles")
+    );
+    assert_eq!(rec.path(&["value"]).and_then(Value::as_str), Some(IF_VALUE));
+}
+
+fn scan_case(name: &str, repos: &[(&str, Option<&str>)]) -> Vec<Vec<String>> {
+    let home = Home::with_store(name);
+    common::fake_claude_with_stdin(&home);
+    let work = home.path("work");
+    fs::create_dir_all(&work).unwrap();
+    for (dir, claude_md) in repos {
+        let d = work.join(dir);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join("AGENTS.md"),
+            "<!-- vibe:instructions:start -->\nx\n<!-- vibe:instructions:end -->\n",
+        )
+        .unwrap();
+        match claude_md {
+            Some("link") => std::os::unix::fs::symlink("AGENTS.md", d.join("CLAUDE.md")).unwrap(),
+            Some(text) => fs::write(d.join("CLAUDE.md"), text).unwrap(),
+            None => {}
+        }
+    }
+    assert_ok(&cloud_install(&home, &work, &[]));
+    configure_calls(&home)
+}
+
+#[test]
+fn cloud_sets_the_option_unless_every_scanned_repo_reaches_agents_md() {
+    assert_eq!(scan_case("cloud-scan-zero", &[]).len(), 1);
+    assert_eq!(
+        scan_case("cloud-scan-plain", &[("a", Some("# mine\n"))]).len(),
+        1
+    );
+    assert!(scan_case("cloud-scan-link", &[("a", Some("link"))]).is_empty());
+    assert!(scan_case("cloud-scan-import", &[("a", Some("# mine\n@AGENTS.md\n"))]).is_empty());
+    assert!(scan_case("cloud-scan-import-dot", &[("a", Some("@./AGENTS.md\n"))]).is_empty());
+    assert_eq!(
+        scan_case(
+            "cloud-scan-mixed",
+            &[("a", Some("link")), ("b", Some("# mine\n"))]
+        )
+        .len(),
+        1
+    );
+}
+
+#[test]
+fn cloud_keeps_a_different_existing_value_and_notes_a_cli_refusal() {
+    let home = Home::with_store("cloud-keeps");
+    common::fake_claude_with_stdin(&home);
+    let repo = cloud_repo(&home, true);
+    write_instruction_files(&home, "claude-md");
+    let out = cloud_install(&home, &repo, &[]);
+    assert_ok(&out);
+    assert!(configure_calls(&home).is_empty());
+    assert!(
+        out.text().contains("instructionFiles") && out.text().contains("kept"),
+        "{}",
+        out.text()
+    );
+    assert!(owned_setting(&home).is_none());
+    assert!(home.read(".claude/settings.json").contains("\"claude-md\""));
+
+    let refused = Home::with_store("cloud-refused");
+    common::fake_claude_with_stdin(&refused);
+    let repo = cloud_repo(&refused, true);
+    let out = cloud_install_env(&refused, &repo, &[], &[("FAKE_CONFIGURE_EXIT", "1")]);
+    assert_ok(&out);
+    assert_eq!(configure_calls(&refused).len(), 1);
+    assert!(
+        out.text().contains("note ") && out.text().contains("plugin configure"),
+        "{}",
+        out.text()
+    );
+    assert!(owned_setting(&refused).is_none());
+}
+
+#[test]
+fn cloud_second_run_does_not_reconfigure() {
+    let home = Home::with_store("cloud-no-reconfigure");
+    common::fake_claude_with_stdin(&home);
+    let repo = cloud_repo(&home, true);
+    assert_ok(&cloud_install(&home, &repo, &[]));
+    mirror_claude_json(&home);
+    write_instruction_files(&home, IF_VALUE);
+    clear_claude_log(&home);
+    assert_ok(&cloud_install(&home, &repo, &[]));
+    assert!(
+        configure_calls(&home).is_empty(),
+        "{:?}",
+        home.claude_calls()
+    );
+    assert!(owned_setting(&home).is_some());
 }

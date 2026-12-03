@@ -428,10 +428,30 @@ fn plan(
             mode: Mode::Install,
             harnesses,
         };
+        let repos = match std::env::current_dir() {
+            Ok(cwd) if opts.cloud => {
+                let repos = vibe_repos(&cwd);
+                if repos.is_empty() {
+                    notes.push(Note::Info(format!(
+                        "no vibe instructions block in AGENTS.md under {} \u{2014} commit it from a dev machine with `vibe install --claude --local`",
+                        cwd.display()
+                    )));
+                }
+                repos
+            }
+            _ => Vec::new(),
+        };
         for h in harnesses {
-            proj.merge(marketplace::plan_install(&ctx, *h, target, &opts.plugins));
+            // Vibe's own plugin first: it carries the skills, and the marketplace plugins the
+            // flow delegates to are extras on top of it.
             if plugin::has_plugin_cli(*h) {
                 proj.merge(plugin::plan_install(&ctx, *h, target));
+            }
+            proj.merge(marketplace::plan_install(&ctx, *h, target, &opts.plugins));
+            if plugin::has_plugin_cli(*h) {
+                if opts.cloud && *h == Harness::Claude {
+                    proj.merge(adapters::claude::plan_instruction_files(&ctx, &repos));
+                }
             } else if *h == Harness::Hermes {
                 // One plan for the profile's config.yaml: hooks, hub and servers together.
                 proj.merge(adapters::hermes::plan_install(&ctx, &target.scope));
@@ -726,15 +746,6 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
     }));
     let mut notes = select_notes;
     notes.extend(planned_notes);
-    if opts.cloud
-        && let Ok(cwd) = std::env::current_dir()
-        && vibe_repos(&cwd).is_empty()
-    {
-        notes.push(Note::Info(format!(
-            "no vibe instructions block in AGENTS.md under {} \u{2014} commit it from a dev machine with `vibe install --claude --local`",
-            cwd.display()
-        )));
-    }
     let local = match &opts.scope {
         Scope::Local(repo) => Some((repo.clone(), plan_local(&scoped, repo, &mut proj))),
         Scope::Global => None,

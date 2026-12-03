@@ -395,6 +395,15 @@ impl Home {
             .collect()
     }
 
+    /// The stdin each `plugin configure` call of [`fake_claude_with_stdin`] received, one entry per call.
+    pub fn claude_stdin(&self) -> Vec<String> {
+        fs::read_to_string(self.path("claude-stdin.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
     /// The calls the fake `codex` or `droid` (see [`fake_host`]) logged, one argv vector per call.
     pub fn host_calls(&self, id: &str) -> Vec<Vec<String>> {
         let Ok(log) = fs::read_to_string(self.path(&format!("{id}-argv.log"))) else {
@@ -533,13 +542,39 @@ impl Home {
 /// A call whose `mcp add-json`/`mcp remove` name equals `$FAKE_FAIL_NAME` exits with `$FAKE_EXIT`.
 #[cfg(unix)]
 pub fn fake_claude(home: &Home) -> PathBuf {
+    install_fake_claude(home, false)
+}
+
+/// [`fake_claude`] that also logs the stdin of each `plugin configure` call to
+/// `<home>/claude-stdin.log` (read it with [`Home::claude_stdin`]) and fails that call with
+/// `$FAKE_CONFIGURE_EXIT` when set.
+#[cfg(unix)]
+pub fn fake_claude_with_stdin(home: &Home) -> PathBuf {
+    install_fake_claude(home, true)
+}
+
+#[cfg(unix)]
+fn install_fake_claude(home: &Home, stdin_log: bool) -> PathBuf {
     let dir = home.bin_dir();
     let log = home.path("claude-argv.log");
+    let configure = if stdin_log {
+        format!(
+            "if [ \"$1\" = plugin ] && [ \"$2\" = configure ]; then\n\
+             \x20 cat >> '{stdin}'\n\
+             \x20 printf '\\n' >> '{stdin}'\n\
+             \x20 if [ -n \"$FAKE_CONFIGURE_EXIT\" ]; then echo 'configure refused' >&2; exit \"$FAKE_CONFIGURE_EXIT\"; fi\n\
+             fi\n",
+            stdin = home.path("claude-stdin.log").display()
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
         "#!/bin/sh\n\
          printf '%s\\037' \"$@\" >> '{log}'\n\
          printf '\\n' >> '{log}'\n\
          pwd >> '{cwd}'\n\
+         {configure}\
          if [ \"$1\" = mcp ]; then\n\
          \x20 case \"$2\" in\n\
          \x20   add-json|remove)\n\
