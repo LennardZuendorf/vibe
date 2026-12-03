@@ -481,7 +481,7 @@ fn plan(
 
 /// True when `dir/AGENTS.md` is a file inside `dir` with the whole-line vibe block start
 /// marker. A symlink whose target leaves `dir` does not count, and nothing is written.
-fn holds_vibe_block(dir: &Path) -> bool {
+pub(crate) fn holds_vibe_block(dir: &Path) -> bool {
     let file = dir.join("AGENTS.md");
     let (Ok(root), Ok(real)) = (fs::canonicalize(dir), fs::canonicalize(&file)) else {
         return false;

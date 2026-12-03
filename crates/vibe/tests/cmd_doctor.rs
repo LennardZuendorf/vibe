@@ -1523,3 +1523,120 @@ fn doctor_checks_do_not_read_the_process_env() {
         "read once, at the edge"
     );
 }
+
+// --- cloud-install/11: do instructions reach Claude ---------------------------------------
+
+const OPTION: &str = "{\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"claude-md-and-agents-md\"}}}}\n";
+const REACH: [&str; 3] = [
+    "instructions-unreached",
+    "instructions-double-load",
+    "instruction-option-unknown",
+];
+
+fn reach(out: &Out) -> BTreeSet<String> {
+    names(out)
+        .into_iter()
+        .filter(|n| REACH.contains(&n.as_str()))
+        .collect()
+}
+
+fn reset_repo(fx: &Fx, repo: &Path) {
+    let _ = fs::remove_dir_all(repo);
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::write(
+        repo.join("AGENTS.md"),
+        "# Guide\n<!-- vibe:instructions:start -->\nrules\n<!-- vibe:instructions:end -->\n",
+    )
+    .unwrap();
+    let _ = fs::remove_file(fx.home.path(".claude/settings.json"));
+}
+
+#[test]
+fn doctor_instruction_reach_classes() {
+    let fx = fixture("doctor-reach");
+    let repo = fx.home.path("repo");
+    let run = |fx: &Fx| doctor_env(fx, &repo, &[]);
+    let user = fx.home.path(".claude/settings.json");
+
+    // No CLAUDE.md: ok.
+    reset_repo(&fx, &repo);
+    assert!(reach(&run(&fx)).is_empty());
+    // A symlink to AGENTS.md: ok.
+    std::os::unix::fs::symlink("AGENTS.md", repo.join("CLAUDE.md")).unwrap();
+    assert!(reach(&run(&fx)).is_empty());
+    // An @AGENTS.md import: ok.
+    fs::remove_file(repo.join("CLAUDE.md")).unwrap();
+    fs::write(repo.join("CLAUDE.md"), "# Mine\n@AGENTS.md\n").unwrap();
+    assert!(reach(&run(&fx)).is_empty());
+    // The option set in the repo or in user settings: ok.
+    fs::write(repo.join("CLAUDE.md"), "# Mine\nplain\n").unwrap();
+    fs::create_dir_all(repo.join(".claude")).unwrap();
+    fs::write(repo.join(".claude/settings.json"), OPTION).unwrap();
+    assert!(reach(&run(&fx)).is_empty());
+    fs::remove_file(repo.join(".claude/settings.json")).unwrap();
+    fs::create_dir_all(user.parent().unwrap()).unwrap();
+    fs::write(&user, OPTION).unwrap();
+    assert!(reach(&run(&fx)).is_empty());
+
+    // Unreached: a plain CLAUDE.md and nothing set. Warn, with the fix.
+    fs::remove_file(&user).unwrap();
+    let out = run(&fx);
+    assert_eq!(
+        reach(&out),
+        set(&["instructions-unreached"]),
+        "{}",
+        out.text()
+    );
+    assert_eq!(
+        severity_of(&out, "instructions-unreached").as_deref(),
+        Some("warning")
+    );
+    let msg = findings_text(&out, &["instructions-unreached"]);
+    assert!(msg.contains("claude plugin configure"), "{msg}");
+    assert!(msg.contains("@AGENTS.md"), "{msg}");
+
+    // Import plus the option: loaded twice.
+    fs::write(repo.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+    fs::write(&user, OPTION).unwrap();
+    let out = run(&fx);
+    assert_eq!(
+        reach(&out),
+        set(&["instructions-double-load"]),
+        "{}",
+        out.text()
+    );
+    assert_eq!(
+        severity_of(&out, "instructions-double-load").as_deref(),
+        Some("warning")
+    );
+
+    // A renamed built-in plugin, or a value this vibe does not know: never ok.
+    fs::write(repo.join("CLAUDE.md"), "plain\n").unwrap();
+    fs::write(
+        &user,
+        OPTION.replace("cc-plugin-agents-md@builtin", "cc-plugin-agents-md@core"),
+    )
+    .unwrap();
+    let out = run(&fx);
+    assert_eq!(
+        reach(&out),
+        set(&["instruction-option-unknown"]),
+        "{}",
+        out.text()
+    );
+    assert_eq!(
+        severity_of(&out, "instruction-option-unknown").as_deref(),
+        Some("warning")
+    );
+    fs::write(
+        &user,
+        OPTION.replace("claude-md-and-agents-md", "something-new"),
+    )
+    .unwrap();
+    assert_eq!(reach(&run(&fx)), set(&["instruction-option-unknown"]));
+
+    // Not a vibe repo: nothing to say.
+    fs::write(repo.join("AGENTS.md"), "# no block\n").unwrap();
+    fs::remove_file(&user).unwrap();
+    assert!(reach(&run(&fx)).is_empty());
+}

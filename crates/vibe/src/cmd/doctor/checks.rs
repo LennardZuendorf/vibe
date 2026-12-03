@@ -14,6 +14,10 @@ use vibe_core::markers::{self, Style};
 
 use super::find_on_path;
 use crate::adapters::marketplace::{self, SetChoice};
+use crate::adapters::claude::{
+    AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, claude_md_reaches_agents,
+    current_setting,
+};
 use crate::adapters::{hermes, opencode};
 use crate::cmd::common;
 use crate::paths::{Harness, Paths};
@@ -1051,6 +1055,107 @@ fn repo_marketplace_checks(c: &Inputs, o: &mut Out) {
     }
 }
 
+/// What a repository's `CLAUDE.md` and the `instructionFiles` option add up to.
+#[derive(Debug, PartialEq, Eq)]
+enum Reach {
+    /// Nothing to report: no `CLAUDE.md`, a symlink or import that reaches `AGENTS.md`, or the
+    /// option set.
+    Fine,
+    /// A `CLAUDE.md` that does not reach `AGENTS.md`, and the option is not set.
+    Unreached,
+    /// A text import and the option both load `AGENTS.md`.
+    DoubleLoad,
+    /// The option or its plugin is not what this vibe knows: the answer cannot be given.
+    Unknown(String),
+}
+
+/// Classifies `repo` from its files and the option values found in `settings` (the repo's
+/// `.claude/settings{,.local}.json` and the user's `settings.json`). Pure reads.
+fn classify_reach(repo: &Path, settings: &[PathBuf]) -> Reach {
+    let mut set = false;
+    for file in settings {
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        let Ok(doc) = json::parse(&text) else {
+            continue;
+        };
+        if let Some(Value::Object(plugins)) = doc.path(&["pluginConfigs"])
+            && let Some((name, _)) = plugins
+                .iter()
+                .find(|(k, _)| k.starts_with("cc-plugin-agents-md") && *k != AGENTS_MD_PLUGIN)
+        {
+            return Reach::Unknown(format!(
+                "{} configures {name}, not {AGENTS_MD_PLUGIN}: Claude may have renamed the plugin",
+                file.display()
+            ));
+        }
+        match current_setting(file, INSTRUCTION_FILES_POINTER) {
+            Ok(Some(v)) if v == INSTRUCTION_FILES_VALUE => set = true,
+            Ok(Some(v)) => {
+                return Reach::Unknown(format!(
+                    "{} sets instructionFiles to {v:?}, a value this vibe does not know",
+                    file.display()
+                ));
+            }
+            _ => {}
+        }
+    }
+    let claude = repo.join("CLAUDE.md");
+    if fs::symlink_metadata(&claude).is_err() {
+        return Reach::Fine;
+    }
+    let symlinked = matches!(
+        (fs::canonicalize(&claude), fs::canonicalize(repo.join("AGENTS.md"))),
+        (Ok(c), Ok(a)) if c == a
+    );
+    match (claude_md_reaches_agents(repo), symlinked, set) {
+        (true, false, true) => Reach::DoubleLoad,
+        (false, _, false) => Reach::Unreached,
+        _ => Reach::Fine,
+    }
+}
+
+/// Do the instructions reach Claude: the repository doctor looks at (`--local`, else the
+/// working directory) when its `AGENTS.md` holds the vibe block. Settings are read from the
+/// repo and from the user's Claude directory (`HOME` / `CLAUDE_CONFIG_DIR`, as pinned in `Paths`).
+fn instruction_reach_checks(c: &Inputs, o: &mut Out) {
+    let Some(repo) = c.repo.or(c.cwd) else { return };
+    if !crate::cmd::install::holds_vibe_block(repo) {
+        return;
+    }
+    let settings = [
+        repo.join(".claude").join("settings.json"),
+        repo.join(".claude").join("settings.local.json"),
+        c.paths.claude_dir.join("settings.json"),
+    ];
+    let h = Harness::Claude;
+    match classify_reach(repo, &settings) {
+        Reach::Fine => {}
+        Reach::Unreached => o.warn(
+            "instructions-unreached",
+            h,
+            format!(
+                "{}/CLAUDE.md does not load AGENTS.md, so Claude never sees the vibe instructions \u{2014} add a line `@AGENTS.md` to CLAUDE.md, or at user scope run `echo '{{\"instructionFiles\":\"{INSTRUCTION_FILES_VALUE}\"}}' | claude plugin configure {AGENTS_MD_PLUGIN} --values-stdin`",
+                repo.display()
+            ),
+        ),
+        Reach::DoubleLoad => o.warn(
+            "instructions-double-load",
+            h,
+            format!(
+                "{}/CLAUDE.md imports @AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop one of them",
+                repo.display()
+            ),
+        ),
+        Reach::Unknown(why) => o.warn(
+            "instruction-option-unknown",
+            h,
+            format!("instruction option unknown: {why}; whether AGENTS.md loads was not checked"),
+        ),
+    }
+}
+
 /// The cloud hint: in a cloud session, when the Claude plugin is not verified at user scope
 /// (not recorded, not listed, unreadable, or listed at another scope).
 fn cloud_hint(c: &Inputs, hosts: &[Harness], o: &mut Out) {
@@ -1245,6 +1350,7 @@ pub fn check(c: &Inputs, hosts: &[Harness]) -> Vec<Finding> {
     path_checks(c, &bins, &mut o);
     link_checks(c, &bins, &mut o);
     repo_marketplace_checks(c, &mut o);
+    instruction_reach_checks(c, &mut o);
     cloud_hint(c, hosts, &mut o);
     o.list
 }
