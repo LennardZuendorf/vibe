@@ -1132,7 +1132,7 @@ fn claude_local_uses_project_scope() {
                 "add",
                 &marketplace_dir(&home),
                 "--scope",
-                "project"
+                "user"
             ]),
             s(&["install", "vibe@vibe", "-s", "project", "-y"]),
         ]
