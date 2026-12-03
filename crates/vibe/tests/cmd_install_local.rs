@@ -1432,3 +1432,46 @@ fn uninstall_removes_the_setting_only_when_the_value_is_unchanged() {
     assert!(out.text().contains("instructionFiles"), "{}", out.text());
     assert!(!repo.join(".vibe/install-state.json").exists());
 }
+
+/// cloud-install/9 (T5): with no records the refusal stays, names every candidate with its
+/// manual edit, and changes nothing.
+#[test]
+fn recordless_uninstall_lists_candidates_and_changes_nothing() {
+    let (home, _kit, repo) = setup("recordless-candidates");
+    write(
+        &repo.join(".vibe/install-state.json"),
+        "{\"v\":1,\"records\":[]}\n",
+    );
+    write(&repo.join("AGENTS.md"), &format!("{START}\nx\n{END}\n"));
+    write(
+        &repo.join(".claude/settings.json"),
+        &format!(
+            "{{\"enabledPlugins\":{{\"vibe@vibe\":true}},\"extraKnownMarketplaces\":{{\"vibe\":{{\"source\":{{\"source\":\"directory\",\"path\":\"/gone/elsewhere\"}}}}}},\"pluginConfigs\":{{\"cc-plugin-agents-md@builtin\":{{\"options\":{{\"instructionFiles\":\"{IF_VALUE}\"}}}}}}}}\n"
+        ),
+    );
+    let before = tree(&repo);
+    let out = uninstall_local(&home, &repo, &[]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    let text = out.text();
+    assert!(text.contains("no records"), "{text}");
+    for needle in [
+        "vibe:instructions",
+        "enabledPlugins",
+        "vibe@vibe",
+        "instructionFiles",
+        "extraKnownMarketplaces",
+        "/gone/elsewhere",
+    ] {
+        assert!(text.contains(needle), "missing {needle}: {text}");
+    }
+    assert_eq!(tree(&repo), before, "nothing may change");
+    // A repo with none of the candidates names none.
+    let (home, _kit, bare) = setup("recordless-bare");
+    write(
+        &bare.join(".vibe/install-state.json"),
+        "{\"v\":1,\"records\":[]}\n",
+    );
+    let out = uninstall_local(&home, &bare, &[]);
+    assert_eq!(out.code, 1);
+    assert!(!out.text().contains("enabledPlugins"), "{}", out.text());
+}

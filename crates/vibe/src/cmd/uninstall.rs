@@ -560,6 +560,62 @@ fn plan_local(
     plan
 }
 
+/// What a repository may still carry of a vibe install whose records are gone, each with the
+/// manual edit. Read-only; a symlink is not read. Nothing is removed by shape (D-5): only the
+/// records say what vibe made.
+fn candidates(repo: &Path) -> Vec<String> {
+    let plain = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
+    let mut out = Vec::new();
+    let agents = repo.join("AGENTS.md");
+    if plain(&agents)
+        && fs::read_to_string(&agents).is_ok_and(|t| {
+            t.lines()
+                .any(|l| l.trim_end_matches('\r') == "<!-- vibe:instructions:start -->")
+        })
+    {
+        out.push(format!(
+            "{}: delete the lines from <!-- vibe:instructions:start --> through <!-- vibe:instructions:end -->",
+            agents.display()
+        ));
+    }
+    let settings = repo.join(".claude").join("settings.json");
+    let doc = plain(&settings)
+        .then(|| fs::read_to_string(&settings).ok())
+        .flatten()
+        .and_then(|t| vibe_core::json::parse(&t).ok());
+    let Some(doc) = doc else { return out };
+    let shown = settings.display();
+    if doc.path(&["enabledPlugins", "vibe@vibe"]).is_some() {
+        out.push(format!(
+            "{shown}: delete enabledPlugins[\"vibe@vibe\"], or run `claude plugin uninstall vibe@vibe -s project`"
+        ));
+    }
+    let option = [
+        "pluginConfigs",
+        "cc-plugin-agents-md@builtin",
+        "options",
+        "instructionFiles",
+    ];
+    if let Some(v) = doc.path(&option) {
+        out.push(format!(
+            "{shown}: delete pluginConfigs[\"cc-plugin-agents-md@builtin\"].options.instructionFiles (now {}) if vibe set it",
+            vibe_core::json::to_compact(v)
+        ));
+    }
+    if let Some(src) = doc.path(&["extraKnownMarketplaces", "vibe", "source"]) {
+        let dead = src
+            .path(&["path"])
+            .and_then(vibe_core::json::Value::as_str)
+            .filter(|p| !Path::new(p).exists());
+        if let Some(path) = dead {
+            out.push(format!(
+                "{shown}: delete extraKnownMarketplaces.vibe (its directory {path} does not exist here)"
+            ));
+        }
+    }
+    out
+}
+
 fn run_local(
     paths: &Paths,
     repo: &Path,
@@ -579,10 +635,19 @@ fn run_local(
         });
     };
     if records.records.is_empty() {
-        return Err(format!(
+        let mut msg = format!(
             "{}: no records \u{2014} refusing to claim a clean restore",
             shown.display()
-        ));
+        );
+        let found = candidates(repo);
+        if !found.is_empty() {
+            msg.push_str("; nothing was changed. Possible leftovers, edit by hand:");
+            for c in found {
+                msg.push_str("\n  - ");
+                msg.push_str(&c);
+            }
+        }
+        return Err(msg);
     }
     let state = state::load(paths)?;
     let LocalPlan {
