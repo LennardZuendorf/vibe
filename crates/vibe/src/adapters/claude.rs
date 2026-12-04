@@ -4,13 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vibe_core::json::{self, Object, Value};
-use vibe_core::markers::Style;
+use vibe_core::markers::{Style, hash_bytes};
 
 use super::{Ctx, Mode, shared};
 use crate::localstate::Record;
 use crate::paths::{Harness, Paths};
 use crate::plan::{CliOp, Note, OwnedEdit, PlanItem, Projection, block_item};
-use crate::state::SettingRecord;
+use crate::state::{BlockRecord, SettingRecord};
 use crate::translate::{Translated, claude as translate_claude};
 
 const INSTRUCTIONS_KEY: &str = "claude:instructions";
@@ -454,6 +454,119 @@ pub fn plan_instruction_files(ctx: &Ctx, repos: &[PathBuf]) -> Projection {
                 pointer: INSTRUCTION_FILES_POINTER.to_string(),
                 value: INSTRUCTION_FILES_VALUE.to_string(),
             }),
+        },
+    ));
+    p
+}
+
+/// The key of the checkout-parent block in `owned.blocks`.
+pub const CHECKOUT_PARENT_KEY: &str = "claude:checkout-parent";
+
+fn in_a_repo(dir: &Path) -> bool {
+    dir.ancestors()
+        .any(|a| a.join(".git").exists() || a.join(".vibe").exists())
+}
+
+/// Plans the checkout-parent block (D-6, R8): `<cwd>/CLAUDE.md` gets one `@<repo>/AGENTS.md`
+/// line per vibe repo, sorted bytewise, when the scan found two or more vibe repos, all in
+/// subdirectories, and neither `cwd` nor an ancestor holds `.git` or `.vibe`. Any other run
+/// removes a recorded block. A name outside `[A-Za-z0-9._-]` is skipped with a Note, because
+/// import syntax ends at whitespace.
+pub fn plan_checkout_parent(ctx: &Ctx, cwd: &Path, repos: &[PathBuf]) -> Projection {
+    let subs: Vec<&PathBuf> = repos.iter().filter(|r| r.as_path() != cwd).collect();
+    if subs.len() < 2 || subs.len() != repos.len() || in_a_repo(cwd) {
+        return plan_block_reversal(ctx, CHECKOUT_PARENT_KEY);
+    }
+    let mut p = Projection::default();
+    let mut names: Vec<String> = Vec::new();
+    for r in subs {
+        let Some(name) = r.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            p.notes.push(Note::Info(format!(
+                "claude: {name} is outside the import name charset \u{2014} not in the checkout-parent block"
+            )));
+            continue;
+        }
+        names.push(name.to_string());
+    }
+    names.sort();
+    if names.is_empty() {
+        p.merge(plan_block_reversal(ctx, CHECKOUT_PARENT_KEY));
+        return p;
+    }
+    let body: String = names.iter().map(|n| format!("@{n}/AGENTS.md\n")).collect();
+    let file = cwd.join("CLAUDE.md");
+    let existed = fs::symlink_metadata(&file).is_ok();
+    let block = block_item(
+        ctx,
+        Harness::Claude,
+        CHECKOUT_PARENT_KEY,
+        &file,
+        Style::Html,
+        Some(&body),
+    );
+    let refused = block.notes.iter().any(|n| matches!(n, Note::Refused(_)));
+    let at = if block.items.is_empty() {
+        usize::MAX
+    } else {
+        0
+    };
+    p.merge(block);
+    if refused {
+        return p;
+    }
+    let shown = file.display().to_string();
+    let created = match ctx.state.owned.blocks.get(CHECKOUT_PARENT_KEY) {
+        Some(r) if r.file == shown => r.created,
+        _ => !existed,
+    };
+    let record = BlockRecord {
+        file: shown,
+        hash: hash_bytes(body.as_bytes()),
+        created,
+    };
+    if ctx.state.owned.blocks.get(CHECKOUT_PARENT_KEY) != Some(&record) {
+        p.edits.push((
+            at,
+            OwnedEdit::Block {
+                key: CHECKOUT_PARENT_KEY.to_string(),
+                record: Some(record),
+            },
+        ));
+    }
+    p
+}
+
+/// Plans the removal of the block recorded under `key` in `owned.blocks`: the block leaves
+/// the recorded file with every byte outside the markers kept, and the file goes only when
+/// vibe created it and it is now empty. The record is dropped with the removal, or when the
+/// file or block is already gone; a refusal (symlink, unreadable) keeps it.
+pub fn plan_block_reversal(ctx: &Ctx, key: &str) -> Projection {
+    let Some(rec) = ctx.state.owned.blocks.get(key) else {
+        return Projection::default();
+    };
+    let file = PathBuf::from(&rec.file);
+    let removal = block_item(ctx, Harness::Claude, key, &file, Style::Html, None);
+    if removal.notes.iter().any(|n| matches!(n, Note::Refused(_))) {
+        return removal;
+    }
+    let mut p = if rec.created {
+        shared::drop_empty_created(ctx, removal, text_is_empty)
+    } else {
+        removal
+    };
+    let at = if p.items.is_empty() { usize::MAX } else { 0 };
+    p.edits.push((
+        at,
+        OwnedEdit::Block {
+            key: key.to_string(),
+            record: None,
         },
     ));
     p

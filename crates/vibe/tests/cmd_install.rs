@@ -2239,3 +2239,198 @@ fn cloud_second_run_does_not_reconfigure() {
     );
     assert!(owned_setting(&home).is_some());
 }
+
+// cloud-install/19: the checkout-parent block (D-6, R8).
+const VIBE_AGENTS: &str =
+    "# repo\n<!-- vibe:instructions:start -->\nx\n<!-- vibe:instructions:end -->\n";
+
+/// A parent `work/` (no `.git`) holding one git repo per name, each with the vibe block.
+fn parent_with(home: &Home, names: &[&str]) -> std::path::PathBuf {
+    let work = home.path("work");
+    fs::create_dir_all(&work).unwrap();
+    for n in names {
+        let d = work.join(n);
+        common::git::init_repo(&d);
+        fs::write(d.join("AGENTS.md"), VIBE_AGENTS).unwrap();
+        common::git::commit_all(&d, "agents");
+    }
+    work
+}
+
+fn block_record(home: &Home) -> Option<Value> {
+    state(home)
+        .path(&["owned", "blocks", "claude:checkout-parent"])
+        .cloned()
+}
+
+fn parent_block_body(text: &str) -> String {
+    let b = vibe_core::markers::find(text, vibe_core::markers::Style::Html, "store")
+        .ok()
+        .flatten();
+    b.map(|b| b.body).unwrap_or_default()
+}
+
+#[test]
+fn cloud_writes_the_parent_block_for_two_vibe_repos() {
+    let home = Home::with_store("cloud-parent-two");
+    common::fake_claude(&home);
+    let work = parent_with(&home, &["b", "a"]);
+    let out = cloud_install(&home, &work, &[]);
+    assert_ok(&out);
+    let text = fs::read_to_string(work.join("CLAUDE.md")).unwrap();
+    assert_eq!(
+        parent_block_body(&text),
+        "@a/AGENTS.md\n@b/AGENTS.md\n",
+        "{text}"
+    );
+    let rec = block_record(&home).expect("owned.blocks record");
+    assert_eq!(
+        rec.path(&["file"]).and_then(Value::as_str),
+        Some(work.join("CLAUDE.md").display().to_string().as_str())
+    );
+    assert_eq!(rec.path(&["created"]), Some(&Value::Bool(true)));
+    assert!(
+        rec.path(&["hash"])
+            .and_then(Value::as_str)
+            .is_some_and(|h| !h.is_empty())
+    );
+    for n in ["a", "b"] {
+        assert_eq!(
+            common::git::git(&work.join(n), &["status", "--porcelain"]),
+            ""
+        );
+    }
+}
+
+#[test]
+fn parent_block_scan_matrix() {
+    let case = |name: &str, build: &dyn Fn(&Home) -> std::path::PathBuf| {
+        let home = Home::with_store(name);
+        common::fake_claude(&home);
+        let cwd = build(&home);
+        assert_ok(&cloud_install(&home, &cwd, &[]));
+        assert!(!cwd.join("CLAUDE.md").exists(), "{name}");
+        assert!(block_record(&home).is_none(), "{name}");
+    };
+    case("parent-zero", &|h| parent_with(h, &[]));
+    case("parent-one", &|h| parent_with(h, &["a"]));
+    case("parent-in-repo", &|h| {
+        let work = parent_with(h, &["a", "b"]);
+        work.join("a")
+    });
+    case("parent-ancestor-git", &|h| {
+        let top = h.path("top");
+        common::git::init_repo(&top);
+        let sub = top.join("sub");
+        for n in ["a", "b"] {
+            fs::create_dir_all(sub.join(n)).unwrap();
+            fs::write(sub.join(n).join("AGENTS.md"), VIBE_AGENTS).unwrap();
+        }
+        sub
+    });
+    case("parent-ancestor-vibe", &|h| {
+        let top = h.path("top");
+        fs::create_dir_all(top.join(".vibe")).unwrap();
+        let sub = top.join("sub");
+        for n in ["a", "b"] {
+            fs::create_dir_all(sub.join(n)).unwrap();
+            fs::write(sub.join(n).join("AGENTS.md"), VIBE_AGENTS).unwrap();
+        }
+        sub
+    });
+}
+
+#[test]
+fn parent_block_skips_names_outside_the_import_charset_with_a_note() {
+    let home = Home::with_store("cloud-parent-charset");
+    common::fake_claude(&home);
+    let work = parent_with(&home, &["my repo", "a", "b"]);
+    let out = cloud_install(&home, &work, &[]);
+    assert_ok(&out);
+    let text = fs::read_to_string(work.join("CLAUDE.md")).unwrap();
+    assert_eq!(
+        parent_block_body(&text),
+        "@a/AGENTS.md\n@b/AGENTS.md\n",
+        "{text}"
+    );
+    assert!(out.text().contains("my repo"), "{}", out.text());
+}
+
+#[test]
+fn parent_block_rerun_is_a_noop_and_a_failed_condition_removes_it() {
+    let home = Home::with_store("cloud-parent-rerun");
+    common::fake_claude(&home);
+    let work = parent_with(&home, &["a", "b"]);
+    assert_ok(&cloud_install(&home, &work, &[]));
+    let first = fs::read(work.join("CLAUDE.md")).unwrap();
+    let rec = block_record(&home);
+    assert_ok(&cloud_install(&home, &work, &[]));
+    assert_eq!(fs::read(work.join("CLAUDE.md")).unwrap(), first);
+    assert_eq!(block_record(&home), rec);
+    // One repo loses its block: the condition fails and vibe's own block goes.
+    fs::write(work.join("b/AGENTS.md"), "# plain\n").unwrap();
+    assert_ok(&cloud_install(&home, &work, &[]));
+    assert!(!work.join("CLAUDE.md").exists());
+    assert!(block_record(&home).is_none());
+}
+
+#[test]
+fn parent_block_keeps_text_outside_the_markers_and_refuses_a_symlink() {
+    let home = Home::with_store("cloud-parent-keep");
+    common::fake_claude(&home);
+    let work = parent_with(&home, &["a", "b"]);
+    fs::write(work.join("CLAUDE.md"), "# mine\n\ntail\n").unwrap();
+    assert_ok(&cloud_install(&home, &work, &[]));
+    let text = fs::read_to_string(work.join("CLAUDE.md")).unwrap();
+    assert!(text.starts_with("# mine\n\n"), "{text}");
+    assert_eq!(parent_block_body(&text), "@a/AGENTS.md\n@b/AGENTS.md\n");
+    assert_eq!(
+        block_record(&home).unwrap().path(&["created"]),
+        Some(&Value::Bool(false))
+    );
+    fs::write(work.join("b/AGENTS.md"), "# plain\n").unwrap();
+    assert_ok(&cloud_install(&home, &work, &[]));
+    let after = fs::read_to_string(work.join("CLAUDE.md")).unwrap();
+    assert!(
+        after.starts_with("# mine\n\n") && after.contains("tail"),
+        "{after}"
+    );
+    assert!(!after.contains("@a/AGENTS.md"), "{after}");
+
+    // A symlinked and a non-UTF-8 CLAUDE.md are refused and left as they were.
+    for (name, make) in [("link", 0), ("binary", 1)] {
+        let home = Home::with_store(&format!("cloud-parent-refuse-{name}"));
+        common::fake_claude(&home);
+        let work = parent_with(&home, &["a", "b"]);
+        let outside = home.path("outside.md");
+        fs::write(&outside, "# elsewhere\n").unwrap();
+        if make == 0 {
+            std::os::unix::fs::symlink(&outside, work.join("CLAUDE.md")).unwrap();
+        } else {
+            fs::write(work.join("CLAUDE.md"), [0xff, 0xfe, 0x00]).unwrap();
+        }
+        let out = cloud_install(&home, &work, &[]);
+        assert_ne!(out.code, 0, "{name}: {}", out.text());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "# elsewhere\n");
+        if make == 1 {
+            assert_eq!(
+                fs::read(work.join("CLAUDE.md")).unwrap(),
+                [0xff, 0xfe, 0x00]
+            );
+        }
+        assert!(block_record(&home).is_none(), "{name}");
+    }
+}
+
+#[test]
+fn parent_block_dry_run_prints_the_plan_only() {
+    let home = Home::with_store("cloud-parent-dry");
+    common::fake_claude(&home);
+    let work = parent_with(&home, &["a", "b"]);
+    toolkit(&home);
+    let out = cloud_install(&home, &work, &["--dry-run"]);
+    assert_ok(&out);
+    let shown = work.join("CLAUDE.md").display().to_string();
+    assert!(out.text().contains(&shown), "{}", out.text());
+    assert!(!work.join("CLAUDE.md").exists());
+}

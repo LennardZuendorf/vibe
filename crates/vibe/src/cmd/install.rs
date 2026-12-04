@@ -428,9 +428,10 @@ fn plan(
             mode: Mode::Install,
             harnesses,
         };
-        let repos = match std::env::current_dir() {
-            Ok(cwd) if opts.cloud => {
-                let repos = vibe_repos(&cwd);
+        let cwd = std::env::current_dir().ok();
+        let repos = match &cwd {
+            Some(cwd) if opts.cloud => {
+                let repos = vibe_repos(cwd);
                 if repos.is_empty() {
                     notes.push(Note::Info(format!(
                         "no vibe instructions block in AGENTS.md under {} \u{2014} commit it from a dev machine with `vibe install --claude --local`",
@@ -451,6 +452,9 @@ fn plan(
             if plugin::has_plugin_cli(*h) {
                 if opts.cloud && *h == Harness::Claude {
                     proj.merge(adapters::claude::plan_instruction_files(&ctx, &repos));
+                    if let Some(cwd) = &cwd {
+                        proj.merge(adapters::claude::plan_checkout_parent(&ctx, cwd, &repos));
+                    }
                 }
             } else if *h == Harness::Hermes {
                 // One plan for the profile's config.yaml: hooks, hub and servers together.
@@ -714,6 +718,17 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
         scoped = scoped.with_root(repo);
     }
     let Loaded { state, store } = common::load(paths)?;
+    if opts.cloud {
+        // The checkout-parent block is the one write outside the configuration roots.
+        if let Ok(cwd) = std::env::current_dir() {
+            scoped = scoped.with_root(&cwd);
+        }
+        for rec in state.owned.blocks.values() {
+            if let Some(dir) = Path::new(&rec.file).parent() {
+                scoped = scoped.with_root(dir);
+            }
+        }
+    }
     let bin = common::vibe_bin()?;
     let Selected {
         harnesses,
