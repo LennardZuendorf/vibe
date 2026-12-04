@@ -784,8 +784,10 @@ fn uninstall_claude_fails_on_a_symlinked_settings_file() {
     fs::rename(home.path(SETTINGS), home.path("dotfiles-settings.json")).unwrap();
     std::os::unix::fs::symlink(home.path("dotfiles-settings.json"), home.path(SETTINGS)).unwrap();
     let before = home.read("dotfiles-settings.json");
+    clear_claude_log(&home);
     let out = home.vibe(&["uninstall", "--claude"], &[]);
     assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    assert_eq!(calls(&home), Vec::<String>::new(), "no plugin CLI call");
     assert!(out.text().contains("settings.json"), "{}", out.text());
     assert_eq!(home.read("dotfiles-settings.json"), before);
     assert!(state_path(&home).exists(), "the record stays for a re-run");
@@ -904,4 +906,35 @@ fn local_setting_uninstall_keeps_a_user_owned_settings_file() {
     assert!(text.contains("other@x"), "{text}");
     assert!(!text.contains("instructionFiles"), "{text}");
     assert!(!text.contains("cc-plugin-agents-md"), "{text}");
+}
+
+// cloud-install/7 review I2: a refused setting reversal stops the run before any host call.
+#[test]
+fn a_refused_local_setting_reversal_changes_nothing_and_a_rerun_finishes() {
+    let (home, r) = local_setting_repo("local-setting-refused-stops");
+    let rs = r.to_str().unwrap();
+    let file = r.join(SETTINGS);
+    let other = home.path("elsewhere.json");
+    fs::rename(&file, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &file).unwrap();
+    let snap = |p: &str| fs::read(r.join(p)).ok();
+    let (agents, ignore, records) = (
+        snap("AGENTS.md"),
+        snap(".gitignore"),
+        snap(".vibe/install-state.json"),
+    );
+    let global = fs::read(state_path(&home)).unwrap();
+    clear_claude_log(&home);
+    let out = home.vibe(&["uninstall", "--local", rs], &[]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    assert_eq!(calls(&home), Vec::<String>::new(), "no plugin CLI call");
+    assert_eq!(snap("AGENTS.md"), agents);
+    assert_eq!(snap(".gitignore"), ignore);
+    assert_eq!(snap(".vibe/install-state.json"), records);
+    assert_eq!(fs::read(state_path(&home)).unwrap(), global);
+    fs::remove_file(&file).unwrap();
+    fs::rename(&other, &file).unwrap();
+    let out = home.vibe(&["uninstall", "--local", rs], &[]);
+    assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
+    assert!(!r.join(".vibe/install-state.json").exists());
 }

@@ -212,6 +212,12 @@ fn with_link_dirs(paths: &Paths, state: &state::State) -> Paths {
     scoped
 }
 
+/// True when planning refused a target. The run stops before it writes or calls a host, so the
+/// records stay and a re-run, once the target is repaired, does the whole job.
+fn holds_refusal(proj: &Projection) -> bool {
+    proj.notes.iter().any(|n| matches!(n, Note::Refused(_)))
+}
+
 fn ids(hosts: &[Harness]) -> String {
     hosts.iter().map(|h| h.id()).collect::<Vec<_>>().join(", ")
 }
@@ -251,6 +257,12 @@ fn run(
     let paths = &with_link_dirs(paths, &state);
     let bin = common::vibe_bin().unwrap_or_default();
     let proj = plan(paths, &state, &bin, &sel);
+    if !dry_run && holds_refusal(&proj) {
+        return Ok(Outcome {
+            notes: [notes, proj.notes].concat(),
+            ..Outcome::default()
+        });
+    }
     let created = state.owned.created.clone();
     let predicted = dry_run.then(|| {
         (
@@ -663,6 +675,12 @@ fn run_local(
                 ids(named),
                 repo.display()
             ))],
+            ..Outcome::default()
+        });
+    }
+    if !dry_run && holds_refusal(&proj) {
+        return Ok(Outcome {
+            notes: proj.notes,
             ..Outcome::default()
         });
     }
