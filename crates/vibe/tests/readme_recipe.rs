@@ -50,6 +50,18 @@ fn tool(name: &str) -> PathBuf {
 /// `claude` when `claude` is set. Returns the exit code and stderr; the fake `vibe` the installer
 /// leaves logs its `install` calls to `$HOME/calls`, read back as the third value.
 fn run_recipe_with(name: &str, curl_body: &str, claude: bool) -> (i32, String, String) {
+    let (code, err, calls, _) = run_recipe_full(name, curl_body, claude, false);
+    (code, err, calls)
+}
+
+/// As [`run_recipe_with`], with an optional fake `cargo` that logs its argv to `$HOME/cargo-calls`
+/// (read back as the fourth value).
+fn run_recipe_full(
+    name: &str,
+    curl_body: &str,
+    claude: bool,
+    cargo: bool,
+) -> (i32, String, String, String) {
     let dir = scratch(name);
     let bin = dir.join("bin");
     let home = dir.join("home");
@@ -66,6 +78,11 @@ fn run_recipe_with(name: &str, curl_body: &str, claude: bool) -> (i32, String, S
         fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     }
+    if cargo {
+        let fake = bin.join("cargo");
+        fs::write(&fake, "#!/bin/sh\necho \"$*\" >> \"$HOME/cargo-calls\"\n").unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let script = dir.join("recipe.sh");
     fs::write(&script, recipe()).unwrap();
     let out = Command::new(tool("bash"))
@@ -77,11 +94,13 @@ fn run_recipe_with(name: &str, curl_body: &str, claude: bool) -> (i32, String, S
         .output()
         .unwrap();
     let calls = fs::read_to_string(home.join("calls")).unwrap_or_default();
+    let cargo_calls = fs::read_to_string(home.join("cargo-calls")).unwrap_or_default();
     let _ = fs::remove_dir_all(&dir);
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stderr).into_owned(),
         calls,
+        cargo_calls,
     )
 }
 
@@ -132,12 +151,12 @@ fn recipe_exits_zero_without_claude_and_without_network() {
     // Download fails: the unreachable host.
     let (code, err) = run_recipe("nonet", "exit 6");
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("vibe: download failed"), "{err}");
+    assert!(err.contains("vibe: release download failed"), "{err}");
 
     // Download works but the installer fails.
     let (code, err) = run_recipe("badinstall", "echo 'exit 1' > \"$4\"");
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("vibe: download failed"), "{err}");
+    assert!(err.contains("vibe: release download failed"), "{err}");
 
     // Installer works, no `claude` on PATH: plugin step is skipped.
     let (code, err) = run_recipe("noclaude", "echo 'exit 0' > \"$4\"");
@@ -195,4 +214,54 @@ fn readme_does_not_claim_no_release() {
         curl < src,
         "two-line install must come before --from-source"
     );
+}
+
+// cloud-install/17 (T11): V4 failed, so a failed release download falls back to a git build.
+#[test]
+fn recipe_falls_back_to_a_git_build_when_the_release_fails() {
+    let (code, err, _, cargo) = run_recipe_full("gitfallback", "exit 22", false, true);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("trying a git build"), "{err}");
+    let want = format!(
+        "install --locked --git https://github.com/LennardZuendorf/vibe --tag v{} --root ",
+        env!("CARGO_PKG_VERSION")
+    );
+    let line = cargo.lines().next().unwrap_or_default();
+    assert!(line.starts_with(&want), "{cargo:?}");
+    assert!(line.ends_with("/home/.local vibe"), "{cargo:?}");
+    assert_eq!(cargo.lines().count(), 1, "{cargo:?}");
+}
+
+#[test]
+fn recipe_without_cargo_exits_zero_with_a_note() {
+    let (code, err, _, cargo) = run_recipe_full("nocargo", "exit 22", false, false);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("session continues without vibe"), "{err}");
+    assert!(cargo.is_empty(), "{cargo:?}");
+}
+
+#[test]
+fn recipe_skips_the_git_build_when_the_release_works() {
+    let (code, err, _, cargo) = run_recipe_full("relok", "echo 'exit 0' > \"$4\"", false, true);
+    assert_eq!(code, 0, "{err}");
+    assert!(cargo.is_empty(), "{cargo:?}");
+    assert!(!err.contains("git build"), "{err}");
+}
+
+#[test]
+fn readme_lists_the_github_hosts() {
+    let text = readme();
+    let section = &text[text.find(HEADING).expect("recipe heading")..];
+    let section = &section[..section
+        .find("\n**Hosts and scope.**")
+        .unwrap_or(section.len())];
+    for h in [
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "raw.githubusercontent.com",
+        "package registries",
+    ] {
+        assert!(section.contains(h), "recipe section lacks {h:?}");
+    }
 }

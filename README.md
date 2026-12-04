@@ -126,32 +126,40 @@ export PATH="$HOME/.local/bin:$PATH"
 if ! command -v claude >/dev/null 2>&1; then
   for d in /opt/*/bin; do [ -x "$d/claude" ] && PATH="$d:$PATH"; done
 fi
-tmp=$(mktemp) || exit 0
-if curl -fsSL "https://raw.githubusercontent.com/LennardZuendorf/vibe/v${VIBE_VERSION}/install.sh" -o "$tmp" \
-  && sh "$tmp" --version "$VIBE_VERSION"; then
-  if command -v claude >/dev/null 2>&1; then
-    if ! command -v vibe >/dev/null 2>&1; then
-      echo "vibe: binary not on PATH after install; skipped" >&2
-    elif vibe install --help 2>&1 | grep -q -- '--claude-cloud'; then
-      vibe install --claude-cloud || echo "vibe: install --claude-cloud failed; session continues without vibe" >&2
-    else
-      echo "vibe ${VIBE_VERSION} predates --claude-cloud; skipped" >&2
-    fi
+from_release() {
+  tmp=$(mktemp) || return 1
+  curl -fsSL "https://raw.githubusercontent.com/LennardZuendorf/vibe/v${VIBE_VERSION}/install.sh" -o "$tmp" \
+    && sh "$tmp" --version "$VIBE_VERSION"
+  rc=$?; rm -f "$tmp"; return "$rc"
+}
+from_git() {
+  command -v cargo >/dev/null 2>&1 || return 1
+  cargo install --locked --git https://github.com/LennardZuendorf/vibe --tag "v${VIBE_VERSION}" --root "$HOME/.local" vibe
+}
+if ! from_release; then
+  echo "vibe: release download failed; trying a git build" >&2
+  from_git || echo "vibe: git build failed or no cargo; session continues without vibe" >&2
+fi
+if command -v claude >/dev/null 2>&1; then
+  if ! command -v vibe >/dev/null 2>&1; then
+    echo "vibe: binary not on PATH after install; skipped" >&2
+  elif vibe install --help 2>&1 | grep -q -- '--claude-cloud'; then
+    vibe install --claude-cloud || echo "vibe: install --claude-cloud failed; session continues without vibe" >&2
   else
-    echo "vibe: claude CLI not on PATH; plugin skipped" >&2
+    echo "vibe ${VIBE_VERSION} predates --claude-cloud; skipped" >&2
   fi
 else
-  echo "vibe: download failed; session continues without vibe" >&2
+  echo "vibe: claude CLI not on PATH; plugin skipped" >&2
 fi
-rm -f "$tmp"
 exit 0
 ```
 
 - Every step soft-fails and the script always exits 0, so a failed install never blocks the session.
 - The version is pinned; bump `VIBE_VERSION` when you move to a newer release.
 - `--claude-cloud` ships in the first release after 0.4.0: `VIBE_VERSION` must be bumped to that release, until then the script skips the plugin step.
-- Allow `raw.githubusercontent.com`, `github.com` and `objects.githubusercontent.com` in the
-  environment's network settings (the installer fetches `install.sh`, the release tarball and `SHA256SUMS`).
+- If the release download fails (a proxy can answer 403 for the release asset), the script builds the pinned tag from git with `cargo install`, when `cargo` exists; otherwise the session continues without vibe.
+- Allow these hosts in the environment's network settings: `github.com` (git and releases), `objects.githubusercontent.com` and `release-assets.githubusercontent.com` (release asset redirects), and `raw.githubusercontent.com` (`install.sh`). The git build also needs the package registries, which the default network allows.
+- A cold git build adds minutes to every container start. If it exceeds the setup time limit, build `vibe` into the environment's image instead and let the script find it on `PATH`.
 - Check the result in a session with `vibe doctor`.
 - Limits: `vibe uninstall --claude` reverses a cloud install only from its recorded state; a container
   rebuilt without that state has nothing to reverse.
