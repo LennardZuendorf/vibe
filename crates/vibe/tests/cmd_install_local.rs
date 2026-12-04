@@ -1556,3 +1556,34 @@ fn recordless_uninstall_lists_candidates_and_changes_nothing() {
     assert_eq!(out.code, 1);
     assert!(!out.text().contains("enabledPlugins"), "{}", out.text());
 }
+
+/// cloud-install/9 review I3: a fresh clone has no `.vibe/` at all. Candidates are listed, one
+/// per line, and nothing changes; with none, "nothing installed" stays exit 0.
+#[test]
+fn recordless_uninstall_without_a_vibe_dir_lists_candidates_or_is_a_noop() {
+    let (home, _kit, repo) = setup("recordless-absent");
+    write(&repo.join("AGENTS.md"), &format!("{START}\nx\n{END}\n"));
+    write(
+        &repo.join(".claude/settings.json"),
+        "{\"enabledPlugins\":{\"vibe@vibe\":true}}\n",
+    );
+    assert!(!repo.join(".vibe").exists());
+    let before = tree(&repo);
+    let out = uninstall_local(&home, &repo, &[]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    let text = out.text();
+    assert!(text.contains("vibe:instructions"), "{text}");
+    assert!(text.contains("enabledPlugins"), "{text}");
+    let bullets = text
+        .lines()
+        .filter(|l| l.trim_start().starts_with("- "))
+        .count();
+    assert_eq!(bullets, 2, "one candidate per line: {text}");
+    assert_eq!(tree(&repo), before, "nothing may change");
+
+    let (home, _kit, bare) = setup("recordless-absent-bare");
+    assert!(!bare.join(".vibe").exists());
+    let out = uninstall_local(&home, &bare, &[]);
+    assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
+    assert!(out.text().contains("nothing installed"), "{}", out.text());
+}

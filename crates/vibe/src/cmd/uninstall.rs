@@ -628,6 +628,16 @@ fn candidates(repo: &Path) -> Vec<String> {
     out
 }
 
+/// The candidate list, one manual edit per line.
+fn leftovers(found: &[String]) -> String {
+    let mut msg = String::from("Possible leftovers, edit by hand:");
+    for c in found {
+        msg.push_str("\n  - ");
+        msg.push_str(c);
+    }
+    msg
+}
+
 fn run_local(
     paths: &Paths,
     repo: &Path,
@@ -638,11 +648,18 @@ fn run_local(
     let paths = &paths.with_root(repo);
     let shown = localstate::file(repo);
     let Some(records) = localstate::load(paths, repo)? else {
+        let found = candidates(repo);
+        let note = if found.is_empty() {
+            Note::Info(format!("nothing installed in {}", repo.display()))
+        } else {
+            Note::Refused(format!(
+                "{}: no records; nothing was changed. {}",
+                shown.display(),
+                leftovers(&found)
+            ))
+        };
         return Ok(Outcome {
-            notes: vec![Note::Info(format!(
-                "nothing installed in {}",
-                repo.display()
-            ))],
+            notes: vec![note],
             ..Outcome::default()
         });
     };
@@ -653,13 +670,13 @@ fn run_local(
         );
         let found = candidates(repo);
         if !found.is_empty() {
-            msg.push_str("; nothing was changed. Possible leftovers, edit by hand:");
-            for c in found {
-                msg.push_str("\n  - ");
-                msg.push_str(&c);
-            }
+            msg.push_str("; nothing was changed. ");
+            msg.push_str(&leftovers(&found));
         }
-        return Err(msg);
+        return Ok(Outcome {
+            notes: vec![Note::Refused(msg)],
+            ..Outcome::default()
+        });
     }
     let state = state::load(paths)?;
     let LocalPlan {
