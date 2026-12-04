@@ -465,8 +465,7 @@ pub fn plan_instruction_files(ctx: &Ctx, repos: &[PathBuf]) -> Projection {
 pub const CHECKOUT_PARENT_KEY: &str = "claude:checkout-parent";
 
 fn in_a_repo(dir: &Path) -> bool {
-    dir.ancestors()
-        .any(|a| a.join(".git").exists() || a.join(".vibe").exists())
+    dir.ancestors().any(crate::hookengine::has_repo_marker)
 }
 
 /// Plans the checkout-parent block (D-6, R8): `<cwd>/CLAUDE.md` gets one `@<repo>/AGENTS.md`

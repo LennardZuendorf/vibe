@@ -1622,6 +1622,55 @@ fn child_repos_are_immediate_non_symlink_git_or_vibe_dirs_sorted_and_capped() {
     assert!(vibe::hookengine::child_repos(&root.join("plain")).is_none());
 }
 
+#[test]
+fn legacy_layout_dirs_are_repos_for_child_detection() {
+    let home = Home::new("engine-child-legacy");
+    let root = home.path("work");
+    fs::create_dir_all(root.join("flowdir/.agents/flow")).unwrap();
+    fs::create_dir_all(root.join("cursor/.agents/skills/vibe")).unwrap();
+    fs::write(root.join("cursor/.agents/skills/vibe/state.json"), "{}").unwrap();
+    fs::create_dir_all(root.join("skills-only/.agents/skills/vibe")).unwrap();
+    let (repos, _) = vibe::hookengine::child_repos(&root).unwrap();
+    let names: Vec<_> = repos
+        .iter()
+        .map(|r| r.file_name().unwrap().to_str().unwrap())
+        .collect();
+    assert_eq!(names, ["cursor", "flowdir"]);
+    // Either marker makes a root a repo, so it is not a checkout parent.
+    assert!(vibe::hookengine::child_repos(&root.join("flowdir")).is_none());
+    let legacy = home.path("legacy-root");
+    fs::create_dir_all(legacy.join(".agents/flow")).unwrap();
+    fs::create_dir_all(legacy.join("sub/.git")).unwrap();
+    assert!(vibe::hookengine::child_repos(&legacy).is_none());
+}
+
+#[test]
+fn tool_hook_names_the_cap_and_still_routes_beyond_it() {
+    let home = Home::new("engine-parent-cap");
+    let parent = home.path("work");
+    fs::create_dir_all(&parent).unwrap();
+    for i in 0..17 {
+        common::git::init_repo(&parent.join(format!("r{i:02}")));
+    }
+    let dir = parent.join("r16/.vibe/run/flow");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("state.json"),
+        "{\"flow\":\"feature\",\"phase\":\"impl\",\"feature\":\"demo\"}\n",
+    )
+    .unwrap();
+    // `r16` is past the 16-repo fan-out cap; its guard must still judge its own files.
+    let beyond = lessons_edit(&parent, &parent.join("r16/.planning/x.md"));
+    for (code, _, err) in both_ways("pre-tool", &beyond, &parent, &home) {
+        assert_eq!(code, 2, "{err}");
+    }
+    let inside = lessons_edit(&parent, &parent.join("r00/notes.md"));
+    for (code, out, err) in both_ways("pre-tool", &inside, &parent, &home) {
+        assert_eq!((code, out.as_slice()), (0, &b""[..]), "{err}");
+        assert_eq!(err.matches("using the first 16").count(), 1, "{err}");
+    }
+}
+
 fn lessons_edit(cwd: &Path, file: &Path) -> Vec<u8> {
     pre_tool_payload(cwd, &file.to_string_lossy())
 }

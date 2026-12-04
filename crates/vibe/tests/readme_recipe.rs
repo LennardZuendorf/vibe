@@ -29,6 +29,16 @@ fn recipe() -> String {
     format!("{}\n", &body[..end])
 }
 
+/// The recipe's `claude` probe looks under `/opt/*/bin`, which on a host with a real `claude`
+/// finds it. The harness points that glob at an empty directory instead; the recipe users run
+/// is untouched. Fails when the recipe no longer holds the probe, so the swap cannot go stale.
+fn hermetic(recipe: &str, opt: &Path) -> String {
+    const PROBE: &str = "/opt/*/bin";
+    assert!(recipe.contains(PROBE), "recipe lost its {PROBE} probe");
+    fs::create_dir_all(opt).unwrap();
+    recipe.replace(PROBE, &format!("{}/*/bin", opt.display()))
+}
+
 fn scratch(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("vibe-recipe-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
@@ -84,7 +94,7 @@ fn run_recipe_full(
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let script = dir.join("recipe.sh");
-    fs::write(&script, recipe()).unwrap();
+    fs::write(&script, hermetic(&recipe(), &dir.join("opt"))).unwrap();
     let out = Command::new(tool("bash"))
         .arg(&script)
         .env_clear()
@@ -161,15 +171,7 @@ fn recipe_exits_zero_without_claude_and_without_network() {
     // Installer works, no `claude` on PATH: plugin step is skipped.
     let (code, err) = run_recipe("noclaude", "echo 'exit 0' > \"$4\"");
     assert_eq!(code, 0, "{err}");
-    let opt_claude = fs::read_dir("/opt")
-        .map(|d| d.flatten().any(|e| e.path().join("bin/claude").exists()))
-        .unwrap_or(false);
-    if opt_claude {
-        // The recipe's own /opt/*/bin lookup finds this host's claude; vibe is absent.
-        assert!(err.contains("vibe:"), "{err}");
-    } else {
-        assert!(err.contains("vibe: claude CLI not on PATH"), "{err}");
-    }
+    assert!(err.contains("vibe: claude CLI not on PATH"), "{err}");
 }
 
 // cloud-install/12 review B1: the pinned release may predate `--claude-cloud`.

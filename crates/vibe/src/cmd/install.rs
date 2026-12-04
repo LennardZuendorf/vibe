@@ -45,6 +45,8 @@ pub struct InstallOpts {
     pub plugins: SetChoice,
     /// `--claude-cloud`: Claude Code on the web. User scope only; nothing is written in the repository.
     pub cloud: bool,
+    /// `CLAUDE_CODE_REMOTE=true`: the run is inside a Claude Code on the web session.
+    pub remote: bool,
 }
 
 /// The hosts `vibe install` acts on, and whether the user named them.
@@ -723,6 +725,19 @@ fn seal_created(repo: &Path, state: &LocalState) {
     let _ = (repo, state);
 }
 
+/// `scoped` plus the one write a cloud install makes outside the configuration roots: the
+/// checkout-parent `CLAUDE.md`, the file itself, here and where a recorded block already lives.
+/// The rest of the directory stays out of reach.
+fn with_cloud_scope(mut scoped: Paths, cwd: Option<&Path>, state: &State) -> Paths {
+    if let Some(cwd) = cwd {
+        scoped = scoped.with_root(&cwd.join("CLAUDE.md"));
+    }
+    for rec in state.owned.blocks.values() {
+        scoped = scoped.with_root(Path::new(&rec.file));
+    }
+    scoped
+}
+
 fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, String> {
     let mut scoped = paths.clone();
     if let Scope::Local(repo) = &opts.scope {
@@ -730,15 +745,7 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
     }
     let Loaded { state, store } = common::load(paths)?;
     if opts.cloud {
-        // The checkout-parent block is the one write outside the configuration roots.
-        if let Ok(cwd) = std::env::current_dir() {
-            scoped = scoped.with_root(&cwd);
-        }
-        for rec in state.owned.blocks.values() {
-            if let Some(dir) = Path::new(&rec.file).parent() {
-                scoped = scoped.with_root(dir);
-            }
-        }
+        scoped = with_cloud_scope(scoped, std::env::current_dir().ok().as_deref(), &state);
     }
     let bin = common::vibe_bin()?;
     let Selected {
@@ -785,6 +792,15 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
             "claude-cloud: wired Claude Code only; other cloud clients are not supported yet"
                 .to_string(),
         ));
+        if !opts.remote {
+            let here = std::env::current_dir().map_or_else(
+                |_| "this directory".to_string(),
+                |d| d.display().to_string(),
+            );
+            notes.push(Note::Info(format!(
+                "claude-cloud: not in a Claude Code on the web session; the checkout-parent CLAUDE.md will also load in local sessions under {here}"
+            )));
+        }
     }
     let local = match &opts.scope {
         Scope::Local(repo) => Some((
@@ -904,6 +920,33 @@ mod tests {
             } else {
                 out.push((p.clone(), fs::read(&p).unwrap()));
             }
+        }
+    }
+
+    #[test]
+    fn cloud_write_scope_is_the_parent_claude_md_alone() {
+        let root = scratch("vibe-test", "cloud-write-scope");
+        let cwd = root.join("work");
+        fs::create_dir_all(cwd.join("a")).unwrap();
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let env =
+            vibe_core::dirs::Env::new([("HOME".to_string(), home.display().to_string())], false);
+        let paths = Paths::from_env(&env).unwrap();
+        assert!(paths.guard_parent(&cwd.join("CLAUDE.md")).is_err());
+        let scoped = with_cloud_scope(paths, Some(&cwd), &State::default());
+        assert!(scoped.guard_parent(&cwd.join("CLAUDE.md")).is_ok());
+        for outside in [
+            "AGENTS.md",
+            "a/AGENTS.md",
+            "a/CLAUDE.md",
+            ".vibe/x",
+            "other.md",
+        ] {
+            assert!(
+                scoped.guard_parent(&cwd.join(outside)).is_err(),
+                "{outside} must stay out of reach"
+            );
         }
     }
 

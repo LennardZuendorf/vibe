@@ -1931,6 +1931,32 @@ fn claude_cloud_prints_the_one_client_note() {
 }
 
 #[test]
+fn claude_cloud_outside_a_web_session_notes_the_local_load() {
+    let home = Home::with_store("cloud-note-local");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let kit = kit.to_str().unwrap();
+    let args = ["install", "--toolkit", kit, "--claude-cloud", "--dry-run"];
+    let local = home.vibe(&args, &[]);
+    assert_ok(&local);
+    assert!(
+        local.text().contains(
+            "claude-cloud: not in a Claude Code on the web session; the checkout-parent CLAUDE.md will also load in local sessions under "
+        ),
+        "{}",
+        local.text()
+    );
+    let web = home.vibe(&args, &[("CLAUDE_CODE_REMOTE", "true")]);
+    assert_ok(&web);
+    assert!(
+        !web.text()
+            .contains("not in a Claude Code on the web session"),
+        "{}",
+        web.text()
+    );
+}
+
+#[test]
 fn claude_cloud_host_conflict_names_the_limit() {
     let home = Home::with_store("cloud-conflict");
     common::fake_claude(&home);

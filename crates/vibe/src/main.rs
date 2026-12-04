@@ -483,6 +483,7 @@ fn install_command(
         dry_run,
         scope,
         cloud,
+        remote: env.var("CLAUDE_CODE_REMOTE") == Some("true"),
     };
     code(cmd::install::install(
         &paths,
