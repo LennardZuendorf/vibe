@@ -3,7 +3,7 @@
 //! The README "Claude Code on the web" recipe and the Install wording
 //! (cloud-install/12, cloud-install/16).
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -142,5 +142,8 @@ fn readme_does_not_claim_no_release() {
     let install = &text[text.find("### Install").expect("Install section")..];
     let curl = install.find("curl -fsSL").expect("two-line install");
     let src = install.find("--from-source").expect("from-source fallback");
-    assert!(curl < src, "two-line install must come before --from-source");
+    assert!(
+        curl < src,
+        "two-line install must come before --from-source"
+    );
 }
