@@ -30,6 +30,20 @@ pub struct Owned {
     /// The settings keys vibe wrote into a host's own settings file, by `<host>:<name>`
     /// (`claude:instructionFiles`). Uninstall removes one only while its value is unchanged.
     pub settings: BTreeMap<String, SettingRecord>,
+    /// The managed blocks vibe wrote into files outside any repository, by `<host>:<name>`
+    /// (`claude:checkout-parent`).
+    pub blocks: BTreeMap<String, BlockRecord>,
+}
+
+/// One managed block vibe wrote into a file outside any repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockRecord {
+    /// The file holding the block (absolute).
+    pub file: String,
+    /// The hash of the block body vibe wrote.
+    pub hash: String,
+    /// True when vibe created the file.
+    pub created: bool,
 }
 
 /// One key vibe set in a host's settings file.
@@ -86,6 +100,7 @@ impl std::fmt::Debug for Owned {
             .field("plugin_actions", &self.plugin_actions)
             .field("extra_plugins", &self.extra_plugins)
             .field("settings", &self.settings)
+            .field("blocks", &self.blocks)
             .finish()
     }
 }
@@ -201,6 +216,33 @@ fn settings(v: &Value) -> Result<BTreeMap<String, SettingRecord>, String> {
     Ok(out)
 }
 
+fn blocks(v: &Value) -> Result<BTreeMap<String, BlockRecord>, String> {
+    let obj = v.as_object().ok_or("\"owned.blocks\" must be an object")?;
+    let mut out = BTreeMap::new();
+    for (key, entry) in obj.iter() {
+        let text = |k: &str| {
+            entry
+                .path(&[k])
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| format!("\"owned.blocks\" entries need a \"{k}\" string"))
+        };
+        let created = match entry.path(&["created"]) {
+            Some(Value::Bool(b)) => *b,
+            _ => return Err("\"owned.blocks\" entries need a \"created\" boolean".to_string()),
+        };
+        out.insert(
+            key.to_string(),
+            BlockRecord {
+                file: text("file")?,
+                hash: text("hash")?,
+                created,
+            },
+        );
+    }
+    Ok(out)
+}
+
 fn parse(root: &Value) -> Result<State, String> {
     let obj = root.as_object().ok_or("expected a JSON object")?;
     match obj.get("v") {
@@ -283,6 +325,9 @@ fn parse(root: &Value) -> Result<State, String> {
     }
     if let Some(v) = owned.get("settings") {
         state.owned.settings = settings(v)?;
+    }
+    if let Some(v) = owned.get("blocks") {
+        state.owned.blocks = blocks(v)?;
     }
     Ok(state)
 }
@@ -396,6 +441,24 @@ pub fn to_value(state: &State) -> Value {
             .collect());
         owned_fields.push(("settings", entries));
     }
+    if !state.owned.blocks.is_empty() {
+        let entries = obj(state
+            .owned
+            .blocks
+            .iter()
+            .map(|(k, r)| {
+                (
+                    k.as_str(),
+                    obj(vec![
+                        ("file", Value::str(&r.file)),
+                        ("hash", Value::str(&r.hash)),
+                        ("created", Value::Bool(r.created)),
+                    ]),
+                )
+            })
+            .collect());
+        owned_fields.push(("blocks", entries));
+    }
     let owned = obj(owned_fields);
     obj(vec![
         ("v", json::parse("1").unwrap_or(Value::Null)),
@@ -488,6 +551,14 @@ impl State {
                     self.owned.settings.remove(&key);
                 }
             },
+            OwnedEdit::Block { key, record } => match record {
+                Some(r) => {
+                    self.owned.blocks.insert(key, r);
+                }
+                None => {
+                    self.owned.blocks.remove(&key);
+                }
+            },
             OwnedEdit::Target { key, hash } => match hash {
                 Some(h) => {
                     self.targets.insert(key, h);
@@ -519,6 +590,9 @@ impl State {
             || o.settings
                 .keys()
                 .any(|k| k.strip_prefix(id).is_some_and(|r| r.starts_with(':')))
+            || o.blocks
+                .keys()
+                .any(|k| k.strip_prefix(id).is_some_and(|r| r.starts_with(':')))
             || o.plugins.keys().any(|k| is_host_key(k, h))
             || o.hooks.contains_key(id)
             || (h == Harness::Claude && !o.mcp_claude.is_empty())
@@ -542,6 +616,7 @@ impl State {
             + o.plugin_actions.len()
             + o.extra_plugins.values().map(Vec::len).sum::<usize>()
             + o.settings.len()
+            + o.blocks.len()
             + self.targets.len()
     }
 }

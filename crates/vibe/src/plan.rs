@@ -9,7 +9,7 @@ use vibe_core::markers::{self, Style, hash_bytes};
 
 use crate::adapters::Ctx;
 use crate::paths::{Harness, Paths};
-use crate::state::{PluginAction, SettingRecord};
+use crate::state::{BlockRecord, PluginAction, SettingRecord};
 
 /// Marker owner of every block vibe writes.
 const OWNER: &str = "store";
@@ -269,6 +269,13 @@ pub enum OwnedEdit {
         /// What vibe set.
         record: Option<SettingRecord>,
     },
+    /// A managed block vibe wrote outside any repository (`<host>:<name>`); `None` forgets it.
+    Block {
+        /// The key.
+        key: String,
+        /// What vibe wrote.
+        record: Option<BlockRecord>,
+    },
     /// A link vibe owns (`present`) or no longer owns.
     Link {
         /// The link path.
@@ -337,6 +344,11 @@ impl fmt::Debug for OwnedEdit {
                 .finish(),
             OwnedEdit::Setting { key, record } => f
                 .debug_struct("Setting")
+                .field("key", key)
+                .field("record", record)
+                .finish(),
+            OwnedEdit::Block { key, record } => f
+                .debug_struct("Block")
                 .field("key", key)
                 .field("record", record)
                 .finish(),
