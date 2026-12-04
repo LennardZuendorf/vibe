@@ -1,6 +1,6 @@
 # Cloud install — design
 
-**Feature:** cloud-install · **Date:** 2026-12-03 · **State:** feature.design
+**Feature:** cloud-install · **Date:** 2026-12-03, revised 2026-12-04 after cloud test 1 · **State:** feature.design
 **Parents:** [installer](../../spec/areas/installer.md), [installer lifecycle](../../spec/areas/installer-lifecycle.md), [D48](../../spec/decisions/d48-global-store-and-projection.md)
 
 ## Problem
@@ -12,6 +12,9 @@ the repo, runs the environment's setup script as root, and then starts Claude.
 1. `--local` commits a machine-local marketplace path into the repo's `.claude/settings.json`. That path is dead in every other container and on every other machine.
 2. A repo that has its own `CLAUDE.md` never loads the vibe `AGENTS.md` block. Claude loads `AGENTS.md` only when no `CLAUDE.md` exists.
 3. An agent asked to "set up vibe" has no cloud-correct recipe. A naive setup script can stop the session from starting.
+4. *(Revision, cloud test 1.)* A session with two or more repos starts in the checkout parent, which is not a repo. No repo's instructions load at start, every flow hook goes silent, and the release download is refused by the proxy (E13).
+
+The branch already implements R1–R7. This revision adds the delta: R1's git fallback, R8 and R9.
 
 ## Evidence
 
@@ -31,6 +34,12 @@ Reproduced with the vibe 0.4.0 release and `claude` 2.1.335. Each probe used an 
 | E9 | Repo records live in gitignored `.vibe/install-state.json`, and plugin actions live in `~/.local/state/vibe`. `uninstall --local` refuses when there are no records. | `crates/vibe/src/repoinit.rs:20-25`, `crates/vibe/src/cmd/uninstall.rs:511-513` |
 | E10 | `install.sh` installs the latest release unless `--version` is passed. Tags are `v<ver>`. | `install.sh:36`, `:90-91` |
 | E11 | `claude plugin` commands work with a fresh HOME and no login. | every probe above |
+| E13 | Cloud test 1 (two repos): session cwd `/home/user` is the checkout parent, not a repo. V2, V5 pass; `--cloud` installed and configured. The release asset (`SHA256SUMS`) is 403 at the proxy; `git clone` and `cargo install --git` from github.com work. No repo instruction text and no vibe hook output reached the session. | cloud test 1 notes |
+| E14 | cwd = a non-repo parent `ws/` of git repos `a/`, `b/`. `ws/CLAUDE.md` loads at start. Its relative `@a/AGENTS.md` and `@b/AGENTS.md` load as `include` with no approval. An absolute import of a file outside `ws/` from the same file is dropped. `a/CLAUDE.md` does not load at start. | probe rev5: claude 2.1.336, isolated HOME, `InstructionsLoaded` hook log |
+| E15 | Same probe: `~/.claude/CLAUDE.md` → absolute `@<HOME>/.config/vibe/AGENTS.md` loads as `User include` with no approval. The loader's external-include list skips `User` files. Cloud test 1 could not tell: the store stub has no canary. | probe rev5; `strings` on the CLI |
+| E16 | cwd = `ws/a`: the ancestor `ws/CLAUDE.md` loads; its `@a/AGENTS.md` loads (inside the session's bounds), `@b/AGENTS.md` is dropped. With `instructionFiles = claude-md-and-agents-md`, `cc-plugin-agents-md` also finds `a/AGENTS.md` ("found 1 of 7 directories"): a probable double load. At cwd `ws/` it finds none: it does not look into subdirectories. | probe rev5, `--debug` log |
+| E17 | `--add-dir a b` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` loads `a/CLAUDE.md` only: no `AGENTS.md`. vibe does not choose a cloud session's start flags. | probe rev5 |
+| E18 | Hooks resolve one root: `CLAUDE_PROJECT_DIR`, then `VIBE_ROOT`, then the nearest `.vibe`/`.git` ancestor of the event `cwd`, else `cwd`. The guard matches the target relative to that root. At the parent, `repo_has_flow` is false, so prompt, session-start and stop are silent, and a target `vibe/docs/spec/lessons.md` matches no policy rule. | `crates/vibe-flow/src/paths.rs:135`, `:296-313`; `crates/vibe/src/hookengine/mod.rs:103`, `:122`; `event.rs:321`; `crates/vibe-flow/src/hook.rs:249` |
 
 ## Decisions
 
@@ -62,7 +71,7 @@ The setup script runs before anyone can review a diff. A tracked write there lea
 
 The repo's `AGENTS.md` block must already be committed by a `--local` run on a dev machine. `--cloud` reports a missing block as a Note.
 
-This is stricter than the scope wording "repo instruction files only". `--cloud` takes no repo path. It may *read*, never write, its working directory and that directory's immediate subdirectories. It uses this to find the vibe repos for the R4 condition: a vibe repo is one whose `AGENTS.md` holds the whole-line `<!-- vibe:instructions:start -->` marker. The setup script normally starts in the parent of the checkouts (V7).
+This is stricter than the scope wording "repo instruction files only". `--cloud` takes no repo path. It may *read*, never write, every repo in its working directory and that directory's immediate subdirectories. Its one non-user-scope write is the checkout-parent block (D-6), and that file sits in no repo. It uses this to find the vibe repos for the R4 condition: a vibe repo is one whose `AGENTS.md` holds the whole-line `<!-- vibe:instructions:start -->` marker. The setup script normally starts in the parent of the checkouts (V7).
 
 ### D-4 The marketplace is always registered at user scope; the plugin install keeps its scope
 
@@ -79,34 +88,54 @@ Each says removal needs ownership proof. Without records, uninstall keeps refusi
 
 The `AGENTS.md` block already has whole-line markers. Recordless removal of that one block can follow later as a separate change. It is not in scope.
 
+### D-6 Multi-repo instructions: a vibe block in the checkout parent's `CLAUDE.md`
+
+When the session starts in the checkout parent, Claude loads `<parent>/CLAUDE.md`. It also loads that file's relative imports into the parent's subdirectories, with no approval (E14). `--cloud` therefore writes a vibe-managed block there with one `@<repo>/AGENTS.md` line per vibe repo (R8).
+
+**When.** Only when the D-3 scan finds two or more vibe repos, all in subdirectories, and neither the cwd nor any ancestor holds `.git` or `.vibe`. A single-repo session starts in `<parent>/<repo>`. There, the parent file is an ancestor and loads too. With `instructionFiles` set, the repo's `AGENTS.md` would load twice (E16). The setup script sees the same checkouts as the session, so a count of one means a single-repo session.
+
+**Rejected.**
+- *Absolute imports in `~/.claude/CLAUDE.md`.* Cloud test 1 read them as dropped for lack of external-include approval (`hasClaudeMdExternalIncludesApproved`). The local probe loads them (E15), so that reading is unproven (V12). Either way they load in every session on the machine, single-repo ones included (double load), and they put container paths in a user-scope file.
+- *`--add-dir` plus `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD`.* vibe does not set session flags, and the flag loads `CLAUDE.md`, not `AGENTS.md` (E17).
+- *Importing each repo's `CLAUDE.md`.* It is user-owned and need not reach `AGENTS.md`. The vibe block lives in `AGENTS.md`.
+- *Absolute imports in the parent file.* A project file's import outside the cwd is dropped without approval (E14).
+
+### D-7 Multi-repo hooks: resolve per target, fan out per active repo
+
+Hooks keep today's root resolution (E18). Only when that root is a *checkout parent*, meaning a directory with neither `.git` nor `.vibe`, does the hook engine pick roots itself (R9):
+- tool hooks use the target path's repo;
+- prompt, session-start and stop hooks run once per repo whose cursor is not idle.
+
+The change sits in `crates/vibe/src/hookengine/` only. It calls the existing `vibe-flow` entry points with a root override (`FlowPaths::resolve(Some(root), …)`). No `vibe-flow` hook function and no frozen twin changes (`.claude/hooks/*`, `flow/scripts`, `oracles/`). The parity corpus drives the `vibe-flow` candidate, not the engine (`tests/parity/flow.json:15-16`), so no divergence is expected. If a case ever runs the engine from a checkout parent, its divergence is pinned with a reason. Regeneration alone proves nothing (lesson "Before adding a key to data a frozen oracle reads").
+
+**Rejected:** a cwd-only scan (it loses tool targets); emitting idle repos too (noise on every turn); teaching `vibe-flow` about many roots (it widens the frozen-oracle surface for an adapter concern).
+
 ## Requirements
 
 ### R1 README "Claude Code on the web" recipe
 
-A new subsection under `README.md` § Install. It holds this setup script:
+A new subsection under `README.md` § Install holds the setup script, as shipped on this branch: it puts `claude` on PATH (checking `/opt/*/bin`), installs the pinned release through `install.sh --version`, and runs `vibe install --cloud` only when `vibe` is on PATH and its `--help` lists `--cloud`.
+
+**Revision (V4 failed, E13): git fallback.** The download step becomes two soft functions; the claude/`--cloud` block after it is unchanged and runs when `vibe` is on PATH:
 
 ```bash
-#!/bin/bash
-# vibe for Claude Code on the web. Never stops the session from starting.
-VIBE_VERSION=0.4.0
-export PATH="$HOME/.local/bin:$PATH"
-if ! command -v claude >/dev/null 2>&1; then
-  for d in /opt/*/bin; do [ -x "$d/claude" ] && PATH="$d:$PATH"; done
+from_release() {
+  tmp=$(mktemp) || return 1
+  curl -fsSL "https://raw.githubusercontent.com/LennardZuendorf/vibe/v${VIBE_VERSION}/install.sh" -o "$tmp" \
+    && sh "$tmp" --version "$VIBE_VERSION"
+  rc=$?; rm -f "$tmp"; return "$rc"
+}
+from_git() {
+  command -v cargo >/dev/null 2>&1 || return 1
+  cargo install --locked --git https://github.com/LennardZuendorf/vibe --tag "v${VIBE_VERSION}" --root "$HOME/.local" vibe
+}
+if ! from_release; then
+  echo "vibe: release download failed; trying a git build" >&2
+  from_git || echo "vibe: git build failed or no cargo; session continues without vibe" >&2
 fi
-tmp=$(mktemp) || exit 0
-if curl -fsSL "https://raw.githubusercontent.com/LennardZuendorf/vibe/v${VIBE_VERSION}/install.sh" -o "$tmp" \
-  && sh "$tmp" --version "$VIBE_VERSION"; then
-  if command -v claude >/dev/null 2>&1; then
-    vibe install --cloud || echo "vibe: install --cloud failed; session continues without vibe" >&2
-  else
-    echo "vibe: claude CLI not on PATH; plugin skipped" >&2
-  fi
-else
-  echo "vibe: download failed; session continues without vibe" >&2
-fi
-rm -f "$tmp"
-exit 0
 ```
+
+Hosts to allow: `github.com` (git and releases), `objects.githubusercontent.com` and `release-assets.githubusercontent.com` (asset redirects), `raw.githubusercontent.com` (`install.sh`). The git build also needs the package registries, which are allowed by default. The script still ends with `exit 0`.
 
 The script follows these rules:
 - **Pinned version.** It fetches `install.sh` from the release tag and passes `--version`. A pin needs a published release, and `v0.4.0` is published. The README's "no published release" wording is fixed in the same change (Scope).
@@ -198,6 +227,7 @@ Each check is read-only. Each one emits a `Finding` whose `name` is stable, in t
    - `CLAUDE.md` is a symlink to `AGENTS.md`;
    - `CLAUDE.md` imports `@AGENTS.md`;
    - `instructionFiles` is set (repo or user);
+   - at a checkout parent (D-6), the vibe block imports this repo's `AGENTS.md`;
    - unreached → warn, with the fix.
    It also warns when both the import and `instructionFiles` are present (double load).
 4. **Dead `directory` marketplace in the repo's `.claude/settings.json`** — `repo-marketplace-dead`. This is distinct from the existing `marketplace-dir-missing`, which checks the *recorded* directory. Warn, with the manual fix.
@@ -212,35 +242,67 @@ Each change is one clause appended inside the existing single line, with no tool
 
 Line lengths grow from 263 to about 330 characters and from 260 to about 340.
 
+### R8 Checkout-parent block (D-6)
+
+- **Body.** One line `@<name>/AGENTS.md` per vibe repo, sorted bytewise. A name outside `[A-Za-z0-9._-]` is skipped with a Note, because import syntax ends at whitespace.
+- **Mechanism.** The existing `block_item` path (HTML markers, `vibe-core` grammar), on `<cwd>/CLAUDE.md`. Bytes outside the markers are never touched, and a symlinked or non-UTF-8 file is refused (`guard_target`).
+- **Record.** A new global-state map `owned.blocks`, keyed `claude:checkout-parent`: `{file (absolute), hash, created}`. A re-run with the same repos is a no-op. A re-run where the D-6 condition fails removes a recorded block.
+- **Reversal.** `vibe uninstall --claude` removes the block from the recorded `file` and deletes the file only when vibe created it and it is now empty (the existing `drop_empty_created` rule). With no record, nothing is touched (D-5).
+- **Markers.** The ancestor refusal of the marker grammar targets the instruction blocks. No Rust implementation of it was found (grep). T12 pins that a render inside a child repo still passes under this block.
+
+### R9 Hook root selection at a checkout parent (D-7)
+
+Let `R` be today's resolved root. When `R` has neither `.git` nor `.vibe`, the *child repos* are its immediate subdirectories that do. Symlinks do not count. They are sorted bytewise, at most 16; beyond that, one stderr line. In every other case nothing changes.
+
+| Event | Root used at a checkout parent |
+|---|---|
+| PreToolUse, PostToolUse with a target (each file of a patch too) | The child repo holding the absolute target. The flow owners get `FlowPaths::resolve(Some(child), …)`. The spec owner gets `cwd = child` and `CLAUDE_PROJECT_DIR = child` in its `Runtime.env`. A target outside every child keeps `R`. |
+| Path-less tool events (the Bash sniffer, Agent/Task return) | `R`, as today: silent. Known gap; the sniffer is warn-only. |
+| UserPromptSubmit, SessionStart, Stop | Each child whose state from `vibe_flow::orders::current_state_and_feature` is not `idle`. A corrupt cursor reads idle, as in `orders`. Each child runs today's owners. A non-empty context becomes the section `[<dir name>]` plus a newline and the text. Sections join with a blank line, in name order. |
+
+- **Idle children** add nothing; all idle is silent, as today. **Stop:** the first block wins, prefixed `[<dir name>] `; the `stop_active` rule is unchanged.
+- **Prompt-cache stability.** Output depends only on the active children's own outputs and names. It has no roster, counts or times. A section appears or leaves only when its cursor leaves or enters idle.
+- **Local effect.** This also applies when a local session starts in a non-repo folder that holds repos. Before, such a session got no flow output at all, so the change only adds output for active cursors.
+
 ## Open verifications (in a real cloud session, before impl)
+
+Cloud test 1 (E13) results are given in the Check column. V9–V15 are for the next test: run a multi-repo session (two vibe repos, one cursor at `feature.impl`) and a single-repo session.
 
 | ID | Check | If it fails |
 |---|---|---|
 | V1 | A project-scope `pluginConfigs` `instructionFiles` loads `AGENTS.md` beside `CLAUDE.md`. E6 hints it may not. | `--local` writes nothing for it. `doctor` check 3 warns and prints the user-scope `claude plugin configure` command. R4's `--local` row and the `LocalState` `setting` kind are dropped. `owned.settings` and `--cloud` are unchanged. |
 | V1b | A repo with only `enabledPlugins["vibe@vibe"]` degrades quietly on a machine that has no `vibe` marketplace: no per-turn error. | R3 also writes `enabledPlugins` only from `--local`, behind an explicit prompt-free Note, and the README warns teammates. If Claude errors on every turn, R3 drops the project-scope install and `--local` installs at user scope. |
-| V2 | `CLAUDE_CODE_SYNC_PLUGINS=1` keeps a plugin that the setup script installed. | The plugin cannot survive in cloud. The README says that cloud sessions get instructions only, with no hooks. `doctor` reports it. A later feature ships a git-sourced marketplace whose hooks call `vibe` on PATH (non-goal here). |
-| V3 | `claude` is on PATH, or under `/opt/*/bin`, while the setup script runs. | The recipe skips the plugin with its note. `--cloud` gains a hidden fallback: it writes the user-scope settings JSON directly. That needs its own design, so impl stops and routes back to design. |
-| V4 | `raw.githubusercontent.com`, `github.com` and the release-asset redirect host are reachable on the default and limited networks. | The README lists the hosts to allow, and documents `VIBE_RELEASE_BASE` (a mirror) and `--from-source` (needs package registries) as fallbacks. |
-| V5 | `CLAUDE_CODE_REMOTE` is set in-session. Confirmed. Whether it is set in the setup script does not matter: D-2 only uses it in-session. | None. |
+| V2 | **Pass.** `CLAUDE_CODE_SYNC_PLUGINS=1` keeps a plugin that the setup script installed. | The plugin cannot survive in cloud. The README says that cloud sessions get instructions only, with no hooks. `doctor` reports it. A later feature ships a git-sourced marketplace whose hooks call `vibe` on PATH (non-goal here). |
+| V3 | **Pass (inferred).** `claude` is on PATH, or under `/opt/*/bin`, while the setup script runs. | The recipe skips the plugin with its note. `--cloud` gains a hidden fallback: it writes the user-scope settings JSON directly. That needs its own design, so impl stops and routes back to design. |
+| V4 | **Fail.** The release asset is 403; git works. `raw.githubusercontent.com`, `github.com` and the release-asset redirect host are reachable on the default and limited networks. | Taken: R1's git fallback, plus the host list. |
+| V5 | **Pass.** `CLAUDE_CODE_REMOTE` is set in-session. Confirmed. Whether it is set in the setup script does not matter: D-2 only uses it in-session. | None. |
 | V6 | With `CLAUDE.md` a symlink to `AGENTS.md`, `claude-md-and-agents-md` does not double-load. | No design change, and no `DIR`. The D-3 scan already skips the option when every vibe repo found is symlinked or imports `AGENTS.md`. A mixed container (one plain `CLAUDE.md` and one symlink) accepts the double load: losing the instructions is worse than loading them twice. `doctor` reports `instructions-double-load`. |
-| V7 | The setup script starts in the directory that holds the checkouts. The environment documentation says "normally"; unverified. | The scan finds no repo and the option is set (the safe default). The README recipe adds `cd` to the checkout parent, but only if V7 shows a different cwd. |
+| V7 | **Unknown (no setup log); see V9.** The setup script starts in the directory that holds the checkouts. The environment documentation says "normally"; unverified. | The scan finds no repo and the option is set (the safe default). The README recipe adds `cd` to the checkout parent, but only if V7 shows a different cwd. |
 | V8 | A stored `""` behaves like an unset option at runtime (E12). | Nothing changes: vibe never writes `""`. This check only confirms that the rejected CLI reversal really was unsafe. |
+| V9 | Multi: the setup script's cwd is the session's cwd (the checkout parent). Log `pwd` and the `--cloud` Notes. | The block lands in the wrong folder. The recipe adds `cd` to the session's start folder, and nothing else changes. |
+| V10 | Multi: the R8 imports load at start with no dialog. Put a canary line outside the block in each repo's `AGENTS.md`; check `/memory` or an `InstructionsLoaded` hook. | Route back to design. The candidate is that the R9 session-start fan-out emits each vibe repo's block once, as Hermes's `store_instructions` does. |
+| V11 | Multi: a prompt shows only `[<active repo>] state=…`. An Edit of `<repo>/docs/spec/lessons.md` is blocked. The idle repo is silent. Record `CLAUDE_PROJECT_DIR` as the hooks see it. | If `CLAUDE_PROJECT_DIR` names one repo, R9 never triggers. Then R9 keys on the event `cwd`, not on `R`. If no plugin hook fires at all, this is V2: the README says cloud gets instructions only. |
+| V12 | Both: the `~/.claude/CLAUDE.md` store import expands in cloud (E15). | No change: a non-goal. Record the limit in `installer-lifecycle.md` at compound. |
+| V13 | Single: session cwd is `<parent>/<repo>`. No parent block is written. `AGENTS.md` loads once. | If the scan sees more checkouts than the session uses, the ancestor block double-loads. Accept it (losing instructions is worse), and `doctor` reports `instructions-double-load`. |
+| V14 | Both: the setup log shows which path installed vibe, and `vibe --version` matches the pin. Time the git build. | With no cargo or no registries, the session continues without vibe. If the build exceeds the setup time limit, the README says to pre-build into the environment image. |
+| V15 | Multi: after Claude reads a file in a repo whose `CLAUDE.md` links to `AGENTS.md`, the nested load does not add a second copy. | Accept the double load. `doctor` names it. |
 
 ## Scope (owned files)
 
 | File | Change |
 |---|---|
 | `crates/vibe/src/main.rs` | `--cloud` flag and the exclusive group |
-| `crates/vibe/src/cmd/install.rs` | cloud mode and host validation |
+| `crates/vibe/src/cmd/install.rs` | cloud mode and host validation; R8 condition from `vibe_repos` |
+| `crates/vibe/src/hookengine/mod.rs` (+ `event.rs` if a target helper is needed) | R9 root selection and section rendering |
 | `crates/vibe/src/adapters/plugin.rs` | marketplace at user scope, plugin scope kept, migration |
-| `crates/vibe/src/state.rs` | `PluginAction.marketplace_scope` (read and write; absent means legacy); new `owned.settings` map (R4) |
-| `crates/vibe/src/adapters/claude.rs` | `instructionFiles` project and user projection, and its uninstall |
+| `crates/vibe/src/state.rs` | `PluginAction.marketplace_scope` (read and write; absent means legacy); new `owned.settings` map (R4); new `owned.blocks` map (R8) |
+| `crates/vibe/src/adapters/claude.rs` | `instructionFiles` project and user projection, and its uninstall; R8 block plan and reversal |
 | `crates/vibe/src/localstate.rs` | `Kind::Setting` record |
 | `crates/vibe/src/cmd/uninstall.rs` | setting reversal at both scopes, cloud-install reversal via `--claude` (R2), recordless message (R5) |
-| `crates/vibe/src/cmd/doctor.rs`, `crates/vibe/src/cmd/doctor/checks.rs` | R6 checks; `CLAUDE_CODE_REMOTE` read at the edge into `Env` |
-| `crates/vibe/tests/{cmd_install,cmd_install_local,adapter_plugin,adapter_claude,cmd_uninstall,cmd_doctor}.rs` | tests below |
-| `crates/vibe/tests/readme_recipe.rs` (new) | T7: extracts the R1 recipe from `README.md`, runs `shellcheck` on it, and runs it with failing inputs |
-| `README.md` | R1, plus the release-status fix: lines 43, 48 and 63–72 still say no release is published. v0.4.0 is published, so the two-line install becomes the primary path. |
+| `crates/vibe/src/cmd/doctor.rs`, `crates/vibe/src/cmd/doctor/checks.rs` | R6 checks; `CLAUDE_CODE_REMOTE` read at the edge into `Env`; the check-3 checkout-parent case |
+| `crates/vibe/tests/{cmd_install,cmd_install_local,adapter_plugin,adapter_claude,cmd_uninstall,cmd_doctor,hookengine}.rs` | tests below |
+| `crates/vibe/tests/readme_recipe.rs` | T7 and T11: extracts the R1 recipe from `README.md`, runs `shellcheck` on it, and runs it with failing inputs |
+| `README.md` | R1 with the git fallback and the host list, plus the release-status fix: lines 43, 48 and 63–72 still say no release is published. v0.4.0 is published, so the two-line install becomes the primary path. |
 | `flow/SKILL.md` | R7 (the embedded payload copy follows through `build.rs`) |
 
 `docs/spec/areas/installer*.md` is updated at compound, not in impl.
@@ -252,6 +314,8 @@ Line lengths grow from 263 to about 330 characters and from 260 to about 340.
 - Recordless removal of any repo edit (D-5).
 - Editing the user's `CLAUDE.md`; auto-detecting cloud; committing a SessionStart hook.
 - Changes to `install.sh`.
+- Making the `~/.claude/CLAUDE.md` store import reach cloud sessions (E15, V12). It carries only the store stub (E8), never repo instructions.
+- Repos nested deeper than one level below the checkout parent; path-less tool hooks at the parent (R9).
 
 ## Test strategy
 
@@ -269,6 +333,15 @@ Every host test follows the lessons "Host install tests need an environment allo
 - **T6 (R6).** One fixture per doctor check, each in `ok` and `warn`. The cloud hint fires only with `CLAUDE_CODE_REMOTE=true` set in the test env, and is removed (not just unset) in its control case.
 - **T7 (R1).** Extract the README recipe and run `shellcheck` on it. Run it with `PATH` lacking `claude` and with an unreachable `VIBE_RELEASE_BASE`; it must exit 0 both times.
 - **T8 (R7).** The existing skills lint and order tests pass, and `vibe flow orders` renders both lines.
+- **T9 (R8).** Scan matrix: zero, one and two vibe repos; cwd inside a repo; a repo name with a space.
+  - Two repos give the sorted block and an `owned.blocks` record; a re-run plans nothing; one repo removes it. `git status --porcelain` stays empty in every child.
+  - `uninstall --claude` removes the block and keeps text outside the markers (compare hashes). It deletes the file only when vibe created it.
+  - A symlinked parent `CLAUDE.md` is refused.
+- **T10 (R9, discriminating, `hookengine.rs`).** Fixture: a parent holding repo `a` at `feature.impl` and idle repo `b`. Run once with `CLAUDE_PROJECT_DIR` set to the parent, and once with it removed.
+  - A prompt yields only the `[a]` section, byte-identical across two runs (RED today: silent). An Edit of `b/docs/spec/lessons.md` is blocked by policy. A Stop block from `a` carries `[a] `.
+  - Control: with cwd inside `a`, the output is byte-identical to the output without a parent.
+- **T11 (R1).** With a failing `curl` and a fake `cargo` on PATH, the recipe calls `cargo install --locked --git … --tag v<ver> --root $HOME/.local vibe` and exits 0. With no `cargo`, it exits 0 and prints its note.
+- **T12 (R8 markers).** Under a parent with the block, `vibe flow render agents-md --check` in a child repo exits 0.
 - **Gate.** `cargo test -p vibe`, the umbrella suite, and `vibe-spec validate --strict`.
 
 ## Risks
@@ -278,3 +351,8 @@ Every host test follows the lessons "Host install tests need an environment allo
 - **Shared user marketplace.** With user scope, every repo on a machine shares one marketplace registration. The existing `name_in_use` rule must keep it until its last user is gone.
 - **Recipe drift.** Each release must bump the pinned version in the README. Add it to the release checklist at compound.
 - **Uninstall limit stays.** Recordless uninstall keeps failing in cloud and on teammates' machines. Users must follow the printed manual fix.
+- **Import bounds change.** D-6 rests on the probed loader rule: relative imports inside the cwd need no approval. V10 re-checks it in cloud, and doctor check 3 reports a regression.
+- **Git build time.** A cold `cargo install` adds minutes to every container start (V14).
+- **Fan-out cost.** Each prompt reads up to 16 cursors; the cap bounds it.
+
+The plan gains units for R1's fallback, R8 and R9 after approval. Existing IDs are not renumbered.
