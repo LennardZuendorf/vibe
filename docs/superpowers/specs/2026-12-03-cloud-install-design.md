@@ -1,6 +1,6 @@
 # Cloud install — design
 
-**Feature:** cloud-install · **Date:** 2026-12-03, revised 2026-12-04 after cloud test 1 · **State:** feature.design
+**Feature:** cloud-install · **Date:** 2026-12-03, revised 2026-12-04 after cloud test 1, amended 2026-12-04 (D-9) · **State:** feature.design
 **Parents:** [installer](../../spec/areas/installer.md), [installer lifecycle](../../spec/areas/installer-lifecycle.md), [D48](../../spec/decisions/d48-global-store-and-projection.md)
 
 ## Problem
@@ -14,7 +14,7 @@ the repo, runs the environment's setup script as root, and then starts Claude.
 3. An agent asked to "set up vibe" has no cloud-correct recipe. A naive setup script can stop the session from starting.
 4. *(Revision, cloud test 1.)* A session with two or more repos starts in the checkout parent, which is not a repo. No repo's instructions load at start, every flow hook goes silent, and the release download is refused by the proxy (E13).
 
-The branch already implements R1–R7. This revision adds the delta: R1's git fallback, R8 and R9.
+The branch already implements R1–R7. This revision adds the delta: R1's git fallback, R8, R9 and R10.
 
 ## Evidence
 
@@ -30,7 +30,7 @@ Reproduced with the vibe 0.4.0 release and `claude` 2.1.335. Each probe used an 
 | E12 | `configure` has no unset. `{"instructionFiles":""}` stores `""` and then reports "not set"; `null` is rejected ("isn't a JSON object of strings"); `{}` reports "No configuration changes". Deleting the key from `~/.claude/settings.json` by hand returns "not set" and keeps the other keys. What Claude does at runtime with a stored `""` is unverified. | probe rev4 |
 | E6 | With that key present only in the repo's `.claude/settings.json`, `claude plugin configure` still reports "not set". It is unknown whether project scope is honoured. | probe rev3 (see V1) |
 | E7 | `vibe install --claude` with no `claude` on PATH exits 1 ("`claude` CLI not found on PATH"). In a setup script, that stops the session from starting. | probe rev2 |
-| E8 | `--global` writes `~/.claude/CLAUDE.md` → `@~/.config/vibe/AGENTS.md`. That file is the user's store stub, not the flow block, so it is no fallback for repo instructions. | `crates/vibe/src/adapters/claude.rs:16-37` |
+| E8 | `--global` writes `~/.claude/CLAUDE.md` → `@~/.config/vibe/AGENTS.md`. That file is the user's store stub, not the flow block, so it is no fallback for repo instructions. D-9 replaces the import with the store text. | `crates/vibe/src/adapters/claude.rs:16-37` |
 | E9 | Repo records live in gitignored `.vibe/install-state.json`, and plugin actions live in `~/.local/state/vibe`. `uninstall --local` refuses when there are no records. | `crates/vibe/src/repoinit.rs:20-25`, `crates/vibe/src/cmd/uninstall.rs:511-513` |
 | E10 | `install.sh` installs the latest release unless `--version` is passed. Tags are `v<ver>`. | `install.sh:36`, `:90-91` |
 | E11 | `claude plugin` commands work with a fresh HOME and no login. | every probe above |
@@ -119,6 +119,15 @@ Hooks keep today's root resolution (E18). Only when that root is a *checkout par
 The change sits in `crates/vibe/src/hookengine/` only. It calls the existing `vibe-flow` entry points with a root override (`FlowPaths::resolve(Some(root), …)`). No `vibe-flow` hook function and no frozen twin changes (`.claude/hooks/*`, `flow/scripts`, `oracles/`). The parity corpus drives the `vibe-flow` candidate, not the engine (`tests/parity/flow.json:15-16`), so no divergence is expected. If a case ever runs the engine from a checkout parent, its divergence is pinned with a reason. Regeneration alone proves nothing (lesson "Before adding a key to data a frozen oracle reads").
 
 **Rejected:** a cwd-only scan (it loses tool targets); emitting idle repos too (noise on every turn); teaching `vibe-flow` about many roots (it widens the frozen-oracle surface for an adapter concern).
+
+### D-9 The Claude global block carries the store text inline, not an `@` import
+
+`~/.claude/CLAUDE.md` gets the store's `AGENTS.md` text between the `vibe:store` markers, where `fn instructions` in `crates/vibe/src/adapters/claude.rs` wrote `@<abs path>\n`. Codex (`adapters/codex.rs`) and Droid/OMP (`adapters/factory.rs`) already inline `ctx.store.instructions`; Claude now matches.
+- **Why.** `@`-import expansion is a Claude Code feature, and no cloud session proved it: the 2026-12-04 run could not tell an empty store from a failed import (E15, V12). Other cloud clients do not follow Claude-specific imports. Inline text makes every harness the same and drops the dependency.
+- **Consequence.** Editing the store needs `vibe sync` to refresh `~/.claude/CLAUDE.md`, as for Codex, Droid and OMP today. Doctor's `store-not-projected` already flags a stale block by hash.
+- **Existing installs.** The next install or sync replaces the import block with the inline block. The managed block hash changes and `block_item` handles the replacement.
+- **Known limit (out of scope).** A fresh cloud container gets a fresh, empty store. A user's personal `~/.config/vibe/AGENTS.md` from their laptop does not travel.
+- **Follow-up feature `local-instructions` (out of scope).** Local and cloud installs write the block into each harness's uncommitted local file. Claude uses `CLAUDE.local.md`. Codex `AGENTS.override.md` replaces rather than adds, so it is unusable. Other hosts need research.
 
 ## Requirements
 
@@ -278,6 +287,12 @@ Let `R` be today's resolved root. When `R` has neither `.git` nor `.vibe`, the *
 - **Prompt-cache stability.** Output depends only on the active children's own outputs and names. It has no roster, counts or times. A section appears or leaves only when its cursor leaves or enters idle.
 - **Local effect.** This also applies when a local session starts in a non-repo folder that holds repos. Before, such a session got no flow output at all, so the change only adds output for active cursors.
 
+### R10 Claude global block inlines the store (D-9)
+
+- **Body.** `~/.claude/CLAUDE.md` holds the `vibe:store` block with the store's `AGENTS.md` text verbatim, as `adapters/codex.rs` does. It holds no `@` import line. With no store instructions, nothing is written, as today.
+- **Mechanism.** The existing `block_item` path. `claude:instructions` stays the target key, and `block_item` replaces an old import block in place. Bytes outside the markers are untouched.
+- **Doctor.** `store-not-projected` is unchanged: a block that differs from the recorded hash warns.
+
 ## Open verifications (in a real cloud session, before impl)
 
 Cloud test 1 (E13) results are given in the Check column. V9–V15 are for the next test: run a multi-repo session (two vibe repos, one cursor at `feature.impl`) and a single-repo session.
@@ -296,10 +311,11 @@ Cloud test 1 (E13) results are given in the Check column. V9–V15 are for the n
 | V9 | Multi: the setup script's cwd is the session's cwd (the checkout parent). Log `pwd` and the `--claude-cloud` Notes. | The block lands in the wrong folder. The recipe adds `cd` to the session's start folder, and nothing else changes. |
 | V10 | Multi: the R8 imports load at start with no dialog. Put a canary line outside the block in each repo's `AGENTS.md`; check `/memory` or an `InstructionsLoaded` hook. | Route back to design. The candidate is that the R9 session-start fan-out emits each vibe repo's block once, as Hermes's `store_instructions` does. |
 | V11 | Multi: a prompt shows only `[<active repo>] state=…`. An Edit of `<repo>/docs/spec/lessons.md` is blocked. The idle repo is silent. Record `CLAUDE_PROJECT_DIR` as the hooks see it. | If `CLAUDE_PROJECT_DIR` names one repo, R9 never triggers. Then R9 keys on the event `cwd`, not on `R`. If no plugin hook fires at all, this is V2: the README says cloud gets instructions only. |
-| V12 | Both: the `~/.claude/CLAUDE.md` store import expands in cloud (E15). | No change: a non-goal. Record the limit in `installer-lifecycle.md` at compound. |
+| V12 | Both: the `~/.claude/CLAUDE.md` store import expands in cloud (E15). | Superseded by D-9: the import is gone, V16 checks the inline text. |
 | V13 | Single: session cwd is `<parent>/<repo>`. No parent block is written. `AGENTS.md` loads once. | If the scan sees more checkouts than the session uses, the ancestor block double-loads. Accept it (losing instructions is worse), and `doctor` reports `instructions-double-load`. |
 | V14 | Both: the setup log shows which path installed vibe, and `vibe --version` matches the pin. Time the git build. | With no cargo or no registries, the session continues without vibe. If the build exceeds the setup time limit, the README says to pre-build into the environment image. |
 | V15 | Multi: after Claude reads a file in a repo whose `CLAUDE.md` links to `AGENTS.md`, the nested load does not add a second copy. | Accept the double load. `doctor` names it. |
+| V16 | Cloud (R10): append a canary line to the store `AGENTS.md` before session start; the canary appears in the agent's context. | The block is not loaded from `~/.claude/CLAUDE.md` in cloud. Route back to design; the candidate is `local-instructions` (D-9 follow-up). |
 
 ## Scope (owned files)
 
@@ -310,7 +326,7 @@ Cloud test 1 (E13) results are given in the Check column. V9–V15 are for the n
 | `crates/vibe/src/hookengine/mod.rs` (+ `event.rs` if a target helper is needed) | R9 root selection and section rendering |
 | `crates/vibe/src/adapters/plugin.rs` | marketplace at user scope, plugin scope kept, migration |
 | `crates/vibe/src/state.rs` | `PluginAction.marketplace_scope` (read and write; absent means legacy); new `owned.settings` map (R4); new `owned.blocks` map (R8) |
-| `crates/vibe/src/adapters/claude.rs` | `instructionFiles` project and user projection, and its uninstall; R8 block plan and reversal |
+| `crates/vibe/src/adapters/claude.rs` | `instructionFiles` project and user projection, and its uninstall; R8 block plan and reversal; R10 inline store block |
 | `crates/vibe/src/localstate.rs` | `Kind::Setting` record |
 | `crates/vibe/src/cmd/uninstall.rs` | setting reversal at both scopes, cloud-install reversal via `--claude` (R2), recordless message (R5) |
 | `crates/vibe/src/cmd/doctor.rs`, `crates/vibe/src/cmd/doctor/checks.rs` | R6 checks; `CLAUDE_CODE_REMOTE` read at the edge into `Env`; the check-3 checkout-parent case |
@@ -328,7 +344,7 @@ Cloud test 1 (E13) results are given in the Check column. V9–V15 are for the n
 - Recordless removal of any repo edit (D-5).
 - Editing the user's `CLAUDE.md`; auto-detecting cloud; committing a SessionStart hook.
 - Changes to `install.sh`.
-- Making the `~/.claude/CLAUDE.md` store import reach cloud sessions (E15, V12). It carries only the store stub (E8), never repo instructions.
+- Carrying a user's personal store from their laptop into a cloud container; writing the block into harness-local files (`local-instructions`, D-9). The global block carries only the store text (E8), never repo instructions.
 - Repos nested deeper than one level below the checkout parent; path-less tool hooks at the parent (R9).
 
 ## Test strategy
@@ -356,6 +372,7 @@ Every host test follows the lessons "Host install tests need an environment allo
   - Control: with cwd inside `a`, the output is byte-identical to the output without a parent.
 - **T11 (R1).** With a failing `curl` and a fake `cargo` on PATH, the recipe calls `cargo install --locked --git … --tag v<ver> --root $HOME/.local vibe` and exits 0. With no `cargo`, it exits 0 and prints its note.
 - **T12 (R8 markers).** Under a parent with the block, `vibe flow render agents-md --check` in a child repo exits 0.
+- **T13 (R10, `adapter_claude.rs`).** The Claude global block contains the store text verbatim and no `@` import line. Re-install over an old import block replaces it: one `vibe:store` block, no import left. Doctor reports no `store-not-projected` afterwards. Discriminating: the test fails against today's `@{agents}` write.
 - **Gate.** `cargo test -p vibe`, the umbrella suite, and `vibe-spec validate --strict`.
 
 ## Risks
@@ -369,4 +386,4 @@ Every host test follows the lessons "Host install tests need an environment allo
 - **Git build time.** A cold `cargo install` adds minutes to every container start (V14).
 - **Fan-out cost.** Each prompt reads up to 16 cursors; the cap bounds it.
 
-The plan gains units for R1's fallback, R8 and R9 after approval. Existing IDs are not renumbered.
+The plan gains units for R1's fallback, R8, R9 and R10 after approval. Existing IDs are not renumbered.

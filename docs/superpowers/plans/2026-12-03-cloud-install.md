@@ -2,9 +2,9 @@
 
 **Spec:** [`../specs/2026-12-03-cloud-install-design.md`](../specs/2026-12-03-cloud-install-design.md)
 
-**Feature:** cloud-install · **Units:** `cloud-install/0` … `cloud-install/26` (IDs never renumbered; cite them in commits and tests).
+**Feature:** cloud-install · **Units:** `cloud-install/0` … `cloud-install/28` (IDs never renumbered; cite them in commits and tests).
 
-**Execution order:** 0–13, 15, 16, 14 (all done on the branch), then 26 (D-8 rename, first), then 17–24 (the multi-repo delta: R1 git fallback, R8, R9, doctor checkout-parent case), then 25 (full verification) last. IDs 15–16 and 17–26 were appended after the design revisions; IDs are never renumbered.
+**Execution order:** 0–13, 15, 16, 14 (all done on the branch), then 26 (D-8 rename, first), then 17–24 (the multi-repo delta: R1 git fallback, R8, R9, doctor checkout-parent case), then 25 (full verification), then 27 (D-9, R10 inline store block), 28 (re-verification of the delta) last. IDs 15–16 and 17–28 were appended after the design revisions; IDs are never renumbered.
 
 ## Ground rules
 
@@ -31,10 +31,11 @@ Manual. Run in a fresh Claude Code on the web session on a throwaway repo with t
 - [ ] **V9** Multi-repo session (two vibe repos, one cursor at `feature.impl`): the setup script's cwd is the session's cwd (checkout parent); log `pwd` and the `--cloud` Notes. Fail: Task 19's block lands in the wrong folder; the recipe adds `cd` to the start folder (Task 17 follow-up).
 - [ ] **V10** Multi: the R8 imports load at start with no dialog (canary outside the block in each `AGENTS.md`; `/memory` or an `InstructionsLoaded` hook). Fail: route back to design (candidate: R9 session-start fan-out emits each repo's block once).
 - [ ] **V11** Multi: a prompt shows only `[<active repo>] state=…`; an Edit of `<repo>/docs/spec/lessons.md` is blocked; the idle repo is silent; record `CLAUDE_PROJECT_DIR`. Fail: if it names one repo, R9 never triggers and Tasks 22–23 key on the event `cwd` (route back to design); no hook firing at all is V2.
-- [ ] **V12** The `~/.claude/CLAUDE.md` store import expands in cloud (E15). No code change; record the limit at compound.
+- [ ] **V12** Superseded by D-9 (Task 27): the import is gone; V16 checks the inline text.
 - [ ] **V13** Single-repo session (cwd `<parent>/<repo>`): no parent block, `AGENTS.md` loads once. Fail: accept the double load; doctor reports it (Task 21).
 - [ ] **V14** The setup log shows which install path ran; `vibe --version` matches the pin; time the git build. Fail: no cargo means no vibe; a build over the time limit means pre-building into the environment image (Task 17 prose).
 - [ ] **V15** After Claude reads a file in a repo whose `CLAUDE.md` links to `AGENTS.md`, the nested load adds no second copy. Fail: accept the double load; doctor names it.
+- [ ] **V16** Cloud: a canary line appended to the store `AGENTS.md` before session start appears in the agent's context (Task 27). Fail: route back to design (candidate: `local-instructions`).
 
 Check: V1–V8 recorded (V2/V3/V5 pass, V4 fail, V1/V6/V7 untested at test 1); V9–V15 are run in the next cloud test and gate Tasks 19–23 sign-off, not their TDD start.
 
@@ -337,3 +338,29 @@ Commit: `test(flow): pin render under a parent block`
 
 Check: `cargo test --workspace && bash tests/run.sh && ./target/debug/vibe-spec validate --strict`
 Commit: none (verification only); compound updates `docs/spec/areas/installer*.md`, the release checklist and the lessons.
+
+## Task 27 — Claude global block inlines the store (cloud-install/27)
+
+Spec: D-9, R10, T13, V16. Files: `crates/vibe/src/adapters/claude.rs` (`fn instructions`, ~line 28: drop the `store_agents()` path and the `@{agents}\n` body), `crates/vibe/tests/adapter_claude.rs` (`claude_block_is_single_import_line`, line ~85, pins the `@` line and the 3-line shape), `crates/vibe/tests/cmd_doctor.rs` (`store-not-projected` case). No golden fixture pins the import (`grep -rn 'config/vibe/AGENTS.md' crates/vibe/tests contracts tests` shows only store fixtures and this test); re-run that sweep before the commit.
+
+- Steps, TDD:
+  1. Rename `claude_block_is_single_import_line` to `claude_block_inlines_the_store` and rewrite it: the `vibe:store` block body equals the store text verbatim, no line starts with `@`, `claude:instructions` is in `state.targets`, and a second projection plans nothing. Run RED against today's code.
+  2. New test `claude_install_replaces_an_old_import_block` (same file): seed `~/.claude/CLAUDE.md` with text outside the markers plus the old `@<store>/AGENTS.md` block, project again. Expect one `vibe:store` block, no `@` import left, the outside text byte-identical.
+  3. New test `doctor_reports_no_store_not_projected_after_the_inline_swap` (`cmd_doctor.rs`, reuse `fixture` and `edit_state`): after the swap there is no `store-not-projected` finding.
+  4. Change: in `fn instructions`, pass `ctx.store.instructions` to `block_item` as codex does, and remove the `agents` path computation. Keep the `None` early return.
+  5. Run the three tests GREEN; run the existing `claude_no_block_without_instructions_and_existing_block_kept`.
+- Manual: V16 in the next cloud test (canary appended to the store before session start).
+
+Check: `cargo test -p vibe --test adapter_claude -- claude_block claude_install_replaces && cargo test -p vibe --test cmd_doctor -- store_not_projected`
+Commit: `feat(claude): inline store in global block`
+
+## Task 28 — Re-verification, D-9 delta (cloud-install/28)
+
+- `cargo fmt --all --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test -p vibe --no-fail-fast`
+- `cargo build -q -p vibe-spec && ./target/debug/vibe-spec validate --strict` (0 errors)
+- `git diff --stat origin/main -- oracles .claude/hooks flow/scripts` shows no change.
+
+Check: `cargo test -p vibe --no-fail-fast && ./target/debug/vibe-spec validate --strict`
+Commit: none (verification only); compound records the empty-store and `local-instructions` limits in `docs/spec/areas/installer*.md`.
