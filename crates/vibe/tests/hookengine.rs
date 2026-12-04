@@ -1654,6 +1654,67 @@ fn pre_tool_edit_at_a_checkout_parent_uses_the_target_repo() {
     assert_eq!(code, 2, "{err}");
 }
 
+/// `.planning/*` is blocked outside idle and allowed in idle: `a` (impl) blocks it, `b` (idle)
+/// and the parent itself (no cursor) allow it, so only the right route blocks.
+fn planning_edit_blocks_via(spelling: &str, cwd_is_parent: bool, key: &str) {
+    let (home, parent) = parent_of(
+        "engine-parent-spell",
+        &[("a", Some("feature.impl")), ("b", Some("idle.idle"))],
+    );
+    std::os::unix::fs::symlink("../a", parent.join("b/alink")).unwrap();
+    std::os::unix::fs::symlink("../a/.planning/x.md", parent.join("b/dl")).unwrap();
+    let file = spelling.replace("<P>", &parent.to_string_lossy());
+    let cwd = if cwd_is_parent {
+        parent.clone()
+    } else {
+        parent.join("b")
+    };
+    let payload = serde_json::json!({
+        "hook_event_name": "PreToolUse", "cwd": &cwd, "tool_name": if key == "file_path" { "Write" } else { "NotebookEdit" },
+        "tool_input": {key: file, "content": "x"},
+    })
+    .to_string();
+    for (code, _, err) in both_ways("pre-tool", payload.as_bytes(), &cwd, &home) {
+        assert_eq!(code, 2, "{spelling} (cwd parent: {cwd_is_parent}): {err}");
+    }
+}
+
+#[test]
+fn dot_dot_in_the_target_cannot_pick_the_wrong_repo() {
+    planning_edit_blocks_via("<P>/b/../a/.planning/x.md", true, "file_path");
+    planning_edit_blocks_via("<P>/b/./../a/.planning/x.md", true, "file_path");
+    planning_edit_blocks_via("<P>/a/../b/../a/.planning/x.md", true, "file_path");
+    planning_edit_blocks_via("b/../a/.planning/x.md", true, "file_path");
+}
+
+#[test]
+fn a_folded_target_in_an_idle_repo_is_still_allowed() {
+    let (home, parent) = parent_of(
+        "engine-parent-fold-allow",
+        &[("a", Some("feature.impl")), ("b", Some("idle.idle"))],
+    );
+    let file = parent.join("a/../b/.planning/x.md");
+    let payload = lessons_edit(&parent, &file);
+    for (code, out, err) in both_ways("pre-tool", &payload, &parent, &home) {
+        assert_eq!((code, out.as_slice()), (0, &b""[..]), "{err}");
+    }
+}
+
+#[test]
+fn symlink_in_the_target_cannot_pick_the_wrong_repo() {
+    planning_edit_blocks_via("<P>/b/alink/.planning/x.md", true, "file_path");
+    planning_edit_blocks_via("b/alink/.planning/x.md", true, "file_path");
+    planning_edit_blocks_via("<P>/b/alink/../a/.planning/x.md", true, "file_path");
+    planning_edit_blocks_via("<P>/b/dl", true, "file_path");
+}
+
+#[test]
+fn notebook_path_is_routed_like_file_path() {
+    planning_edit_blocks_via("<P>/a/.planning/x.md", true, "notebook_path");
+    planning_edit_blocks_via("<P>/b/../a/.planning/x.md", true, "notebook_path");
+    planning_edit_blocks_via("<P>/b/alink/.planning/x.md", true, "notebook_path");
+}
+
 #[test]
 fn patch_tool_checks_each_file_in_its_own_repo() {
     let (home, parent) = parent_of(
