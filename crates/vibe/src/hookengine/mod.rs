@@ -584,7 +584,7 @@ fn fan_out(
     let mut diag = String::new();
     for child in children {
         let paths = flow_paths(event, Some(child));
-        if vibe_flow::orders::current_state_and_feature(&paths).0 == "idle" {
+        if vibe_flow::cursor::read_cursor(&paths).is_ok_and(|cursor| cursor.state == "idle") {
             continue;
         }
         let mut one = event.clone();

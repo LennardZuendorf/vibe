@@ -1859,7 +1859,7 @@ fn all_idle_children_stay_silent() {
 }
 
 #[test]
-fn corrupt_cursor_reads_idle() {
+fn a_present_but_corrupt_cursor_is_not_idle() {
     let (home, parent) = parent_of(
         "engine-fan-corrupt",
         &[("a", Some("feature.impl")), ("b", Some("feature.impl"))],
@@ -1869,7 +1869,21 @@ fn corrupt_cursor_reads_idle() {
     let (_, out, err) = vibe_hook_in("prompt", &payload, &parent, &home.dir, None);
     let text = context_of(&out).unwrap_or_else(|| panic!("silent: {err}"));
     assert!(text.starts_with("[a]\n"), "{text}");
-    assert!(!text.contains("[b]"), "{text}");
+    // The owners ran for `b` (its section is there); the flow prompt itself degrades a corrupt
+    // cursor to idle, as it does inside a lone repo.
+    assert!(text.contains("\n\n[b]\n"), "{text}");
+    // The stop gate is the fail-closed owner: the corrupt cursor blocks the turn.
+    let (code, out, err) = vibe_hook_in(
+        "stop",
+        &stop_payload(&parent, false),
+        &parent,
+        &home.dir,
+        None,
+    );
+    assert_eq!(code, 2, "{err}");
+    let reason = json(&out)["reason"].as_str().unwrap().to_string();
+    assert!(reason.contains("[b] "), "{reason}");
+    assert!(reason.contains("corrupt current cursor"), "{reason}");
 }
 
 #[test]
