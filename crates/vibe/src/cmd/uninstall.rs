@@ -197,7 +197,7 @@ fn dirs_to_remove(paths: &Paths, created: &[String], proj: &Projection) -> Vec<S
 }
 
 /// The paths with the directories of the multicall links added: they lie beside the binary,
-/// outside the configuration roots.
+/// outside the configuration roots; the directory of a recorded checkout-parent block too.
 fn with_link_dirs(paths: &Paths, state: &state::State) -> Paths {
     let mut scoped = paths.clone();
     for (path, _) in &state.owned.links {
@@ -206,6 +206,11 @@ fn with_link_dirs(paths: &Paths, state: &state::State) -> Paths {
         if matches!(name, Some("vibe-spec" | "vibe-flow"))
             && let Some(dir) = link.parent()
         {
+            scoped = scoped.with_root(dir);
+        }
+    }
+    for rec in state.owned.blocks.values() {
+        if let Some(dir) = Path::new(&rec.file).parent() {
             scoped = scoped.with_root(dir);
         }
     }

@@ -969,3 +969,117 @@ fn a_setting_reversal_ends_the_file_with_a_newline() {
     let text = fs::read_to_string(r.join(SETTINGS)).unwrap();
     assert!(text.contains("theme") && text.ends_with("}\n"), "{text:?}");
 }
+
+// cloud-install/20: `vibe uninstall --claude` removes the recorded checkout-parent block.
+const VIBE_AGENTS: &str =
+    "# repo\n<!-- vibe:instructions:start -->\nx\n<!-- vibe:instructions:end -->\n";
+
+fn multi_cloud_home(name: &str, claude_md: Option<&str>) -> (Home, std::path::PathBuf) {
+    let home = Home::with_store(name);
+    common::fake_claude_with_stdin(&home);
+    let kit = toolkit(&home);
+    let work = home.path("work");
+    for n in ["a", "b"] {
+        let d = work.join(n);
+        common::git::init_repo(&d);
+        fs::write(d.join("AGENTS.md"), VIBE_AGENTS).unwrap();
+        common::git::commit_all(&d, "agents");
+    }
+    if let Some(text) = claude_md {
+        fs::write(work.join("CLAUDE.md"), text).unwrap();
+    }
+    let out = home.vibe_in(
+        &work,
+        &[
+            "install",
+            "--toolkit",
+            kit.to_str().unwrap(),
+            "--claude-cloud",
+        ],
+        &[],
+    );
+    assert_ok(&out);
+    assert!(
+        fs::read_to_string(work.join("CLAUDE.md"))
+            .unwrap()
+            .contains("@a/AGENTS.md"),
+        "install wrote the parent block"
+    );
+    (home, work)
+}
+
+#[test]
+fn uninstall_claude_removes_the_recorded_parent_block() {
+    // Text outside the markers stays byte-identical; the file stays because vibe did not create it.
+    let mine = "# mine\n\ntail without newline";
+    let (home, work) = multi_cloud_home("uninstall-parent-keep", Some(mine));
+    let out = home.vibe(&["uninstall", "--claude"], &[]);
+    assert_ok(&out);
+    assert_eq!(
+        fs::read_to_string(work.join("CLAUDE.md"))
+            .unwrap()
+            .trim_end(),
+        mine.trim_end()
+    );
+    assert!(
+        !fs::read_to_string(work.join("CLAUDE.md"))
+            .unwrap()
+            .contains("vibe:")
+    );
+    assert!(!state_path(&home).exists());
+
+    // A file vibe created and left empty goes.
+    let (home, work) = multi_cloud_home("uninstall-parent-created", None);
+    assert_ok(&home.vibe(&["uninstall", "--claude"], &[]));
+    assert!(!work.join("CLAUDE.md").exists());
+    for n in ["a", "b"] {
+        assert_eq!(
+            common::git::git(&work.join(n), &["status", "--porcelain"]),
+            ""
+        );
+    }
+}
+
+#[test]
+fn uninstall_without_a_record_touches_no_parent_block() {
+    let (home, work) = multi_cloud_home("uninstall-parent-norecord", None);
+    let before = fs::read(work.join("CLAUDE.md")).unwrap();
+    let path = state_path(&home);
+    let text = fs::read_to_string(&path).unwrap();
+    let mut doc = vibe_core::json::parse(&text).unwrap();
+    let owned = doc
+        .as_object_mut()
+        .and_then(|o| o.get_mut("owned"))
+        .and_then(vibe_core::json::Value::as_object_mut)
+        .unwrap();
+    assert!(owned.remove("blocks").is_some());
+    fs::write(&path, vibe_core::json::to_pretty(&doc)).unwrap();
+    assert_ok(&home.vibe(&["uninstall", "--claude"], &[]));
+    assert_eq!(fs::read(work.join("CLAUDE.md")).unwrap(), before);
+}
+
+#[test]
+fn uninstall_order_keeps_block_removal_after_settings_reversal() {
+    let (home, work) = multi_cloud_home("uninstall-parent-order", None);
+    user_settings(&home, "claude-md-and-agents-md");
+    clear_claude_log(&home);
+    let out = home.vibe(&["uninstall", "--claude"], &[]);
+    assert_ok(&out);
+    assert_eq!(
+        calls(&home),
+        [
+            "plugin uninstall vibe@vibe -s user",
+            "plugin marketplace remove vibe"
+        ]
+    );
+    let text = out.text();
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle}\n{text}"))
+    };
+    let settings = at(&home.path(SETTINGS).display().to_string());
+    let parent = at(&work.join("CLAUDE.md").display().to_string());
+    let store = at(&home.path(".claude/CLAUDE.md").display().to_string());
+    assert!(settings < parent && parent < store, "{text}");
+    assert!(!work.join("CLAUDE.md").exists());
+}

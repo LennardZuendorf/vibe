@@ -219,11 +219,13 @@ pub fn plan_uninstall(ctx: &Ctx, h: Harness) -> Projection {
         Style::Html,
         None,
     );
-    let mut p = shared::drop_empty_created(ctx, removal, text_is_empty);
-    p.merge(shared::hook_uninstall(ctx, h, &dir.join("settings.json")));
+    let store_block = shared::drop_empty_created(ctx, removal, text_is_empty);
+    let mut p = shared::hook_uninstall(ctx, h, &dir.join("settings.json"));
     p.merge(plan_mcp(ctx, &[], Projection::default()));
     p.merge(super::plugin::plan_uninstall(ctx, h));
     p.merge(plan_setting_reversal(ctx, INSTRUCTION_FILES_KEY, false));
+    p.merge(plan_block_reversal(ctx, CHECKOUT_PARENT_KEY));
+    p.merge(store_block);
     p
 }
 
