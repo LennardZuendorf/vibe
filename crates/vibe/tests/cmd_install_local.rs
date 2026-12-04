@@ -1239,6 +1239,87 @@ fn legacy_project_marketplace_record_is_migrated() {
     assert!(read(&global_state(&home)).contains("\"marketplace_scope\": \"user\""));
 }
 
+/// Drops `marketplace_scope` from the plugin record whose key line contains `key`, as an older
+/// vibe wrote it; the other records keep theirs.
+fn strip_marketplace_scope(state: &str, key: &str) -> String {
+    let mut inside = false;
+    let mut out = String::new();
+    for line in state.lines() {
+        if line.contains("\"claude") && line.trim_end().ends_with('{') {
+            inside = line.contains(key);
+        }
+        if inside && line.contains("marketplace_scope") {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+// cloud-install/3 review I1: the repo's declaration goes even while a global record shares the
+// marketplace name; the user-scope marketplace stays.
+#[test]
+fn migration_drops_the_repo_declaration_while_a_global_record_shares_the_marketplace() {
+    let (home, kit, repo) = setup("local-migrate-shared-market");
+    fake_claude_scoped(&home);
+    assert_ok(&install(&home, &kit, &["--claude"]));
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let key = format!("claude@{}", repo.display());
+    let state = read(&global_state(&home));
+    let legacy = strip_marketplace_scope(&state, &key);
+    assert_ne!(
+        state, legacy,
+        "the project record carried a marketplace_scope"
+    );
+    write(&global_state(&home), &legacy);
+    write(&repo.join(".claude/settings.json"), DEAD_DECL);
+    write(&home.path("claude-sim/pm"), "/gone/machine/plugins/0.3.0");
+    let _ = fs::remove_file(home.path("claude-argv.log"));
+    let _ = fs::remove_file(home.path("claude-cwd.log"));
+
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let settings = vibe_core::json::parse(&read(&repo.join(".claude/settings.json"))).unwrap();
+    assert!(
+        settings.path(&["extraKnownMarketplaces", "vibe"]).is_none(),
+        "{settings:?}"
+    );
+    assert!(settings.path(&["enabledPlugins", "vibe@vibe"]).is_some());
+    for c in home.claude_calls() {
+        if c.len() > 2 && c[1] == "marketplace" && c[2] == "remove" {
+            assert!(
+                c.windows(2).any(|w| w == ["--scope", "project"]),
+                "a removal without --scope project would unregister the user's marketplace: {c:?}"
+            );
+        }
+    }
+    let after = read(&global_state(&home));
+    assert!(
+        after.contains("\"claude\": {"),
+        "global record kept: {after}"
+    );
+}
+
+// cloud-install/3 review I1 nit: a legacy user-scope record (no marketplace_scope) is current.
+#[test]
+fn a_legacy_global_record_without_marketplace_scope_is_not_churned() {
+    let (home, kit, _repo) = setup("global-legacy-no-churn");
+    fake_claude_scoped(&home);
+    assert_ok(&install(&home, &kit, &["--claude"]));
+    let state = read(&global_state(&home));
+    let legacy = strip_marketplace_scope(&state, "\"claude\"");
+    assert_ne!(state, legacy, "the record carried a marketplace_scope");
+    write(&global_state(&home), &legacy);
+    let _ = fs::remove_file(home.path("claude-argv.log"));
+    assert_ok(&install(&home, &kit, &["--claude"]));
+    let plugin: Vec<_> = home
+        .claude_calls()
+        .into_iter()
+        .filter(|c| c[0] == "plugin")
+        .collect();
+    assert_eq!(plugin, Vec::<Vec<String>>::new());
+}
+
 // cloud-install/3 (T2)
 #[test]
 fn unowned_dead_marketplace_entry_is_untouched_with_a_note() {
