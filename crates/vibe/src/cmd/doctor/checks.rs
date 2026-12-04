@@ -458,7 +458,7 @@ fn scope_checks(c: &Inputs, h: Harness, a: &PluginAction, listing: &str, o: &mut
             "claude-plugin-scope",
             h,
             format!(
-                "claude lists the plugin at {} scope, but a cloud session starts from a clean checkout and drops it \u{2014} install at user scope from the environment setup script: `vibe install --cloud`",
+                "claude lists the plugin at {} scope, but a cloud session starts from a clean checkout and drops it \u{2014} install at user scope from the environment setup script: `vibe install --claude-cloud`",
                 scopes.join(", ")
             ),
         );
@@ -1191,7 +1191,7 @@ fn cloud_hint(c: &Inputs, hosts: &[Harness], o: &mut Out) {
             "cloud-install-hint",
             Severity::Warning,
             None,
-            "in a cloud session use `vibe install --cloud` from the environment setup script; see README".to_string(),
+            "in a Claude Code on the web session use `vibe install --claude-cloud` from the environment setup script; see README".to_string(),
         );
     }
 }

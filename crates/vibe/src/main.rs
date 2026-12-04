@@ -40,9 +40,13 @@ enum Command {
         hosts: HostArgs,
         #[command(flatten)]
         scope: ScopeArgs,
-        /// Claude Code on the web: wire Claude at user scope and write nothing in the repository.
-        #[arg(long, conflicts_with_all = ["global", "local"])]
+        /// Claude Code on the web only; other cloud agents (e.g. Codex cloud, Factory/Droid cloud)
+        /// are not supported yet. Wires Claude at user scope and writes nothing in the repository.
+        #[arg(long = "claude-cloud", conflicts_with_all = ["global", "local"])]
         cloud: bool,
+        /// The old spelling of `--claude-cloud`; only prints the rename hint.
+        #[arg(long = "cloud", hide = true)]
+        old_cloud: bool,
         /// Directory holding vibe's own skills.
         #[arg(long, value_name = "DIR")]
         toolkit: Option<PathBuf>,
@@ -429,17 +433,25 @@ fn install_command(
     hosts: &HostArgs,
     scope: &ScopeArgs,
     cloud: bool,
+    old_cloud: bool,
     toolkit: Option<PathBuf>,
     plugins: (Vec<String>, bool),
     dry_run: bool,
 ) -> ExitCode {
+    if old_cloud {
+        return usage(
+            "--cloud was renamed to --claude-cloud; only Claude Code on the web is supported",
+        );
+    }
     let mut named = match hosts.named() {
         Ok(h) => h,
         Err(e) => return usage(&e),
     };
     if cloud {
         if hosts.all || named.iter().any(|h| *h != Harness::Claude) {
-            return usage("--cloud wires Claude Code only");
+            return usage(
+                "--claude-cloud wires Claude Code on the web only; other cloud clients are not supported yet",
+            );
         }
         named = vec![Harness::Claude];
     }
@@ -623,11 +635,12 @@ fn main() -> ExitCode {
             hosts,
             scope,
             cloud,
+            old_cloud,
             toolkit,
             plugin,
             no_plugins,
             dry_run,
-        } => install_command(&hosts, &scope, cloud, toolkit, (plugin, no_plugins), dry_run),
+        } => install_command(&hosts, &scope, cloud, old_cloud, toolkit, (plugin, no_plugins), dry_run),
         Command::Uninstall {
             hosts,
             scope,

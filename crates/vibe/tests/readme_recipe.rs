@@ -91,10 +91,10 @@ fn run_recipe(name: &str, curl_body: &str) -> (i32, String) {
 }
 
 /// A fake download whose installer leaves a `vibe` whose `install --help` does (or does not)
-/// mention `--cloud`, and which logs every other call.
+/// mention `--claude-cloud`, and which logs every other call.
 fn fake_installer(has_cloud: bool) -> String {
     let help = if has_cloud {
-        "usage: vibe install [--claude] [--cloud]"
+        "usage: vibe install [--claude] [--claude-cloud]"
     } else {
         "usage: vibe install [--claude] [--local]"
     };
@@ -153,18 +153,18 @@ fn recipe_exits_zero_without_claude_and_without_network() {
     }
 }
 
-// cloud-install/12 review B1: the pinned release may predate `--cloud`.
+// cloud-install/12 review B1: the pinned release may predate `--claude-cloud`.
 #[test]
 fn recipe_skips_a_vibe_that_predates_cloud() {
     let (code, err, calls) = run_recipe_with("nocloud", &fake_installer(false), true);
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("predates --cloud; skipped"), "{err}");
-    assert!(!calls.contains("install --cloud"), "{calls}");
+    assert!(err.contains("predates --claude-cloud; skipped"), "{err}");
+    assert!(!calls.contains("install --claude-cloud"), "{calls}");
 
     let (code, err, calls) = run_recipe_with("hascloud", &fake_installer(true), true);
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("predates"), "{err}");
-    assert!(calls.contains("install --cloud"), "{calls}");
+    assert!(calls.contains("install --claude-cloud"), "{calls}");
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn recipe_pins_the_workspace_version() {
     let r = recipe();
     let want = format!("VIBE_VERSION={}\n", env!("CARGO_PKG_VERSION"));
     assert!(r.contains(&want), "recipe must pin {want:?}:\n{r}");
-    assert!(r.contains("vibe install --cloud"), "{r}");
+    assert!(r.contains("vibe install --claude-cloud"), "{r}");
     assert!(!r.contains("--global"), "{r}");
     assert!(r.trim_end().ends_with("exit 0"), "{r}");
 }

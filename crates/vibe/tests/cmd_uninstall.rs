@@ -710,7 +710,12 @@ fn cloud_home(name: &str) -> (Home, std::path::PathBuf, std::path::PathBuf) {
     fs::create_dir_all(&work).unwrap();
     let out = home.vibe_in(
         &work,
-        &["install", "--toolkit", kit.to_str().unwrap(), "--cloud"],
+        &[
+            "install",
+            "--toolkit",
+            kit.to_str().unwrap(),
+            "--claude-cloud",
+        ],
         &[],
     );
     assert_ok(&out);

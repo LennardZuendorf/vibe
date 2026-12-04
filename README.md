@@ -111,7 +111,9 @@ Any other agent that reads `AGENTS.md` still gets the rules as prose, without th
 A web session starts in a fresh container, so vibe has to be installed by the
 environment's setup script. Commit the repository's `AGENTS.md` vibe block first,
 from a local checkout: `vibe install --claude --local`. The script installs only
-the Claude plugin at user scope (`vibe install --cloud`) and writes nothing to the repo.
+the Claude plugin at user scope (`vibe install --claude-cloud`) and writes nothing to the repo.
+This is for Claude Code on the web only; other cloud agents (e.g. Codex cloud, Factory/Droid
+cloud) are not supported yet.
 
 Paste the script into the environment's settings (Claude Code on the web, environment,
 setup script), not a committed hook:
@@ -130,10 +132,10 @@ if curl -fsSL "https://raw.githubusercontent.com/LennardZuendorf/vibe/v${VIBE_VE
   if command -v claude >/dev/null 2>&1; then
     if ! command -v vibe >/dev/null 2>&1; then
       echo "vibe: binary not on PATH after install; skipped" >&2
-    elif vibe install --help 2>&1 | grep -q -- '--cloud'; then
-      vibe install --cloud || echo "vibe: install --cloud failed; session continues without vibe" >&2
+    elif vibe install --help 2>&1 | grep -q -- '--claude-cloud'; then
+      vibe install --claude-cloud || echo "vibe: install --claude-cloud failed; session continues without vibe" >&2
     else
-      echo "vibe ${VIBE_VERSION} predates --cloud; skipped" >&2
+      echo "vibe ${VIBE_VERSION} predates --claude-cloud; skipped" >&2
     fi
   else
     echo "vibe: claude CLI not on PATH; plugin skipped" >&2
@@ -147,7 +149,7 @@ exit 0
 
 - Every step soft-fails and the script always exits 0, so a failed install never blocks the session.
 - The version is pinned; bump `VIBE_VERSION` when you move to a newer release.
-- `--cloud` ships in the first release after 0.4.0: `VIBE_VERSION` must be bumped to that release, until then the script skips the plugin step.
+- `--claude-cloud` ships in the first release after 0.4.0: `VIBE_VERSION` must be bumped to that release, until then the script skips the plugin step.
 - Allow `raw.githubusercontent.com`, `github.com` and `objects.githubusercontent.com` in the
   environment's network settings (the installer fetches `install.sh`, the release tarball and `SHA256SUMS`).
 - Check the result in a session with `vibe doctor`.

@@ -1858,7 +1858,7 @@ fn cloud_flag_combinations() {
     let home = Home::with_store("cloud-flags");
     common::fake_claude(&home);
     let kit = toolkit(&home);
-    let ok = install(&home, &kit, &["--cloud"]);
+    let ok = install(&home, &kit, &["--claude-cloud"]);
     assert_ok(&ok);
     // Five: vibe's own marketplace and plugin, the official marketplace, and the two plugins the
     // flow delegates to (feature-dev, superpowers). A cloud session needs them most: a fresh
@@ -1871,25 +1871,79 @@ fn cloud_flag_combinations() {
             "{needle} missing from the cloud install: {cloud_calls:?}"
         );
     }
-    let both = install(&home, &kit, &["--cloud", "--claude"]);
+    let both = install(&home, &kit, &["--claude-cloud", "--claude"]);
     assert_ok(&both);
     for args in [
-        &["--cloud", "--codex"][..],
-        &["--cloud", "--all"][..],
-        &["--cloud", "--claude", "--droid"][..],
+        &["--claude-cloud", "--codex"][..],
+        &["--claude-cloud", "--all"][..],
+        &["--claude-cloud", "--claude", "--droid"][..],
     ] {
         let out = install(&home, &kit, args);
         assert_eq!(out.code, 2, "{args:?}: {}\n{}", out.text(), out.stderr);
         assert!(
-            out.stderr.contains("--cloud wires Claude Code only"),
+            out.stderr.contains("--claude-cloud wires Claude Code on the web only; other cloud clients are not supported yet"),
             "{args:?}: {}",
             out.stderr
         );
     }
-    for args in [&["--cloud", "--global"][..], &["--cloud", "--local"][..]] {
+    for args in [
+        &["--claude-cloud", "--global"][..],
+        &["--claude-cloud", "--local"][..],
+    ] {
         let out = install(&home, &kit, args);
         assert_eq!(out.code, 2, "{args:?}: {}\n{}", out.text(), out.stderr);
     }
+}
+
+// cloud-install/26: D-8, the flag names its one cloud client.
+#[test]
+fn old_cloud_flag_exits_2_with_the_rename_hint() {
+    let home = Home::with_store("cloud-old-flag");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let before = snapshot(&home);
+    let out = install(&home, &kit, &["--cloud"]);
+    assert_eq!(out.code, 2, "{}\n{}", out.text(), out.stderr);
+    assert!(
+        out.stderr.contains(
+            "--cloud was renamed to --claude-cloud; only Claude Code on the web is supported"
+        ),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(snapshot(&home), before);
+    assert!(home.claude_calls().is_empty());
+}
+
+#[test]
+fn claude_cloud_prints_the_one_client_note() {
+    let home = Home::with_store("cloud-note");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let note = "claude-cloud: wired Claude Code only; other cloud clients are not supported yet";
+    for extra in [&[][..], &["--dry-run"][..]] {
+        let mut args = vec!["--claude-cloud"];
+        args.extend_from_slice(extra);
+        let out = install(&home, &kit, &args);
+        assert_ok(&out);
+        assert!(out.text().contains(note), "{args:?}: {}", out.text());
+    }
+}
+
+#[test]
+fn claude_cloud_host_conflict_names_the_limit() {
+    let home = Home::with_store("cloud-conflict");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let out = install(&home, &kit, &["--claude-cloud", "--codex"]);
+    assert_eq!(out.code, 2, "{}\n{}", out.text(), out.stderr);
+    assert!(
+        out.stderr.contains(
+            "--claude-cloud wires Claude Code on the web only; other cloud clients are not supported yet"
+        ),
+        "{}",
+        out.stderr
+    );
 }
 
 #[test]
@@ -1898,7 +1952,7 @@ fn cloud_flag_dry_run_writes_nothing() {
     common::fake_claude(&home);
     let kit = toolkit(&home);
     let before = snapshot(&home);
-    let out = install(&home, &kit, &["--cloud", "--dry-run"]);
+    let out = install(&home, &kit, &["--claude-cloud", "--dry-run"]);
     assert_ok(&out);
     assert_eq!(snapshot(&home), before);
     assert!(home.claude_calls().is_empty());
@@ -1908,7 +1962,7 @@ fn cloud_flag_dry_run_writes_nothing() {
 fn cloud_flag_without_claude_exits_one() {
     let home = Home::with_store("cloud-flags-noclaude");
     let kit = toolkit(&home);
-    let out = install(&home, &kit, &["--cloud"]);
+    let out = install(&home, &kit, &["--claude-cloud"]);
     assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
     assert!(out.text().contains("claude"), "{}", out.text());
 }
@@ -1937,7 +1991,12 @@ fn cloud_install_env(home: &Home, cwd: &Path, extra: &[&str], env: &[(&str, &str
     if !kit.is_dir() {
         toolkit(home);
     }
-    let mut args = vec!["install", "--toolkit", kit.to_str().unwrap(), "--cloud"];
+    let mut args = vec![
+        "install",
+        "--toolkit",
+        kit.to_str().unwrap(),
+        "--claude-cloud",
+    ];
     args.extend_from_slice(extra);
     home.vibe_in(cwd, &args, env)
 }
@@ -2041,7 +2100,7 @@ fn cloud_reports_a_missing_agents_block_as_a_note() {
     assert!(!out.text().contains(note), "{}", out.text());
 }
 
-// cloud-install/8: `--cloud` sets instructionFiles at user scope through the host CLI.
+// cloud-install/8: `--claude-cloud` sets instructionFiles at user scope through the host CLI.
 const IF_VALUE: &str = "claude-md-and-agents-md";
 const IF_KEY: &str = "claude:instructionFiles";
 

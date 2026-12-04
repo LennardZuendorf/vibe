@@ -1418,7 +1418,7 @@ fn doctor_cloud_checks_ok_and_warn() {
         Some("warning")
     );
     assert!(
-        findings_text(&out, &["cloud-install-hint"]).contains("vibe install --cloud"),
+        findings_text(&out, &["cloud-install-hint"]).contains("vibe install --claude-cloud"),
         "{}",
         out.text()
     );

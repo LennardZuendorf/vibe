@@ -43,7 +43,7 @@ pub struct InstallOpts {
     /// The plugins to install from the official marketplace; `Default` defers to `store.json`
     /// and then the host's own set.
     pub plugins: SetChoice,
-    /// `--cloud`: Claude Code on the web. User scope only; nothing is written in the repository.
+    /// `--claude-cloud`: Claude Code on the web. User scope only; nothing is written in the repository.
     pub cloud: bool,
 }
 
@@ -754,6 +754,12 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
     }));
     let mut notes = select_notes;
     notes.extend(planned_notes);
+    if opts.cloud {
+        notes.push(Note::Info(
+            "claude-cloud: wired Claude Code only; other cloud clients are not supported yet"
+                .to_string(),
+        ));
+    }
     let local = match &opts.scope {
         Scope::Local(repo) => Some((
             repo.clone(),
@@ -830,7 +836,7 @@ pub fn install(
         return exit::USAGE;
     }
     if opts.cloud && matches!(opts.scope, Scope::Local(_)) {
-        let _ = writeln!(err, "vibe: --cloud takes no --local scope");
+        let _ = writeln!(err, "vibe: --claude-cloud takes no --local scope");
         return exit::USAGE;
     }
     let work = || run(paths, &opts, claude_bin);
