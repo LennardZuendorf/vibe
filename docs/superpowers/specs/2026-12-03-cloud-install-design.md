@@ -281,9 +281,9 @@ Let `R` be today's resolved root. When `R` has neither `.git` nor `.vibe`, the *
 |---|---|
 | PreToolUse, PostToolUse with a target (each file of a patch too) | The child repo holding the absolute target. The flow owners get `FlowPaths::resolve(Some(child), …)`. The spec owner gets `cwd = child` and `CLAUDE_PROJECT_DIR = child` in its `Runtime.env`. A target outside every child keeps `R`. |
 | Path-less tool events (the Bash sniffer, Agent/Task return) | `R`, as today: silent. Known gap; the sniffer is warn-only. |
-| UserPromptSubmit, SessionStart, Stop | Each child whose state from `vibe_flow::orders::current_state_and_feature` is not `idle`. A corrupt cursor reads idle, as in `orders`. Each child runs today's owners. A non-empty context becomes the section `[<dir name>]` plus a newline and the text. Sections join with a blank line, in name order. |
+| UserPromptSubmit, SessionStart, Stop | Each child whose state from `vibe_flow::orders::current_state_and_feature` is not `idle`. A corrupt cursor reads idle in the prompt and SessionStart hooks, as in `orders`; Stop fails closed (see below). Each child runs today's owners. A non-empty context becomes the section `[<dir name>]` plus a newline and the text. Sections join with a blank line, in name order. |
 
-- **Idle children** add nothing; all idle is silent, as today. **Stop:** the first block wins, prefixed `[<dir name>] `; the `stop_active` rule is unchanged.
+- **Idle children** add nothing; all idle is silent, as today. **Stop:** at a checkout parent, Stop combines every blocking child's reason as `[<dir name>] <reason>` lines in name order; the `stop_active` rule is unchanged. A present but corrupt child cursor fails closed: Stop blocks and does not treat the child as idle. Only absence means idle.
 - **Prompt-cache stability.** Output depends only on the active children's own outputs and names. It has no roster, counts or times. A section appears or leaves only when its cursor leaves or enters idle.
 - **Local effect.** This also applies when a local session starts in a non-repo folder that holds repos. Before, such a session got no flow output at all, so the change only adds output for active cursors.
 
@@ -336,6 +336,15 @@ Cloud test 1 (E13) results are given in the Check column. V9–V15 are for the n
 | `flow/SKILL.md` | R7 (the embedded payload copy follows through `build.rs`) |
 
 `docs/spec/areas/installer*.md` is updated at compound, not in impl.
+
+## Known limits / unverified
+
+- Cloud checks V1, V10, V11, V13, V15 and V16 were not run in a real cloud session. The feature shipped on unit-test evidence by maintainer decision on 2026-12-04.
+- Path-less hooks (the Bash sniffer, Agent/Task return) at a checkout parent use the parent root.
+- A corrupt cursor reads as idle in the prompt hook; only Stop fails closed.
+- Guard spellings not tried: `//`, trailing slash, case-insensitive filesystems, hard links, TOCTOU link swaps.
+- A fresh cloud container has an empty vibe store. The personal store does not travel from the user's machine.
+- Follow-up feature `local-instructions`: per-harness uncommitted local instruction files.
 
 ## Non-goals
 

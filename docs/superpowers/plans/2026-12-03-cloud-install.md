@@ -69,7 +69,7 @@ Status: done. Files: `crates/vibe/src/adapters/plugin.rs`, `crates/vibe/src/cmd/
 - Test: `unowned_dead_marketplace_entry_is_untouched_with_a_note` (`cmd_install_local.rs`): the same settings with no record leave the file byte-identical (hash before/after) and print the Note "`.claude/settings.json` declares marketplace `vibe` at a dead path — remove `extraKnownMarketplaces.vibe` by hand".
 - Change: compare `marketplace_scope` in the changed-action test; add the Note when the repo's settings declare `extraKnownMarketplaces.vibe` and no record owns it.
 
-Check: `cargo test -p vibe --test adapter_plugin legacy && cargo test -p vibe --test cmd_install_local legacy_project unowned_dead`
+Check: `cargo test -p vibe --test adapter_plugin legacy && cargo test -p vibe --test cmd_install_local -- legacy_project unowned_dead`
 Commit: `feat(install): migrate project marketplace records`
 
 ## Task 4 — `--cloud` flag and exclusive group (cloud-install/4)
