@@ -568,8 +568,10 @@ fn repo_owners(
     }
 }
 
-/// At a checkout parent: today's owners once per child whose cursor is not idle, each answer
-/// under a `[<dir>]` heading. A block is the first one in name order, prefixed the same way.
+/// At a checkout parent: today's owners once per child that is not idle, each answer under a
+/// `[<dir>]` heading. Only an absent cursor or one that reads `idle` is skipped; a present
+/// cursor the flow cannot read runs the owners, which report it. Every child that blocks is named: the
+/// reasons join, one `[<dir>] <reason>` section per child in name order.
 fn fan_out(
     host: Harness,
     kind: Kind,
@@ -578,6 +580,7 @@ fn fan_out(
     children: &[PathBuf],
 ) -> (Verdict, String) {
     let mut verdicts = Vec::new();
+    let mut blocks = Vec::new();
     let mut diag = String::new();
     for child in children {
         let paths = flow_paths(event, Some(child));
@@ -592,11 +595,14 @@ fn fan_out(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        verdicts.push(match verdict {
-            Verdict::Context(text) => Verdict::Context(format!("[{name}]\n{text}")),
-            Verdict::Block(reason) => Verdict::Block(format!("[{name}] {reason}")),
-            Verdict::Pass => Verdict::Pass,
-        });
+        match verdict {
+            Verdict::Context(text) => verdicts.push(Verdict::Context(format!("[{name}]\n{text}"))),
+            Verdict::Block(reason) => blocks.push(format!("[{name}] {reason}")),
+            Verdict::Pass => {}
+        }
+    }
+    if !blocks.is_empty() {
+        return (Verdict::Block(blocks.join("\n")), diag);
     }
     (merge(verdicts), diag)
 }

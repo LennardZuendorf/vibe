@@ -1909,7 +1909,7 @@ fn session_start_fans_out_per_active_child() {
 }
 
 #[test]
-fn stop_block_from_a_child_carries_its_name_prefix_and_first_block_wins() {
+fn stop_blocks_from_every_child_join_under_their_name_prefixes() {
     let (home, parent) = parent_of(
         "engine-fan-stop",
         &[
@@ -1927,7 +1927,9 @@ fn stop_block_from_a_child_carries_its_name_prefix_and_first_block_wins() {
         assert_eq!(code, 2, "{err}");
         let reason = json(&out)["reason"].as_str().unwrap().to_string();
         assert!(reason.starts_with("[a] "), "{reason}");
-        assert!(!reason.contains("[b] "), "{reason}");
+        let at_b = reason.find("\n[b] ").unwrap_or_else(|| panic!("{reason}"));
+        assert!(at_b > "[a] ".len(), "{reason}");
+        assert!(!reason.contains("[c]"), "{reason}");
     }
     // `stop_active` is unchanged: a stop that already blocked once never blocks again.
     let again = stop_payload(&parent, true);
