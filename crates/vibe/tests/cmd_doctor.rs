@@ -1640,3 +1640,34 @@ fn doctor_instruction_reach_classes() {
     fs::remove_file(&user).unwrap();
     assert!(reach(&run(&fx)).is_empty());
 }
+
+// cloud-install/11 review nit: the documented option values are known, never "unknown".
+#[test]
+fn doctor_knows_every_documented_instruction_files_value() {
+    let fx = fixture("doctor-reach-values");
+    let repo = fx.home.path("repo");
+    let user = fx.home.path(".claude/settings.json");
+    for value in [
+        "claude-md-or-agents-md",
+        "claude-md",
+        "agents-fallback",
+        "managed-only",
+    ] {
+        reset_repo(&fx, &repo);
+        fs::create_dir_all(user.parent().unwrap()).unwrap();
+        fs::write(&user, OPTION.replace("claude-md-and-agents-md", value)).unwrap();
+        // A CLAUDE.md that does not reach AGENTS.md: unreached, by the value's meaning.
+        fs::write(repo.join("CLAUDE.md"), "plain\n").unwrap();
+        let out = doctor_env(&fx, &repo, &[]);
+        assert_eq!(
+            reach(&out),
+            set(&["instructions-unreached"]),
+            "{value}: {}",
+            out.text()
+        );
+        // An import already reaches it, and none of these loads it a second time.
+        fs::write(repo.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+        let out = doctor_env(&fx, &repo, &[]);
+        assert!(reach(&out).is_empty(), "{value}: {}", out.text());
+    }
+}

@@ -859,7 +859,10 @@ fn setting_reversal_fails_on_symlink_unreadable_or_invalid_json() {
             _ => fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap(),
         }
         if case == "unreadable" && fs::read_to_string(&file).is_ok() {
-            continue; // running as root: mode 000 does not stop the read
+            eprintln!(
+                "SKIPPED unreadable case of setting_reversal_fails_on_symlink_unreadable_or_invalid_json: running as root, mode 000 does not stop the read (NOT a pass)"
+            );
+            continue;
         }
         let out = home.vibe(&["uninstall", "--local", r.to_str().unwrap()], &[]);
         assert_eq!(out.code, 1, "{case}: {}\n{}", out.text(), out.stderr);
@@ -937,4 +940,27 @@ fn a_refused_local_setting_reversal_changes_nothing_and_a_rerun_finishes() {
     let out = home.vibe(&["uninstall", "--local", rs], &[]);
     assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
     assert!(!r.join(".vibe/install-state.json").exists());
+}
+
+// cloud-install/15 review nit: a reversal keeps the trailing newline an install writes.
+#[test]
+fn a_setting_reversal_ends_the_file_with_a_newline() {
+    let (home, _kit, _work) = cloud_home("uninstall-cloud-newline");
+    user_settings(&home, "claude-md-and-agents-md");
+    assert_ok(&home.vibe(&["uninstall", "--claude"], &[]));
+    assert!(
+        home.read(SETTINGS).ends_with("}\n"),
+        "{:?}",
+        home.read(SETTINGS)
+    );
+
+    let (home, r) = local_setting_repo("local-setting-newline");
+    fs::write(
+        r.join(SETTINGS),
+        "{\"theme\":\"dark\",\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"claude-md-and-agents-md\"}}}}\n",
+    )
+    .unwrap();
+    assert_ok(&home.vibe(&["uninstall", "--local", r.to_str().unwrap()], &[]));
+    let text = fs::read_to_string(r.join(SETTINGS)).unwrap();
+    assert!(text.contains("theme") && text.ends_with("}\n"), "{text:?}");
 }

@@ -1069,6 +1069,16 @@ enum Reach {
     Unknown(String),
 }
 
+/// The other documented `instructionFiles` values. None loads `AGENTS.md` beside `CLAUDE.md`
+/// (only [`INSTRUCTION_FILES_VALUE`] does), so each leaves a `CLAUDE.md` that does not reach
+/// `AGENTS.md` unreached and can never double-load one that imports it.
+const KNOWN_INSTRUCTION_FILES: [&str; 4] = [
+    "claude-md-or-agents-md",
+    "claude-md",
+    "agents-fallback",
+    "managed-only",
+];
+
 /// Classifies `repo` from its files and the option values found in `settings` (the repo's
 /// `.claude/settings{,.local}.json` and the user's `settings.json`). Pure reads.
 fn classify_reach(repo: &Path, settings: &[PathBuf]) -> Reach {
@@ -1092,6 +1102,7 @@ fn classify_reach(repo: &Path, settings: &[PathBuf]) -> Reach {
         }
         match current_setting(file, INSTRUCTION_FILES_POINTER) {
             Ok(Some(v)) if v == INSTRUCTION_FILES_VALUE => set = true,
+            Ok(Some(v)) if KNOWN_INSTRUCTION_FILES.contains(&v.as_str()) => {}
             Ok(Some(v)) => {
                 return Reach::Unknown(format!(
                     "{} sets instructionFiles to {v:?}, a value this vibe does not know",
