@@ -1062,6 +1062,22 @@ fn uninstall_without_a_record_touches_no_parent_block() {
 fn uninstall_order_keeps_block_removal_after_settings_reversal() {
     let (home, work) = multi_cloud_home("uninstall-parent-order", None);
     user_settings(&home, "claude-md-and-agents-md");
+    // A run that wrote the option earlier left its record (the block run itself sets none).
+    let path = state_path(&home);
+    let mut doc = vibe_core::json::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    let rec = vibe_core::json::parse(&format!(
+        r#"{{"file":"{}","pointer":"/pluginConfigs/cc-plugin-agents-md@builtin/options/instructionFiles","value":"claude-md-and-agents-md"}}"#,
+        home.path(SETTINGS).display()
+    ))
+    .unwrap();
+    let mut settings = vibe_core::json::Object::new();
+    settings.insert("claude:instructionFiles", rec);
+    doc.as_object_mut()
+        .and_then(|o| o.get_mut("owned"))
+        .and_then(vibe_core::json::Value::as_object_mut)
+        .unwrap()
+        .insert("settings", vibe_core::json::Value::Object(settings));
+    fs::write(&path, vibe_core::json::to_pretty(&doc)).unwrap();
     clear_claude_log(&home);
     let out = home.vibe(&["uninstall", "--claude"], &[]);
     assert_ok(&out);

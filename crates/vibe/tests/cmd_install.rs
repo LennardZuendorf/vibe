@@ -2181,13 +2181,13 @@ fn cloud_sets_the_option_unless_every_scanned_repo_reaches_agents_md() {
     assert!(scan_case("cloud-scan-link", &[("a", Some("link"))]).is_empty());
     assert!(scan_case("cloud-scan-import", &[("a", Some("# mine\n@AGENTS.md\n"))]).is_empty());
     assert!(scan_case("cloud-scan-import-dot", &[("a", Some("@./AGENTS.md\n"))]).is_empty());
-    assert_eq!(
+    // Two vibe repos: the checkout-parent block delivers them, so no option is set.
+    assert!(
         scan_case(
             "cloud-scan-mixed",
             &[("a", Some("link")), ("b", Some("# mine\n"))]
         )
-        .len(),
-        1
+        .is_empty()
     );
 }
 
@@ -2433,4 +2433,82 @@ fn parent_block_dry_run_prints_the_plan_only() {
     let shown = work.join("CLAUDE.md").display().to_string();
     assert!(out.text().contains(&shown), "{}", out.text());
     assert!(!work.join("CLAUDE.md").exists());
+}
+
+// cloud-install/19 follow-up: the parent block replaces the user-scope option.
+#[test]
+fn parent_block_run_sets_no_instruction_files_option() {
+    let home = Home::with_store("cloud-parent-no-option");
+    common::fake_claude_with_stdin(&home);
+    let work = parent_with(&home, &["a", "b"]);
+    fs::write(work.join("a/CLAUDE.md"), "# plain\n").unwrap();
+    assert_ok(&cloud_install(&home, &work, &[]));
+    assert!(work.join("CLAUDE.md").is_file());
+    assert!(
+        configure_calls(&home).is_empty(),
+        "{:?}",
+        home.claude_calls()
+    );
+    assert!(owned_setting(&home).is_none());
+    // Doctor sees no double load: parent block and no option.
+    let out = home.vibe_in(&work.join("a"), &["doctor"], &[]);
+    assert!(
+        !out.text().contains("instructions-double-load"),
+        "{}",
+        out.text()
+    );
+}
+
+#[test]
+fn parent_block_run_reverses_a_recorded_option() {
+    let home = Home::with_store("cloud-parent-reverse-option");
+    common::fake_claude_with_stdin(&home);
+    let work = parent_with(&home, &["a"]);
+    assert_ok(&cloud_install(&home, &work, &[]));
+    assert!(owned_setting(&home).is_some());
+    write_instruction_files(&home, IF_VALUE);
+    // A second repo appears: the block takes over and the option goes.
+    let b = work.join("b");
+    common::git::init_repo(&b);
+    fs::write(b.join("AGENTS.md"), VIBE_AGENTS).unwrap();
+    assert_ok(&cloud_install(&home, &work, &[]));
+    assert!(work.join("CLAUDE.md").is_file());
+    assert!(owned_setting(&home).is_none());
+    assert!(
+        !home
+            .read(".claude/settings.json")
+            .contains("instructionFiles"),
+        "{}",
+        home.read(".claude/settings.json")
+    );
+}
+
+#[test]
+fn parent_block_at_a_new_file_removes_the_old_recorded_block() {
+    let home = Home::with_store("cloud-parent-moved");
+    common::fake_claude(&home);
+    let work = parent_with(&home, &["a", "b"]);
+    assert_ok(&cloud_install(&home, &work, &[]));
+    let old = work.join("CLAUDE.md");
+    assert!(old.is_file());
+    let other = home.path("other");
+    for n in ["c", "d"] {
+        let d = other.join(n);
+        common::git::init_repo(&d);
+        fs::write(d.join("AGENTS.md"), VIBE_AGENTS).unwrap();
+    }
+    assert_ok(&cloud_install(&home, &other, &[]));
+    assert!(!old.exists(), "the old block file vibe created is gone");
+    let text = fs::read_to_string(other.join("CLAUDE.md")).unwrap();
+    assert_eq!(parent_block_body(&text), "@c/AGENTS.md\n@d/AGENTS.md\n");
+    let rec = block_record(&home).unwrap();
+    assert_eq!(
+        rec.path(&["file"]).and_then(Value::as_str),
+        Some(other.join("CLAUDE.md").display().to_string().as_str())
+    );
+    assert!(
+        state(&home)
+            .path(&["targets", "claude:checkout-parent"])
+            .is_some()
+    );
 }

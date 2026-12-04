@@ -451,10 +451,21 @@ fn plan(
             proj.merge(marketplace::plan_install(&ctx, *h, target, &opts.plugins));
             if plugin::has_plugin_cli(*h) {
                 if opts.cloud && *h == Harness::Claude {
-                    proj.merge(adapters::claude::plan_instruction_files(&ctx, &repos));
-                    if let Some(cwd) = &cwd {
-                        proj.merge(adapters::claude::plan_checkout_parent(&ctx, cwd, &repos));
+                    let (block, written) = match &cwd {
+                        Some(cwd) => adapters::claude::plan_checkout_parent(&ctx, cwd, &repos),
+                        None => (Projection::default(), false),
+                    };
+                    if written {
+                        // The parent block already delivers every repo's AGENTS.md.
+                        proj.merge(adapters::claude::plan_setting_reversal(
+                            &ctx,
+                            adapters::claude::INSTRUCTION_FILES_KEY,
+                            false,
+                        ));
+                    } else {
+                        proj.merge(adapters::claude::plan_instruction_files(&ctx, &repos));
                     }
+                    proj.merge(block);
                 }
             } else if *h == Harness::Hermes {
                 // One plan for the profile's config.yaml: hooks, hub and servers together.

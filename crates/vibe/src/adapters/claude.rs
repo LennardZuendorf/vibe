@@ -474,10 +474,13 @@ fn in_a_repo(dir: &Path) -> bool {
 /// subdirectories, and neither `cwd` nor an ancestor holds `.git` or `.vibe`. Any other run
 /// removes a recorded block. A name outside `[A-Za-z0-9._-]` is skipped with a Note, because
 /// import syntax ends at whitespace.
-pub fn plan_checkout_parent(ctx: &Ctx, cwd: &Path, repos: &[PathBuf]) -> Projection {
+///
+/// Returns the plan and whether the run writes the block: the block delivers every repo's
+/// `AGENTS.md`, so the caller then leaves `instructionFiles` alone.
+pub fn plan_checkout_parent(ctx: &Ctx, cwd: &Path, repos: &[PathBuf]) -> (Projection, bool) {
     let subs: Vec<&PathBuf> = repos.iter().filter(|r| r.as_path() != cwd).collect();
     if subs.len() < 2 || subs.len() != repos.len() || in_a_repo(cwd) {
-        return plan_block_reversal(ctx, CHECKOUT_PARENT_KEY);
+        return (plan_block_reversal(ctx, CHECKOUT_PARENT_KEY), false);
     }
     let mut p = Projection::default();
     let mut names: Vec<String> = Vec::new();
@@ -500,10 +503,24 @@ pub fn plan_checkout_parent(ctx: &Ctx, cwd: &Path, repos: &[PathBuf]) -> Project
     names.sort();
     if names.is_empty() {
         p.merge(plan_block_reversal(ctx, CHECKOUT_PARENT_KEY));
-        return p;
+        return (p, false);
     }
     let body: String = names.iter().map(|n| format!("@{n}/AGENTS.md\n")).collect();
     let file = cwd.join("CLAUDE.md");
+    let moved = ctx
+        .state
+        .owned
+        .blocks
+        .get(CHECKOUT_PARENT_KEY)
+        .is_some_and(|r| r.file != file.display().to_string());
+    if moved {
+        // A block recorded at another file goes first, so none is orphaned.
+        let old = plan_block_reversal(ctx, CHECKOUT_PARENT_KEY);
+        if old.notes.iter().any(|n| matches!(n, Note::Refused(_))) {
+            return (old, false);
+        }
+        p.merge(old);
+    }
     let existed = fs::symlink_metadata(&file).is_ok();
     let block = block_item(
         ctx,
@@ -521,7 +538,16 @@ pub fn plan_checkout_parent(ctx: &Ctx, cwd: &Path, repos: &[PathBuf]) -> Project
     };
     p.merge(block);
     if refused {
-        return p;
+        return (p, false);
+    }
+    if moved {
+        p.edits.push((
+            usize::MAX,
+            OwnedEdit::Target {
+                key: CHECKOUT_PARENT_KEY.to_string(),
+                hash: Some(hash_bytes(body.as_bytes())),
+            },
+        ));
     }
     let shown = file.display().to_string();
     let created = match ctx.state.owned.blocks.get(CHECKOUT_PARENT_KEY) {
@@ -542,7 +568,7 @@ pub fn plan_checkout_parent(ctx: &Ctx, cwd: &Path, repos: &[PathBuf]) -> Project
             },
         ));
     }
-    p
+    (p, true)
 }
 
 /// Plans the removal of the block recorded under `key` in `owned.blocks`: the block leaves
