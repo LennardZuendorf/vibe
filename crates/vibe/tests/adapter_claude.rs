@@ -83,24 +83,47 @@ fn slashed(p: &Path) -> String {
 }
 
 #[test]
-fn claude_block_is_single_import_line() {
+fn claude_block_inlines_the_store() {
     let home = plain_store("cl-block");
     let state = run(&home, project(&home, &State::default()), State::default());
+    let store = home.read(".config/vibe/AGENTS.md");
     let text = home.read(".claude/CLAUDE.md");
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 3, "{text}");
-    assert!(lines[0].starts_with("<!-- vibe:store:begin v=1 hash="));
-    assert_eq!(
-        lines[1],
-        format!("@{}", slashed(&home.path(".config/vibe/AGENTS.md")))
+    assert!(
+        lines[0].starts_with("<!-- vibe:store:begin v=1 hash="),
+        "{text}"
     );
-    assert_eq!(lines[2], "<!-- vibe:store:end -->");
+    assert_eq!(lines.last().unwrap(), &"<!-- vibe:store:end -->");
+    let body = lines[1..lines.len() - 1].join("\n");
+    assert_eq!(body.trim_end(), store.trim_end(), "{text}");
+    assert!(lines.iter().all(|l| !l.starts_with('@')), "{text}");
     assert!(state.targets.contains_key("claude:instructions"));
     let again = project(&home, &state);
     assert!(
         again.items.is_empty() && again.edits.is_empty(),
         "{again:?}"
     );
+}
+
+#[test]
+fn claude_install_replaces_an_old_import_block() {
+    let home = plain_store("cl-swap");
+    let old = format!("@{}\n", slashed(&home.path(".config/vibe/AGENTS.md")));
+    let seeded = vibe_core::markers::upsert(
+        "# Mine\n\nkeep me\n",
+        vibe_core::markers::Style::Html,
+        "store",
+        &old,
+    )
+    .unwrap();
+    home.write(".claude/CLAUDE.md", &seeded);
+    run(&home, project(&home, &State::default()), State::default());
+    let text = home.read(".claude/CLAUDE.md");
+    assert!(text.starts_with("# Mine\n\nkeep me\n"), "{text}");
+    assert_eq!(text.matches("vibe:store:begin").count(), 1, "{text}");
+    assert_eq!(text.matches("vibe:store:end").count(), 1, "{text}");
+    assert!(text.lines().all(|l| !l.starts_with('@')), "{text}");
+    assert!(text.contains("# Global rules"), "{text}");
 }
 
 #[test]

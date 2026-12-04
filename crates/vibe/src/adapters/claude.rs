@@ -1,4 +1,4 @@
-//! Claude Code: import block in `CLAUDE.md`, hook in `settings.json`, MCP through the CLI.
+//! Claude Code: store block in `CLAUDE.md`, hook in `settings.json`, MCP through the CLI.
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,16 +26,7 @@ pub const INSTRUCTION_FILES_POINTER: &str =
 pub const INSTRUCTION_FILES_VALUE: &str = "claude-md-and-agents-md";
 
 fn instructions(ctx: &Ctx, h: Harness) -> Projection {
-    if ctx.store.instructions.is_none() {
-        return Projection::default();
-    }
-    let Some(agents) = ctx.paths.store_agents().to_str().map(|s| {
-        if cfg!(windows) {
-            s.replace('\\', "/")
-        } else {
-            s.to_string()
-        }
-    }) else {
+    let Some(text) = &ctx.store.instructions else {
         return Projection::default();
     };
     block_item(
@@ -44,7 +35,7 @@ fn instructions(ctx: &Ctx, h: Harness) -> Projection {
         INSTRUCTIONS_KEY,
         &ctx.paths.claude_dir.join("CLAUDE.md"),
         Style::Html,
-        Some(&format!("@{agents}\n")),
+        Some(text),
     )
 }
 

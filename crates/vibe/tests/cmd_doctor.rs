@@ -375,7 +375,7 @@ fn broken_fixtures() -> Vec<(&'static str, Mutate, &'static [&'static str])> {
             |fx| {
                 let path = fx.home.path(".claude/CLAUDE.md");
                 let text = fs::read_to_string(&path).unwrap();
-                fs::write(path, text.replace("AGENTS.md", "OTHER.md")).unwrap();
+                fs::write(path, text.replace("Global rules", "Other rules")).unwrap();
             },
             &["store-not-projected"],
         ),
@@ -608,6 +608,26 @@ fn doctor_names_each_broken_wiring_fixture() {
             "store-not-projected",
             "vibe-not-on-path",
         ])
+    );
+}
+
+#[test]
+fn doctor_reports_no_store_not_projected_after_the_inline_swap() {
+    let fx = fixture("doctor-inline-swap");
+    let path = fx.home.path(".claude/CLAUDE.md");
+    let old = format!("@{}\n", fx.home.path(".config/vibe/AGENTS.md").display());
+    let seeded =
+        vibe_core::markers::upsert("", vibe_core::markers::Style::Html, "store", &old).unwrap();
+    fs::write(&path, seeded).unwrap();
+    assert!(failures(&fx.doctor(&[])).contains("store-not-projected"));
+    assert_ok(&fx.install(&["--claude"]));
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.lines().all(|l| !l.starts_with('@')), "{text}");
+    let out = fx.doctor(&[]);
+    assert!(
+        !names(&out).contains("store-not-projected"),
+        "{}",
+        out.text()
     );
 }
 
