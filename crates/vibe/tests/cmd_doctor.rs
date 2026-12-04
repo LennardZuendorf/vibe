@@ -1671,3 +1671,78 @@ fn doctor_knows_every_documented_instruction_files_value() {
         assert!(reach(&out).is_empty(), "{value}: {}", out.text());
     }
 }
+
+// cloud-install/21: check 3 at a checkout parent (D-6, one level up only).
+fn parent_block(parent: &Path, body: &str) {
+    let text = vibe_core::markers::upsert(
+        "# Parent notes\n",
+        vibe_core::markers::Style::Html,
+        "store",
+        body,
+    )
+    .unwrap();
+    fs::write(parent.join("CLAUDE.md"), text).unwrap();
+}
+
+#[test]
+fn doctor_instruction_reach_via_checkout_parent_block() {
+    let fx = fixture("doctor-reach-parent");
+    let parent = fx.home.path("work");
+    let repo = parent.join("repo");
+    reset_repo(&fx, &repo);
+    fs::write(repo.join("CLAUDE.md"), "# Mine\nplain\n").unwrap();
+    let run = |fx: &Fx| doctor_env(fx, &repo, &[]);
+
+    // No parent block: the plain CLAUDE.md does not reach AGENTS.md.
+    assert_eq!(reach(&run(&fx)), set(&["instructions-unreached"]));
+
+    // The parent's vibe block imports this repo: ok.
+    parent_block(&parent, "@other/AGENTS.md\n@repo/AGENTS.md\n");
+    let out = run(&fx);
+    assert!(reach(&out).is_empty(), "{}", out.text());
+
+    // A block that omits this repo: unreached, with the fix.
+    parent_block(&parent, "@other/AGENTS.md\n@another/AGENTS.md\n");
+    let out = run(&fx);
+    assert_eq!(
+        reach(&out),
+        set(&["instructions-unreached"]),
+        "{}",
+        out.text()
+    );
+    assert_eq!(
+        severity_of(&out, "instructions-unreached").as_deref(),
+        Some("warning")
+    );
+    let msg = findings_text(&out, &["instructions-unreached"]);
+    assert!(msg.contains("vibe install --claude-cloud"), "{msg}");
+
+    // A parent that is itself a repository is not a checkout parent.
+    parent_block(&parent, "@repo/AGENTS.md\n");
+    fs::create_dir_all(parent.join(".git")).unwrap();
+    assert_eq!(reach(&run(&fx)), set(&["instructions-unreached"]));
+}
+
+#[test]
+fn doctor_flags_double_load_under_a_parent_block_with_instruction_files() {
+    let fx = fixture("doctor-reach-parent-double");
+    let parent = fx.home.path("work");
+    let repo = parent.join("repo");
+    reset_repo(&fx, &repo);
+    fs::write(repo.join("CLAUDE.md"), "# Mine\nplain\n").unwrap();
+    parent_block(&parent, "@repo/AGENTS.md\n");
+    let user = fx.home.path(".claude/settings.json");
+    fs::create_dir_all(user.parent().unwrap()).unwrap();
+    fs::write(&user, OPTION).unwrap();
+    let out = doctor_env(&fx, &repo, &[]);
+    assert_eq!(
+        reach(&out),
+        set(&["instructions-double-load"]),
+        "{}",
+        out.text()
+    );
+    assert_eq!(
+        severity_of(&out, "instructions-double-load").as_deref(),
+        Some("warning")
+    );
+}

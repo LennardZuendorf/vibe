@@ -1079,9 +1079,44 @@ const KNOWN_INSTRUCTION_FILES: [&str; 4] = [
     "managed-only",
 ];
 
+/// What the checkout parent's `CLAUDE.md` says about a repo (D-6).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParentBlock {
+    /// The parent is not a checkout parent, or holds no vibe block.
+    None,
+    /// The vibe block imports this repo's `AGENTS.md`.
+    Imports,
+    /// The vibe block exists and omits this repo.
+    Omits,
+}
+
+/// Reads the vibe block of `<repo>/../CLAUDE.md`, one level up only, when that directory is a
+/// checkout parent (neither `.git` nor `.vibe`). Read-only.
+fn parent_block(repo: &Path) -> ParentBlock {
+    let (Some(parent), Some(name)) = (repo.parent(), repo.file_name().and_then(|n| n.to_str()))
+    else {
+        return ParentBlock::None;
+    };
+    if parent.join(".git").exists() || parent.join(".vibe").exists() {
+        return ParentBlock::None;
+    }
+    let Ok(text) = fs::read_to_string(parent.join("CLAUDE.md")) else {
+        return ParentBlock::None;
+    };
+    let Ok(Some(block)) = markers::find(&text, markers::Style::Html, "store") else {
+        return ParentBlock::None;
+    };
+    let line = format!("@{name}/AGENTS.md");
+    if block.body.lines().any(|l| l.trim() == line) {
+        ParentBlock::Imports
+    } else {
+        ParentBlock::Omits
+    }
+}
+
 /// Classifies `repo` from its files and the option values found in `settings` (the repo's
 /// `.claude/settings{,.local}.json` and the user's `settings.json`). Pure reads.
-fn classify_reach(repo: &Path, settings: &[PathBuf]) -> Reach {
+fn classify_reach(repo: &Path, settings: &[PathBuf], parent: ParentBlock) -> Reach {
     let mut set = false;
     for file in settings {
         let Ok(text) = fs::read_to_string(file) else {
@@ -1116,6 +1151,10 @@ fn classify_reach(repo: &Path, settings: &[PathBuf]) -> Reach {
     if fs::symlink_metadata(&claude).is_err() {
         return Reach::Fine;
     }
+    if parent == ParentBlock::Imports {
+        // The checkout parent's vibe block already loads this repo's `AGENTS.md`.
+        return if set { Reach::DoubleLoad } else { Reach::Fine };
+    }
     let symlinked = matches!(
         (fs::canonicalize(&claude), fs::canonicalize(repo.join("AGENTS.md"))),
         (Ok(c), Ok(a)) if c == a
@@ -1141,13 +1180,29 @@ fn instruction_reach_checks(c: &Inputs, o: &mut Out) {
         c.paths.claude_dir.join("settings.json"),
     ];
     let h = Harness::Claude;
-    match classify_reach(repo, &settings) {
+    let parent = parent_block(repo);
+    match classify_reach(repo, &settings, parent) {
         Reach::Fine => {}
-        Reach::Unreached => o.warn(
-            "instructions-unreached",
+        Reach::Unreached => {
+            let again = if parent == ParentBlock::Omits {
+                " \u{2014} the checkout parent's vibe block omits this repo: re-run `vibe install --claude-cloud` from the parent"
+            } else {
+                ""
+            };
+            o.warn(
+                "instructions-unreached",
+                h,
+                format!(
+                    "{}/CLAUDE.md does not load AGENTS.md, so Claude never sees the vibe instructions \u{2014} add a line `@AGENTS.md` to CLAUDE.md, or at user scope run `echo '{{\"instructionFiles\":\"{INSTRUCTION_FILES_VALUE}\"}}' | claude plugin configure {AGENTS_MD_PLUGIN} --values-stdin`{again}",
+                    repo.display()
+                ),
+            );
+        }
+        Reach::DoubleLoad if parent == ParentBlock::Imports => o.warn(
+            "instructions-double-load",
             h,
             format!(
-                "{}/CLAUDE.md does not load AGENTS.md, so Claude never sees the vibe instructions \u{2014} add a line `@AGENTS.md` to CLAUDE.md, or at user scope run `echo '{{\"instructionFiles\":\"{INSTRUCTION_FILES_VALUE}\"}}' | claude plugin configure {AGENTS_MD_PLUGIN} --values-stdin`",
+                "the checkout parent's vibe block imports {0}/AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop the option, or the parent block",
                 repo.display()
             ),
         ),
