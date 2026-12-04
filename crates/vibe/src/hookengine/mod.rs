@@ -14,6 +14,10 @@
 //! - post-tool: spec validation, then acceptance context for a completed Claude delegate.
 //! - prompt: the flow content.
 //!
+//! At a checkout parent (a root with neither `.git` nor `.vibe`) the engine picks roots itself:
+//! a tool hook uses the repo holding its target; prompt, session-start and stop run once per
+//! child repo whose cursor is not idle, each answer under a `[<dir>]` heading.
+//!
 //! Hooks fail open: input the engine cannot read, an owner that panics, or an owner answer it
 //! cannot prove is a block all end as exit 0 with no output (D26).
 mod event;
@@ -424,6 +428,39 @@ fn repo_owners(
     }
 }
 
+/// At a checkout parent: today's owners once per child whose cursor is not idle, each answer
+/// under a `[<dir>]` heading. A block is the first one in name order, prefixed the same way.
+fn fan_out(
+    host: Harness,
+    kind: Kind,
+    event: &Event,
+    stdin: &[u8],
+    children: &[PathBuf],
+) -> (Verdict, String) {
+    let mut verdicts = Vec::new();
+    let mut diag = String::new();
+    for child in children {
+        let paths = flow_paths(event, Some(child));
+        if vibe_flow::orders::current_state_and_feature(&paths).0 == "idle" {
+            continue;
+        }
+        let mut one = event.clone();
+        one.cwd.clone_from(child);
+        let (verdict, d) = repo_owners(host, kind, &one, &one.owner_payload(stdin), Some(child));
+        diag.push_str(&d);
+        let name = child
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        verdicts.push(match verdict {
+            Verdict::Context(text) => Verdict::Context(format!("[{name}]\n{text}")),
+            Verdict::Block(reason) => Verdict::Block(format!("[{name}] {reason}")),
+            Verdict::Pass => Verdict::Pass,
+        });
+    }
+    (merge(verdicts), diag)
+}
+
 fn execute(host: Harness, kind: Kind, stdin: &[u8]) -> Rendered {
     let Some(event) = parse(host, kind, stdin) else {
         return Rendered::silent();
@@ -452,8 +489,14 @@ fn execute(host: Harness, kind: Kind, stdin: &[u8]) -> Rendered {
                 notice = line;
                 head = diag;
             }
+            let children = event_children(&event);
+            if let Some((_, note)) = &children {
+                head.push_str(note.as_deref().unwrap_or_default());
+            }
             if kind == Kind::SessionStart && host == Harness::Hermes {
                 chain(vec![Box::new(store_instructions)])
+            } else if let Some((children, _)) = children {
+                fan_out(host, kind, &event, stdin, &children)
             } else {
                 repo_owners(host, kind, &event, &payload, None)
             }

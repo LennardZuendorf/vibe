@@ -1741,3 +1741,174 @@ fn spec_owner_gets_cwd_and_project_dir_of_the_target_child() {
         assert!(err.contains("blocked: invoke Skill(spec)"), "{err}");
     }
 }
+
+// --- a checkout parent: fan-out per active repo (cloud-install R9) -----------------------------
+
+/// The additional context of a Claude-shaped answer, or `None` when the hook said nothing.
+fn context_of(out: &[u8]) -> Option<String> {
+    if out.is_empty() {
+        return None;
+    }
+    Some(additional_context(out))
+}
+
+/// Forgets what the prompt hook last injected, so a repeat run speaks the same bytes.
+fn forget_injection(parent: &Path) {
+    for entry in fs::read_dir(parent).unwrap().flatten() {
+        let _ = fs::remove_file(entry.path().join(".vibe/last-inject"));
+    }
+}
+
+#[test]
+fn prompt_at_a_checkout_parent_yields_only_the_active_section() {
+    let (home, parent) = parent_of(
+        "engine-fan-prompt",
+        &[("a", Some("feature.impl")), ("b", Some("idle.idle"))],
+    );
+    let payload = context_payload(&parent, "UserPromptSubmit", None);
+    let mut seen = Vec::new();
+    for project in [Some(parent.as_path()), None, Some(parent.as_path())] {
+        forget_injection(&parent);
+        let (code, out, err) = vibe_hook_in("prompt", &payload, &parent, &home.dir, project);
+        assert_eq!(code, 0, "{err}");
+        seen.push(out);
+    }
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(seen[0], seen[2]);
+    let text = additional_context(&seen[0]);
+    assert!(text.starts_with("[a]\nstate=feature.impl"), "{text}");
+    assert!(!text.contains("[b]"), "{text}");
+    assert!(!text.contains("state=idle"), "{text}");
+}
+
+#[test]
+fn all_idle_children_stay_silent() {
+    let (home, parent) = parent_of("engine-fan-idle", &[("a", Some("idle.idle")), ("b", None)]);
+    for kind in ["prompt", "session-start", "stop"] {
+        let event = match kind {
+            "prompt" => "UserPromptSubmit",
+            "stop" => "Stop",
+            _ => "SessionStart",
+        };
+        let payload = context_payload(&parent, event, Some("startup"));
+        for (code, out, err) in both_ways(kind, &payload, &parent, &home) {
+            assert_eq!((code, out.as_slice()), (0, &b""[..]), "{kind}: {err}");
+        }
+    }
+}
+
+#[test]
+fn corrupt_cursor_reads_idle() {
+    let (home, parent) = parent_of(
+        "engine-fan-corrupt",
+        &[("a", Some("feature.impl")), ("b", Some("feature.impl"))],
+    );
+    fs::write(parent.join("b/.vibe/run/flow/state.json"), "{not json").unwrap();
+    let payload = context_payload(&parent, "UserPromptSubmit", None);
+    let (_, out, err) = vibe_hook_in("prompt", &payload, &parent, &home.dir, None);
+    let text = context_of(&out).unwrap_or_else(|| panic!("silent: {err}"));
+    assert!(text.starts_with("[a]\n"), "{text}");
+    assert!(!text.contains("[b]"), "{text}");
+}
+
+#[test]
+fn sections_join_with_a_blank_line_in_name_order() {
+    let (home, parent) = parent_of(
+        "engine-fan-order",
+        &[("b", Some("feature.impl")), ("a", Some("feature.design"))],
+    );
+    let payload = context_payload(&parent, "UserPromptSubmit", None);
+    let (_, out, err) = vibe_hook_in("prompt", &payload, &parent, &home.dir, None);
+    let text = context_of(&out).unwrap_or_else(|| panic!("silent: {err}"));
+    assert!(text.starts_with("[a]\nstate=feature.design"), "{text}");
+    let at_b = text.find("\n\n[b]\nstate=feature.impl").expect(&text);
+    assert!(at_b > 0, "{text}");
+    assert_eq!(text.matches("\n\n[b]\n").count(), 1, "{text}");
+}
+
+#[test]
+fn session_start_fans_out_per_active_child() {
+    let (home, parent) = parent_of(
+        "engine-fan-start",
+        &[
+            ("a", Some("feature.impl")),
+            ("b", Some("idle.idle")),
+            ("c", Some("quick.fix")),
+        ],
+    );
+    let payload = context_payload(&parent, "SessionStart", Some("startup"));
+    let results = both_ways("session-start", &payload, &parent, &home);
+    assert_eq!(results[0].1, results[1].1);
+    let (code, out, err) = &results[0];
+    assert_eq!(*code, 0, "{err}");
+    let text = additional_context(out);
+    assert!(text.starts_with("[a]\n"), "{text}");
+    assert!(text.contains("\n\n[c]\n"), "{text}");
+    assert!(!text.contains("[b]"), "{text}");
+}
+
+#[test]
+fn stop_block_from_a_child_carries_its_name_prefix_and_first_block_wins() {
+    let (home, parent) = parent_of(
+        "engine-fan-stop",
+        &[
+            ("a", Some("feature.verify")),
+            ("b", Some("feature.verify")),
+            ("c", Some("idle.idle")),
+        ],
+    );
+    for repo in ["a", "b"] {
+        fs::create_dir_all(parent.join(repo).join("src")).unwrap();
+        fs::write(parent.join(repo).join("src/x.rs"), "fn main() {}\n").unwrap();
+    }
+    let payload = stop_payload(&parent, false);
+    for (code, out, err) in both_ways("stop", &payload, &parent, &home) {
+        assert_eq!(code, 2, "{err}");
+        let reason = json(&out)["reason"].as_str().unwrap().to_string();
+        assert!(reason.starts_with("[a] "), "{reason}");
+        assert!(!reason.contains("[b] "), "{reason}");
+    }
+    // `stop_active` is unchanged: a stop that already blocked once never blocks again.
+    let again = stop_payload(&parent, true);
+    for (code, out, err) in both_ways("stop", &again, &parent, &home) {
+        assert_eq!((code, out.as_slice()), (0, &b""[..]), "{err}");
+    }
+}
+
+#[test]
+fn output_has_no_roster_counts_or_times() {
+    let (home, parent) = parent_of("engine-fan-stable", &[("a", Some("feature.impl"))]);
+    let payload = context_payload(&parent, "UserPromptSubmit", None);
+    forget_injection(&parent);
+    let (_, before, _) = vibe_hook_in("prompt", &payload, &parent, &home.dir, None);
+    common::git::init_repo(&parent.join("idle1"));
+    fs::create_dir_all(parent.join("idle2/.vibe")).unwrap();
+    forget_injection(&parent);
+    let (_, after, _) = vibe_hook_in("prompt", &payload, &parent, &home.dir, None);
+    assert!(!before.is_empty());
+    assert_eq!(before, after);
+}
+
+#[test]
+fn inside_a_repo_output_is_unchanged() {
+    let (home, parent) = parent_of("engine-fan-inside", &[("a", Some("feature.impl"))]);
+    let a = parent.join("a");
+    let payload = context_payload(&a, "UserPromptSubmit", None);
+    let (_, inside, _) = vibe_hook_in("prompt", &payload, &a, &home.dir, None);
+    // The same repo with no parent around it.
+    let lone = Home::new("engine-fan-inside-lone");
+    let target = lone.path("a");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    common::git::init_repo(&target);
+    fs::create_dir_all(target.join(".vibe/run/flow")).unwrap();
+    fs::copy(
+        a.join(".vibe/run/flow/state.json"),
+        target.join(".vibe/run/flow/state.json"),
+    )
+    .unwrap();
+    let payload = context_payload(&target, "UserPromptSubmit", None);
+    let (_, alone, _) = vibe_hook_in("prompt", &payload, &target, &lone.dir, None);
+    assert!(!inside.is_empty());
+    assert_eq!(inside, alone);
+    assert!(!additional_context(&inside).starts_with('['));
+}
