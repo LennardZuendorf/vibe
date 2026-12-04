@@ -2,9 +2,9 @@
 
 **Spec:** [`../specs/2026-12-03-cloud-install-design.md`](../specs/2026-12-03-cloud-install-design.md)
 
-**Feature:** cloud-install · **Units:** `cloud-install/0` … `cloud-install/25` (IDs never renumbered; cite them in commits and tests).
+**Feature:** cloud-install · **Units:** `cloud-install/0` … `cloud-install/26` (IDs never renumbered; cite them in commits and tests).
 
-**Execution order:** 0–13, 15, 16, 14 (all done on the branch), then 17–24 (the multi-repo delta: R1 git fallback, R8, R9, doctor checkout-parent case), then 25 (full verification) last. IDs 15–16 and 17–25 were appended after the design revisions; IDs are never renumbered.
+**Execution order:** 0–13, 15, 16, 14 (all done on the branch), then 26 (D-8 rename, first), then 17–24 (the multi-repo delta: R1 git fallback, R8, R9, doctor checkout-parent case), then 25 (full verification) last. IDs 15–16 and 17–26 were appended after the design revisions; IDs are never renumbered.
 
 ## Ground rules
 
@@ -221,6 +221,17 @@ Status: done (covers Tasks 0–16). The closing verification for the multi-repo 
 Check: `cargo test --workspace && bash tests/run.sh && ./target/debug/vibe-spec validate --strict`
 Commit: none (verification only); open compound for `docs/spec/areas/installer*.md`, the release checklist (bump the README pin) and the lessons.
 
+## Task 26 — Rename `--cloud` to `--claude-cloud` (D-8) (cloud-install/26)
+
+Executed first among the delta tasks. Files: `crates/vibe/src/main.rs` (flag, hidden `--cloud` arg, help), `crates/vibe/src/cmd/install.rs` (Note, conflict message), `crates/vibe/src/cmd/doctor/checks.rs` (`cloud-install-hint` text), `README.md`, `flow/SKILL.md` (lines 71, 75), `tests/skills/cases/setup.sh`, `crates/vibe/tests/{cmd_install,cmd_uninstall,cmd_doctor,cli_surface,readme_recipe}.rs`; `git grep -n -- '--cloud'` must list only the hidden-arg code and its test afterwards (`flow/evidence/` is gitignored, untouched).
+- Tests first (RED against the old name): `old_cloud_flag_exits_2_with_the_rename_hint` (`cmd_install.rs`: `vibe install --cloud` exits 2, stderr holds "--cloud was renamed to --claude-cloud; only Claude Code on the web is supported", nothing written); `claude_cloud_prints_the_one_client_note` (every successful run, including `--dry-run`, prints "claude-cloud: wired Claude Code only; other cloud clients are not supported yet"); `claude_cloud_host_conflict_names_the_limit` (exit 2, "--claude-cloud wires Claude Code on the web only; other cloud clients are not supported yet"); `install_help_says_claude_code_on_the_web_only` (`cli_surface.rs`; the hidden arg is absent from help).
+- Rename in existing tests: every spelling in `cmd_install.rs` (`cloud_flag_combinations`, `cloud_*`, `parent_block_*`), `cmd_uninstall.rs`, `cmd_doctor.rs` (hint text "in a Claude Code on the web session use `vibe install --claude-cloud` …"), `cli_surface.rs` (`install_help_lists_cloud`, `uninstall_cloud_is_an_unknown_argument`), `readme_recipe.rs` (the recipe's `--help` probe and the `fake_installer` help text must list `--claude-cloud`; `recipe_skips_a_vibe_that_predates_cloud` keeps its meaning).
+- Orders and README: `flow/SKILL.md` clauses name "Claude Code on the web"; `setup.detect` adds "other cloud clients are unsupported". Update the `assert_contains`/`assert_eq` cases in `tests/skills/cases/setup.sh` and any payload or dispatch golden that embeds the two lines (`git grep -n 'preflight plugins'` is the sweep; the embedded copy follows through `build.rs`). Each order stays one line and within the byte budget the case asserts (400 bytes): trim wording, never raise it. README: recipe, prose and help text say "Claude Code on the web only; other cloud agents (e.g. Codex cloud, Factory/Droid cloud) are not supported yet".
+- Change: clap `--claude-cloud` (same exclusive group, implies `--claude`); a hidden `--cloud` arg whose only effect is the exit-2 hint; the Note on every run; the conflict message; doctor and README text. No alias.
+
+Check: `cargo test -p vibe --test cmd_install -- cloud && cargo test -p vibe --test cli_surface -- cloud && cargo test -p vibe --test cmd_doctor -- cloud && cargo test -p vibe --test readme_recipe && bash tests/skills/run.sh`
+Commit: `feat(install): rename --cloud to --claude-cloud`
+
 ## Task 17 — README recipe git fallback (cloud-install/17)
 
 Depends on V4 (failed), V14.
@@ -228,7 +239,7 @@ Files: `README.md` (recipe + prose), `crates/vibe/tests/readme_recipe.rs` (reuse
 
 - Test (T11): `recipe_falls_back_to_a_git_build_when_the_release_fails` — failing `curl` stub, fake `cargo` on PATH; asserts the logged call is `install --locked --git https://github.com/LennardZuendorf/vibe --tag v<ver> --root $HOME/.local vibe` and exit 0. RED against the current recipe.
 - Tests: `recipe_without_cargo_exits_zero_with_a_note` (failing `curl`, no `cargo`: exit 0, note "session continues without vibe"); `recipe_skips_the_git_build_when_the_release_works` (`cargo` never runs); `readme_lists_the_github_hosts` (`github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com`, and the package registries for the git build). Existing `recipe_*` tests stay green.
-- Change: replace the download step with `from_release` and `from_git` soft functions as in the design; the claude/`--cloud` block after it is unchanged; keep `exit 0`; add the host list and the pre-build-image note (V14).
+- Change: replace the download step with `from_release` and `from_git` soft functions as in the design; the claude/`--claude-cloud` block after it is unchanged; keep `exit 0`; add the host list and the pre-build-image note (V14).
 
 Check: `cargo test -p vibe --test readme_recipe -- recipe_ readme_`
 Commit: `feat(readme): add git fallback to cloud recipe`
@@ -243,7 +254,7 @@ Files: `crates/vibe/src/state.rs`, `crates/vibe/tests/contract_state.rs`.
 Check: `cargo test -p vibe --test contract_state -- owned_blocks`
 Commit: `feat(install): record owned blocks in state`
 
-## Task 19 — `--cloud` writes the checkout-parent block (cloud-install/19)
+## Task 19 — `--claude-cloud` writes the checkout-parent block (cloud-install/19)
 
 Depends on Tasks 5, 18; V9, V10 for sign-off.
 Files: `crates/vibe/src/cmd/install.rs` (use `vibe_repos`), `crates/vibe/src/adapters/claude.rs` (block plan via `plan::block_item`, `guard_target`), `crates/vibe/tests/cmd_install.rs`, `crates/vibe/tests/adapter_claude.rs`.
