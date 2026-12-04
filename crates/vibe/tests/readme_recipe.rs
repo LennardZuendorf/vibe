@@ -46,19 +46,26 @@ fn tool(name: &str) -> PathBuf {
     panic!("{name} not found");
 }
 
-/// Run the recipe with a clean env: PATH holds only mktemp, rm and a fake curl.
-fn run_recipe(name: &str, curl_body: &str) -> (i32, String) {
+/// Run the recipe with a clean env: PATH holds a few coreutils and a fake curl, plus a fake
+/// `claude` when `claude` is set. Returns the exit code and stderr; the fake `vibe` the installer
+/// leaves logs its `install` calls to `$HOME/calls`, read back as the third value.
+fn run_recipe_with(name: &str, curl_body: &str, claude: bool) -> (i32, String, String) {
     let dir = scratch(name);
     let bin = dir.join("bin");
     let home = dir.join("home");
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&home).unwrap();
-    for t in ["mktemp", "rm", "sh"] {
+    for t in ["mktemp", "rm", "sh", "grep", "chmod", "mkdir", "cat"] {
         symlink(tool(t), bin.join(t)).unwrap();
     }
     let curl = bin.join("curl");
     fs::write(&curl, format!("#!/bin/sh\n{curl_body}\n")).unwrap();
     fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    if claude {
+        let fake = bin.join("claude");
+        fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let script = dir.join("recipe.sh");
     fs::write(&script, recipe()).unwrap();
     let out = Command::new(tool("bash"))
@@ -69,10 +76,38 @@ fn run_recipe(name: &str, curl_body: &str) -> (i32, String) {
         .env("VIBE_RELEASE_BASE", "http://127.0.0.1:9/unreachable")
         .output()
         .unwrap();
+    let calls = fs::read_to_string(home.join("calls")).unwrap_or_default();
     let _ = fs::remove_dir_all(&dir);
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stderr).into_owned(),
+        calls,
+    )
+}
+
+fn run_recipe(name: &str, curl_body: &str) -> (i32, String) {
+    let (code, err, _) = run_recipe_with(name, curl_body, false);
+    (code, err)
+}
+
+/// A fake download whose installer leaves a `vibe` whose `install --help` does (or does not)
+/// mention `--cloud`, and which logs every other call.
+fn fake_installer(has_cloud: bool) -> String {
+    let help = if has_cloud {
+        "usage: vibe install [--claude] [--cloud]"
+    } else {
+        "usage: vibe install [--claude] [--local]"
+    };
+    format!(
+        "cat > \"$4\" <<'INSTALLER'\n\
+mkdir -p \"$HOME/.local/bin\"\n\
+cat > \"$HOME/.local/bin/vibe\" <<'VIBE'\n\
+#!/bin/sh\n\
+if [ \"$*\" = \"install --help\" ]; then echo '{help}'; exit 0; fi\n\
+echo \"$*\" >> \"$HOME/calls\"\n\
+VIBE\n\
+chmod +x \"$HOME/.local/bin/vibe\"\n\
+INSTALLER"
     )
 }
 
@@ -116,6 +151,20 @@ fn recipe_exits_zero_without_claude_and_without_network() {
     } else {
         assert!(err.contains("vibe: claude CLI not on PATH"), "{err}");
     }
+}
+
+// cloud-install/12 review B1: the pinned release may predate `--cloud`.
+#[test]
+fn recipe_skips_a_vibe_that_predates_cloud() {
+    let (code, err, calls) = run_recipe_with("nocloud", &fake_installer(false), true);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("predates --cloud; skipped"), "{err}");
+    assert!(!calls.contains("install --cloud"), "{calls}");
+
+    let (code, err, calls) = run_recipe_with("hascloud", &fake_installer(true), true);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("predates"), "{err}");
+    assert!(calls.contains("install --cloud"), "{calls}");
 }
 
 #[test]
