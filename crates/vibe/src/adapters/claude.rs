@@ -182,7 +182,7 @@ fn mcp(ctx: &Ctx, h: Harness) -> Projection {
     )
 }
 
-/// Plans the instructions import block and, in `sync` mode, the MCP calls.
+/// Plans the instructions block and, in `sync` mode, the MCP calls.
 pub fn project(ctx: &Ctx, h: Harness) -> Projection {
     let mut p = instructions(ctx, h);
     p.merge(mcp(ctx, h));
@@ -198,7 +198,7 @@ fn text_is_empty(bytes: &[u8]) -> bool {
     String::from_utf8_lossy(bytes).trim().is_empty()
 }
 
-/// Plans the removal of the import block, the hook entry and the owned MCP servers; files
+/// Plans the removal of the store block, the hook entry and the owned MCP servers; files
 /// vibe created that end up empty are removed.
 pub fn plan_uninstall(ctx: &Ctx, h: Harness) -> Projection {
     let dir = &ctx.paths.claude_dir;
