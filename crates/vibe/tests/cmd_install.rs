@@ -105,7 +105,7 @@ fn install_fresh_home_wires_all_four() {
     assert!(home.path(".config/vibe/skills").is_dir());
     let claude_md = home.read(".claude/CLAUDE.md");
     assert!(claude_md.contains("vibe:store"), "{claude_md}");
-    assert!(claude_md.contains("@"), "{claude_md}");
+    assert!(claude_md.contains("Use the shared tools."), "{claude_md}");
     // The plugin replaces the old SessionStart entries: no hook file is written.
     for rel in [
         ".claude/settings.json",

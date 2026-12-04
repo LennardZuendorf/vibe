@@ -176,7 +176,7 @@ fn claude_md_user_text_survives() {
     run(&home, project(&home, &State::default()), State::default());
     let text = home.read(".claude/CLAUDE.md");
     assert!(text.starts_with("# Mine\nkeep me\n"), "{text}");
-    assert!(text.contains("@"));
+    assert!(text.contains("# Global rules"), "{text}");
 }
 
 #[test]
