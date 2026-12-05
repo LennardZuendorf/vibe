@@ -7,7 +7,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HEADING: &str = "#### Claude Code on the web";
+// The README is main's product-page layout, which headings its sections at h3.
+const HEADING: &str = "### Claude Code on the web";
 
 fn readme() -> String {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
@@ -209,7 +210,7 @@ fn readme_does_not_claim_no_release() {
     ] {
         assert!(!text.contains(s), "README still says {s:?}");
     }
-    let install = &text[text.find("### Install").expect("Install section")..];
+    let install = &text[text.find("## Install").expect("Install section")..];
     let curl = install.find("curl -fsSL").expect("two-line install");
     let src = install.find("--from-source").expect("from-source fallback");
     assert!(
