@@ -1081,11 +1081,16 @@ fn uninstall_order_keeps_block_removal_after_settings_reversal() {
     clear_claude_log(&home);
     let out = home.vibe(&["uninstall", "--claude"], &[]);
     assert_ok(&out);
+    // Every plugin the record says we installed is uninstalled, and `vibe`'s marketplace is
+    // removed with its last user; the two official-marketplace plugins install alongside the
+    // vibe plugin by default, so they come off in the same pass.
     assert_eq!(
         calls(&home),
         [
             "plugin uninstall vibe@vibe -s user",
-            "plugin marketplace remove vibe"
+            "plugin marketplace remove vibe",
+            "plugin uninstall feature-dev@claude-plugins-official -s user",
+            "plugin uninstall superpowers@claude-plugins-official -s user"
         ]
     );
     let text = out.text();
