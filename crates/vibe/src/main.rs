@@ -641,7 +641,15 @@ fn main() -> ExitCode {
             plugin,
             no_plugins,
             dry_run,
-        } => install_command(&hosts, &scope, cloud, old_cloud, toolkit, (plugin, no_plugins), dry_run),
+        } => install_command(
+            &hosts,
+            &scope,
+            cloud,
+            old_cloud,
+            toolkit,
+            (plugin, no_plugins),
+            dry_run,
+        ),
         Command::Uninstall {
             hosts,
             scope,

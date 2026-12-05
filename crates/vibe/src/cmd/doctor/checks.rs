@@ -13,11 +13,11 @@ use vibe_core::json::{self, Value};
 use vibe_core::markers::{self, Style};
 
 use super::find_on_path;
-use crate::adapters::marketplace::{self, SetChoice};
 use crate::adapters::claude::{
     AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, claude_md_reaches_agents,
     current_setting,
 };
+use crate::adapters::marketplace::{self, SetChoice};
 use crate::adapters::{hermes, opencode};
 use crate::cmd::common;
 use crate::paths::{Harness, Paths};

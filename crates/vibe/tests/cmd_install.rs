@@ -1783,7 +1783,11 @@ fn default_install_adds_the_marketplace_plugins() {
     // Vibe's own marketplace and plugin come first, then the official set on top of it. Assert
     // membership rather than offsets: the plan's order is a product decision, not this test's.
     assert_eq!(claude.len(), 5, "{claude:?}");
-    assert_eq!(claude[1], ["install", "vibe@vibe", "-s", "user", "-y"], "{claude:?}");
+    assert_eq!(
+        claude[1],
+        ["install", "vibe@vibe", "-s", "user", "-y"],
+        "{claude:?}"
+    );
     for want in official_calls() {
         assert!(claude.contains(&want), "{want:?} missing from {claude:?}");
     }
@@ -1867,7 +1871,9 @@ fn cloud_flag_combinations() {
     assert_eq!(cloud_calls.len(), 6, "{}", ok.text());
     for needle in ["claude-plugins-official", "feature-dev@", "superpowers@"] {
         assert!(
-            cloud_calls.iter().any(|c| c.iter().any(|a| a.contains(needle))),
+            cloud_calls
+                .iter()
+                .any(|c| c.iter().any(|a| a.contains(needle))),
             "{needle} missing from the cloud install: {cloud_calls:?}"
         );
     }
