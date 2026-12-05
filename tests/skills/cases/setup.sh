@@ -145,3 +145,22 @@ assert_rc "skill-revision/1" "resolve_links passes when source and layout resolv
 # --- population guard ---------------------------------------------------------
 out="$(assert_population "skill-revision/1" "fixture population" 0 1 2>&1)"
 assert_contains "skill-revision/1" "assert_population fails under its floor" "$out" "FAIL"
+
+# --- setup orders carry the cloud clauses (cloud-install/13) --------------------
+# The block body between the start and end markers, so a second line cannot hide.
+_orders_block() { awk -v s="<!-- vibe:orders:$1 -->" '$0 == s { on = 1; next } on && /^<!-- \/vibe:orders -->$/ { exit } on' "${2:-$REPO_ROOT/flow/SKILL.md}"; }
+_detect="$(_orders_block setup.detect)"
+_apply="$(_orders_block setup.apply)"
+assert_contains "cloud-install/13" "setup.detect keeps its original audit text" "$_detect" "read-only repo+harness audit (.agents/flow machine+policy+skill, AGENTS.md block, adapters) · report missing/present · preflight plugins · write nothing ·"
+assert_contains "cloud-install/13" "setup.detect asks whether the setup script installs vibe" "$_detect" "Claude Code on the web session: report whether the env setup script installs vibe"
+assert_contains "cloud-install/13" "setup.apply keeps its original text" "$_apply" "apply requested setup: merge instructions, .agents/flow data, baseline spec root, opt-in adapter symlinks · never clobber (diff+ask) · regen active rules ·"
+assert_contains "cloud-install/13" "setup.apply points cloud sessions at the README recipe" "$_apply" "Claude Code on the web session: propose the README setup-script recipe; commit no hooks or settings"
+_bad=0
+for _o in "$_detect" "$_apply"; do
+  [[ "$(printf '%s\n' "$_o" | grep -c .)" == 1 ]] || _bad=1
+  [[ "${#_o}" -le 400 ]] || _bad=1
+  printf '%s' "$_o" | grep -qE '\b(bash|curl|claude plugin|WebFetch|Edit|Write)\b' && _bad=1
+done
+assert_eq "cloud-install/13" "each setup order is one line, at most 400 bytes, and names no tool" "0" "$_bad"
+printf '<!-- vibe:orders:x -->\nfirst\nsecond\n<!-- /vibe:orders -->\n' > "$_t/two-line-orders.md"
+assert_eq "cloud-install/13" "the block extractor sees a second line (the one-line check can fail)" "2" "$(_orders_block x "$_t/two-line-orders.md" | grep -c .)"

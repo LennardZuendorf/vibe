@@ -68,11 +68,11 @@ You conduct this flow; delegates build. Each state: dispatch its delegate with t
 <!-- /vibe:doctrine -->
 
 <!-- vibe:orders:setup.detect -->
-skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md block, adapters · report missing/present · preflight plugins · write nothing · accept: report lists both · done → vibe-flow state set setup.apply
+skill=vibe · read-only audit: AGENTS.md, adapters · report missing/present · preflight plugins · web session: say if the setup script installs vibe · write nothing · accept: both · done → vibe-flow state set setup.apply
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:setup.apply -->
-skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe-flow state set idle
+skill=vibe · apply setup: merge instructions, flow data, spec root if asked else spec-less, opt-in links · never clobber · regen rules · web session: point to the README recipe, no committed hooks · accept: items present · done → vibe-flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.brainstorm -->
