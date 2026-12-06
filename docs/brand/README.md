@@ -4,8 +4,8 @@ Index of the Vibe Kit brand assets.
 
 ## docs/brand/
 
-- `tokens.json`: the single colour source for every generated asset.
-- `icon.svg`, `icon-volt.svg`, `icon-paper.svg`: the icon in three colourways. The solid tile is for small, functional sizes (app icon, favicon, avatars up to 128 px); the lime volt tile is retired, as volt is light, not paint.
+- `tokens.json` (v8-matrix): the single colour source (palette, pixel ramp, matrix spec, balance rules) for every generated asset.
+- `icon.svg`, `icon-paper.svg`: the solid-tile icon (ink tile for dark UIs, paper tile for light UIs), for small, functional sizes (app icon, favicon, avatars up to 128 px). The lime volt tile (`icon-volt.svg`) is retired: volt is light, not paint.
 - `icon-16.png`, `icon-32.png`, `icon-64.png`, `icon-180.png`, `icon-512.png`: raster icon sizes.
 - `favicon.ico`: favicon built from the 16 and 32 px frames.
 - `metadata.md`: brand metadata, maintained by hand.
