@@ -73,12 +73,12 @@ assert_contains "skill-revision/1" "the violation names the length" "$out" "500"
 # every shipped skill description is held to the same 500-char budget, so a new
 # skill cannot arrive with a description the linter would reject.
 _skill_viol=0
-for _s in vibe flow spec review tasks; do
+for _s in vibe flow spec review tasks config; do
   _sk="$REPO_ROOT/$_s/SKILL.md"
   [[ -s "$_sk" ]] || { _skill_viol=$((_skill_viol + 1)); echo "        missing: $_s/SKILL.md"; continue; }
   lint_description "$_sk" assertive >/dev/null || { _skill_viol=$((_skill_viol + 1)); echo "        over budget: $_s/SKILL.md"; }
 done
-assert_eq "skill-revision/1" "all five shipped skill descriptions stay within the 500-char budget" "0" "$_skill_viol"
+assert_eq "skill-revision/1" "all six shipped skill descriptions stay within the 500-char budget" "0" "$_skill_viol"
 
 # --- lint_frontmatter ---------------------------------------------------------
 out="$(lint_frontmatter "$_t/good.md" "name description" good)"; rc=$?
