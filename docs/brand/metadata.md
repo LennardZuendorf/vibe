@@ -2,7 +2,7 @@
 
 **Description** (GitHub About, 173 chars; "The vibe coding toolkit." is the category label, the headline is "Vibe coding with structure.")
 
-> The vibe coding toolkit. Specs, a gated flow, headless review, task workspaces and one config store for Claude Code, Codex, Droid, OpenCode, Hermes and OMP. One Rust binary.
+> The vibe coding toolkit. Specs, a gated flow, headless review, task workspaces and one config store for every agent you use. One Rust binary.
 
 **Topics**
 

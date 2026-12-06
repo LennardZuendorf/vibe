@@ -266,18 +266,8 @@ def build_static_banner():
                             "and one config store for every agent you use.")):
         d.text((pad, 393 + n * 30.5), ln, font=fi, fill=C["body"], anchor="ls")
     fc = jb(16)
-    bx, by = pad, 546
-    tw = d.textlength("vibe install", font=fc)
-    bw = 16 + d.textlength("$", font=fc) + 14 + tw + 14 + 10 + 16
-    d.rectangle((bx, by, bx + bw, by + 46), fill=C["well"], outline=C["line"])
-    x = bx + 17
-    d.text((x, by + 29), "$", font=fc, fill=C["volt"], anchor="ls")
-    x += d.textlength("$", font=fc) + 14
-    d.text((x, by + 29), "vibe install", font=fc, fill=C["paper"], anchor="ls")
-    x += tw + 14
-    d.rectangle((x, by + 14, x + 9, by + 31), fill=C["paper"])
-    for n, ln in enumerate(("claude code · codex · droid", "opencode · hermes · omp")):
-        d.text((r, 563 + n * 19), ln, font=f12, fill=C["smoke"], anchor="rs")
+    d.text((pad, 575), "$", font=fc, fill=C["volt"], anchor="ls")
+    d.text((pad + d.textlength("$ ", font=fc), 575), "spec \u00b7 flow \u00b7 review \u00b7 task \u00b7 config", font=fc, fill=C["smoke"], anchor="ls")
     return im
 
 

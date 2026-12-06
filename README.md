@@ -9,7 +9,7 @@
 [![license](https://img.shields.io/badge/license-MIT-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](LICENSE)
 [![built with](https://img.shields.io/badge/built%20with-rust-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](#install)
 
-**Vibe coding with structure.** Specs, a gated flow, headless review, task workspaces and one config store for Claude Code, Codex, Droid, OpenCode, Hermes and OMP. One Rust binary.
+**Vibe coding with structure.** Specs, a gated flow, headless review, task workspaces and one config store for every agent you use. One Rust binary.
 
 [Install](#install) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Hosts](#hosts) · [Roadmap](#roadmap)
 
