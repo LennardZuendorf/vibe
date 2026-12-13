@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # tests/check-brew-install.sh — hermetic tests for scripts/check-brew-install.sh and the
 # brew-install workflow that calls it. No Homebrew, no network: this pins the *shape* of the
-# gate (it fires on a published release, on both hosts, derives the version from the tag, uses
-# fully-qualified formula names, taps cold), while the gate itself is proven by real runs — the
-# green leg on a release, and the mutation run recorded in the PR that pointed TAP_URL at a
-# scratch tap carrying a broken cask.
+# gate (manual only, on both hosts, derives the version from the dispatch input, uses
+# fully-qualified formula names, taps cold), while the gate itself is proven by real runs — a
+# dispatch after the tap carries a tag, and the mutation run recorded in the PR that pointed
+# TAP_URL at a scratch tap carrying a broken cask.
+#
+# It used to pin the opposite shape: `on: release: published`, the tag from the event payload,
+# and a prerelease skip. That trigger starts no run — release.yml publishes with GITHUB_TOKEN and
+# GitHub ignores that token's events — so the workflow had never run automatically (#219).
 #
 # Usage: bash tests/check-brew-install.sh
 # Exit 0 = every check passed; 1 = at least one failed.
@@ -90,19 +94,30 @@ has "$code" 'brew tap "$TAP" "$TAP_URL"' && pass "mutable" "TAP_URL can redirect
 
 # --- the workflow that calls it ------------------------------------------------------------
 wf=$(cat "$WF")
-has "$wf" 'release:' && has "$wf" 'types: [published]' && pass "trigger" "fires on release: published" || fail "trigger" "does not fire on release: published"
-has "$wf" 'workflow_dispatch:' && has "$wf" 'tag:' && pass "manual" "can re-check an old tag by dispatch" || fail "manual" "has no tag input for a manual run"
+# The gate must be reachable: a trigger on `release: published` would never start a run here
+# (release.yml publishes with GITHUB_TOKEN), which is how this workflow stayed unrun (#219).
+if grep -qE '^  release:' "$WF"; then
+  fail "no-dead-trigger" "declares \`on: release:\`, an event a GITHUB_TOKEN run cannot raise, so it never runs (#219)"
+else
+  pass "no-dead-trigger" "is not triggered by release: published"
+fi
+has "$wf" 'workflow_dispatch:' && has "$wf" 'tag:' && pass "manual" "can re-check a tag by dispatch" || fail "manual" "has no tag input for a manual run"
 has "$wf" 'ubuntu-latest' && has "$wf" 'macos-latest' && pass "both-hosts" "runs on ubuntu-latest and macos-latest" || fail "both-hosts" "does not run on both hosted OSes"
 has "$wf" 'bash scripts/check-brew-install.sh' && pass "calls-gate" "calls the gate script verbatim" || fail "calls-gate" "does not call scripts/check-brew-install.sh"
-has "$wf" 'github.event.release.tag_name' && pass "tag-from-event" "takes the tag from the release event" || fail "tag-from-event" "does not take the tag from the release event"
+has "$wf" 'inputs.tag' && pass "tag-from-input" "takes the tag from the dispatch input" || fail "tag-from-input" "does not take the tag from inputs.tag"
 # A pinned TAG value would make the leg pass or fail on a version nobody chose.
 if grep -Eq 'TAG: *v?[0-9]+\.[0-9]+' <<<"$wf"; then
   fail "no-pinned-tag" "the workflow pins a literal TAG: $(grep -Eo 'TAG: *v?[0-9]+\.[0-9]+' <<<"$wf" | head -n 1)"
 else
   pass "no-pinned-tag" "the workflow pins no literal TAG"
 fi
-# Prereleases never reach the tap; asserting one would be red by design.
-has "$wf" "release.prerelease" && pass "skip-prerelease" "skips a prerelease release" || fail "skip-prerelease" "would go red on a prerelease by design"
+# No release event remains, so no release-payload field may remain either: a leftover
+# `github.event.release` read is a dead branch nobody can reach (#219).
+if has "$wf" 'github.event.release'; then
+  fail "no-event-payload" "still reads github.event.release, an event it no longer receives"
+else
+  pass "no-event-payload" "reads no release-event payload"
+fi
 
 echo "=== results: $PASS passed, $FAIL failed ==="
 [[ $FAIL -eq 0 ]] || exit 1

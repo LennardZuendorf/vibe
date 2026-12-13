@@ -333,3 +333,18 @@ jobs:
             tap_git pull --rebase origin main
           done
           exit 1
+
+  # #219. The install gate is a job of THIS run, never a workflow on `release: published`: the
+  # release above is published with GITHUB_TOKEN, and GitHub starts no run for an event that token
+  # raises, so that trigger fired exactly zero times in this repository's history while the YAML
+  # said the gate was automatic. Here the gate installs exactly the release this run published
+  # (`needs: publish`, tag from `plan`) and a failing gate fails this run — after publish the
+  # release is already public, so the run's colour is the only remaining report. Manual
+  # re-checks of an old tag still work: `gh workflow run clean-install.yml -f tag=v0.6.1`.
+  clean-install:
+    name: clean install gate
+    needs: [plan, publish]
+    if: needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/clean-install.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}

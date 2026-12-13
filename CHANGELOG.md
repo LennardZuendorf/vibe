@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The install gate now runs inside the release.** `clean-install.yml` was declared to fire on
+  `release: published`, but `release.yml` publishes the release with `GITHUB_TOKEN` and GitHub
+  starts no run for an event that token raises — so the gate had **zero** automatic runs in the
+  repository's history, and its one run ever was a manual dispatch. It is now a reusable workflow
+  called as a job of `release.yml` with `needs: publish`: the gate installs exactly the release
+  that run published, and a red gate is a red release run. `brew-install.yml` loses the same dead
+  trigger (manual only, once the tap carries the tag). `tests/release-gates.sh` pins the wiring
+  and turns red on each reversal of it. (#219)
+
 ## [0.6.1] - 2026-12-10 — install and skill discovery, made reliable (vibe#192–#215)
 
 The 0.6.0 content, with the release gate fixed. `v0.6.0` was tagged and **published
