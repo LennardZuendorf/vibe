@@ -32,14 +32,12 @@ not the GitHub API.
 builds and packages; a merge job writes `SHA256SUMS`; publish runs only for a tag push or a
 `workflow_dispatch` that sets `dry_run=false` for an existing tag.
 
-`.github/workflows/clean-install.yml` is a **reusable** workflow: `release.yml` calls it as a
-job with `needs: publish`, so a failing gate fails the release run. The curl path on ubuntu
-and macos without Rust: one-liner, `vibe install --all --dry-run`, `doctor`, a second
-install, `uninstall`. `brew-install.yml` runs `scripts/check-brew-install.sh`: cold tap on
-ubuntu and macos, the tag-derived version and aliases, `brew test`, then a clean uninstall
-([homebrew tap](rust-homebrew-tap.md)) — manual via `workflow_dispatch`, because the tap
-renders after the release notifies it. Neither is triggered by `release: published`, which a
-`GITHUB_TOKEN` run cannot raise (#219); `tests/release-gates.sh` pins it.
+`.github/workflows/clean-install.yml` is a **reusable** workflow: `release.yml` calls it with
+`needs: publish`, so a failing gate fails the release run. The curl path on ubuntu and macos
+without Rust: one-liner, `vibe install --all --dry-run`, `doctor`, a second install, `uninstall`.
+`brew-install.yml` runs `scripts/check-brew-install.sh` (cold tap, tag-derived version and
+aliases, `brew test`, clean uninstall). Both are `workflow_dispatch`-only: `release: published`
+cannot be raised by `GITHUB_TOKEN` (#219), and `tests/release-gates.sh` pins that.
 
 `install.sh` never registers agents; `vibe install` does, and records every action so
 `vibe uninstall` reverses only what it recorded ([installer](../../areas/installer.md)).
