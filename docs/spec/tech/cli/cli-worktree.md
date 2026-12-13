@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Task workspaces (`vibe task`)
@@ -13,7 +13,6 @@ updated: 2026-12-12
 ```
 <root>/<id>/             # root = flow root; <root> is $VIBE_WORKSPACES, else ~/vibe-tasks
   AGENTS.md  CLAUDE.md   # generated blocks; CLAUDE.md is a relative symlink
-  .agents/flow           # symlink to the primary repo's flow data
   .vibe/                 # spec.json {"root":"spec"}, providers/, run/ (the one cursor)
   spec/docs/superpowers/{specs,plans}/   # task spec, outside every repo
   brief.md               # only when a brief was given
@@ -32,7 +31,7 @@ updated: 2026-12-12
 
 ## Bootstrap
 
-Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:lessons` (07: global library `<store>/spec/lessons.md` merged with repo lessons, repo wins) and the flow block. Tracked repo files are never rewritten. The cursor is seeded (`feature.design <id>`) only with a brief and only when absent. A repo without flow data gets one `advice:` line, not a cursor. The harness comes from the per-user projection; no `.claude/` tree is written.
+Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:lessons` (07: global library `<store>/spec/lessons.md` merged with repo lessons, repo wins) and the flow block. Tracked repo files are never rewritten. The flow reads the data embedded in the binary (R31), so a repository needs no flow data of its own and the root carries no link to one; the flow block is policy-derived from that same embedded data. The cursor is seeded (`feature.design <id>`) only with a brief and only when absent. The harness comes from the per-user projection; no `.claude/` tree is written.
 
 ## Locks and recovery
 
