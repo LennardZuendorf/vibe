@@ -5,7 +5,7 @@
 //! overwritten.
 use std::fs::{self, Metadata};
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use vibe_core::dirs::Env;
 use vibe_core::markers::{self, Style};
@@ -323,24 +323,21 @@ fn with_newline(mut text: String) -> String {
     text
 }
 
-/// A repository's spec root: `.vibe/spec.json` `root` when valid, else `docs/spec`.
+/// A repository's spec root, as the one resolver (`vibe_spec::discover_root`) names it: the
+/// `.vibe/spec.json` `root` — relative or absolute, including `..` — the legacy `.spec/`, or
+/// `docs/spec`.
+///
+/// Absent is `None`; an unreadable config, or a `root` that names no directory, is an error.
+/// The root used to be re-derived here as `docs/spec` plus a guard that rejected every
+/// non-`Normal` component, so a repo whose spec sits outside it (or on the legacy layout)
+/// produced a task's AGENTS.md with none of its lessons and an advice line claiming it had no
+/// spec root — issue #167.
 fn spec_root(worktree: &Path) -> Result<Option<PathBuf>, String> {
-    let mut rel = PathBuf::from("docs/spec");
-    if let Some(text) = read_regular(&worktree.join(".vibe/spec.json"))?
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
-        && let Some(root) = value.get("root").and_then(|r| r.as_str())
-    {
-        let candidate = PathBuf::from(root);
-        if !root.is_empty()
-            && candidate
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)))
-        {
-            rel = candidate;
-        }
+    match vibe_spec::discover_root(worktree, None, None) {
+        Ok(root) => Ok(Some(root.dir)),
+        Err(vibe_spec::RootMiss::NotFound) => Ok(None),
+        Err(miss) => Err(miss.message()),
     }
-    let dir = worktree.join(rel);
-    Ok(lstat(&dir)?.filter(Metadata::is_dir).map(|_| dir))
 }
 
 /// The user's global lessons; absent is clean.
