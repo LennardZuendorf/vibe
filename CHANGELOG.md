@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A task's `AGENTS.md` no longer loses a repo's lessons when that repo's spec lives elsewhere.**
+  `workspace::bootstrap` re-derived the spec root as `docs/spec` plus a `root` guard that rejected
+  every `..` and absolute path and never looked at the legacy `.spec/`, so with
+  `{"root": "../shared/spec"}` — a layout `vibe-spec` supports and reads — or on a `.spec/` repo,
+  the task's generated instructions omitted that repo's lessons and said
+  `advice: no spec root in <repo>` about a repo that has one. Bootstrap now asks
+  `vibe_spec::discover_root`, the same resolver `vibe task archive` uses, and a broken
+  `.vibe/spec.json` is a stated error instead of a silent miss. (#167)
+
 - **The install gate now runs inside the release.** `clean-install.yml` was declared to fire on
   `release: published`, but `release.yml` publishes the release with `GITHUB_TOKEN` and GitHub
   starts no run for an event that token raises — so the gate had **zero** automatic runs in the

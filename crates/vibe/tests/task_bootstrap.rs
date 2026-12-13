@@ -255,6 +255,77 @@ fn bootstrap_creates_expected_tree() {
     );
 }
 
+/// A `.vibe/spec.json` root that steps outside the repository — a layout `vibe-spec` supports
+/// and reads — still feeds the repo's lessons into the task's AGENTS.md.
+#[test]
+fn a_configured_root_outside_the_repo_feeds_its_lessons() {
+    let fx = Fixture::new("bs-spec-outside");
+    let primary = fx.repo("api", true);
+    // `../shared/spec` from the repo worktree, which is `<base>/ws/<id>/api`.
+    let shared = fx.root.join("shared/spec");
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(
+        shared.join("lessons.md"),
+        "# Lessons\n\n### Shared pin\n\n**Rule:** Pin the shared api version.\n**Tags:** api\n",
+    )
+    .unwrap();
+    fs::create_dir_all(primary.path.join(".vibe")).unwrap();
+    fs::write(
+        primary.path.join(".vibe/spec.json"),
+        "{\"root\":\"../shared/spec\"}\n",
+    )
+    .unwrap();
+    let entry = fx.entry(vec![primary]);
+    let advice = fx.run(&entry, None).unwrap();
+
+    assert!(
+        !advice.iter().any(|line| line.contains("no spec root")),
+        "the spec root exists: {advice:?}"
+    );
+    let text = agents_md(&fx);
+    assert!(text.contains("Pin the shared api version"), "{text}");
+}
+
+/// The legacy `.spec/` layout is a root `vibe-spec` still discovers, so its lessons count too. <!-- literal -->
+#[test]
+fn a_legacy_dot_spec_root_feeds_its_lessons() {
+    let fx = Fixture::new("bs-spec-legacy");
+    let primary = fx.repo("api", true);
+    fs::create_dir_all(primary.path.join(".spec")).unwrap(); // literal
+    fs::write(
+        primary.path.join(".spec/lessons.md"), // literal
+        "# Lessons\n\n### Legacy layout\n\n**Rule:** Keep the legacy layout's spec root.\n**Tags:** api\n",
+    )
+    .unwrap();
+    let entry = fx.entry(vec![primary]);
+    let advice = fx.run(&entry, None).unwrap();
+
+    assert!(
+        !advice.iter().any(|line| line.contains("no spec root")),
+        "the legacy root exists: {advice:?}"
+    );
+    let text = agents_md(&fx);
+    assert!(
+        text.contains("Keep the legacy layout's spec root."),
+        "{text}"
+    );
+}
+
+/// A broken `.vibe/spec.json` is a stated error, never "no spec root": guessing is how a
+/// task's AGENTS.md silently loses a repo's lessons.
+#[test]
+fn a_broken_spec_config_is_an_error_not_a_missing_root() {
+    let fx = Fixture::new("bs-spec-broken");
+    let primary = fx.repo("api", true);
+    fs::create_dir_all(primary.path.join(".vibe")).unwrap();
+    fs::write(primary.path.join(".vibe/spec.json"), "{ not json }\n").unwrap();
+    let entry = fx.entry(vec![primary]);
+
+    let err = fx.run(&entry, None).unwrap_err();
+    assert!(err.contains(".vibe/spec.json"), "{err}");
+    assert!(err.contains("not JSON"), "{err}");
+}
+
 #[test]
 fn second_run_is_byte_identical() {
     let fx = Fixture::new("bs-idem");
