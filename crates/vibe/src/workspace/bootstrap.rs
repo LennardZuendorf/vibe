@@ -324,8 +324,8 @@ fn with_newline(mut text: String) -> String {
 }
 
 /// A repository's spec root, as the one resolver (`vibe_spec::discover_root`) names it: the
-/// `.vibe/spec.json` `root` — relative or absolute, including `..` — the legacy `.spec/`, or
-/// `docs/spec`.
+/// `.vibe/spec.json` `root` — relative or absolute, including `..` — the legacy `.spec/`, <!-- literal -->
+/// or `docs/spec`.
 ///
 /// Absent is `None`; an unreadable config, or a `root` that names no directory, is an error.
 /// The root used to be re-derived here as `docs/spec` plus a guard that rejected every

@@ -286,14 +286,14 @@ fn a_configured_root_outside_the_repo_feeds_its_lessons() {
     assert!(text.contains("Pin the shared api version"), "{text}");
 }
 
-/// The legacy `.spec/` layout is a root `vibe-spec` still discovers, so its lessons count too.
+/// The legacy `.spec/` layout is a root `vibe-spec` still discovers, so its lessons count too. <!-- literal -->
 #[test]
 fn a_legacy_dot_spec_root_feeds_its_lessons() {
     let fx = Fixture::new("bs-spec-legacy");
     let primary = fx.repo("api", true);
-    fs::create_dir_all(primary.path.join(".spec")).unwrap();
+    fs::create_dir_all(primary.path.join(".spec")).unwrap(); // literal
     fs::write(
-        primary.path.join(".spec/lessons.md"),
+        primary.path.join(".spec/lessons.md"), // literal
         "# Lessons\n\n### Legacy layout\n\n**Rule:** Keep the legacy layout's spec root.\n**Tags:** api\n",
     )
     .unwrap();
