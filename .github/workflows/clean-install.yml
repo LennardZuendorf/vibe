@@ -4,15 +4,24 @@ name: clean-install
 # the published release through the curl one-liner, then walk the install lifecycle.
 # The tag selects both the install.sh revision and the release assets, so they always match.
 #
-# It runs automatically when a release is published. That trigger is the point: this workflow
-# existed for months with `workflow_dispatch` alone and had **zero runs**, so neither v0.4.0 nor
-# v0.5.0 had ever been proven installable on a machine without Rust. A gate nobody triggers is
-# not a gate — it cannot report its own failure. Manual runs stay for re-checking an old tag:
+# It is a REUSABLE workflow called from release.yml as a job (`needs: publish`), not one that
+# fires on `release: published`. That trigger cannot work here: release.yml publishes the release
+# with the workflow's GITHUB_TOKEN, and GitHub never starts a run for an event that token raises.
+# Measured before this change (#219): zero workflow runs with `event=release` in the whole
+# history, and this workflow's single run was a manual dispatch — a gate nobody triggers cannot
+# report its own failure. The call is the wiring now: the gate runs inside the release run, so a
+# failing gate fails the run that published, and `tests/release-gates.sh` fails if the call or
+# the trigger is ever put back. Manual runs stay, for re-checking an old tag:
 #   gh workflow run clean-install.yml -f tag=v0.4.0-rc
 
 on:
-  release:
-    types: [published]
+  # Called by release.yml after `publish`, with the tag that run just published.
+  workflow_call:
+    inputs:
+      tag:
+        description: Published release tag to install (e.g. v0.6.1)
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -37,8 +46,9 @@ jobs:
       # real home; the runner is an ephemeral VM, so installing into it is safe.
       - name: Install from the release, then install, doctor, re-install, uninstall
         env:
-          # A release event carries the tag in its payload; a manual run passes it as an input.
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          # The tag is the input: release.yml passes it with the publish it just ran, and a manual
+          # dispatch passes it too. This workflow has no release event to read it from (#219).
+          TAG: ${{ inputs.tag }}
           REPO: ${{ github.repository }}
         shell: bash
         run: |
