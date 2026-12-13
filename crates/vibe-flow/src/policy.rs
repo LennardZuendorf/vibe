@@ -467,21 +467,33 @@ fn posix_normalize(path: &str) -> String {
 
 /// Whether `pattern` matches `path` in full, with `*` spanning `/`.
 ///
+/// The unit of `?` is the **UTF-16 code unit**, not the byte and not the
+/// scalar value: the oracle compiles the pattern into a `RegExp` with the `s`
+/// flag, and a JS `.` matches one code unit — so `?` matches `é` (one unit,
+/// two bytes) and does not match `😀` (a surrogate pair), which `??` does.
+/// `s` also makes `.` span a line terminator, so `?` matches a newline.
+/// Comparing bytes instead would let a `?` in a policy rule miss every
+/// non-ASCII path and let `??` match one two-byte character — a rule firing
+/// where the oracle would not.
+///
 /// Memoized on failed positions, so a hostile pattern costs
 /// `pattern length * path length * path length` at worst, never exponential
 /// backtracking.
 pub fn glob_match(pattern: &str, path: &str) -> bool {
-    let pattern = collapse_stars(pattern.as_bytes());
-    let path = path.as_bytes();
+    let pattern = collapse_stars(&pattern.encode_utf16().collect::<Vec<u16>>());
+    let path: Vec<u16> = path.encode_utf16().collect();
     let mut failed = vec![false; (pattern.len() + 1) * (path.len() + 1)];
-    matches_at(&pattern, 0, path, 0, &mut failed)
+    matches_at(&pattern, 0, &path, 0, &mut failed)
 }
 
-fn collapse_stars(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
+const STAR: u16 = b'*' as u16;
+const ONE: u16 = b'?' as u16;
+
+fn collapse_stars(units: &[u16]) -> Vec<u16> {
+    let mut out = Vec::with_capacity(units.len());
     let mut previous_star = false;
-    for &byte in bytes {
-        if byte == b'*' {
+    for &unit in units {
+        if unit == STAR {
             if previous_star {
                 continue;
             }
@@ -489,12 +501,12 @@ fn collapse_stars(bytes: &[u8]) -> Vec<u8> {
         } else {
             previous_star = false;
         }
-        out.push(byte);
+        out.push(unit);
     }
     out
 }
 
-fn matches_at(pattern: &[u8], pi: usize, path: &[u8], si: usize, failed: &mut [bool]) -> bool {
+fn matches_at(pattern: &[u16], pi: usize, path: &[u16], si: usize, failed: &mut [bool]) -> bool {
     let key = pi * (path.len() + 1) + si;
     if failed[key] {
         return false;
@@ -506,16 +518,15 @@ fn matches_at(pattern: &[u8], pi: usize, path: &[u8], si: usize, failed: &mut [b
     hit
 }
 
-fn step(pattern: &[u8], pi: usize, path: &[u8], si: usize, failed: &mut [bool]) -> bool {
+fn step(pattern: &[u16], pi: usize, path: &[u16], si: usize, failed: &mut [bool]) -> bool {
     match pattern.get(pi) {
         None => si == path.len(),
-        Some(b'*') => (si..=path.len()).any(|next| matches_at(pattern, pi + 1, path, next, failed)),
-        Some(b'?') => {
-            matches!(path.get(si), Some(&byte) if byte != b'\n' && byte != b'\r')
-                && matches_at(pattern, pi + 1, path, si + 1, failed)
+        Some(&STAR) => {
+            (si..=path.len()).any(|next| matches_at(pattern, pi + 1, path, next, failed))
         }
-        Some(&byte) => {
-            path.get(si) == Some(&byte) && matches_at(pattern, pi + 1, path, si + 1, failed)
+        Some(&ONE) => path.get(si).is_some() && matches_at(pattern, pi + 1, path, si + 1, failed),
+        Some(&unit) => {
+            path.get(si) == Some(&unit) && matches_at(pattern, pi + 1, path, si + 1, failed)
         }
     }
 }
@@ -625,7 +636,11 @@ mod tests {
     }
 
     #[test]
-    fn glob_crosses_slashes_and_questions_match_one_byte() {
+    fn glob_crosses_slashes_and_questions_match_one_code_unit() {
+        // `?` is the oracle's `.` under the `s` flag: exactly one UTF-16 code
+        // unit, line terminators included. The expectations below were taken
+        // from `flow/engine/policy.mjs`'s `decide()` itself, not from this
+        // implementation — `é` is one unit, `😀` two, `e` + U+0301 two.
         let cases: &[(&str, &str, bool)] = &[
             ("*", "", true),
             ("*", "a/b/c", true),
@@ -635,11 +650,27 @@ mod tests {
             ("src/*", "src/a/b", true),
             ("?.md", "a.md", true),
             ("?.md", "/.md", true),
-            ("?.md", "\n.md", false),
-            ("*a*a*a*a*b", "a", false),
-            ("*a*a*a*a*b", "aaaab", true),
             ("a*b", "a/b", true),
             ("docs/**", "docs/a/b", true),
+            // One code unit, whatever its byte width.
+            ("?.md", "é.md", true),
+            ("?", "é", true),
+            ("a?b", "aéb", true),
+            ("docs/?.md", "docs/é.md", true),
+            ("??", "é", false),
+            // An astral character is a surrogate pair: two units.
+            ("?", "😀", false),
+            ("??", "😀", true),
+            ("???", "😀", false),
+            // A combining mark is a unit of its own.
+            ("?.md", "e\u{301}.md", false),
+            // The `s` flag: `.` spans a line terminator.
+            ("?", "\n", true),
+            ("?", "\r", true),
+            ("?.md", "\n.md", true),
+            ("*a", "\u{2028}a", true),
+            ("*a*a*a*a*b", "a", false),
+            ("*a*a*a*a*b", "aaaab", true),
         ];
         for (pattern, path, want) in cases {
             assert_eq!(

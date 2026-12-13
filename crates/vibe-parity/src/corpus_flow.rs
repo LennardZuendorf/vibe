@@ -298,6 +298,48 @@ fn cases(flow_dir: &Path) -> Result<Vec<CaseDef>, String> {
             ],
         )],
     );
+    // The `?` unit. The oracle compiles a glob onto a `RegExp` with the `s`
+    // flag, so `?` is one UTF-16 CODE UNIT: `é` (one unit, two bytes) matches,
+    // `😀` (a surrogate pair) takes two, `e` + U+0301 takes two. A byte matcher
+    // gets all of them wrong, in both directions — it misses `é` and it lets
+    // `??` fire on it. The `s` flag's other half (`?` matching a line
+    // terminator) cannot ride the corpus: queries go over a line-delimited
+    // stdin, so a newline in the path splits the query. `policy.rs`'s unit test
+    // pins that half against `decide()` directly.
+    mutated(
+        "glob-one-code-unit",
+        |object| {
+            let mut rules = rules_mut(object);
+            if let Some(rule) = rule_mut(&mut rules, "cursor") {
+                rule.insert("match".to_string(), json!("?.md"));
+            }
+        },
+        vec![(
+            "policy-decide".to_string(),
+            vec![
+                vec!["\u{e9}.md".to_string(), "idle".to_string()],
+                vec!["e\u{301}.md".to_string(), "idle".to_string()],
+                vec!["a.md".to_string(), "idle".to_string()],
+            ],
+        )],
+    );
+    mutated(
+        "glob-two-code-units",
+        |object| {
+            let mut rules = rules_mut(object);
+            if let Some(rule) = rule_mut(&mut rules, "cursor") {
+                rule.insert("match".to_string(), json!("??"));
+            }
+        },
+        vec![(
+            "policy-decide".to_string(),
+            vec![
+                vec!["\u{e9}".to_string(), "idle".to_string()],
+                vec!["\u{1f600}".to_string(), "idle".to_string()],
+                vec!["ab".to_string(), "idle".to_string()],
+            ],
+        )],
+    );
     mutated(
         "glob-spans-slash",
         |object| {
