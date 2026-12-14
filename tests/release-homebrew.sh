@@ -187,8 +187,17 @@ NOTIFY="Notify the Homebrew tap"
 notify_block="$(step_block "$NOTIFY")"
 [[ -n "$notify_block" ]] && pass "wf-notify-step" "the publish job has a '$NOTIFY' step" ||
   fail "wf-notify-step" "no '$NOTIFY' step"
-has "$notify_block" "if: env.PRERELEASE != 'true'" && pass "wf-stable-only" "the tap is notified for stable releases only" ||
-  fail "wf-stable-only" "notify step not gated on stable"
+# The stable-only gate may sit on the step or on the job that carries it: the notify lives in its
+# own job so a missing tap secret cannot make `publish` red and skip the install gate. Either
+# placement is the same guarantee, so accept both — but require one of them.
+notify_job_if="$(awk '/^  notify-tap:/{f=1} f && /^    if:/{print; exit}' "$WF")"
+if has "$notify_block" "if: env.PRERELEASE != 'true'"; then
+  pass "wf-stable-only" "the tap is notified for stable releases only (step gate)"
+elif has "$notify_job_if" "prerelease != 'true'"; then
+  pass "wf-stable-only" "the tap is notified for stable releases only (job gate)"
+else
+  fail "wf-stable-only" "notify is not gated on stable, on the step or on its job"
+fi
 # shellcheck disable=SC2016 # the ${{ }} is workflow syntax, matched literally
 has "$notify_block" 'GH_TOKEN: "${{ secrets.HOMEBREW_TAP_TOKEN }}"' && pass "wf-notify-token" "GH_TOKEN comes from secrets.HOMEBREW_TAP_TOKEN" ||
   fail "wf-notify-token" "notify step does not read the tap token into GH_TOKEN"

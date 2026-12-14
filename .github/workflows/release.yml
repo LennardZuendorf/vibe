@@ -245,18 +245,6 @@ jobs:
           gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE"
           gh release view "$TAG" --json tagName,isPrerelease,assets --jq '.tagName, .isPrerelease, (.assets[].name)'
 
-      # The tap follows stable releases only. The release is already public when this runs. The
-      # tap's reconciler renders Formula/vibe-kit.rb itself (packaging/homebrew/render at this
-      # tag) and auto-merges; vibe only notifies. A missing token or a failed dispatch fails the
-      # job loudly rather than leaving the tap silently behind.
-      - name: Notify the Homebrew tap
-        if: env.PRERELEASE != 'true'
-        env: { GH_TOKEN: "${{ secrets.HOMEBREW_TAP_TOKEN }}" }
-        run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::HOMEBREW_TAP_TOKEN is not set; the release is public but the tap was not notified. Add the secret and re-run this job."; exit 1; fi
-          gh api repos/LennardZuendorf/homebrew-tap/dispatches -f event_type=release -f 'client_payload[project]=LennardZuendorf/vibe' \
-            || { echo "::error::tap dispatch failed; the release is public but the tap was not notified. Re-run this job."; exit 1; }
-
   # #219. The install gate is a job of THIS run, never a workflow on `release: published`: the
   # release above is published with GITHUB_TOKEN, and GitHub starts no run for an event that token
   # raises, so that trigger fired exactly zero times in this repository's history while the YAML
@@ -271,3 +259,28 @@ jobs:
     uses: ./.github/workflows/clean-install.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}
+
+  # The tap follows stable releases only. This is its own job on purpose: while it lived inside
+  # `publish`, a missing HOMEBREW_TAP_TOKEN made `publish` red, and `clean-install` (needs: publish)
+  # was skipped — the release was public, the gate that proves it installs never ran, and the red
+  # run could not be told apart from a broken one. Now the gate always runs and a failed notify is
+  # still loudly red, on its own job.
+  notify-tap:
+    name: notify the Homebrew tap
+    needs: [plan, publish]
+    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The tap follows stable releases only. The release is already public when this runs. The
+      # tap's reconciler renders Formula/vibe-kit.rb itself (packaging/homebrew/render at this
+      # tag) and auto-merges; vibe only notifies. A missing token or a failed dispatch fails the
+      # job loudly rather than leaving the tap silently behind.
+      - name: Notify the Homebrew tap
+        env: { GH_TOKEN: "${{ secrets.HOMEBREW_TAP_TOKEN }}" }
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::HOMEBREW_TAP_TOKEN is not set; the release is public but the tap was not notified. Add the secret and re-run this job."; exit 1; fi
+          gh api repos/LennardZuendorf/homebrew-tap/dispatches -f event_type=release -f 'client_payload[project]=LennardZuendorf/vibe' \
+            || { echo "::error::tap dispatch failed; the release is public but the tap was not notified. Re-run this job."; exit 1; }
