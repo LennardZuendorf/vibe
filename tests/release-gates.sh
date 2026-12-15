@@ -139,6 +139,11 @@ has "$(bash "$CHECK" "$C" 2>&1)" "brew-install.yml" \
 C="$(case_copy brew-no-needs)"; edit_swap "$C/release.yml" "needs: [plan, publish, notify-tap]" "needs: [plan, notify-tap]"
 expect_fail "brew-gate-needs" "gate-needs" "$C"
 
+# A job whose `needs` failed is skipped, so the gate can hide behind the notify it waits on.
+C="$(case_copy brew-skip-guard)"
+edit_swap "$C/release.yml" "if: \${{ !cancelled() && needs.plan.outputs.publish == 'true'" "if: needs.plan.outputs.publish == 'true'"
+expect_fail "brew-gate-skip" "gate-skip" "$C"
+
 # The brew workflow is not callable, so the release job's call cannot run.
 C="$(case_copy brew-not-callable)"; edit_drop "$C/brew-install.yml" "workflow_call:"
 expect_fail "brew-not-callable" "not-callable" "$C"

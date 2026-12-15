@@ -152,6 +152,20 @@ for CALLED in "${CALLED_LIST[@]}"; do
     fi
   fi
 
+  # Rule 5: a job whose `needs` failed is SKIPPED, not run. A gate that waits on a job which can
+  # fail (today: notify-tap, which dies without HOMEBREW_TAP_TOKEN) therefore hides behind that
+  # very failure. `!cancelled()` (or `always()`) makes it run anyway. plan and publish are exempt:
+  # if publish failed there is no release to install.
+  needs_line="$(gate_block "${GATE_JOB:-}" | sed -n 's/^    needs:[[:space:]]*//p' | head -n 1)"
+  extra_needs="$(printf '%s' "$needs_line" | tr -d '[]' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -vE '^(plan|publish)$' | grep -c .)"
+  if [[ "${extra_needs:-0}" -gt 0 ]]; then
+    if gate_block "$GATE_JOB" | grep -qE '^    if:.*(!cancelled\(\)|always\(\))'; then
+      WIRED="$WIRED job '$GATE_JOB' still runs when a job it needs fails;"
+    else
+      bad "gate-skip" "$PUBLISHED job '$GATE_JOB' needs a job that can fail, so GitHub skips the gate when that job fails; its \`if:\` must carry !cancelled() or always()"
+    fi
+  fi
+
   if ! on_block "$DIR/$CALLED" | grep -qE '^[[:space:]]+workflow_call:[[:space:]]*$'; then
     bad "not-callable" "$CALLED is called from $PUBLISHED but declares no \`workflow_call:\` trigger, so the call cannot run"
   elif [[ -z "$(tag_is_required "$DIR/$CALLED")" ]]; then

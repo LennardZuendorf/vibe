@@ -296,7 +296,12 @@ jobs:
   brew-install:
     name: brew install gate
     needs: [plan, publish, notify-tap]
-    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true'
+    # `!cancelled()` is load-bearing. A job whose `needs` failed is SKIPPED, so without it a
+    # missing HOMEBREW_TAP_TOKEN (which fails notify-tap) would skip the very gate that proves
+    # the README's first install line — the same defect this job was added to fix, one level
+    # down. With it the gate always runs after the notify has been attempted: if the tap never
+    # got the release, the gate fails on a stale version and says so instead of vanishing.
+    if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true' }}
     uses: ./.github/workflows/brew-install.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}
