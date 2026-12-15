@@ -119,6 +119,13 @@ else
   pass "no-event-payload" "reads no release-event payload"
 fi
 
+# ubuntu runners ship no Homebrew, so a gate that only checks `brew --version` dies at exit 127
+# there before installing anything. That is exactly what v0.6.2's release run hit.
+has "$wf" 'Install Homebrew (Linux)' && pass "linux-homebrew" "installs Homebrew where the runner does not ship it" ||
+  fail "linux-homebrew" "does not install Homebrew on Linux, so the ubuntu leg cannot run"
+has "$wf" "runner.os == 'Linux'" && pass "linux-homebrew-scoped" "installs it only on Linux, where it is actually missing" ||
+  fail "linux-homebrew-scoped" "installs Homebrew unconditionally, duplicating the macOS runner's own"
+
 echo "=== results: $PASS passed, $FAIL failed ==="
 [[ $FAIL -eq 0 ]] || exit 1
 exit 0
