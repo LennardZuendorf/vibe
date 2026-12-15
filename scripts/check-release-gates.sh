@@ -28,7 +28,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 DIR="${1:-$ROOT/.github/workflows}"
-CALLED_LIST=(clean-install.yml brew-install.yml)
+# The gates are a literal list, not an array: a bare array expansion under `set -u` is a
+# bash-3.2 hazard (an empty array is an unbound variable there), and js-core/8 lints for it.
 PUBLISHED=release.yml
 
 if [[ ! -d "$DIR" ]]; then
@@ -134,7 +135,7 @@ if [[ ! -f "$DIR/$PUBLISHED" ]]; then
   bad "release-workflow" "$PUBLISHED does not exist, so no install gate can be part of the release run"
 fi
 
-for CALLED in "${CALLED_LIST[@]}"; do
+for CALLED in clean-install.yml brew-install.yml; do
   if [[ ! -f "$DIR/$CALLED" ]]; then
     bad "missing-gate" "$CALLED does not exist, so that gate cannot be part of the release run"
     continue
