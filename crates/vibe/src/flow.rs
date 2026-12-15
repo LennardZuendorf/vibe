@@ -14,9 +14,18 @@ impl vibe_flow::paths::Env for FlowEnv<'_> {
 }
 
 /// Runs one flow invocation without touching the process cwd or environment.
+///
+/// The data home is the flow data embedded in this binary (ruling R31). A workspace root carries
+/// no flow data of its own — the installer creates none — so an unembedded run would refuse
+/// every `task start` on a repository the current installer set up (issue #157).
 /// Returns the exit code and the buffered stdout and stderr.
 pub fn run_flow(cwd: &Path, args: &[&str], env: &Env) -> (u8, Vec<u8>, Vec<u8>) {
     let mut argv = vec![OsString::from("vibe-flow")];
     argv.extend(args.iter().map(OsString::from));
-    vibe_flow::cli::run(cwd, &argv, &FlowEnv(env))
+    vibe_flow::cli::run_embedded(
+        cwd,
+        &argv,
+        &FlowEnv(env),
+        Some(crate::payload::flow_embedding()),
+    )
 }

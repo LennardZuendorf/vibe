@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A task workspace on a repository the current installer set up now runs the flow.** `vibe task
+  start` linked `<root>/.agents/flow` to the primary repository's flow data, but the lookup accepted
+  only `.agents/flow/` or `.agents/skills/vibe/` and no shipped command creates either — so on every
+  repo `vibe install --local` provisions, the bootstrap printed `advice: no repo flow data …` and
+  skipped `flow init`, the flow block and the cursor D54 says the root holds. The flow now runs on
+  the data embedded in the binary (R31), which is how `vibe flow`, the hooks and `vibe doctor`
+  already treat a repo with no data of its own: the link, its lookup and the advice are gone, and the
+  root gets the provider manifest, the policy-derived flow block and the seeded cursor. Repo-side
+  flow data still wins where a legacy repo carries it, and `vibe doctor --local` keeps warning that
+  it overrides the embedded copy. (#157)
+
 - **A task's `AGENTS.md` no longer loses a repo's lessons when that repo's spec lives elsewhere.**
   `workspace::bootstrap` re-derived the spec root as `docs/spec` plus a `root` guard that rejected
   every `..` and absolute path and never looked at the legacy `.spec/`, so with

@@ -64,11 +64,6 @@ impl Layout {
         self.root.join("CLAUDE.md")
     }
 
-    /// The link to the primary repository's flow data.
-    pub fn flow_link(&self) -> PathBuf {
-        self.root.join(".agents").join("flow")
-    }
-
     /// The worktree folder of repository `name`.
     pub fn repo_dir(&self, name: &str) -> PathBuf {
         self.root.join(name)
@@ -150,7 +145,6 @@ mod tests {
         assert_eq!(l.vibe_dir(), PathBuf::from("/w/t/.vibe"));
         assert_eq!(l.agents_md(), PathBuf::from("/w/t/AGENTS.md"));
         assert_eq!(l.claude_md(), PathBuf::from("/w/t/CLAUDE.md"));
-        assert_eq!(l.flow_link(), PathBuf::from("/w/t/.agents/flow"));
         assert_eq!(l.repo_dir("vibe"), PathBuf::from("/w/t/vibe"));
     }
 }

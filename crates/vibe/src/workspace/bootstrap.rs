@@ -33,8 +33,8 @@ const EXCLUDE_LINE: &str = "/.vibe/run/";
 /// Creates or refreshes everything a task workspace needs, and returns advice lines.
 ///
 /// `brief` is the task brief. A brief that differs from an existing `brief.md` is an error and
-/// nothing is written. With flow data in the primary repository and a brief passed to this call,
-/// a missing cursor is seeded at `feature.design`; an existing cursor is never touched.
+/// nothing is written. With a brief passed to this call, a missing cursor is seeded at
+/// `feature.design`; an existing cursor is never touched.
 pub fn run(
     env: &Env,
     paths: &Paths,
@@ -75,27 +75,6 @@ pub fn run(
         prepare_repo(repo)?;
     }
 
-    // Flow data comes from the primary repository.
-    let flow_data = match entry.repos.first() {
-        Some(primary) => match flow_data_rel(&primary.path) {
-            Some(rel) => Some((primary, rel)),
-            None => {
-                advice.push(format!(
-                    "advice: no repo flow data in {} — .agents/flow/ or .agents/skills/vibe/ has no state-machine.json; the workspace runs without the flow",
-                    primary.name
-                ));
-                None
-            }
-        },
-        None => {
-            advice.push("advice: flow not installed — the workspace has no repositories".into());
-            None
-        }
-    };
-    if let Some((primary, rel)) = &flow_data {
-        link_flow_data(&layout, primary, rel)?;
-    }
-
     // Instructions: workspace and lessons first, so the flow block sorts after them.
     let mut rendered = render_instructions(paths, entry, &layout, brief_text.as_deref())?;
     advice.append(&mut rendered.advice);
@@ -107,24 +86,25 @@ pub fn run(
     }
     link_claude_md(&layout)?;
 
-    if flow_data.is_some() {
-        let root = layout
-            .root
-            .to_str()
-            .ok_or_else(|| format!("workspace root {} is not UTF-8", layout.root.display()))?;
-        flow(env, &layout.root, root, &["init"])?;
-        flow(env, &layout.root, root, &["render", "agents-md", "--write"])?;
-        let cursor = layout.root.join(".vibe/run/flow/state.json");
-        // Seed only when this invocation was given a brief; a stored brief.md alone (a resume
-        // without --brief) never re-seeds a cursor that was removed.
-        if brief_given && lstat(&cursor)?.is_none() {
-            flow(
-                env,
-                &layout.root,
-                root,
-                &["state", "set", "feature.design", &entry.id],
-            )?;
-        }
+    // The flow reads the data embedded in this binary (R31), so the root needs no repository's
+    // data and no link to one: `render agents-md` writes the same policy-derived block either
+    // way, and this is the layout the installer sets up (issue #157).
+    let root = layout
+        .root
+        .to_str()
+        .ok_or_else(|| format!("workspace root {} is not UTF-8", layout.root.display()))?;
+    flow(env, &layout.root, root, &["init"])?;
+    flow(env, &layout.root, root, &["render", "agents-md", "--write"])?;
+    let cursor = layout.root.join(".vibe/run/flow/state.json");
+    // Seed only when this invocation was given a brief; a stored brief.md alone (a resume
+    // without --brief) never re-seeds a cursor that was removed.
+    if brief_given && lstat(&cursor)?.is_none() {
+        flow(
+            env,
+            &layout.root,
+            root,
+            &["state", "set", "feature.design", &entry.id],
+        )?;
     }
     Ok(advice)
 }
@@ -203,38 +183,6 @@ fn prepare_repo(repo: &Repo) -> Result<(), String> {
     text.push_str(EXCLUDE_LINE);
     text.push('\n');
     vibe_core::fs::write_atomic(&exclude, text.as_bytes()).map_err(|e| e.to_string())
-}
-
-/// The flow data folder of a worktree, relative to it, when the worktree carries flow.
-fn flow_data_rel(worktree: &Path) -> Option<&'static str> {
-    [".agents/flow", ".agents/skills/vibe"]
-        .into_iter()
-        .find(|rel| worktree.join(rel).join("state-machine.json").is_file())
-}
-
-/// Links `<root>/.agents/flow` to the primary repository's flow data, relatively.
-fn link_flow_data(layout: &Layout, primary: &Repo, data_rel: &str) -> Result<(), String> {
-    let inside = primary.path.strip_prefix(&layout.root).map_err(|_| {
-        format!(
-            "worktree {} is outside the workspace {}",
-            primary.path.display(),
-            layout.root.display()
-        )
-    })?;
-    let mut target = PathBuf::from("..");
-    target.push(inside);
-    target.push(data_rel);
-    let link = layout.flow_link();
-    ensure_dirs(&layout.root, ".agents")?;
-    match lstat(&link)? {
-        None => links::create_link(&link, &target),
-        Some(meta) if meta.file_type().is_symlink() && links::is_link_to(&link, &target) => Ok(()),
-        Some(_) => Err(format!(
-            "{} exists and is not a link to {} — refusing to replace it",
-            link.display(),
-            target.display()
-        )),
-    }
 }
 
 /// Points `CLAUDE.md` at `AGENTS.md`.
