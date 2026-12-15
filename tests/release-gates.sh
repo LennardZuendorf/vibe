@@ -78,10 +78,14 @@ echo "=== release-gates ==="
 OUT="$(bash "$CHECK" 2>&1)"; RC=$?
 [[ $RC -eq 0 ]] && pass "wired" "$OUT" || fail "wired" "the release gates are not wired: $OUT"
 # A green line alone could come from a checker that reads nothing. It has to name the gate it
-# found, and in the workflow that publishes.
+# found, and in the workflow that publishes — both gates, because a checker that quietly checks
+# only the first one is exactly how the Homebrew gate stayed manual-only for a release.
 has "$OUT" "job 'clean-install'" && has "$OUT" "clean-install.yml" \
   && pass "names-the-gate" "the green line names the workflow and the job that calls it" \
   || fail "names-the-gate" "the checker passed without naming clean-install.yml and its calling job: $OUT"
+has "$OUT" "job 'brew-install'" && has "$OUT" "brew-install.yml" \
+  && pass "names-the-brew-gate" "the green line names the Homebrew gate and its calling job" \
+  || fail "names-the-brew-gate" "the checker passed without naming brew-install.yml and its calling job: $OUT"
 
 # ---- 2. a pristine COPY is green --------------------------------------------------------------
 # Without this, every mutation below could fail for the wrong reason (a copy that cannot be read)
@@ -122,6 +126,31 @@ expect_fail "not-callable" "not-callable" "$C"
 # The tag input is optional, so a call can omit it and the gate cannot know its release.
 C="$(case_copy optional-tag)"; edit_drop "$C/clean-install.yml" "required: true"
 expect_fail "tag-input" "tag-input" "$C"
+
+# ---- 5. the Homebrew gate, un-wired in each of the same ways ----------------------------------
+# It was manual-only for a whole release; these keep the job from quietly coming off again.
+C="$(case_copy no-brew-job)"; edit_drop "$C/release.yml" "uses: ./.github/workflows/brew-install.yml"
+expect_fail "brew-gate-job" "gate-job" "$C"
+has "$(bash "$CHECK" "$C" 2>&1)" "brew-install.yml" \
+  && pass "brew-gate-job-names-it" "the violation names brew-install.yml, not the first gate" \
+  || fail "brew-gate-job-names-it" "the violation did not name brew-install.yml"
+
+# The brew gate could run before the release it installs exists.
+C="$(case_copy brew-no-needs)"; edit_swap "$C/release.yml" "needs: [plan, publish, notify-tap]" "needs: [plan, notify-tap]"
+expect_fail "brew-gate-needs" "gate-needs" "$C"
+
+# A job whose `needs` failed is skipped, so the gate can hide behind the notify it waits on.
+C="$(case_copy brew-skip-guard)"
+edit_swap "$C/release.yml" "if: \${{ !cancelled() && needs.plan.outputs.publish == 'true'" "if: needs.plan.outputs.publish == 'true'"
+expect_fail "brew-gate-skip" "gate-skip" "$C"
+
+# The brew workflow is not callable, so the release job's call cannot run.
+C="$(case_copy brew-not-callable)"; edit_drop "$C/brew-install.yml" "workflow_call:"
+expect_fail "brew-not-callable" "not-callable" "$C"
+
+# The brew workflow never reads the tag the release job hands it.
+C="$(case_copy brew-input-tag)"; edit_swap "$C/brew-install.yml" "TAG: \${{ inputs.tag }}" "TAG: v0.0.0"
+expect_fail "brew-input-tag" "input-tag" "$C"
 
 echo "=== results: $PASS passed, $FAIL failed ==="
 [[ $FAIL -eq 0 ]] || exit 1
