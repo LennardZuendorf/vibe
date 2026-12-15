@@ -25,16 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository's history, and its one run ever was a manual dispatch. It is now a reusable workflow
   called as a job of `release.yml` with `needs: publish`: the gate installs exactly the release
   that run published, and a red gate is a red release run. `brew-install.yml` loses the same dead
-  trigger (manual only, once the tap carries the tag). `tests/release-gates.sh` pins the wiring
-  and turns red on each reversal of it. (#219)
+  trigger and becomes a job of the release run too — after `notify-tap`, so it waits for the tap to
+  carry the tag rather than racing it — and a red brew gate is a red release run as well.
+  `scripts/check-release-gates.sh` now holds **both** gates to that wiring, and
+  `tests/release-gates.sh` turns red on each reversal of it, per gate. (#219)
 
 ### Changed
 
 - **The release notifies the Homebrew tap instead of pushing to it.** The publish job sends one
   `repository_dispatch` after the release is public; the tap's reconciler renders
   `Formula/vibe-kit.rb` with `packaging/homebrew/render` at the tag and auto-merges. A missing
-  `HOMEBREW_TAP_TOKEN` or a failed dispatch fails the step. `brew-install.yml` is now
-  `workflow_dispatch` only, since a release trigger raced the tap.
+  `HOMEBREW_TAP_TOKEN` or a failed dispatch fails the step. `brew-install.yml` is now a job of the
+  release run after `notify-tap` instead of a `release: published` workflow, so it waits for the
+  tap to carry the tag rather than racing it.
 
 ## [0.6.1] - 2026-12-10 — install and skill discovery, made reliable (vibe#192–#215)
 
