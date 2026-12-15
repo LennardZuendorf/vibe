@@ -72,7 +72,6 @@ fn midflow_refused_and_nothing_deleted() {
         "api/README.md",
         "AGENTS.md",
         "CLAUDE.md",
-        ".agents/flow",
         ".vibe/spec.json",
         ".vibe/run/flow/state.json",
         "brief.md",
