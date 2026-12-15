@@ -12,9 +12,10 @@
 #
 # The rules, each reported as one VIOLATION line:
 #   1. no workflow declares an `on: release:` trigger — nothing in this repository can raise it;
-#   2. `release.yml` calls `clean-install.yml` as a job, and that job waits for `publish`
-#      (`needs:` naming publish), so the gate installs the release that run just published;
-#   3. the called workflow is callable: `workflow_call` with a required `tag` input, reading the
+#   2. `release.yml` calls each install gate (`clean-install.yml`, `brew-install.yml`) as a job,
+#      and that job waits for `publish` (`needs:` naming publish), so the gate installs the
+#      release that run just published;
+#   3. each called workflow is callable: `workflow_call` with a required `tag` input, reading the
 #      tag from `inputs.tag` and never from `github.event.release`;
 #   4. every `uses: ./.github/workflows/<x>.yml` resolves to a file here that declares
 #      `workflow_call`, so renaming a workflow cannot silently orphan a gate.
@@ -27,7 +28,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 DIR="${1:-$ROOT/.github/workflows}"
-CALLED=clean-install.yml
+# The gates are a literal list, not an array: a bare array expansion under `set -u` is a
+# bash-3.2 hazard (an empty array is an unbound variable there), and js-core/8 lints for it.
 PUBLISHED=release.yml
 
 if [[ ! -d "$DIR" ]]; then
@@ -103,52 +105,72 @@ for f in "$DIR"/*.yml; do
   fi
 done
 
-# --- rule 2: release.yml calls the install gate, after publish --------------------------------
-GATE_JOB=""
-gate_job_lookup() {
-  local job uses
+# --- rules 2 and 3: every gate is called by release.yml after publish, and is callable ---------
+gate_job_lookup() { # <workflow> — the release.yml job that calls it, if any
+  local gate="$1" job uses
   while IFS='|' read -r job uses; do
     [[ -z "$job" ]] && continue
-    if [[ "$uses" == "./.github/workflows/$CALLED" ]]; then printf '%s\n' "$job"; fi
+    if [[ "$uses" == "./.github/workflows/$gate" ]]; then printf '%s\n' "$job"; fi
   done < <(job_uses "$DIR/$PUBLISHED")
 }
-GATE_JOB="$(gate_job_lookup | head -n 1)"
 
+gate_block() { # <job id> — that job's own lines under `jobs:`
+  awk -v id="$1" '
+    /^jobs:[[:space:]]*$/ { jobs = 1; next }
+    !jobs { next }
+    /^[^[:space:]#]/ { jobs = 0; cur = "" }
+    jobs && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
+      line = $0
+      sub(/^  /, "", line)
+      sub(/:[[:space:]]*$/, "", line)
+      cur = line
+      next
+    }
+    jobs && cur == id { print }
+  ' "$DIR/$PUBLISHED"
+}
+
+WIRED=""
 if [[ ! -f "$DIR/$PUBLISHED" ]]; then
-  bad "release-workflow" "$PUBLISHED does not exist, so the install gate cannot be part of the release run"
-elif [[ -z "$GATE_JOB" ]]; then
-  bad "gate-job" "$PUBLISHED has no job that calls ./.github/workflows/$CALLED; the install gate is not part of the release run"
-else
-  gate_block() { # the gate job's own lines
-    awk -v id="$1" '
-      /^jobs:[[:space:]]*$/ { jobs = 1; next }
-      !jobs { next }
-      /^[^[:space:]#]/ { jobs = 0; cur = "" }
-      jobs && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
-        line = $0
-        sub(/^  /, "", line)
-        sub(/:[[:space:]]*$/, "", line)
-        cur = line
-        next
-      }
-      jobs && cur == id { print }
-    ' "$DIR/$PUBLISHED"
-  }
-  if gate_block "$GATE_JOB" | grep -qE '^    needs:.*publish' || gate_block "$GATE_JOB" | grep -qE '^      - publish[[:space:]]*$'; then
-    :
-  else
-    bad "gate-needs" "$PUBLISHED job '$GATE_JOB' does not wait for publish (needs: must name publish, so the gate installs the release this run published)"
-  fi
+  bad "release-workflow" "$PUBLISHED does not exist, so no install gate can be part of the release run"
 fi
 
-# --- rule 3: the called workflow is callable, and takes its tag from the input ----------------
-if [[ -f "$DIR/$CALLED" ]]; then
+for CALLED in clean-install.yml brew-install.yml; do
+  if [[ ! -f "$DIR/$CALLED" ]]; then
+    bad "missing-gate" "$CALLED does not exist, so that gate cannot be part of the release run"
+    continue
+  fi
+
+  GATE_JOB=""
+  [[ -f "$DIR/$PUBLISHED" ]] && GATE_JOB="$(gate_job_lookup "$CALLED" | head -n 1)"
+  if [[ -z "$GATE_JOB" ]]; then
+    [[ -f "$DIR/$PUBLISHED" ]] && bad "gate-job" "$PUBLISHED has no job that calls ./.github/workflows/$CALLED; that gate is not part of the release run"
+  else
+    if gate_block "$GATE_JOB" | grep -qE '^    needs:.*publish' || gate_block "$GATE_JOB" | grep -qE '^      - publish[[:space:]]*$'; then
+      WIRED="$WIRED $CALLED called by $PUBLISHED job '$GATE_JOB' after publish;"
+    else
+      bad "gate-needs" "$PUBLISHED job '$GATE_JOB' ($CALLED) does not wait for publish (needs: must name publish, so the gate installs the release this run published)"
+    fi
+  fi
+
+  # Rule 5: a job whose `needs` failed is SKIPPED, not run. A gate that waits on a job which can
+  # fail (today: notify-tap, which dies without HOMEBREW_TAP_TOKEN) therefore hides behind that
+  # very failure. `!cancelled()` (or `always()`) makes it run anyway. plan and publish are exempt:
+  # if publish failed there is no release to install.
+  needs_line="$(gate_block "${GATE_JOB:-}" | sed -n 's/^    needs:[[:space:]]*//p' | head -n 1)"
+  extra_needs="$(printf '%s' "$needs_line" | tr -d '[]' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -vE '^(plan|publish)$' | grep -c .)"
+  if [[ "${extra_needs:-0}" -gt 0 ]]; then
+    if gate_block "$GATE_JOB" | grep -qE '^    if:.*(!cancelled\(\)|always\(\))'; then
+      WIRED="$WIRED job '$GATE_JOB' still runs when a job it needs fails;"
+    else
+      bad "gate-skip" "$PUBLISHED job '$GATE_JOB' needs a job that can fail, so GitHub skips the gate when that job fails; its \`if:\` must carry !cancelled() or always()"
+    fi
+  fi
+
   if ! on_block "$DIR/$CALLED" | grep -qE '^[[:space:]]+workflow_call:[[:space:]]*$'; then
     bad "not-callable" "$CALLED is called from $PUBLISHED but declares no \`workflow_call:\` trigger, so the call cannot run"
-  else
-    if [[ -z "$(tag_is_required "$DIR/$CALLED")" ]]; then
-      bad "tag-input" "$CALLED's workflow_call has no required \`tag\` input; a gate that cannot be told which release to install cannot run"
-    fi
+  elif [[ -z "$(tag_is_required "$DIR/$CALLED")" ]]; then
+    bad "tag-input" "$CALLED's workflow_call has no required \`tag\` input; a gate that cannot be told which release to install cannot run"
   fi
   if grep -q 'github\.event\.release' "$DIR/$CALLED"; then
     bad "event-tag" "$CALLED still reads the tag from github.event.release, an event it no longer receives — read inputs.tag"
@@ -156,7 +178,7 @@ if [[ -f "$DIR/$CALLED" ]]; then
   if ! grep -q 'inputs\.tag' "$DIR/$CALLED"; then
     bad "input-tag" "$CALLED never reads inputs.tag, so the release job's \`with: tag\` is discarded"
   fi
-fi
+done
 
 # --- rule 4: every local reusable call resolves ------------------------------------------------
 for f in "$DIR"/*.yml; do
@@ -180,4 +202,4 @@ if [[ "$VIOL" -gt 0 ]]; then
   exit 1
 fi
 
-echo "release gates wired: $FILES workflow files, no \`release:\` trigger, $CALLED called by $PUBLISHED job '$GATE_JOB' after publish with a required tag input"
+echo "release gates wired: $FILES workflow files, no \`release:\` trigger;${WIRED%\;} (each after publish, with a required tag input)"

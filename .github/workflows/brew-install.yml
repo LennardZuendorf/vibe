@@ -8,18 +8,33 @@ name: brew-install
 # tag names, the aliases, `brew test`, and a clean uninstall.
 #
 # It is its own workflow, not a leg of clean-install, because the two gates fail for unrelated
-# reasons (curl/tarball vs. tap/formula) and a release train should not wait for a brew tap
-# clone to name the one that broke.
+# reasons (curl/tarball vs. tap/formula) and each report names the one that broke. Both are jobs
+# of the release run, so both hold the release run open until they answer.
 #
-# It is manual only. It used to fire on `release: published`, which raced the tap: the tap's
-# reconciler renders the formula after the release notifies it, so a cold tap clone at publish
-# time could still hold the previous version. Run it once the tap PR has merged:
+# It is manual only… except for one automatic caller: `release.yml` calls it as a job of the
+# release run (#219), for the same reason `clean-install` is one there. It fires on
+# `release: published` no longer — `release.yml` publishes the release with GITHUB_TOKEN, and
+# GitHub starts no run for an event that token raises. The old race is what a job fixes: the
+# tap's reconciler renders the formula after the release notifies it, so a cold tap clone at
+# publish time holds the previous version. Inside the release run the gate waits for the tap
+# instead (`WAIT_SECONDS`, scripts/check-brew-install.sh) and then installs — and a red gate is
+# a red release run rather than a file nobody read.
+#
+# Manual runs stay, for re-checking an old tag:
 #
 #   gh workflow run brew-install.yml -f tag=v0.5.0
 #
-# Pass a stable tag only: the tap follows stable releases, so a prerelease has no formula.
+# Pass a stable tag only: the tap follows stable releases, so a prerelease has no formula —
+# `release.yml`'s call is gated on `prerelease != 'true'` for exactly that reason.
 
 on:
+  # Called by release.yml after `publish`, with the tag that run just published.
+  workflow_call:
+    inputs:
+      tag:
+        description: Published stable release tag to verify (e.g. v0.6.1)
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
