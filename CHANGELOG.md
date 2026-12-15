@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-15
+
 ### Fixed
 
 - **A task workspace on a repository the current installer set up now runs the flow.** `vibe task
@@ -40,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carry the tag rather than racing it — and a red brew gate is a red release run as well.
   `scripts/check-release-gates.sh` now holds **both** gates to that wiring, and
   `tests/release-gates.sh` turns red on each reversal of it, per gate. (#219)
+
+- **A policy glob counts `?` in UTF-16 code units, like the oracle.** The Rust matcher counted
+  scalars, so a pattern with `?` beside an astral character agreed with the oracle on ASCII and
+  disagreed on everything else — a divergence visible only in data nobody types by hand. (#221)
+
+- **Task archive salvages a task's spec residue under the root the resolver names.** Archiving moved
+  artefacts to a hardcoded `docs/spec`, so a repo whose spec lives elsewhere had its residue left
+  behind. It now uses the same discovered root the other task commands use. (#218)
 
 ### Changed
 
