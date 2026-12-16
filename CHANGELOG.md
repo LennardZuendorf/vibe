@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3] — 2026-12-16
+
+### Fixed
+
+- **The Homebrew formula the tap renders passes `brew style`.** The generated formula carried a
+  124-character assertion, and Homebrew rejects a line over 118, so the tap's verify failed on
+  every release. The template now binds the pattern on its own line, and the renderer itself
+  refuses to emit a line over 118 characters (long `url` lines exempt, as Homebrew allows those).
+  That moves the failure to cut time: the tap renders from the tag, so a bad line in a tag cannot
+  be fixed by editing the tap. (#230)
+
+### Known issues
+
+- **A re-run of the release workflow for a published tag replaces its assets.** The builds are not
+  reproducible, so re-running re-uploads different bytes and invalidates any sha256 pin recorded for
+  that version — which is how 0.6.2's Homebrew package broke. Not fixed here: the fix is to refuse
+  the upload when the tag is already published and the digests differ. Tracked as #231.
+
 ## [0.6.2] — 2026-12-15
 
 ### Fixed
