@@ -285,23 +285,16 @@ jobs:
           gh api repos/LennardZuendorf/homebrew-tap/dispatches -f event_type=release -f 'client_payload[project]=LennardZuendorf/vibe' \
             || { echo "::error::tap dispatch failed; the release is public but the tap was not notified. Re-run this job."; exit 1; }
 
-  # #219, the half that was still missing. The Homebrew install line is the README's first, and
-  # after the dead `release: published` trigger came off it, no machine ran it on a release at
-  # all — it was manual-only, so "the install path works" was a claim nobody re-checked per tag.
-  # It is a job of this run for the same reason `clean-install` is, and it waits for `notify-tap`
-  # because the tap renders the formula after being notified: a gate that starts before the tap
-  # moved installs the previous version, and one that cannot be notified can never pass. The
-  # script's own `WAIT_SECONDS` covers the seconds between dispatch and the tap carrying the tag.
-  # Stable tags only (the tap follows stable), which `notify-tap` already enforces.
-  brew-install:
-    name: brew install gate
-    needs: [plan, publish, notify-tap]
-    # `!cancelled()` is load-bearing. A job whose `needs` failed is SKIPPED, so without it a
-    # missing HOMEBREW_TAP_TOKEN (which fails notify-tap) would skip the very gate that proves
-    # the README's first install line — the same defect this job was added to fix, one level
-    # down. With it the gate always runs after the notify has been attempted: if the tap never
-    # got the release, the gate fails on a stale version and says so instead of vanishing.
-    if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true' }}
-    uses: ./.github/workflows/brew-install.yml
-    with:
-      tag: ${{ needs.plan.outputs.tag }}
+  # #219, the half that was still missing, is NOT here any more. The Homebrew install line is the
+  # README's first, and after the dead `release: published` trigger came off it, no machine ran it
+  # on a release at all — so #219 made it a job of this run, waiting on the tap with
+  # `WAIT_SECONDS`. That wait cannot be won: the tap merges its formula through a human-approved
+  # `Verify tap` run, so it carries a tag tens of minutes after `publish` (v0.6.3: published
+  # 11:22:13Z, formula on tap main 11:58:12Z; v0.6.2 the same), and every release run went red on
+  # both brew legs for a race no vibe change fixes. The gate now runs on its own, daily, against
+  # `releases/latest` (`.github/workflows/brew-install.yml`), where the tap's pace is the schedule
+  # instead of a guess. Do not reintroduce it here: a job of this run can only be as fast as the
+  # tap's approval, and a run that is red on every correct release reports nothing.
+  #
+  # What this run still proves about installing: `clean-install` (both hosts, from the published
+  # assets) and `notify-tap` (the tap was told). `scripts/check-release-gates.sh` pins both facts.
