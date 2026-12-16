@@ -182,6 +182,20 @@ write_values() {
 render_all() { # <out-root>
   mkdir -p "$1/Formula"
   render Formula/vibe-kit.rb.in "$1/Formula/vibe-kit.rb"
+  check_line_length "$1/Formula/vibe-kit.rb"
+}
+
+# `brew style` rejects a line over 118 characters, and it does that in the TAP's verify run — a
+# full release too late to fix, because the tap renders from the release tag. Fail here instead,
+# at cut time. `url "..."` lines are exempt: Homebrew's own rubocop allows a long URL.
+check_line_length() { # <formula>
+  awk '
+    length($0) > 118 && $0 !~ /^[[:space:]]*url "/ {
+      printf "homebrew: %s:%d is %d characters (Homebrew rejects over 118): %s\n", FILENAME, NR, length($0), $0 > "/dev/stderr"
+      bad = 1
+    }
+    END { exit bad }
+  ' "$1" || die "the rendered formula has a line Homebrew will reject; wrap it in the template"
 }
 
 parse_args "$@"
