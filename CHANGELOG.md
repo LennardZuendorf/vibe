@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Current doctor reads flow data" (tooling-skill-reliability/5) is asserted by a cargo test, so it
+  runs in CI.** The acceptance item lived in `flow/tests/run.sh` behind `[[ -x "$candidate" ]]`, and the
+  CI suites job carries no Rust toolchain: the binary never existed there, the item never executed, and
+  the suite reported green around it. #210 made the non-run visible (`SKIP … this check did NOT run`),
+  which is honest but still not a gate. `crates/vibe-flow/tests/doctor_reads_flow_data.rs` now runs
+  `vibe-flow doctor --root <checkout>` — cargo builds the binary for the test — and asserts the report
+  names the repository's own `.agents/flow` data home and reads the machine from it
+  (`ok   machine state-machine.json present`), not from a copy embedded in a binary. The bash branch
+  stays as a local convenience with its SKIP line intact.
+
 ## [0.6.3] — 2026-12-16
 
 ### Fixed

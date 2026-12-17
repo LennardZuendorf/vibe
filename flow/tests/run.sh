@@ -695,6 +695,9 @@ assert_contains "install-tooling/4" "doctor lists dep superpowers" "$out" "dep.s
 assert_contains "install-tooling/4" "doctor lists dep feature-dev" "$out" "dep.feature-dev"
 assert_not_contains "flow-mvp/10" "doctor no longer lists dep.caveman" "$out" "dep.caveman"
 # tooling-skill-reliability/5: the current binary reads the split dogfood layout.
+# The durable gate is `crates/vibe-flow/tests/doctor_reads_flow_data.rs` — cargo builds the
+# binary there, so it cannot be skipped for want of a toolchain. This branch stays as the
+# local convenience it always was: run it when a build is already around.
 _candidate="${CARGO_TARGET_DIR:-$SRC_ROOT/target}/debug/vibe"
 if [[ -x "$_candidate" ]]; then
   current_out="$("$_candidate" flow doctor --root "$SRC_ROOT" 2>&1)"
