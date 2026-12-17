@@ -183,28 +183,27 @@ step_run() { # <step name> — the shell under that step's `run: |`
   '
 }
 
-NOTIFY="Notify the Homebrew tap"
-notify_block="$(step_block "$NOTIFY")"
-[[ -n "$notify_block" ]] && pass "wf-notify-step" "the publish job has a '$NOTIFY' step" ||
-  fail "wf-notify-step" "no '$NOTIFY' step"
-# The stable-only gate may sit on the step or on the job that carries it: the notify lives in its
-# own job so a missing tap secret cannot make `publish` red and skip the install gate. Either
-# placement is the same guarantee, so accept both — but require one of them.
-notify_job_if="$(awk '/^  notify-tap:/{f=1} f && /^    if:/{print; exit}' "$WF")"
-if has "$notify_block" "if: env.PRERELEASE != 'true'"; then
-  pass "wf-stable-only" "the tap is notified for stable releases only (step gate)"
-elif has "$notify_job_if" "prerelease != 'true'"; then
-  pass "wf-stable-only" "the tap is notified for stable releases only (job gate)"
-else
-  fail "wf-stable-only" "notify is not gated on stable, on the step or on its job"
-fi
+# The notify is the tap's shared workflow (homebrew-tap .github/workflows/notify.yml): one
+# implementation for every product, which dispatches and never waits for the tap. Its own job, so a
+# missing tap secret cannot make `publish` red and skip the install gate.
+notify_job="$(awk '/^  notify-tap:/{f=1; print; next} f && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/{exit} f{print}' "$WF")"
+[[ -n "$notify_job" ]] && pass "wf-notify-job" "release.yml has a notify-tap job" || fail "wf-notify-job" "no notify-tap job"
+has "$notify_job" "uses: LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main" &&
+  pass "wf-notify-shared" "notify-tap calls the tap's shared notify workflow" ||
+  fail "wf-notify-shared" "notify-tap does not call LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main"
 # shellcheck disable=SC2016 # the ${{ }} is workflow syntax, matched literally
-has "$notify_block" 'GH_TOKEN: "${{ secrets.HOMEBREW_TAP_TOKEN }}"' && pass "wf-notify-token" "GH_TOKEN comes from secrets.HOMEBREW_TAP_TOKEN" ||
-  fail "wf-notify-token" "notify step does not read the tap token into GH_TOKEN"
-has "$notify_block" 'repos/LennardZuendorf/homebrew-tap/dispatches' && has "$notify_block" 'event_type=release' &&
-  has "$notify_block" 'client_payload[project]=LennardZuendorf/vibe' &&
-  pass "wf-notify-dispatch" "dispatches event_type=release for LennardZuendorf/vibe to the tap" ||
-  fail "wf-notify-dispatch" "notify step does not dispatch to the tap as expected"
+has "$notify_job" 'token: ${{ secrets.HOMEBREW_TAP_TOKEN }}' && pass "wf-notify-token" "the tap token is passed as the shared workflow's secret" ||
+  fail "wf-notify-token" "notify-tap does not pass secrets.HOMEBREW_TAP_TOKEN as token"
+notify_job_if="$(printf '%s\n' "$notify_job" | awk '/^    if:/{print; exit}')"
+has "$notify_job_if" "prerelease != 'true'" && pass "wf-stable-only" "the tap is notified for stable releases only" ||
+  fail "wf-stable-only" "notify-tap is not gated on stable"
+has "$notify_job" "needs: [plan, publish]" && pass "wf-notify-after-publish" "notify-tap waits for publish" ||
+  fail "wf-notify-after-publish" "notify-tap does not need publish"
+if grep -q 'homebrew-tap/dispatches' <<<"$W"; then
+  fail "wf-notify-single" "release.yml still dispatches to the tap itself instead of through the shared workflow"
+else
+  pass "wf-notify-single" "the only dispatch is the shared workflow's"
+fi
 if has "$W" "homebrew.sh dist tap" || printf '%s\n' "$W" | grep -Eq 'git -C tap|tap_git|repository: LennardZuendorf/homebrew-tap'; then
   fail "wf-no-tap-push" "the workflow still renders into or pushes to the tap"
 else
@@ -219,29 +218,48 @@ control="$(checkout_audit "$SCRATCH/unscoped.yml")"
 [[ -n "$control" ]] && pass "wf-checkout-scope-control" "CONTROL: an unscoped checkout is reported" ||
   fail "wf-checkout-scope-control" "the audit misses a checkout without persist-credentials"
 
-# The shipped shell, executed with a stub `gh` on PATH.
-notify_body="$(step_run "$NOTIFY")"
-[[ -n "$notify_body" ]] && pass "wf-notify-extract" "the notify step's shell was extracted" ||
-  fail "wf-notify-extract" "could not extract the notify step's shell"
+# A published release is immutable. The shipped shell, executed with a stub `gh` on PATH: a
+# published release is refused before any upload, a draft may be replaced, a missing one is created.
+PUBLISH_STEP="Create or update the release"
+publish_body="$(step_run "$PUBLISH_STEP")"
+[[ -n "$publish_body" ]] && pass "wf-publish-extract" "the publish step's shell was extracted" ||
+  fail "wf-publish-extract" "could not extract the '$PUBLISH_STEP' shell"
 STUB="$SCRATCH/stub"
-mkdir -p "$STUB/fail" "$STUB/ok"
-printf '#!/bin/sh\nexit 1\n' >"$STUB/fail/gh"
-printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/gh.args"\nexit 0\n' "$STUB" >"$STUB/ok/gh"
-chmod +x "$STUB/fail/gh" "$STUB/ok/gh"
-
-N_OUT="$(env GH_TOKEN= PATH="$STUB/ok:$PATH" sh -eu -c "$notify_body" 2>&1)"; N_RC=$?
-[[ $N_RC -eq 1 && "$N_OUT" == *"::error::HOMEBREW_TAP_TOKEN is not set"* ]] &&
-  pass "wf-notify-no-token" "an empty token exits 1 with the not-set error" ||
-  fail "wf-notify-no-token" "rc=$N_RC $N_OUT"
-N_OUT="$(env GH_TOKEN=tok PATH="$STUB/fail:$PATH" sh -eu -c "$notify_body" 2>&1)"; N_RC=$?
-[[ $N_RC -eq 1 && "$N_OUT" == *"::error::tap dispatch failed"* ]] &&
-  pass "wf-notify-fail" "a failed dispatch exits 1 with the dispatch error" ||
-  fail "wf-notify-fail" "rc=$N_RC $N_OUT"
-N_OUT="$(env GH_TOKEN=tok PATH="$STUB/ok:$PATH" sh -eu -c "$notify_body" 2>&1)"; N_RC=$?
-N_ARGS="$(tr '\n' ' ' <"$STUB/gh.args" 2>/dev/null)"
-[[ $N_RC -eq 0 && "$N_ARGS" == "api repos/LennardZuendorf/homebrew-tap/dispatches -f event_type=release -f client_payload[project]=LennardZuendorf/vibe " ]] &&
-  pass "wf-notify-ok" "a successful dispatch exits 0 with the expected gh args" ||
-  fail "wf-notify-ok" "rc=$N_RC args=$N_ARGS out=$N_OUT"
+PUB="$SCRATCH/pub"
+mkdir -p "$PUB/dist"
+: >"$PUB/dist/vibe-0.0.0-x.tar.gz"
+: >"$PUB/dist/SHA256SUMS"
+for state in published draft missing; do
+  mkdir -p "$STUB/$state"
+  cat >"$STUB/$state/gh" <<GH
+#!/bin/sh
+printf '%s\\n' "\$*" >>"$STUB/$state.calls"
+case "\$1 \$2" in
+  "release view")
+    case \$* in *isDraft*) ;; *) exit 0 ;; esac
+    case $state in published) echo false ;; draft) echo true ;; missing) exit 1 ;; esac ;;
+esac
+exit 0
+GH
+  chmod +x "$STUB/$state/gh"
+done
+run_publish() { # <state>
+  (cd "$PUB" && env TAG=v0.0.0 PRERELEASE=false PATH="$STUB/$1:$PATH" sh -eu -c "$publish_body" 2>&1)
+}
+P_OUT="$(run_publish published)"; P_RC=$?
+if [[ $P_RC -eq 1 && "$P_OUT" == *"is already published and its assets are immutable"* ]] && ! grep -q 'release upload' "$STUB/published.calls"; then
+  pass "wf-publish-immutable" "a published release is refused before any upload"
+else
+  fail "wf-publish-immutable" "rc=$P_RC $P_OUT"
+fi
+P_OUT="$(run_publish draft)"; P_RC=$?
+[[ $P_RC -eq 0 ]] && grep -q 'release upload v0.0.0 --clobber' "$STUB/draft.calls" &&
+  pass "wf-publish-draft" "a draft release may still have its assets replaced" ||
+  fail "wf-publish-draft" "rc=$P_RC $P_OUT"
+P_OUT="$(run_publish missing)"; P_RC=$?
+[[ $P_RC -eq 0 ]] && grep -q 'release create v0.0.0 --verify-tag --draft' "$STUB/missing.calls" && ! grep -q 'release upload' "$STUB/missing.calls" &&
+  pass "wf-publish-create" "a missing release is created as a draft" ||
+  fail "wf-publish-create" "rc=$P_RC $P_OUT"
 
 # ---- 2. dry run -----------------------------------------------------------------
 T2="$SCRATCH/tap-dry"

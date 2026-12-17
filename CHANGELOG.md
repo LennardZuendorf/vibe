@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `releases/latest`, and on dispatch for an on-demand re-check; a red run there is a real tap
   defect instead of a race the release cannot win. `scripts/check-release-gates.sh` fails if the
   gate is made a release job again. (#233)
+- **The tap is notified through its shared workflow, and a published release is immutable.**
+  `notify-tap` calls `LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main`, the one
+  notify every product uses. `publish` refuses to upload to an already-published release: a re-run
+  for v0.6.2 replaced its assets with rebuilt bytes and broke `brew install vibe-kit`. A broken
+  release now gets a new patch version.
 
 ## [0.6.3] — 2026-12-16
 
