@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # tests/check-brew-install.sh — hermetic tests for scripts/check-brew-install.sh and the
 # brew-install workflow that calls it. No Homebrew, no network: this pins the *shape* of the
-# gate (manual only, on both hosts, derives the version from the dispatch input, uses
-# fully-qualified formula names, taps cold), while the gate itself is proven by real runs — a
-# dispatch after the tap carries a tag, and the mutation run recorded in the PR that pointed
-# TAP_URL at a scratch tap carrying a broken cask.
+# gate (its own run — a daily schedule against the latest stable release, plus dispatch — on both
+# hosts, the version resolved at run time and never pinned, fully-qualified formula names, a cold
+# tap), while the gate itself is proven by real runs — a dispatch after the tap carries a tag, and
+# the mutation run recorded in the PR that pointed TAP_URL at a scratch tap carrying a broken cask.
 #
-# It used to pin the opposite shape: `on: release: published`, the tag from the event payload,
-# and a prerelease skip. That trigger starts no run — release.yml publishes with GITHUB_TOKEN and
-# GitHub ignores that token's events — so the workflow had never run automatically (#219).
+# It has pinned two other shapes, and both are lessons:
+#   - `on: release: published`, the tag from the event payload, and a prerelease skip. That trigger
+#     starts no run — release.yml publishes with GITHUB_TOKEN and GitHub ignores that token's
+#     events — so the workflow had never run automatically (#219).
+#   - a job of `release.yml` that waited `WAIT_SECONDS` for the tap. The tap merges its formula
+#     through a human-approved `Verify tap` run, so it carries a tag tens of minutes after
+#     publish; v0.6.2 and v0.6.3 both went red on that wait while the tap caught up minutes later.
+#     The gate is now its own scheduled run, and `schedule:` + `releases/latest` are pinned here so
+#     it cannot drift back to a release-run job or to a remembered tag.
 #
 # Usage: bash tests/check-brew-install.sh
 # Exit 0 = every check passed; 1 = at least one failed.
@@ -102,6 +108,17 @@ else
   pass "no-dead-trigger" "is not triggered by release: published"
 fi
 has "$wf" 'workflow_dispatch:' && has "$wf" 'tag:' && pass "manual" "can re-check a tag by dispatch" || fail "manual" "has no tag input for a manual run"
+# The automatic path is a schedule, and it must follow the newest stable release: a scheduled run
+# that remembered a tag would be checking a version users no longer install.
+has "$wf" 'schedule:' && pass "scheduled" "runs on its own schedule" || fail "scheduled" "has no schedule, and release.yml no longer calls it, so nothing would run the gate"
+has "$wf" 'releases/latest' && pass "latest-stable" "resolves the newest stable release when no tag is given" || fail "latest-stable" "does not resolve releases/latest, so a scheduled run cannot know which release to check"
+# A release-run job was the shape that red the run on a race it could not win: the tap merges
+# through a human-approved run tens of minutes after publish. Being called is the regression.
+if has "$wf" 'workflow_call:'; then
+  fail "not-a-release-job" "declares workflow_call, so release.yml can make it a blocking leg again"
+else
+  pass "not-a-release-job" "is not callable, so it cannot become a job of the release run"
+fi
 has "$wf" 'ubuntu-latest' && has "$wf" 'macos-latest' && pass "both-hosts" "runs on ubuntu-latest and macos-latest" || fail "both-hosts" "does not run on both hosted OSes"
 has "$wf" 'bash scripts/check-brew-install.sh' && pass "calls-gate" "calls the gate script verbatim" || fail "calls-gate" "does not call scripts/check-brew-install.sh"
 has "$wf" 'inputs.tag' && pass "tag-from-input" "takes the tag from the dispatch input" || fail "tag-from-input" "does not take the tag from inputs.tag"
