@@ -25,8 +25,8 @@ runs `packaging/homebrew/render` at the tag, style-checks and validates the outp
 own PR after `Verify tap`, minutes after publish. A missing token or failed dispatch fails the job;
 re-run that job alone: a full re-run stops at `publish` and skips it. Published releases are
 immutable: `publish` refuses to upload to one, since rebuilt bytes under v0.6.2 broke every pinned
-`sha256`. `scripts/release/homebrew.sh` stays the engine (`SHA256SUMS` re-verified, version from the tag, no prerelease without `--allow-prerelease`);
-`tests/release-homebrew.sh` pins the notify job and runs the publish step against a stub `gh`.
+`sha256`. `scripts/release/homebrew.sh` stays the engine (`SHA256SUMS` re-verified, version from
+the tag, no prerelease without `--allow-prerelease`); `tests/release-homebrew.sh` pins the notify job and runs the publish step against a stub `gh`.
 
 ## Tap ownership
 
