@@ -15,7 +15,7 @@
 #   4. `brew test` passes;
 #   5. `brew uninstall` leaves no alias behind, so an upgrade never finds a stale link.
 #
-# Usage (the release workflow calls this verbatim, so it is runnable and testable locally):
+# Usage (`brew-install.yml` calls this verbatim, so it is runnable and testable locally):
 #   TAG=v0.5.0 bash scripts/check-brew-install.sh
 #   TAG=v0.6.0 bash scripts/check-brew-install.sh --plan     # print the plan, touch nothing
 #
@@ -27,9 +27,11 @@
 #   FORMULA       default vibe-kit (always used fully qualified: <TAP>/<FORMULA>)
 #   TAP_URL       optional git URL to tap instead of the GitHub repository. CI never sets it;
 #                 it exists so the gate can be pointed at a scratch tap to prove it fails.
-#   WAIT_SECONDS  default 300 — how long to wait for the tap to carry TAG. `release.yml`
-#                 publishes the release and pushes the formula seconds later, so a gate that
-#                 starts on `release: published` can legitimately arrive before the tap moved.
+#   WAIT_SECONDS  default 300 — how long to wait for the tap to carry TAG. The tap merges its
+#                 formula minutes *after* a release (a human approves `Verify tap`), so a run
+#                 can legitimately start before the tap moved; this wait absorbs that. It is not
+#                 substitute for the tap's pace — which is why this gate is a scheduled run and
+#                 not a job of the release run, where 300 s red the leg on every release.
 #
 # Exit 0 = the whole path works; 1 = it does not, and the log names the step that broke.
 set -euo pipefail
@@ -137,8 +139,9 @@ fi
 rm -f "$load_log"
 
 # --- the tap must carry this release ------------------------------------------------------
-# The release publishes first and pushes the formula right after, so wait rather than red the
-# leg on an ordering race — but a tap that never follows is a real failure and must be red.
+# The daily run checks whatever `releases/latest` names, so normally the tap has already caught
+# up; a short wait covers a run that starts while the tap is still merging. A tap that never
+# follows is a real failure and must be red.
 formula_file="$tap_dir/Formula/$FORMULA.rb"
 formula_version() { [ -f "$1" ] && sed -n 's|.*/releases/download/v\([^/]*\)/.*|\1|p' "$1" | head -n 1; }
 deadline=$(( $(date +%s) + WAIT_SECONDS ))
