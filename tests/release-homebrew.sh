@@ -195,8 +195,11 @@ has "$notify_job" "uses: LennardZuendorf/homebrew-tap/.github/workflows/notify.y
 has "$notify_job" 'token: ${{ secrets.HOMEBREW_TAP_TOKEN }}' && pass "wf-notify-token" "the tap token is passed as the shared workflow's secret" ||
   fail "wf-notify-token" "notify-tap does not pass secrets.HOMEBREW_TAP_TOKEN as token"
 notify_job_if="$(printf '%s\n' "$notify_job" | awk '/^    if:/{print; exit}')"
-has "$notify_job_if" "prerelease != 'true'" && pass "wf-stable-only" "the tap is notified for stable releases only" ||
-  fail "wf-stable-only" "notify-tap is not gated on stable"
+stable_only() { [ "$1" = "    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true'" ]; }
+stable_only "$notify_job_if" && pass "wf-stable-only" "the tap is notified for published stable releases only" ||
+  fail "wf-stable-only" "notify-tap is not gated on publish && stable: $notify_job_if"
+stable_only "${notify_job_if/&&/||}" && fail "wf-stable-only-control" "the stable gate accepts a permissive || condition" ||
+  pass "wf-stable-only-control" "a permissive || condition fails the stable gate"
 has "$notify_job" "needs: [plan, publish]" && pass "wf-notify-after-publish" "notify-tap waits for publish" ||
   fail "wf-notify-after-publish" "notify-tap does not need publish"
 if grep -q 'homebrew-tap/dispatches' <<<"$W"; then
