@@ -221,6 +221,49 @@ impl ScopeArgs {
 
 #[derive(Subcommand)]
 enum TaskAction {
+    #[command(hide = true)]
+    FlowSelection {
+        #[arg(long)]
+        root: PathBuf,
+    },
+    /// Attach or release the guided Flow run for a registered Task.
+    Flow {
+        id: String,
+        #[command(subcommand)]
+        command: TaskFlowAction,
+    },
+    /// Record Flow acceptance for one approved plan unit.
+    Unit {
+        id: String,
+        #[command(subcommand)]
+        command: TaskUnitAction,
+    },
+    /// Prepare, observe or reconcile one bounded delivery operation.
+    Pr {
+        id: String,
+        #[command(subcommand)]
+        command: TaskPrAction,
+    },
+    /// Register an existing Git checkout for a feature task.
+    Register {
+        id: String,
+        #[arg(long)]
+        checkout: PathBuf,
+        #[arg(long)]
+        base: String,
+        #[arg(long)]
+        feature: String,
+        #[arg(long)]
+        project: String,
+        #[arg(long)]
+        flow_root: Option<PathBuf>,
+        #[arg(long, default_value = "local", value_parser = ["local", "draft"])]
+        outcome: String,
+        #[arg(long, conflicts_with = "issue")]
+        brief_file: Option<PathBuf>,
+        #[arg(long)]
+        issue: Option<String>,
+    },
     /// Create a task workspace, or complete or extend an existing one.
     Start {
         /// The workspace id: lowercase letters, digits and '-'.
@@ -265,6 +308,107 @@ enum TaskAction {
         /// The workspace id.
         id: String,
     },
+}
+
+#[derive(Subcommand)]
+enum TaskFlowAction {
+    /// Attach the matching Flow run to this reservation.
+    Attach {
+        #[arg(long)]
+        run: Option<String>,
+    },
+    /// Release a terminal run once its effects are reconciled.
+    Release {
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        reconciled: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum TaskUnitAction {
+    /// Complete the conductor-verified attempt for the named unit.
+    Complete {
+        unit: String,
+        #[arg(long)]
+        attempt: String,
+        #[arg(long, value_name = "REVISION")]
+        expect_revision: u64,
+    },
+}
+
+#[derive(Subcommand)]
+enum TaskPrAction {
+    /// Record the intended parent and staged tree before an authorized local commit.
+    PrepareCommit(TaskConsent),
+    /// Recover and compare an authorized local commit.
+    ObserveCommit,
+    /// Reconcile prior effects using observation only.
+    Reconcile,
+    /// Update the registered non-default branch with a conditional fast-forward.
+    Push(TaskHeadConsent),
+    /// Create a draft for the observed exact remote head.
+    Draft(TaskHeadConsent),
+    /// Post a redacted summary for the current passing review and exact head.
+    Summary {
+        #[command(flatten)]
+        consent: TaskHeadConsent,
+        #[arg(long)]
+        run: String,
+    },
+    /// Post the approved text from stdin as a reply to the identified review comment.
+    Reply {
+        #[command(flatten)]
+        consent: TaskHeadConsent,
+        #[arg(long)]
+        comment: u64,
+    },
+}
+
+#[derive(Args)]
+struct TaskConsent {
+    /// Print the proposed operation tuple.
+    #[arg(long, conflicts_with = "attestation")]
+    preview: bool,
+    /// Exact invocation-scoped JSON shown by --preview.
+    #[arg(long, required_unless_present = "preview")]
+    attestation: Option<String>,
+}
+
+#[derive(Args)]
+struct TaskHeadConsent {
+    #[arg(long)]
+    head: String,
+    #[command(flatten)]
+    consent: TaskConsent,
+}
+
+fn task_pr(command: TaskPrAction) -> cmd::task::PrArgs {
+    use cmd::task::{PrArgs, PrOperation};
+    let (operation, head, consent) = match command {
+        TaskPrAction::PrepareCommit(consent) => (PrOperation::PrepareCommit, None, Some(consent)),
+        TaskPrAction::ObserveCommit => (PrOperation::ObserveCommit, None, None),
+        TaskPrAction::Reconcile => (PrOperation::Reconcile, None, None),
+        TaskPrAction::Push(args) => (PrOperation::Push, Some(args.head), Some(args.consent)),
+        TaskPrAction::Draft(args) => (PrOperation::Draft, Some(args.head), Some(args.consent)),
+        TaskPrAction::Summary { consent, run } => (
+            PrOperation::Summary { run },
+            Some(consent.head),
+            Some(consent.consent),
+        ),
+        TaskPrAction::Reply { consent, comment } => (
+            PrOperation::Reply { comment },
+            Some(consent.head),
+            Some(consent.consent),
+        ),
+    };
+    PrArgs {
+        operation,
+        head,
+        preview: consent.as_ref().is_some_and(|args| args.preview),
+        attestation: consent.and_then(|args| args.attestation),
+    }
 }
 
 enum StoreAction {
@@ -768,6 +912,64 @@ fn main() -> ExitCode {
                     brief,
                     brief_file,
                 }),
+                TaskAction::Register {
+                    id,
+                    checkout,
+                    base,
+                    feature,
+                    project,
+                    flow_root,
+                    outcome,
+                    brief_file,
+                    issue,
+                } => cmd::task::TaskCommand::Register(cmd::task::RegisterArgs {
+                    id,
+                    checkout,
+                    base,
+                    feature,
+                    project,
+                    flow_root,
+                    outcome,
+                    brief_file,
+                    issue,
+                }),
+                TaskAction::FlowSelection { root } => {
+                    cmd::task::TaskCommand::FlowSelection { root }
+                }
+                TaskAction::Flow { id, command } => match command {
+                    TaskFlowAction::Attach { run } => cmd::task::TaskCommand::FlowAttach {
+                        id,
+                        run,
+                        release: false,
+                        reconciled: false,
+                    },
+                    TaskFlowAction::Release { run, reconciled } => {
+                        cmd::task::TaskCommand::FlowAttach {
+                            id,
+                            run,
+                            release: true,
+                            reconciled,
+                        }
+                    }
+                },
+                TaskAction::Unit {
+                    id,
+                    command:
+                        TaskUnitAction::Complete {
+                            unit,
+                            attempt,
+                            expect_revision,
+                        },
+                } => cmd::task::TaskCommand::UnitComplete {
+                    id,
+                    unit,
+                    attempt,
+                    revision: expect_revision,
+                },
+                TaskAction::Pr { id, command } => cmd::task::TaskCommand::Pr {
+                    id,
+                    args: task_pr(command),
+                },
                 TaskAction::List { json } => cmd::task::TaskCommand::List { json },
                 TaskAction::Status { id, json } => cmd::task::TaskCommand::Status { id, json },
                 TaskAction::Remove { id } => cmd::task::TaskCommand::Remove { id },

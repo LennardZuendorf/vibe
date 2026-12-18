@@ -318,11 +318,9 @@ fn start_with_brief_seeds_cursor_and_prints_next_line() {
         text.lines().last(),
         Some(format!("next: cd {} && claude", ws.display()).as_str())
     );
-    assert!(
-        fs::read_to_string(ws.join("AGENTS.md"))
-            .unwrap()
-            .contains("Fix the login bug")
-    );
+    let projection = fs::read_to_string(ws.join("AGENTS.md")).unwrap();
+    assert!(projection.contains("Start from `brief.md`"));
+    assert!(!projection.contains("Fix the login bug"));
 
     let file = fx.base.join("brief-in.md");
     fs::write(&file, "From a file\n").unwrap();
@@ -745,4 +743,97 @@ fn concurrent_starts_same_id_one_wins() {
         "{listing}"
     );
     assert_eq!(branch_of(&fx.ws(ID).join("api")), format!("task/{ID}"));
+}
+
+// Task 2: the old verbs keep using the owned workspace lifecycle after registry upgrade.
+#[test]
+fn task_to_pr_owned_five_verbs_keep_legacy_behavior() {
+    let fx = Fx::new("owned-after-register");
+    let main = fx.registered("api", "api", true);
+    for id in [
+        "old-remove",
+        "old-archive",
+        "legacy-remove",
+        "legacy-archive",
+    ] {
+        let out = fx.vibe(&main, &["task", "start", id]);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+    }
+    let mut legacy = fx.registry();
+    assert_eq!(legacy["v"], 2);
+    legacy["v"] = 1.into();
+    for row in legacy["workspaces"].as_array_mut().unwrap() {
+        let row = row.as_object_mut().unwrap();
+        assert_eq!(row.remove("ownership").unwrap(), "owned");
+        assert!(row.remove("root_identity").unwrap().is_object());
+        assert_eq!(
+            row.remove("identities").unwrap().as_array().unwrap().len(),
+            1
+        );
+    }
+    // Replay the shipped registry format as it actually existed.
+    fs::write(fx.store().join("workspaces.json"), legacy.to_string()).unwrap();
+    for args in [
+        &["task", "list", "--json"][..],
+        &["task", "status", "legacy-remove", "--json"],
+        &["task", "remove", "legacy-remove"],
+        &["task", "archive", "legacy-archive"],
+    ] {
+        let out = fx.vibe(&fx.plain_dir(), args);
+        assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+    }
+    assert_eq!(fx.registry()["v"], 1);
+    let resumed = fx.vibe(
+        &fx.plain_dir(),
+        &["task", "start", "old-remove", "--repo", "api"],
+    );
+    assert_eq!(resumed.code, 0, "{}", resumed.stderr);
+    assert_eq!(fx.registry()["v"], 2);
+    let external = common::ws::Fx::new("owned-upgrade-external");
+    let code = external.registered_unique("other", "other", false, "global-first");
+    let out = fx.vibe(
+        &code,
+        &[
+            "spec",
+            "project",
+            "init",
+            "--mode",
+            "global-first",
+            "--name",
+            "other",
+        ],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let out = fx.vibe(
+        &fx.plain_dir(),
+        &[
+            "task",
+            "register",
+            "external",
+            "--checkout",
+            code.to_str().unwrap(),
+            "--base",
+            "main",
+            "--feature",
+            "alpha",
+            "--project",
+            "other",
+        ],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(fx.registry()["v"], 2);
+    for args in [
+        &["task", "list", "--json"][..],
+        &["task", "status", "old-remove", "--json"],
+        &["task", "start", "old-remove", "--repo", "api"],
+        &["task", "remove", "old-remove"],
+        &["task", "archive", "old-archive"],
+    ] {
+        let out = fx.vibe(&fx.plain_dir(), args);
+        assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+    }
+    assert!(!fx.ws("old-remove").exists());
+    assert!(!fx.ws("old-archive").exists());
+    assert!(code.is_dir());
+    assert_eq!(fx.registry()["workspaces"].as_array().unwrap().len(), 1);
 }

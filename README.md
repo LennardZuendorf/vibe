@@ -99,6 +99,19 @@ The flow is a state machine. Most edges advance on their own; `⇒` marks a gate
 idle → feature.design → feature.plan ⇒ feature.impl → feature.verify ⇒ feature.compound → idle
 ```
 
+### Skills and their CLI surfaces
+
+Start each main session in a Vibe-managed repository with the `vibe` skill, including for read-only questions. Follow its route to the capability skills. Read-only explanations need no Flow transition.
+
+| Skill | Role | CLI |
+|---|---|---|
+| `vibe` | Routes requests by intent and respects the active Flow cursor. | `vibe`, `vibe doctor` |
+| `task` | Manages owned workspaces and registers existing checkouts for status and resume. | `vibe task` |
+| `spec` | Owns requirements, design, plans, validation, and durable decisions. | `vibe spec` |
+| `flow` | Owns the cursor, legal transitions, approval gates, and per-turn orders. | `vibe flow` |
+| `review` | Runs independent review and verification of findings and records the verdict. | `vibe flow review` or `vibe review` |
+| `config` | Manages shared settings, instructions, skills and MCP configuration across hosts. | `vibe config status`, `vibe config sync`, `vibe install` |
+
 ### Tasks — `vibe task`
 
 One task gets one folder: a git worktree per repository, all on one branch, a task-level `AGENTS.md`, and a single flow cursor. Work that is interrupted resumes instead of restarting, and the main checkout is never half-finished.
@@ -114,6 +127,72 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
 
+### Register and resume an existing checkout
+
+Registration reserves the checkout, and release requires a terminal guided run, so a new unbound reservation cannot be released while guided activation is disabled.
+
+```bash
+vibe task register login-fix --checkout "$CODE" --base main --feature login-fix --project "$PROJECT"
+vibe task list --json
+vibe task status login-fix --json
+```
+
+Registration pins the selected branch, checkout and global-first Spec project. It defaults to a local outcome. Status can be read from outside Git and reports the pinned `flow_root`, scoped Spec, Flow unit progress, Review freshness, last observed PR and pending delivery effects when available. To resume, invoke the installed Task skill with the task ID. It reads Task status and pinned Flow status and orders, then explicitly calls `vibe task pr <task-id> reconcile` if an effect needs observation.
+
+Use standalone Flow for a single-checkout Feature today. The guided Feature commands are packaged. Guided activation and early GitHub writes each require a strategy decision. Production ship and compound remain blocked for guided runs. The integration test exercises the installed payload and hooks with scratch Git and fixture peers. The live Claude Code and GitHub guided draft pilot remains unverified.
+
+### Proposed Task workflows
+
+Task coordinates the proposed guided recipes. Spec owns requirements and artifacts. Review owns the independent verdict. Flow owns the cursor, worker attempts and gates. The managed `AGENTS.md` and host hooks provide current Instruct delivery. The [Instruct provider contract](docs/spec/tech/milestone-instruct-provider-contract.md) defines the future runtime boundary.
+
+Quick and Strategy use their standalone Flow routes. Task recipes for Quick and Strategy, checkout rebind and read-only Task MCP are follow-ons. [CLI reference](docs/cli.md#register-an-existing-checkout) · [Task-to-PR design](docs/superpowers/specs/2026-12-14-task-to-pr-design.md)
+
+Solid arrows show Flow transitions. Dotted arrows show Task coordination.
+
+#### Feature
+
+```mermaid
+flowchart TD
+  T["Task · bind checkout, brief and feature"] -.-> A
+  A["feature.design<br/>brainstorming + Spec → design and Context<br/>code-explorer / code-architect when needed"] --> B
+  B["feature.plan<br/>writing-plans → linked plan and checks"] -->|rethink| A
+  B -.-> P["Task · present scope, execution mode and optional draft permissions"]
+  B -->|human approves plan and mode| C
+  C["feature.impl<br/>executing-plans or subagent-driven-development<br/>test-driven-development → tested units<br/>receiving-code-review on re-entry"] --> D
+  D["feature.verify<br/>verification-before-completion + Review<br/>reviewers and verifiers → evidence and verdict"] -->|fix| C
+  D -->|scope drift| B
+  D -.-> V["Task · authorized draft, CI, comments and exact head summary"]
+  V -.->|reconcile before deciding| D
+  D -->|future production writer and human ship approval| E
+  E["feature.compound<br/>Spec + spec-promoter → declared shape and close<br/>proposed PR-safe handoff adapter for<br/>finishing-a-development-branch last"] --> I["idle"]
+  E -.-> F["Task · check unchanged head and hand off existing PR to human"]
+```
+
+#### Strategy (follow-on)
+
+```mermaid
+flowchart TD
+  T["Task · bind project and question"] -.-> A
+  A["strategy.brainstorm<br/>brainstorming → scratch direction and trade-offs"] -->|human approves direction| B
+  A -.-> P["Task · surface direction and tensions"]
+  B["strategy.spec<br/>Spec → hubs, rules, decisions, validation<br/>record durable lesson and regenerate rules if needed"] -->|iterate| A
+  B -->|validated| I["idle"]
+  I -.-> S["Task · summarize decisions and remaining questions"]
+```
+
+#### Quick (follow-on)
+
+```mermaid
+flowchart TD
+  T["Task · select checkout and bounded request"] -.-> A
+  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|at most three files and no unknowns| B
+  A -->|human confirms escalation with spec root| F["feature.design<br/>brainstorming + Spec → design"]
+  B["quick.fix<br/>test-driven-development → passing change<br/>receiving-code-review on re-entry"] --> C
+  C["quick.verify<br/>verification-before-completion + Review<br/>→ quick receipt and any durable lesson"] -->|findings| B
+  C -->|passed| I["idle"]
+  I -.-> S["Task · report local result and evidence"]
+```
+
 ## Works with your agents
 
 `vibe install` wires the hosts it finds and skips the rest with a note.
@@ -123,7 +202,7 @@ Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace tha
 | spec | Project memory in `docs/spec/`: hubs, lessons, strict validation, MCP server | shipped |
 | flow | Phases, gates, per-turn orders and write policy enforced by hooks | shipped |
 | config | One store of instructions, MCP servers and skills, projected into every host | shipped |
-| task | One worktree per feature, one branch, one flow cursor | shipped |
+| task | Owned workspaces, existing-checkout registration and read-only status | shipped |
 | steering | Budgeted instruction tiers: the right rule, at the right turn | [ PLANNED ] |
 
 Six skills ship with the binary — `vibe` at the root, then `vibe:spec`, `vibe:flow`, `vibe:review`, `vibe:task` and `vibe:config`.

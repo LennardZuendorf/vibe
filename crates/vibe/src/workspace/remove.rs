@@ -8,21 +8,22 @@
 //! repository worktrees, remove only the recognised workspace files, then drop the registry
 //! entry last. Nothing is deleted through a symlink: links are removed, never followed.
 //!
-//! Locks: the whole command runs under the per-workspace lock. The registry lock is held only
-//! to read the entry and to drop it ([`drop_entry`]), never across the slow git work.
+//! Locks: the per-workspace lock is held for the command. Reserve cleanup under
+//! the registry lock and release it before running Git or moving files.
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use vibe_core::dirs::Env;
 use vibe_core::exit;
 
-use super::guard;
 use super::id;
 use super::layout::{self, Layout};
-use super::registry::{self, Entry};
+use super::registry::{self, Cleanup, Entry};
 use super::residue;
 use super::start::{lock_workspace, one_line};
+use super::{git, guard};
 use crate::paths::Paths;
 
 /// Runs `vibe task remove <id>`; returns the exit code. Warnings go to `err`.
@@ -34,12 +35,151 @@ pub fn run(env: &Env, paths: &Paths, id: &str, out: &mut dyn Write, err: &mut dy
     let result = lock_workspace(paths, id, "remove").and_then(|_held| {
         // The slow work runs under the workspace lock only; the registry lock is taken for the
         // read and again for the final write, so a concurrent `task start other` is not starved.
-        let entry =
-            registry::find_locked(paths, id)?.ok_or_else(|| format!("no workspace {id:?}"))?;
-        execute(env, &entry, out, err)?;
+        let entry = owned_entry(paths, id)?;
+        preflight(env, &entry)?;
+        let cleanup = reserve_cleanup(paths, &entry, &[], &[])?;
+        execute(env, paths, &entry, &cleanup, out, err)?;
         drop_entry(paths, &entry, "removed")
     });
     guard::finish(result, err)
+}
+
+pub(super) fn owned_entry(paths: &Paths, id: &str) -> Result<Entry, String> {
+    let view = registry::load_view(paths)?;
+    view.require_owned(id)?;
+    view.legacy
+        .find(id)
+        .cloned()
+        .ok_or_else(|| format!("no workspace {id:?}"))
+}
+
+pub(super) struct CleanupPermit {
+    pub archive: Vec<PathBuf>,
+    prune: BTreeMap<String, git::Directory>,
+    stale: BTreeMap<String, git::CheckoutIdentity>,
+    checked: Vec<guard::CleanupTarget>,
+    scan_roots: Vec<PathBuf>,
+}
+
+impl CleanupPermit {
+    pub fn verify(&self, paths: &Paths, entry: &Entry) -> Result<(), String> {
+        let view = registry::load_view(paths)?;
+        guard::check_cleanup(&view, entry, &self.checked)?;
+        guard::check_cleanup_trees(
+            &self.scan_roots,
+            &guard::offline_directories(&view, &entry.id),
+        )
+    }
+}
+
+/// Own paths already have a durable reservation. Archive targets and any
+/// repo-wide prunes need a separate reservation before their effects.
+pub(super) fn reserve_cleanup(
+    paths: &Paths,
+    entry: &Entry,
+    archive_roots: &[PathBuf],
+    written_paths: &[&Path],
+) -> Result<CleanupPermit, String> {
+    let prune = entry
+        .repos
+        .iter()
+        .filter(|repo| {
+            fs::symlink_metadata(&repo.path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+        })
+        .filter_map(|repo| {
+            git::common_directory(&repo.main_checkout)
+                .ok()
+                .map(|directory| (repo.name.clone(), directory))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let archive_destinations = written_paths
+        .iter()
+        .map(|path| guard::future_path(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    for destination in &archive_destinations {
+        if guard::overlap(destination, &entry.root)? {
+            return Err(format!(
+                "archive destination {} overlaps its removal tree",
+                destination.display()
+            ));
+        }
+    }
+    let targets = std::iter::once(entry.root.as_path())
+        .chain(entry.repos.iter().map(|repo| repo.path.as_path()))
+        .chain(archive_roots.iter().map(PathBuf::as_path))
+        .chain(archive_destinations.iter().map(PathBuf::as_path))
+        .map(guard::CleanupTarget::read)
+        .collect::<Result<Vec<_>, _>>()?;
+    let scan_roots = std::iter::once(guard::future_path(&entry.root))
+        .chain(archive_roots.iter().map(|path| guard::future_path(path)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let snapshot = registry::load_view(paths)?;
+    let offline = guard::offline_directories(&snapshot, &entry.id);
+    guard::check_cleanup_trees(&scan_roots, &offline)?;
+    registry::update_view(paths, |view| {
+        view.require_owned(&entry.id)?;
+        if view.legacy.find(&entry.id) != Some(entry) {
+            return Err(format!("{} changed before cleanup reservation", entry.id));
+        }
+        guard::check_cleanup(view, entry, &targets)?;
+        if guard::offline_directories(view, &entry.id) != offline {
+            return Err(
+                "protected checkout locators changed during cleanup admission; retry".into(),
+            );
+        }
+        for (original, resolved) in written_paths.iter().zip(&archive_destinations) {
+            if guard::future_path(original)? != *resolved {
+                return Err("the archive destination changed before reservation".into());
+            }
+        }
+        let mut stale = BTreeMap::new();
+        for repo in &entry.repos {
+            if let Some(common) = prune.get(&repo.name)
+                && let Some(claim) = view
+                    .owned
+                    .get(&entry.id)
+                    .into_iter()
+                    .flatten()
+                    .find(|claim| claim.common == *common && claim.claims_missing_path(&repo.path))
+            {
+                stale.insert(repo.name.clone(), claim.clone());
+            }
+        }
+        let prune = prune
+            .into_iter()
+            .filter(|(name, _)| !stale.contains_key(name))
+            .filter(|(_, common)| {
+                common.current() && !guard::protected_common(view, &entry.id, common)
+            })
+            .collect::<BTreeMap<_, _>>();
+        // Reserve the entire enclosing archive destination so a checkout
+        // cannot appear under a newly created destination between file moves.
+        let destinations = archive_roots
+            .iter()
+            .filter(|root| written_paths.iter().any(|path| path.starts_with(root)))
+            .map(|path| guard::future_path(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !destinations.is_empty() || !prune.is_empty() {
+            view.v2 = true;
+            view.cleanup.insert(
+                entry.id.clone(),
+                Cleanup {
+                    destinations: destinations
+                        .into_iter()
+                        .chain(archive_destinations.iter().cloned())
+                        .collect(),
+                    prune: prune.values().cloned().collect(),
+                },
+            );
+        }
+        Ok(CleanupPermit {
+            archive: archive_destinations,
+            prune,
+            stale,
+            checked: targets,
+            scan_roots,
+        })
+    })
 }
 
 /// Drops `entry` from the registry once its workspace is gone. Under the registry lock it first
@@ -47,14 +187,18 @@ pub fn run(env: &Env, paths: &Paths, id: &str, out: &mut dyn Write, err: &mut dy
 /// the workspace lock, so a difference means a hand edit, and the command stops rather than
 /// overwrite it.
 pub(super) fn drop_entry(paths: &Paths, entry: &Entry, verb: &str) -> Result<(), String> {
-    registry::update(paths, |reg| {
-        if reg.find(&entry.id) != Some(entry) {
+    registry::update_view(paths, |view| {
+        view.require_owned(&entry.id)?;
+        if view.legacy.find(&entry.id) != Some(entry) {
             return Err(format!(
                 "{} changed in the registry while it was being {verb} — the registry was left as it is; inspect it before re-running",
                 entry.id
             ));
         }
-        reg.workspaces.retain(|e| e.id != entry.id);
+        view.legacy.workspaces.retain(|e| e.id != entry.id);
+        view.owned.remove(&entry.id);
+        view.owned_roots.remove(&entry.id);
+        view.cleanup.remove(&entry.id);
         Ok(())
     })
 }
@@ -76,7 +220,9 @@ pub(super) fn preflight(env: &Env, entry: &Entry) -> Result<(), String> {
 /// registry entry afterwards.
 pub(super) fn execute(
     env: &Env,
+    paths: &Paths,
     entry: &Entry,
+    cleanup: &CleanupPermit,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), String> {
@@ -85,10 +231,30 @@ pub(super) fn execute(
     // The cursors are read once more immediately before the first deletion: a flow started
     // while the warnings were printed still refuses.
     guard::mid_flow(env, entry)?;
+    cleanup.verify(paths, entry)?;
 
     for repo in &entry.repos {
-        remove_worktree(&repo.name, &repo.path, &repo.main_checkout, err)?;
+        let target = guard::CleanupTarget::read(&repo.path)?;
+        let view = registry::load_view(paths)?;
+        guard::check_cleanup(&view, entry, &[target])?;
+        guard::check_cleanup_trees(
+            std::slice::from_ref(&repo.path),
+            &guard::offline_directories(&view, &entry.id),
+        )?;
+        remove_worktree(
+            &repo.name,
+            &repo.path,
+            &repo.main_checkout,
+            cleanup.prune.get(&repo.name),
+            cleanup.stale.get(&repo.name),
+            err,
+        )?;
     }
+    let view = registry::load_view(paths)?;
+    guard::check_cleanup_trees(
+        std::slice::from_ref(&entry.root),
+        &guard::offline_directories(&view, &entry.id),
+    )?;
     remove_workspace_files(entry)?;
     let left = remaining(&entry.root)?;
     if !left.is_empty() {
@@ -365,6 +531,8 @@ fn remove_worktree(
     name: &str,
     path: &Path,
     main: &Path,
+    prune: Option<&git::Directory>,
+    stale: Option<&git::CheckoutIdentity>,
     err: &mut dyn Write,
 ) -> Result<(), String> {
     match fs::symlink_metadata(path) {
@@ -375,7 +543,26 @@ fn remove_worktree(
             path.display()
         )),
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            if let Err(why) = super::git::worktree_prune(main) {
+            if let Some(claim) = stale {
+                if !claim.claims_missing_path(path)
+                    || !git::common_directory(main).is_ok_and(|common| common == claim.common)
+                {
+                    return Err(format!(
+                        "{name}: stale worktree registration changed during cleanup"
+                    ));
+                }
+                return git::worktree_remove(main, path).map_err(|e| {
+                    format!(
+                        "{name}: cannot remove stale worktree registration {}: {e}",
+                        path.display()
+                    )
+                });
+            }
+            if let Some(permit) = prune
+                && permit.current()
+                && git::common_directory(main).is_ok_and(|found| found == *permit)
+                && let Err(why) = git::worktree_prune(main)
+            {
                 let _ = writeln!(
                     err,
                     "warn: {name}: could not prune the stale worktree registration in {}: {}",

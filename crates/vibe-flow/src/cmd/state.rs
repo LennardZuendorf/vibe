@@ -10,7 +10,7 @@
 use serde_json::Value;
 
 use crate::cmd::Outcome;
-use crate::cursor::{read_cursor, write_cursor};
+use crate::cursor::{body, read_cursor, write_locked};
 use crate::ledger;
 use crate::machine::{IDLE, Machine, split_target};
 use crate::paths::FlowPaths;
@@ -64,6 +64,12 @@ pub fn run_set(
             ),
         );
     }
+    let held = match crate::runtime::legacy_lock(paths) {
+        Ok(held) => held,
+        Err(err) => {
+            return Outcome::new(1, String::new(), line(&format!("vibe state: ERROR: {err}")));
+        }
+    };
     let machine = match Machine::load_paths(paths) {
         Ok(machine) => machine,
         Err(err) => {
@@ -119,7 +125,9 @@ pub fn run_set(
             )),
         );
     }
-    if let Err(err) = write_cursor(paths, &flow, &phase, &feature) {
+    if let Err(err) =
+        body(&flow, &phase, &feature).and_then(|bytes| write_locked(paths, &held, &bytes))
+    {
         return Outcome::new(
             1,
             String::new(),

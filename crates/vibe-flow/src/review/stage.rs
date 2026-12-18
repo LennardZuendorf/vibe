@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vibe_core::dirs::Env as VibeEnv;
 
@@ -69,6 +69,8 @@ pub struct Shared<'a> {
     pub scratch_lock: &'a Mutex<()>,
     /// Ignored files the scratch copies did not carry, for the report.
     pub not_copied: &'a Mutex<BTreeSet<String>>,
+    pub(crate) guided: Option<&'a super::run::GuidedIdentity>,
+    pub(crate) scratch_residue: &'a Arc<Mutex<Vec<String>>>,
 }
 
 /// A raised finding and the worktrees (indexes) it was found in.
@@ -342,12 +344,21 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
     let mut scratches = Vec::new();
     for i in idxs {
         let wt = &sh.wts[*i];
-        scratches.push(Scratch::create(
-            &wt.root,
-            sh.run_id,
-            &role_name(tag, &wt.label),
-            sh.venv,
-        )?);
+        let role = role_name(tag, &wt.label);
+        let scratch = if let Some(binding) = sh.guided {
+            Scratch::create_guided(
+                &wt.root,
+                sh.run_id,
+                &role,
+                sh.venv,
+                &binding.candidate.head,
+                &binding.candidate.digest,
+                sh.scratch_residue.clone(),
+            )?
+        } else {
+            Scratch::create(&wt.root, sh.run_id, &role, sh.venv)?
+        };
+        scratches.push(scratch);
     }
     let first = scratches
         .first()
@@ -497,6 +508,35 @@ pub fn resolve_requirements(
         return missing("vibe-spec listed no readable requirement documents");
     }
     Requirements::Text(text)
+}
+
+/// S-1 reads requirements from the same scoped preview that binds the candidate.
+pub(crate) fn scoped_requirements(preview: &Value) -> Result<Requirements, String> {
+    let source = preview["requirements"]["source"]
+        .as_array()
+        .filter(|sources| !sources.is_empty())
+        .ok_or("guided review requires live scoped requirements")?;
+    let mut text = String::new();
+    let mut remaining = TOTAL_LINE_CAP;
+    for doc in source {
+        let path = doc["path"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("missing requirement path")?;
+        let body = doc["content"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing scoped requirement bytes")?;
+        let lines = body.lines().count();
+        if lines > remaining.min(FILE_LINE_CAP) {
+            return Err(format!(
+                "guided requirements exceed the S-1 line limits at {path}"
+            ));
+        }
+        remaining -= lines;
+        text.push_str(&format!("## requirement: {path}\n{body}\n\n"));
+    }
+    Ok(Requirements::Text(text))
 }
 
 // ------------------------------------------------------------ reviewers

@@ -103,9 +103,32 @@ fn line(text: &str) -> String {
 
 /// `orders [<state>]`: the block for the cursor's state (or the argument).
 pub fn run(paths: &FlowPaths, arg: Option<&str>) -> Outcome {
+    match crate::guided::active(paths) {
+        Ok(Some(guided)) => {
+            if arg.is_some_and(|target| target != guided.state) {
+                return Outcome::new(
+                    1,
+                    String::new(),
+                    line("guided orders require the current state"),
+                );
+            }
+            return Outcome::new(
+                0,
+                line(&guided_text(paths, &guided, &guided.state)),
+                String::new(),
+            );
+        }
+        Ok(None) => {}
+        Err(error) => return Outcome::new(1, String::new(), line(&error)),
+    }
     let (cursor_state, feature) = current_state_and_feature(paths);
     let state = arg.filter(|text| !text.is_empty()).unwrap_or(&cursor_state);
-    Outcome::new(0, line(&orders_text(paths, state, &feature)), String::new())
+    let text = if state == "idle" {
+        guided_idle(paths).unwrap_or_else(|| orders_text(paths, state, &feature))
+    } else {
+        orders_text(paths, state, &feature)
+    };
+    Outcome::new(0, line(&text), String::new())
 }
 
 /// The resolved orders text for `state`, without a trailing newline.
@@ -145,6 +168,112 @@ pub fn orders_text(paths: &FlowPaths, state: &str, feature: &Value) -> String {
         }
     }
     GENERIC_FALLBACK.to_string()
+}
+
+/// Guided orders retain the skill block's method and use the pinned Spec backend.
+pub(crate) fn guided_text(
+    paths: &FlowPaths,
+    run: &crate::guided::GuidedState,
+    state: &str,
+) -> String {
+    guided_text_at(paths, run, state, run.revision)
+}
+
+pub(crate) fn guided_text_at(
+    paths: &FlowPaths,
+    run: &crate::guided::GuidedState,
+    state: &str,
+    revision: u64,
+) -> String {
+    let context = run.context();
+    let base = orders_text(paths, state, &context["feature"]);
+    let method = base
+        .split(" · ")
+        .filter_map(|line| {
+            if line.contains("vibe-flow state set")
+                || line.starts_with("ship ")
+                || line.starts_with("human gate")
+                || line.starts_with("evidence ")
+                || line.starts_with("write ")
+            {
+                return None;
+            }
+            if line.contains("review --record") {
+                return Some("use Flow Review to record fresh evidence for the full candidate");
+            }
+            Some(line)
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let move_text = match state {
+        "feature.design" => {
+            "create the selected design in Spec, then guided advance to feature.plan"
+        }
+        "feature.plan" => {
+            "create the selected plan in Spec, show Context and scope, and record named plan and mode approval before guided advance to feature.impl"
+        }
+        "feature.impl" => {
+            "dispatch one approved unit at the pinned root and verify its return before Task unit completion; guided advance to feature.verify after all units pass"
+        }
+        "feature.verify" => {
+            "record fresh independent Flow Review; guided rework goes to feature.impl or scope changes go to feature.plan"
+        }
+        _ => "inspect terminal effects and explicitly release after reconciliation",
+    };
+    format!(
+        "{method}\nrun={} revision={} root={}\n{}\n{move_text}",
+        run.run_id,
+        revision,
+        context["root"].as_str().unwrap_or_default(),
+        spec_destinations(context)
+    )
+}
+
+fn spec_destinations(context: &Value) -> String {
+    let feature = context["feature"].as_str().unwrap_or_default();
+    let (design, plan) = if context["layer"] == "fallback" {
+        (
+            format!("spec/features/{feature}/design.md"),
+            format!("spec/features/{feature}/plan.md"),
+        )
+    } else {
+        (
+            format!("superpowers/specs/YYYY-MM-DD-{feature}-design.md"),
+            format!("superpowers/plans/YYYY-MM-DD-{feature}.md"),
+        )
+    };
+    format!(
+        "Spec project {} branch {} at {}\ndesign: {design}\nplan: {plan}",
+        context["project"].as_str().unwrap_or_default(),
+        context["branch"].as_str().unwrap_or_default(),
+        context["anchor"].as_str().unwrap_or_default()
+    )
+}
+
+pub(crate) fn guided_idle(paths: &FlowPaths) -> Option<String> {
+    let env = vibe_core::dirs::Env::from_process();
+    let store = env
+        .app_dir("VIBE_STORE", vibe_core::dirs::Kind::Config, "vibe")
+        .ok()?;
+    if !store.join("workspaces.json").is_file() {
+        return None;
+    }
+    let executable = std::env::current_exe().ok()?.parent()?.join("vibe");
+    if !executable.is_file() {
+        return None;
+    }
+    let root = paths.root().to_str()?;
+    let output = probe_peer(
+        executable.to_str()?,
+        paths.root(),
+        &["task", "flow-selection", "--root", root],
+    )?;
+    let doc: Value = serde_json::from_str(&output).ok()?;
+    let selected = doc.get("context")?;
+    Some(format!(
+        "state=idle · read the selected Task status and pinned Flow orders before binding\n{}",
+        spec_destinations(selected)
+    ))
 }
 
 /// The cursor's state and feature. An absent cursor is idle; a *corrupt* one
@@ -244,7 +373,11 @@ pub fn enrichment(root: &Path, state: &str) -> Vec<String> {
 /// bounded at 500 ms. `None` for an absent binary, a refusal, a timeout or
 /// non-UTF-8 output — every one of them is the degrade branch.
 fn probe(root: &Path, args: &[&str]) -> Option<String> {
-    let mut child = Command::new("vibe-spec")
+    probe_peer("vibe-spec", root, args)
+}
+
+fn probe_peer(program: &str, root: &Path, args: &[&str]) -> Option<String> {
+    let mut child = Command::new(program)
         .args(args)
         .current_dir(root)
         .stdin(Stdio::null())

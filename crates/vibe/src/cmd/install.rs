@@ -873,11 +873,12 @@ fn record_local(
     run: &LocalRun,
     state: &State,
     harnesses: &[Harness],
+    cursor_seeded: bool,
 ) -> Result<Option<String>, String> {
     let before = localstate::load(paths, repo)?;
     let mut after = before.clone().unwrap_or_default();
     for rec in &run.expect {
-        if repoinit::holds(repo, rec) {
+        if (rec.kind != Kind::Cursor || cursor_seeded) && repoinit::holds(repo, rec) {
             after.add(rec.clone());
         }
     }
@@ -1035,7 +1036,14 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
         if outcome.failed.is_empty() {
             legacy::prune_emptied(repo, &run.removed);
         }
-        match record_local(&scoped, repo, run, &new_state, &harnesses) {
+        match record_local(
+            &scoped,
+            repo,
+            run,
+            &new_state,
+            &harnesses,
+            outcome.seeded_cursors.contains(repo),
+        ) {
             Ok(Some(line)) => outcome.applied.push(line),
             Ok(None) => {}
             Err(e) => outcome.failed.push(e),

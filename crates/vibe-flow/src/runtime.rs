@@ -114,6 +114,11 @@ pub(crate) fn adoption_records_present(paths: &FlowPaths) -> Result<bool, String
 }
 /// Detect upgraded metadata or corruption before a compatibility writer runs.
 pub fn legacy_write_allowed(paths: &FlowPaths) -> Result<(), String> {
+    crate::guided::refuse_existing(paths)?;
+    compatible_unversioned(paths)
+}
+
+fn compatible_unversioned(paths: &FlowPaths) -> Result<(), String> {
     if adoption_records_present(paths)? {
         return Err("adopted runtime records exist; legacy writer refused; use explicit recovery for damaged state".into());
     }
@@ -134,12 +139,23 @@ pub fn legacy_write_allowed(paths: &FlowPaths) -> Result<(), String> {
 pub(crate) fn confined(paths: &FlowPaths, path: &Path) -> Result<(), String> {
     crate::cursor::constrain_cursor_path(paths.root(), path)
 }
-fn locked(paths: &FlowPaths) -> Result<(Lock, PathBuf), String> {
+pub(crate) struct RuntimeLock {
+    _held: Lock,
+    path: PathBuf,
+}
+
+impl RuntimeLock {
+    pub(crate) fn verify(&self) -> Result<(), String> {
+        verify_path(&self.path)
+    }
+}
+
+pub(crate) fn locked(paths: &FlowPaths) -> Result<RuntimeLock, String> {
     let path = paths.cursor_path().with_file_name("runtime.lock");
     confined(paths, &path)?;
     let acquired = Lock::acquire(&path, STALE).map_err(|e| e.to_string())?;
     match acquired {
-        Acquired::Got(lock) => Ok((lock, path)),
+        Acquired::Got(lock) => Ok(RuntimeLock { _held: lock, path }),
         Acquired::Busy => Err("runtime busy; inspect active holder before recovery".into()),
     }
 }
@@ -207,7 +223,7 @@ pub fn upgrade(paths: &FlowPaths, run: &str, plan: &str, scope: &str) -> Result<
     if !safe_id(run) || plan.trim().is_empty() || scope.trim().is_empty() {
         return Err("run, plan and scope must be nonempty".into());
     }
-    let (_held, lock) = locked(paths)?;
+    let held = locked(paths)?;
     legacy_write_allowed(paths)?;
     let old = crate::cursor::read_cursor(paths)?;
     let mut flow = old.flow.clone();
@@ -241,15 +257,16 @@ pub fn upgrade(paths: &FlowPaths, run: &str, plan: &str, scope: &str) -> Result<
         &preserved,
         &serde_json::to_vec_pretty(&legacy).map_err(|e| e.to_string())?,
     )?;
-    publish(paths, &lock, &current)
+    publish(paths, &held.path, &current)
 }
 /// Persist one evaluated transition while holding the generic lock before reading state.
 pub fn transition(paths: &FlowPaths, request: &Value) -> Result<Value, String> {
-    let (_held, lock) = locked(paths)?;
+    let held = locked(paths)?;
+    crate::guided::refuse_existing(paths)?;
     let current = read(paths)?;
     let machine = crate::machine::Machine::load(paths.data_dir())?;
     let next = crate::transition::evaluate(&machine, &current, request)?;
-    let next = publish(paths, &lock, &next)?;
+    let next = publish(paths, &held.path, &next)?;
     Ok(json!({"v":1,"status":"applied","revision":next["revision"],"cursor":next,"reasons":[]}))
 }
 /// Map domain errors to a nonzero CLI result without changing state.
@@ -270,7 +287,8 @@ pub fn recover(
     if !safe_id(run) || plan.trim().is_empty() || scope.trim().is_empty() {
         return Err("invalid recovery identity".into());
     }
-    let (_held, lock) = locked(paths)?;
+    let held = locked(paths)?;
+    crate::guided::refuse_existing(paths)?;
     let bytes = fs::read(paths.cursor_path()).map_err(|e| e.to_string())?;
     if crate::candidate::digest(paths.root(), &bytes)? != expected {
         return Err("recovery digest changed; inspect current cursor again".into());
@@ -287,30 +305,105 @@ pub fn recover(
         .join("recovered-cursor");
     immutable(paths, &original, &bytes)?;
     let current = json!({"v":2,"run_id":run,"revision":0,"flow":"idle","phase":"idle","feature":null,"updated":crate::cursor::now_utc_seconds(),"plan_digest":plan,"scope_digest":scope,"task_state":{},"evidence_refs":[]});
-    publish(paths, &lock, &current)
+    publish(paths, &held.path, &current)
 }
 /// Shared lock for compatibility writers; the version check happens after acquisition.
-pub(crate) fn legacy_lock(paths: &FlowPaths) -> Result<(Lock, PathBuf), String> {
+pub(crate) fn legacy_lock(paths: &FlowPaths) -> Result<RuntimeLock, String> {
     let held = locked(paths)?;
     legacy_write_allowed(paths)?;
     Ok(held)
 }
 /// Distinguish absent/v1 from upgraded/invalid current state for hook dispatch.
 pub(crate) fn hook_cursor(paths: &FlowPaths) -> Result<Option<Value>, String> {
+    if crate::guided::bound_cursor(paths)?.is_some() {
+        return Ok(None);
+    }
     if crate::cursor::regular_file_absent(&paths.cursor_path())? {
-        legacy_write_allowed(paths)?;
+        compatible_unversioned(paths)?;
         return Ok(None);
     }
     let bytes = fs::read(paths.cursor_path()).map_err(|e| e.to_string())?;
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|e| format!("corrupt current cursor: {e}"))?;
     if value.get("v").is_none() {
-        legacy_write_allowed(paths)?;
+        compatible_unversioned(paths)?;
         return Ok(None);
     }
     validate_current(paths, &value)?;
     Ok(Some(value))
 }
+/// The install projection may queue an idle seed only when every authority is absent.
+/// The executor must repeat this check while holding the runtime lock.
+pub fn can_seed_idle(paths: &FlowPaths) -> Result<bool, String> {
+    if crate::guided::claim_present(paths)? || adoption_records_present(paths)? {
+        return Ok(false);
+    }
+    for path in [
+        paths.cursor_path(),
+        paths.legacy_cursor_path(),
+        paths.root().join(".agents/flow/state.json"),
+    ] {
+        if fs::symlink_metadata(&path).is_ok() || !crate::cursor::regular_file_absent(&path)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Open inode of the exact seed written by this install.
+pub struct IdleSeed {
+    file: fs::File,
+    bytes: Vec<u8>,
+}
+
+pub fn seed_idle(paths: &FlowPaths, bytes: &[u8]) -> Result<Option<IdleSeed>, String> {
+    let held = locked(paths)?;
+    if !can_seed_idle(paths)? {
+        return Ok(None);
+    }
+    let body = crate::cursor::parse(&paths.cursor_path(), bytes)?;
+    if body.state != "idle" || !body.feature.is_null() || !body.updated.is_null() {
+        return Err("installer can seed only the initial idle cursor".into());
+    }
+    crate::cursor::write_locked(paths, &held, bytes)?;
+    let file = fs::File::open(paths.cursor_path()).map_err(|e| e.to_string())?;
+    Ok(Some(IdleSeed {
+        file,
+        bytes: bytes.to_vec(),
+    }))
+}
+
+pub fn undo_idle_seed(paths: &FlowPaths, seed: &IdleSeed) -> Result<(), String> {
+    let held = locked(paths)?;
+    if crate::guided::claim_present(paths)? || adoption_records_present(paths)? {
+        return Ok(());
+    }
+    let path = paths.cursor_path();
+    let Ok(current) = fs::symlink_metadata(&path) else {
+        return Ok(());
+    };
+    if !current.is_file() || !same_seed(&current, &seed.file.metadata().map_err(|e| e.to_string())?)
+    {
+        return Ok(());
+    }
+    if fs::read(&path).map_err(|e| e.to_string())? == seed.bytes {
+        held.verify()?;
+        fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn same_seed(current: &fs::Metadata, seed: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    current.dev() == seed.dev() && current.ino() == seed.ino()
+}
+
+#[cfg(not(unix))]
+fn same_seed(_current: &fs::Metadata, _seed: &fs::Metadata) -> bool {
+    false
+}
+
 /// Publish an explicitly untrusted worker result. This never grants product-write authority.
 pub fn record_task(
     paths: &FlowPaths,
@@ -318,7 +411,8 @@ pub fn record_task(
     brief: &Value,
     result: &Value,
 ) -> Result<Value, String> {
-    let (_held, lock) = locked(paths)?;
+    let held = locked(paths)?;
+    crate::guided::refuse_existing(paths)?;
     let mut current = read(paths)?;
     if current["revision"].as_u64() != Some(expected)
         || brief["run_id"] != current["run_id"]
@@ -468,7 +562,7 @@ pub fn record_task(
     current["task_state"][task] = json!({"run_id":current["run_id"],"plan_digest":current["plan_digest"],"status":result["status"],"candidate_digest":candidate,"result_ref":reference,"source":"agent"});
     current["revision"] = json!(revision);
     current["updated"] = json!(crate::cursor::now_utc_seconds());
-    publish(paths, &lock, &current)
+    publish(paths, &held.path, &current)
 }
 /// Limited v2 hook behavior. Unknown effects deny until host confinement is demonstrated.
 pub(crate) fn guard(paths: &FlowPaths, cursor: &Value, payload: &Value) -> Result<(), String> {
@@ -549,7 +643,8 @@ mod tests {
     fn lost_lock_rejects_publication() {
         let root = vibe_core::testscratch::scratch("vibe-flow", "lock-loss");
         let paths = FlowPaths::resolve(Some(&root), None, &root, &Empty);
-        let (_held, path) = locked(&paths).unwrap();
+        let _held = locked(&paths).unwrap();
+        let path = _held.path.clone();
         fs::remove_file(&path).unwrap();
         fs::write(&path, "successor").unwrap();
         let current = json!({"v":2,"run_id":"run-1","revision":0,"flow":"idle","phase":"idle","feature":null,"updated":"2026-11-11T10:00:00Z","plan_digest":"plan","scope_digest":"scope","task_state":{},"evidence_refs":[]});

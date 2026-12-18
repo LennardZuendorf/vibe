@@ -80,6 +80,77 @@ fn write(path: &Path, text: &str) {
 }
 
 #[test]
+fn task_to_pr_root_projection_routes_once() {
+    // Task 1: the session route is the same in the root skill and each Claude instruction path.
+    const ROUTE_START: &str = "<!-- vibe:route -->";
+    const ROUTE_END: &str = "<!-- /vibe:route -->";
+    let skill = include_str!("../../../vibe/SKILL.md");
+    let (_, after_start) = skill.split_once(ROUTE_START).unwrap();
+    let (body, _) = after_start.split_once(ROUTE_END).unwrap();
+    let route = format!("{ROUTE_START}{body}{ROUTE_END}");
+    let prose = "# Mine\n\nProject instructions stay here.\n";
+    let claude = "# My Claude instructions\n";
+
+    for mode in ["symlink", "import", "option"] {
+        let (home, kit, repo) = setup(&format!("task-to-pr-route-{mode}"));
+        let agents_path = repo.join("AGENTS.md");
+        let claude_path = repo.join("CLAUDE.md");
+        write(&agents_path, prose);
+        write(&repo.join("brief.md"), "private-brief-marker\n");
+        write(&repo.join(".vibe/run/flow/state.json"), LIVE);
+        match mode {
+            "symlink" => symlink("AGENTS.md", &claude_path).unwrap(),
+            "import" => write(&claude_path, &format!("{claude}\n@AGENTS.md\n")),
+            _ => write(&claude_path, claude),
+        }
+
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        let projected = read(&agents_path);
+        let (_, after_start) = projected.split_once(START).unwrap();
+        let (managed, _) = after_start.split_once(END).unwrap();
+        assert!(
+            managed.contains(&route),
+            "missing managed root route ({mode})"
+        );
+        assert_eq!(projected.matches(ROUTE_START).count(), 1, "{mode}");
+        assert_eq!(projected.matches(ROUTE_END).count(), 1, "{mode}");
+        assert!(projected.starts_with(prose), "{mode}: {projected}");
+        for excluded in [
+            "private-brief-marker",
+            LIVE,
+            "gh pr",
+            "git push",
+            "GITHUB_TOKEN",
+        ] {
+            assert!(!managed.contains(excluded), "{mode}: found {excluded}");
+        }
+        let claude_projection = read(&claude_path);
+        if mode == "symlink" {
+            assert_eq!(claude_projection, projected);
+            assert_eq!(fs::read_link(&claude_path).unwrap(), Path::new("AGENTS.md"));
+        } else if mode == "import" {
+            assert_eq!(claude_projection, format!("{claude}\n@AGENTS.md\n"));
+        } else {
+            assert_eq!(claude_projection, claude);
+        }
+        assert_eq!(
+            set_key(&repo).as_deref(),
+            (mode == "option").then_some(IF_VALUE)
+        );
+        let settings_before = fs::read(repo.join(".claude/settings.json")).ok();
+
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        assert_eq!(read(&agents_path), projected, "{mode}");
+        assert_eq!(read(&claude_path), claude_projection, "{mode}");
+        assert_eq!(
+            fs::read(repo.join(".claude/settings.json")).ok(),
+            settings_before,
+            "{mode}"
+        );
+    }
+}
+
+#[test]
 fn local_install_seeds_cursor_only_when_absent() {
     let (home, kit, repo) = setup("local-seed");
     assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
@@ -1708,4 +1779,26 @@ fn recordless_uninstall_without_a_vibe_dir_lists_candidates_or_is_a_noop() {
     let out = uninstall_local(&home, &bare, &[]);
     assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
     assert!(out.text().contains("nothing installed"), "{}", out.text());
+}
+
+// Task 3: reinstall cannot replace a missing guided cursor with a fresh idle cursor.
+#[test]
+fn task_to_pr_install_cursor_seed_cannot_overwrite_guided_state() {
+    for name in [
+        "guided.marker.json",
+        "guided.binding.json",
+        "guided.journal.json",
+    ] {
+        let (home, kit, repo) = setup(name);
+        let runtime = repo.join(".vibe/run/flow");
+        let claim = runtime.join(name);
+        write(&claim, "{}\n");
+        assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
+        assert_eq!(read(&claim), "{}\n");
+        assert!(
+            !runtime.join("state.json").exists(),
+            "seeded idle over {name}"
+        );
+        assert!(!runtime.join("runs").exists(), "adopted over {name}");
+    }
 }

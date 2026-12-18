@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The Claude adapter (instructions block, hook, MCP via the CLI) and the skills links.
+#[cfg(unix)]
+mod cmd_support;
 mod common;
 use common::Home;
 use std::path::{Path, PathBuf};
@@ -194,6 +196,129 @@ fn claude_hook_added_once_and_third_party_group_survives() {
     assert!(
         again.items.is_empty() && again.edits.is_empty(),
         "{again:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn task_to_pr_claude_does_not_duplicate_root_routing() {
+    // Task 1: exercise the installed project projection and its real hook payloads together.
+    let home = Home::with_store("cl-task-to-pr");
+    common::fake_all(&home);
+    let kit = cmd_support::toolkit(&home);
+    let repo = home.path("repo");
+    common::git::init_repo(&repo);
+    home.write("repo/docs/spec/lessons.md", "# Lessons\n");
+    let user_instructions = "# My project\n\n@AGENTS.md\n";
+    home.write("repo/CLAUDE.md", user_instructions);
+    let cursor = "repo/.vibe/run/flow/state.json";
+    let initial = r#"{"flow":"feature","phase":"design","feature":"login-fix"}"#;
+    home.write(cursor, initial);
+    let installed = cmd_support::install(
+        &home,
+        &kit,
+        &["--claude", "--local", repo.to_str().unwrap()],
+    );
+    assert_eq!(
+        installed.code,
+        0,
+        "{}\n{}",
+        installed.text(),
+        installed.stderr
+    );
+    assert_eq!(home.read("repo/CLAUDE.md"), user_instructions);
+
+    let skill = include_str!("../../../vibe/SKILL.md");
+    let (begin, end) = ("<!-- vibe:route -->\n", "\n<!-- /vibe:route -->");
+    let route = skill
+        .split_once(begin)
+        .unwrap()
+        .1
+        .split_once(end)
+        .unwrap()
+        .0;
+    let project = home.read("repo/AGENTS.md");
+    assert_eq!(project.matches(begin).count(), 1);
+    let projected = project
+        .split_once(begin)
+        .unwrap()
+        .1
+        .split_once(end)
+        .unwrap()
+        .0;
+    assert_eq!(projected, route);
+
+    let orders = home.vibe_in(&repo, &["flow", "orders"], &[]);
+    assert_eq!(orders.code, 0, "{}", orders.stderr);
+    let orders = orders.text();
+    let orders = orders.trim();
+    assert!(orders.contains("login-fix-design.md"), "{orders}");
+    let payload = |event, source: Option<&str>| {
+        let mut payload = serde_json::json!({"hook_event_name": event, "cwd": repo,
+            "session_id": "s1", "prompt": "Explain how login works."});
+        if let Some(source) = source {
+            payload["source"] = serde_json::json!(source);
+        }
+        payload.to_string()
+    };
+    let context = |args: &[&str], event, payload: &str| {
+        let out = home.vibe_with_stdin(
+            args,
+            &[("CLAUDE_PROJECT_DIR", repo.to_str().unwrap())],
+            payload,
+        );
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["hookSpecificOutput"]["hookEventName"], event);
+        doc["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let cold_payload = payload("SessionStart", Some("startup"));
+    let resume_payload = payload("SessionStart", Some("resume"));
+    let prompt_payload = payload("UserPromptSubmit", None);
+    let startup = ["hook", "session-start", "--host", "claude"];
+    let prompt = ["hook", "prompt", "--host", "claude"];
+    let spec = ["spec", "hook", "session-start"];
+
+    let cold = context(&startup, "SessionStart", &cold_payload);
+    let first = context(&prompt, "UserPromptSubmit", &prompt_payload);
+    let resumed = context(&startup, "SessionStart", &resume_payload);
+    let later = context(&prompt, "UserPromptSubmit", &prompt_payload);
+
+    for (combined, input, flow_message) in [
+        (&cold, &cold_payload, "vibe flow — working model."),
+        (&resumed, &resume_payload, "vibe flow: session resumed"),
+    ] {
+        // Spec still supplies the root fallback. Subtract its real payload to examine Flow.
+        let spec_context = context(&spec, "SessionStart", input);
+        assert_eq!(spec_context.matches(route).count(), 1, "{spec_context}");
+        let flow = combined.strip_prefix(&spec_context).unwrap().trim_start();
+        assert!(flow.starts_with(flow_message), "{flow}");
+        assert!(!flow.contains(route), "{flow}");
+        assert!(!flow.contains(orders), "{flow}");
+    }
+    assert_eq!(first.matches(orders).count(), 1, "{first}");
+    assert!(!later.contains(orders), "{later}");
+    for prompt in [&first, &later] {
+        assert!(prompt.starts_with("state=feature.design"), "{prompt}");
+        assert!(!prompt.contains(route), "{prompt}");
+    }
+    for delivered in [&cold, &first, &resumed, &later] {
+        for excluded in [
+            "Commit, push and open pull requests",
+            "nothing needs approving first",
+            "`vibe task pr",
+            "GITHUB_TOKEN",
+        ] {
+            assert!(!delivered.contains(excluded), "{delivered}");
+        }
+    }
+    assert_eq!(home.read(cursor), initial);
+    assert!(
+        route.contains("Load `vibe` only if it is absent from the current main session."),
+        "{route}"
     );
 }
 

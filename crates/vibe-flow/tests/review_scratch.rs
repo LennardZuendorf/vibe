@@ -7,7 +7,9 @@ use std::{
 };
 use vibe_core::dirs::Env;
 use vibe_flow::candidate;
-use vibe_flow::review::scratch::{Scratch, create_with_overlay_filter};
+use vibe_flow::review::scratch::{
+    Scratch, create_guided_with_overlay_filter, create_with_overlay_filter,
+};
 
 fn tmp(tag: &str) -> vibe_core::testscratch::Scratch {
     vibe_core::testscratch::scratch("vibe-scratch", tag)
@@ -279,4 +281,99 @@ fn scratch_leaves_nested_repositories_out_and_still_reproduces() {
         candidate::snapshot_tracked_untracked(&sb.root).unwrap(),
         candidate::snapshot_tracked_untracked(s.path()).unwrap()
     );
+}
+
+// Task 4: removing one scratch must not prune a sibling's registration.
+#[test]
+fn task_to_pr_guided_scratch_cleanup_preserves_offline_external_sibling() {
+    let sb = sandbox();
+    let sibling = sb._base.join("sibling");
+    git(
+        &sb.root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "external",
+            sibling.to_str().unwrap(),
+        ],
+    );
+    let registration = sb.root.join(".git/worktrees/sibling");
+    let refs = sb.root.join(".git/refs/heads/external");
+    let registered_path = fs::read(registration.join("gitdir")).unwrap();
+    let registered_head = fs::read(registration.join("HEAD")).unwrap();
+    let branch = fs::read(&refs).unwrap();
+    fs::rename(&sibling, sb._base.join("offline")).unwrap();
+    let probe = Command::new("git")
+        .current_dir(&sb.root)
+        .args([
+            "worktree",
+            "prune",
+            "--dry-run",
+            "--verbose",
+            "--expire",
+            "now",
+        ])
+        .output()
+        .unwrap();
+    assert!(probe.status.success());
+    assert!(String::from_utf8_lossy(&probe.stderr).contains("sibling"));
+    git(&sb.root, &["config", "worktree.useRelativePaths", "true"]);
+    dirty(&sb);
+    let out = Command::new("git")
+        .current_dir(&sb.root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let head = String::from_utf8(out.stdout).unwrap();
+    let residue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let create = |run, skip: &dyn Fn(&str) -> bool| {
+        create_guided_with_overlay_filter(
+            &sb.root,
+            run,
+            "reviewer",
+            &sb.env,
+            head.trim(),
+            residue.clone(),
+            skip,
+        )
+    };
+    {
+        let _scratch = create("guided-success", &|_| false).unwrap();
+    }
+    assert_eq!(
+        fs::read(registration.join("gitdir")).unwrap(),
+        registered_path
+    );
+    assert_eq!(
+        fs::read(registration.join("HEAD")).unwrap(),
+        registered_head
+    );
+    assert_eq!(fs::read(&refs).unwrap(), branch);
+    assert!(!sb.root.join(".git/worktrees/reviewer").exists());
+    let error = create("guided-fail", &|p| p == "edit.txt").unwrap_err();
+    assert!(error.contains("scratch not reproducible"));
+    assert!(!sb.root.join(".git/worktrees/reviewer").exists());
+    assert_eq!(
+        fs::read(registration.join("gitdir")).unwrap(),
+        registered_path
+    );
+    assert_eq!(
+        fs::read(registration.join("HEAD")).unwrap(),
+        registered_head
+    );
+    assert_eq!(fs::read(&refs).unwrap(), branch);
+    assert!(residue.lock().unwrap().is_empty());
+
+    let scratch = create("guided-lost-ownership", &|_| false).unwrap();
+    let admin = sb.root.join(".git/worktrees/reviewer");
+    let path = scratch.path().to_path_buf();
+    fs::write(admin.join("gitdir"), b"unrelated registration\n").unwrap();
+    drop(scratch);
+    assert!(path.exists());
+    assert_eq!(
+        fs::read(admin.join("gitdir")).unwrap(),
+        b"unrelated registration\n"
+    );
+    assert_eq!(residue.lock().unwrap().len(), 1);
 }
