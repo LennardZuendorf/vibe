@@ -260,72 +260,35 @@ fn long_version_reports_revision_when_available() {
     assert!(text.contains("revision"), "{text}");
 }
 
-// tooling-skill-reliability/4: the pinned bootstrap command names ONE release in
-// all three places it can name one — the tag the script is fetched from, the
-// `--version` it is asked to install, and the sentence that says which release
-// this command installs. A release that moves one copy and not the others still
-// reads fine and installs something else, so the copies are pinned to each other.
-// The version itself is deliberately not spelled here: a literal (what this test
-// used to hold) goes stale on the next bump and reddens a correct release.
+// The README installs the **newest** release on purpose: a pinned tag goes stale the moment a
+// version is cut, and the old three-copy pin (tag, `--version`, prose) only ever kept a stale pin
+// internally consistent. What must hold now is the opposite — the primary command carries no pin,
+// and no release tag is hardcoded in the README, so it cannot describe a release that is not current.
 #[test]
-fn release_recipe_pins_one_consistent_release() {
+fn release_recipe_installs_the_newest_release_without_a_pin() {
     let text = readme();
     let command = text
         .lines()
-        .find(|line| line.contains("install.sh | sh -s -- --version"))
-        .unwrap_or_else(|| panic!("README has no pinned install command"));
-    let prose = text
-        .lines()
-        .find(|line| line.contains("This pinned command installs release "))
-        .unwrap_or_else(|| {
-            panic!("README's pinned install command has no sentence naming the release it installs")
-        });
+        .find(|line| line.contains("install.sh | sh"))
+        .unwrap_or_else(|| panic!("README has no install command"));
 
-    // The version token right after `needle`: digits, dots and any `-`/`+`
-    // suffix (a prerelease pin must be compared whole, not truncated to its
-    // numeric part), with the sentence's own trailing punctuation trimmed.
-    fn after<'a>(line: &'a str, needle: &str, what: &str) -> &'a str {
-        let at = line
-            .find(needle)
-            .unwrap_or_else(|| panic!("{what} is missing from: {line}"));
-        let rest = &line[at + needle.len()..];
-        let end = rest
-            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')))
-            .unwrap_or(rest.len());
-        rest[..end].trim_end_matches(['.', '-', '+'])
-    }
-
-    // The URL's last path segment before `/install.sh` is the tag, `v<version>`.
-    let path = &command[..command
-        .find("/install.sh")
-        .unwrap_or_else(|| panic!("the pinned command does not fetch install.sh: {command}"))];
-    let tag = path
-        .rsplit('/')
-        .next()
-        .and_then(|segment| segment.strip_prefix('v'))
-        .unwrap_or_else(|| {
-            panic!("the install URL has no `v<version>` tag before /install.sh: {command}")
-        });
-    let installed = after(command, "--version ", "the command's --version");
-    let named = after(prose, "installs release ", "the release the sentence names");
-
-    // A parse that found nothing is not agreement.
     assert!(
-        tag.contains('.') && installed.contains('.') && named.contains('.'),
-        "the pinned command's release could not be read: tag={tag:?} --version={installed:?} \
-         prose={named:?}"
+        !command.contains("--version"),
+        "the primary install command must not pin a version — it installs the newest release:\n{command}"
+    );
+    assert!(
+        !text.contains("releases/download/v"),
+        "README must not hardcode a release tag; it installs the newest release"
     );
 
-    assert_eq!(
-        tag, installed,
-        "the script is fetched from tag v{tag} but --version asks it to install \
-         {installed}: {command}"
-    );
-    assert_eq!(
-        tag, named,
-        "the command installs v{tag} but the sentence above it says release \
-         {named}: {prose}"
-    );
+    // The escape hatch may be documented, but only as a placeholder: a literal tag is the
+    // stale-pin defect this test replaced.
+    for line in text.lines().filter(|l| l.contains("--version ")) {
+        assert!(
+            !line.contains("--version v") && !line.contains("--version 0."),
+            "README documents a literal `--version` pin; use X.Y.Z as the placeholder:\n{line}"
+        );
+    }
 }
 
 #[path = "../build_path.rs"]
