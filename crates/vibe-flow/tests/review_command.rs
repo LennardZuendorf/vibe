@@ -1349,7 +1349,34 @@ fn task_to_pr_review_keeps_latest_human_needed() {
 #[cfg(unix)]
 #[test]
 fn task_to_pr_review_refuses_late_publisher_and_waiter() {
+    use std::os::unix::fs::PermissionsExt;
+
     let guide = GuideReview::new("newest-concurrent");
+    let claude = guide.fx.bin.join("claude");
+    fs::rename(&claude, guide.fx.bin.join("claude-fixture")).unwrap();
+    fs::write(
+        &claude,
+        r#"#!/bin/sh
+set -eu
+barrier="$VIBE_FAKEHOST_DIR/first-host"
+if mkdir "$barrier" 2>/dev/null; then
+    : >"$barrier/ready"
+    remaining=1200
+    while [ ! -f "$barrier/release" ]; do
+        if [ ! -d "$barrier" ] || [ "$remaining" -eq 0 ]; then
+            printf 'fixture timed out waiting for the first-host release\n' >&2
+            exit 1
+        fi
+        sleep 0.1
+        remaining=$((remaining - 1))
+    done
+fi
+exec "$(dirname "$0")/claude-fixture" "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    let barrier = guide.fx.host.join("first-host");
     let args = [
         "review",
         "--host",
@@ -1361,7 +1388,6 @@ fn task_to_pr_review_refuses_late_publisher_and_waiter() {
         "--record",
         "--json",
     ];
-    guide.fx.put("delay.s1", "5");
     let spawn = |handoff: &Path| {
         guide
             .command(&args)
@@ -1371,28 +1397,27 @@ fn task_to_pr_review_refuses_late_publisher_and_waiter() {
             .spawn()
             .unwrap()
     };
-    let await_handoff = |path: &Path| {
-        let until = Instant::now() + Duration::from_secs(8);
-        while !path.exists() && Instant::now() < until {
+    let await_file = |path: &Path| {
+        let until = Instant::now() + Duration::from_secs(30);
+        while !path.is_file() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
+        assert!(path.is_file(), "fixture did not publish {}", path.display());
+    };
+    let await_handoff = |path: &Path| {
+        await_file(path);
         serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap()
     };
     let first_path = guide.fx.base.join("old-first.json");
-    let first = spawn(&first_path);
+    let mut first = spawn(&first_path);
     let first_meta = await_handoff(&first_path);
     assert_eq!(first_meta["existing"], false);
-    let until = Instant::now() + Duration::from_secs(8);
-    while guide.fx.starts() == 0 && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(guide.fx.starts(), 1);
+    await_file(&barrier.join("ready"));
     let waiter_path = guide.fx.base.join("old-waiter.json");
-    let waiter = spawn(&waiter_path);
+    let mut waiter = spawn(&waiter_path);
     let waiter_meta = await_handoff(&waiter_path);
     assert_eq!(waiter_meta["existing"], true);
     assert_eq!(waiter_meta["run_id"], first_meta["run_id"]);
-    guide.fx.put("delay.s1", "0");
     guide.fx.script(
         "s2.1",
         &json!({"findings":[finding("task-four","must_fix")]}),
@@ -1402,9 +1427,16 @@ fn task_to_pr_review_refuses_late_publisher_and_waiter() {
         &json!({"verdict":"confirmed","check":"confirmed"}),
     );
     let second = guide.review(&["--continue"]);
+    let first_pending = first.try_wait().unwrap().is_none();
+    let waiter_pending = waiter.try_wait().unwrap().is_none();
+    fs::write(barrier.join("release"), b"").unwrap();
     assert_eq!(code(&second), 1, "{} {}", out(&second), err(&second));
     let second = json_of(&second);
     assert_eq!(second["verdict"], "gaps_found");
+    assert!(
+        first_pending && waiter_pending,
+        "old review exited before release"
+    );
     for pending in [first, waiter] {
         let old = pending.wait_with_output().unwrap();
         assert_eq!(code(&old), 3, "{}", out(&old));
