@@ -6,7 +6,7 @@ applies:
   - "scripts/release/homebrew.sh"
   - "packaging/homebrew/**"
   - ".github/**"
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 
 # Distribution
@@ -35,9 +35,9 @@ builds and packages; a merge job writes `SHA256SUMS`; publish runs only for a ta
 `.github/workflows/clean-install.yml` is a **reusable** workflow: `release.yml` calls it with
 `needs: publish`, so a failing gate fails the release run. The curl path on ubuntu and macos
 without Rust: one-liner, `vibe install --all --dry-run`, `doctor`, a second install, `uninstall`.
-`brew-install.yml` is a release job too, after `notify-tap`, so it waits for the tap instead of
-racing it; it runs `scripts/check-brew-install.sh`. `release: published` cannot be raised by
-`GITHUB_TOKEN` (#219); `tests/release-gates.sh` pins both wirings.
+`brew-install.yml` is **not** a release job: the tap merges its formula through a human-approved
+verify run minutes after publish, so an in-run wait can only red the run (it did, v0.6.2 and
+v0.6.3). It runs daily against `releases/latest`, and by dispatch. `tests/release-gates.sh` pins it.
 
 `install.sh` never registers agents; `vibe install` does, and records every action so
 `vibe uninstall` reverses only what it recorded ([installer](../../areas/installer.md)).

@@ -20,6 +20,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`ok   machine state-machine.json present`), not from a copy embedded in a binary. The bash branch
   stays as a local convenience with its SKIP line intact.
 
+## [0.7.0] — 2026-12-17
+
+### Changed
+
+- **The Homebrew install gate is its own daily run, not a job of the release run.** The tap merges
+  `Formula/vibe-kit.rb` through a human-approved `Verify tap` run, so it carries a release tens of
+  minutes after `publish` — longer than the gate's 300 s wait. Every release run since the gate
+  became a job went red on both brew legs while the tap caught up minutes later (v0.6.3: published
+  11:22:13Z, formula on tap main 11:58:12Z). `brew-install.yml` now runs daily against
+  `releases/latest`, and on dispatch for an on-demand re-check; a red run there is a real tap
+  defect instead of a race the release cannot win. `scripts/check-release-gates.sh` fails if the
+  gate is made a release job again. (#233)
+- **The tap is notified through its shared workflow, and a published release is immutable.**
+  `notify-tap` calls `LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main`, the one
+  notify every product uses. `publish` refuses to upload to an already-published release: a re-run
+  for v0.6.2 replaced its assets with rebuilt bytes and broke `brew install vibe-kit`. A broken
+  release now gets a new patch version.
+
 ## [0.6.3] — 2026-12-16
 
 ### Fixed
