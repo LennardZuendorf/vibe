@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-18
+
+### Added
+
+- **`docs/release.md` — the release runbook.** The one path from a version bump to a Homebrew
+  formula, written against the workflows as they are: the four places the version is pinned, the
+  tag-push job graph, the job-by-job expectations, a symptom→action table, and the rule that a
+  published release is immutable. Every command in it was checked against the repository.
+
 ### Fixed
 
 - **"Current doctor reads flow data" (tooling-skill-reliability/5) is asserted by a cargo test, so it
