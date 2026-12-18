@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-11-29
+updated: 2026-12-13
 ---
 
 # Task workspaces (`vibe task`)
@@ -13,7 +13,6 @@ updated: 2026-11-29
 ```
 <root>/<id>/             # root = flow root; <root> is $VIBE_WORKSPACES, else ~/vibe-tasks
   AGENTS.md  CLAUDE.md   # generated blocks; CLAUDE.md is a relative symlink
-  .agents/flow           # symlink to the primary repo's flow data
   .vibe/                 # spec.json {"root":"spec"}, providers/, run/ (the one cursor)
   spec/docs/superpowers/{specs,plans}/   # task spec, outside every repo
   brief.md               # only when a brief was given
@@ -28,10 +27,11 @@ updated: 2026-11-29
 - `list [--json]` and `status [<id>] [--json]` — read-only: phase, feature, uncommitted files, ahead/behind, last ledger events, `stale` after 14 days. `creating` shows as `incomplete`. A bad row is a `problem` row; exit 1 when any exists. Contract: `contracts/task-status.schema.json`.
 - `remove <id>` — refuses only mid-flow (root or repo cursor, unreadable cursor included) or an entry or folder `start` did not make. Dirty and ignored files warn first and go with their worktree; the branch stays. Removes repo worktrees, then recognised workspace files, then the registry entry.
 - `archive <id>` — same refusals; moves uncommitted or ignored spec residue to `<main>/docs/spec/archive/<id>/` (task `spec/` to the primary repo under `workspace-spec/`), asserts `after == 0`, then removes. A destination collision moves nothing. A zero-residue workspace prints `archived 0 files`.
+- **Residue is the task's files under the spec root `vibe-spec` discovers** — `docs/spec`, a configured `root`, or the legacy `.spec/` — plus `docs/superpowers/{specs,plans}/`. A `.vibe/spec.json` that cannot be read refuses the archive rather than guess a root: the guess is how residue was lost (issue #167). <!-- literal -->
 
 ## Bootstrap
 
-Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:lessons` (07: global library `<store>/spec/lessons.md` merged with repo lessons, repo wins) and the flow block. Tracked repo files are never rewritten. The cursor is seeded (`feature.design <id>`) only with a brief and only when absent. A repo without flow data gets one `advice:` line, not a cursor. The harness comes from the per-user projection; no `.claude/` tree is written.
+Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:lessons` (07: global library `<store>/spec/lessons.md` merged with repo lessons, repo wins) and the flow block. Tracked repo files are never rewritten. The flow reads the data embedded in the binary (R31), so a repository needs no flow data of its own and the root carries no link to one; the flow block is policy-derived from that same embedded data. The cursor is seeded (`feature.design <id>`) only with a brief and only when absent. The harness comes from the per-user projection; no `.claude/` tree is written.
 
 ## Locks and recovery
 

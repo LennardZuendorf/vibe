@@ -16,7 +16,7 @@ const ID: &str = "login-fix";
 
 fn real_flow_dir() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::canonicalize(root.join(".agents/skills/vibe")).unwrap()
+    fs::canonicalize(root.join(".agents/flow")).unwrap()
 }
 
 fn copy_tree(src: &Path, dst: &Path) {
@@ -273,9 +273,15 @@ fn start_two_repos_share_branch_and_independent_histories() {
         .map(|r| r["name"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(names, ["api", "web"], "primary first");
-    assert_eq!(
-        fs::read_link(ws.join(".agents/flow")).unwrap(),
-        PathBuf::from("../api/.agents/skills/vibe")
+    // #157: the workspace no longer gets a flow link. Flow data is embedded in the binary
+    // (R31), so `task start` seeds the workspace's own state instead of pointing at a repo's.
+    assert!(
+        fs::symlink_metadata(ws.join(".agents/flow")).is_err(),
+        "no flow link is created any more"
+    );
+    assert!(
+        fs::symlink_metadata(ws.join(".vibe/providers/flow.json")).is_ok(),
+        "`flow init` ran: the workspace has its own flow provider"
     );
 
     let web_before = git(&web, &["rev-parse", &branch]);

@@ -451,6 +451,7 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
         if !repo.path.is_dir() {
             continue;
         }
+        let root = residue::spec_root(&repo.path).map_err(|e| format!("{}: {e}", repo.name))?;
         let changes = super::git::changes(&repo.path).map_err(|e| format!("{}: {e}", repo.name))?;
         // A tracked file that is already gone is not lost by removing the worktree.
         let paths: Vec<String> = changes
@@ -458,9 +459,24 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
             .map(|c| c.path)
             .filter(|rel| residue::exists(&repo.path.join(rel)))
             .collect();
-        spec_at_risk |= warn_files(err, &repo.name, "uncommitted files", paths, &entry.id);
-        let ignored = ignored_to_warn(&repo.path).map_err(|e| format!("{}: {e}", repo.name))?;
-        spec_at_risk |= warn_files(err, &repo.name, "ignored paths", ignored, &entry.id);
+        spec_at_risk |= warn_files(
+            err,
+            &repo.name,
+            "uncommitted files",
+            paths,
+            &entry.id,
+            root.as_deref(),
+        );
+        let ignored = ignored_to_warn(&repo.path, root.as_deref())
+            .map_err(|e| format!("{}: {e}", repo.name))?;
+        spec_at_risk |= warn_files(
+            err,
+            &repo.name,
+            "ignored paths",
+            ignored,
+            &entry.id,
+            root.as_deref(),
+        );
     }
     let layout = Layout {
         root: entry.root.clone(),
@@ -491,12 +507,12 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
 /// The ignored paths that will be lost, for the warning: spec files one by one (archive decides
 /// per file), everything else with a wholly ignored folder as one `name/` entry. A build
 /// folder is one line, not one per file.
-fn ignored_to_warn(worktree: &Path) -> Result<Vec<String>, String> {
-    let mut out = super::git::ignored_spec(worktree)?;
+fn ignored_to_warn(worktree: &Path, root: Option<&str>) -> Result<Vec<String>, String> {
+    let mut out = super::git::ignored_spec(worktree, root)?;
     out.extend(
-        super::git::ignored_collapsed(worktree)?
+        super::git::ignored_collapsed(worktree, root)?
             .into_iter()
-            .filter(|p| !residue::is_spec_path(p)),
+            .filter(|p| !residue::is_spec_path(p, root)),
     );
     Ok(out)
 }
@@ -508,6 +524,7 @@ fn warn_files(
     kind: &str,
     mut paths: Vec<String>,
     id: &str,
+    root: Option<&str>,
 ) -> bool {
     if paths.is_empty() {
         return false;
@@ -515,14 +532,14 @@ fn warn_files(
     paths.sort();
     let _ = writeln!(err, "warn: {repo} has {} {kind}:", paths.len());
     for rel in &paths {
-        let tag = if residue::is_spec_path(rel) {
+        let tag = if residue::is_spec_path(rel, root) {
             "spec "
         } else {
             "other"
         };
         let _ = writeln!(err, "  {tag} {rel}");
     }
-    paths.iter().any(|p| residue::is_task_spec(p, id))
+    paths.iter().any(|p| residue::is_task_spec(p, id, root))
 }
 
 /// Removes one repository worktree with git. A folder the user already deleted is done once

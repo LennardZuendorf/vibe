@@ -235,3 +235,140 @@ fn readme_lists_the_github_hosts() {
         assert!(section.contains(h), "recipe section lacks {h:?}");
     }
 }
+
+// tooling-skill-reliability/4: custom target directories are builds; copied binaries are installs.
+#[test]
+fn build_detection_uses_actual_profile_location() {
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_vibe"));
+    assert!(vibe::cmd::common::in_build_dir(exe), "{}", exe.display());
+    assert!(vibe::cmd::common::in_build_dir(
+        &exe.canonicalize().unwrap()
+    ));
+    assert!(!vibe::cmd::common::in_build_dir(std::path::Path::new(
+        "/tmp/target/installed/vibe"
+    )));
+}
+
+// tooling-skill-reliability/4: the extended version identifies a source build.
+#[test]
+fn long_version_reports_revision_when_available() {
+    let output = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("revision"), "{text}");
+}
+
+// tooling-skill-reliability/4: the pinned bootstrap command names ONE release in
+// all three places it can name one — the tag the script is fetched from, the
+// `--version` it is asked to install, and the sentence that says which release
+// this command installs. A release that moves one copy and not the others still
+// reads fine and installs something else, so the copies are pinned to each other.
+// The version itself is deliberately not spelled here: a literal (what this test
+// used to hold) goes stale on the next bump and reddens a correct release.
+#[test]
+fn release_recipe_pins_one_consistent_release() {
+    let text = readme();
+    let command = text
+        .lines()
+        .find(|line| line.contains("install.sh | sh -s -- --version"))
+        .unwrap_or_else(|| panic!("README has no pinned install command"));
+    let prose = text
+        .lines()
+        .find(|line| line.contains("This pinned command installs release "))
+        .unwrap_or_else(|| {
+            panic!("README's pinned install command has no sentence naming the release it installs")
+        });
+
+    // The version token right after `needle`: digits, dots and any `-`/`+`
+    // suffix (a prerelease pin must be compared whole, not truncated to its
+    // numeric part), with the sentence's own trailing punctuation trimmed.
+    fn after<'a>(line: &'a str, needle: &str, what: &str) -> &'a str {
+        let at = line
+            .find(needle)
+            .unwrap_or_else(|| panic!("{what} is missing from: {line}"));
+        let rest = &line[at + needle.len()..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')))
+            .unwrap_or(rest.len());
+        rest[..end].trim_end_matches(['.', '-', '+'])
+    }
+
+    // The URL's last path segment before `/install.sh` is the tag, `v<version>`.
+    let path = &command[..command
+        .find("/install.sh")
+        .unwrap_or_else(|| panic!("the pinned command does not fetch install.sh: {command}"))];
+    let tag = path
+        .rsplit('/')
+        .next()
+        .and_then(|segment| segment.strip_prefix('v'))
+        .unwrap_or_else(|| {
+            panic!("the install URL has no `v<version>` tag before /install.sh: {command}")
+        });
+    let installed = after(command, "--version ", "the command's --version");
+    let named = after(prose, "installs release ", "the release the sentence names");
+
+    // A parse that found nothing is not agreement.
+    assert!(
+        tag.contains('.') && installed.contains('.') && named.contains('.'),
+        "the pinned command's release could not be read: tag={tag:?} --version={installed:?} \
+         prose={named:?}"
+    );
+
+    assert_eq!(
+        tag, installed,
+        "the script is fetched from tag v{tag} but --version asks it to install \
+         {installed}: {command}"
+    );
+    assert_eq!(
+        tag, named,
+        "the command installs v{tag} but the sentence above it says release \
+         {named}: {prose}"
+    );
+}
+
+#[path = "../build_path.rs"]
+mod build_path;
+
+// tooling-skill-reliability/4: both Cargo layouts and split roots map to artifacts.
+#[test]
+fn cargo_build_layout_maps_to_artifact_profile() {
+    use std::path::Path;
+    assert_eq!(
+        build_path::profile_dir(Path::new("/cargo/target/debug/build/vibe-hash/out")).as_deref(),
+        Some(Path::new("/cargo/target/debug"))
+    );
+    assert_eq!(
+        build_path::profile_dir(Path::new("/cargo/intermediates/debug/build/vibe/hash/out"))
+            .as_deref(),
+        Some(Path::new("/cargo/intermediates/debug"))
+    );
+    assert_eq!(
+        build_path::profile_dir(Path::new(
+            "/cargo/intermediates/aarch64-linux/release/build/vibe/hash/out"
+        ))
+        .as_deref(),
+        Some(Path::new("/cargo/intermediates/aarch64-linux/release"))
+    );
+    assert!(build_path::profile_dir(Path::new("/wrong/out")).is_none());
+}
+
+// tooling-skill-reliability/4: only Cargo's profile marker, not a directory name, proves a split build.
+#[test]
+fn cargo_artifact_marker_is_scoped_to_its_profile() {
+    let root = scratch("artifact-profile");
+    let target = root.join("target");
+    let profile = target.join("debug");
+    let deps = profile.join("deps");
+    let relocated = root.join("installed");
+    fs::create_dir_all(&deps).unwrap();
+    fs::create_dir_all(&relocated).unwrap();
+    assert!(!vibe::cmd::common::in_build_dir(&target.join("vibe")));
+    assert!(!vibe::cmd::common::in_build_dir(&relocated.join("vibe")));
+    fs::write(profile.join(".cargo-artifact-lock"), "").unwrap();
+    assert!(vibe::cmd::common::in_build_dir(&profile.join("vibe")));
+    assert!(vibe::cmd::common::in_build_dir(&deps.join("vibe")));
+    assert!(!vibe::cmd::common::in_build_dir(&target.join("vibe")));
+    assert!(!vibe::cmd::common::in_build_dir(&relocated.join("vibe")));
+}

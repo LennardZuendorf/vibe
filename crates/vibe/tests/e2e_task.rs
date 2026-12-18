@@ -595,8 +595,33 @@ fn task_to_pr_guided_orders_use_global_spec_at_idle() {
         ],
     );
     assert_eq!(out.code, 0, "{}", detail(&out));
-    let orders = flow(&fx, &repo, &["orders"]);
-    let hook = flow(&fx, &repo, &["hook", "user-prompt-submit-inject"]);
+    // The embedded CLI and hooks must work without a sibling executable named vibe.
+    let binary = fx.base.join("vibe-local");
+    common::copy_exec(Path::new(env!("CARGO_BIN_EXE_vibe")), &binary);
+    let elsewhere = fx.plain_dir();
+    let fixture_env = fx.command(&elsewhere);
+    let run_flow = |root: &Path, store: &Path, args: &[&str]| {
+        let mut command = std::process::Command::new(&binary);
+        command.current_dir(&elsewhere).env_clear().envs(
+            fixture_env
+                .get_envs()
+                .filter_map(|(key, value)| value.map(|value| (key, value))),
+        );
+        let output = common::output(
+            command
+                .env("VIBE_STORE", store)
+                .args(["flow", "--root", root.to_str().unwrap()])
+                .args(args),
+        )
+        .unwrap();
+        Out {
+            code: output.status.code().unwrap_or(-1),
+            stdout: output.stdout,
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    };
+    let orders = run_flow(&repo, &fx.store(), &["orders"]);
+    let hook = run_flow(&repo, &fx.store(), &["hook", "user-prompt-submit-inject"]);
     for out in [&orders, &hook] {
         assert_eq!(out.code, 0, "{}", detail(out));
         assert!(
@@ -611,6 +636,18 @@ fn task_to_pr_guided_orders_use_global_spec_at_idle() {
             detail(out)
         );
         assert!(!out.text().contains("docs/superpowers"));
+        assert!(!out.text().contains("spec-less"));
+    }
+    for (root, store) in [
+        (&elsewhere, fx.store()),
+        (&repo, fx.base.join("unregistered-store")),
+    ] {
+        let orders = run_flow(root, &store, &["orders"]);
+        assert_eq!(orders.code, 0, "{}", detail(&orders));
+        assert!(orders.text().contains("spec-less"), "{}", detail(&orders));
+        let hook = run_flow(root, &store, &["hook", "user-prompt-submit-inject"]);
+        assert_eq!(hook.code, 0, "{}", detail(&hook));
+        assert!(hook.stdout.is_empty(), "{}", detail(&hook));
     }
 }
 
@@ -742,7 +779,7 @@ fn task_to_pr_integrated_status_resume_and_production_refusal() {
         .join(".local/share/vibe/plugins")
         .join(env!("CARGO_PKG_VERSION"))
         .join("claude");
-    let root_skill = fs::read_to_string(payload.join("skills/vibe-root/SKILL.md")).unwrap();
+    let root_skill = fs::read_to_string(payload.join("skills/vibe/SKILL.md")).unwrap();
     let task_skill = fs::read_to_string(payload.join("skills/task/SKILL.md")).unwrap();
     assert!(root_skill.contains("The guided Feature recipe is disabled"));
     assert!(task_skill.contains("vibe task status <task-id> --json"));

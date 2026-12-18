@@ -6,7 +6,7 @@ applies:
   - "scripts/release/homebrew.sh"
   - "packaging/homebrew/**"
   - ".github/**"
-updated: 2026-11-30
+updated: 2026-12-16
 ---
 
 # Distribution
@@ -29,20 +29,23 @@ not the GitHub API.
 `tests/release-package.sh` tests the same code.
 
 `.github/workflows/release.yml`: `plan` validates the tag against `Cargo.toml`; a matrix
-builds and packages; a merge job writes `SHA256SUMS`; publish runs only for a tag push or
-`workflow_dispatch` with `dry_run=false` and an existing tag. Default dispatch is a dry run.
+builds and packages; a merge job writes `SHA256SUMS`; publish runs only for a tag push or a
+`workflow_dispatch` that sets `dry_run=false` for an existing tag.
 
-`.github/workflows/clean-install.yml` (manual, `tag` input): on ubuntu and macos runners
-without Rust, install through the curl one-liner, then `vibe install --all --dry-run`
-and `vibe doctor`.
+`.github/workflows/clean-install.yml` is a **reusable** workflow: `release.yml` calls it with
+`needs: publish`, so a failing gate fails the release run. The curl path on ubuntu and macos
+without Rust: one-liner, `vibe install --all --dry-run`, `doctor`, a second install, `uninstall`.
+`brew-install.yml` is **not** a release job: the tap merges its formula through a human-approved
+verify run minutes after publish, so an in-run wait can only red the run (it did, v0.6.2 and
+v0.6.3). It runs daily against `releases/latest`, and by dispatch. `tests/release-gates.sh` pins it.
 
 `install.sh` never registers agents; `vibe install` does, and records every action so
 `vibe uninstall` reverses only what it recorded ([installer](../../areas/installer.md)).
 
 ## Homebrew tap
-
-`scripts/release/homebrew.sh` renders the formula from verified release assets; the tap is
-shared with `shards-cli`, so vibe writes sibling files ([homebrew tap](rust-homebrew-tap.md)).
+The publish job notifies the tap (`repository_dispatch`) instead of pushing; the tap renders
+`packaging/homebrew/render` at the tag and auto-merges. A missing `HOMEBREW_TAP_TOKEN` or failed
+dispatch fails the step ([homebrew tap](rust-homebrew-tap.md)).
 
 ## CI matrix
 

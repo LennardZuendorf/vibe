@@ -5,7 +5,7 @@
 //! overwritten.
 use std::fs::{self, Metadata};
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use vibe_core::dirs::Env;
 use vibe_core::markers::{self, Style};
@@ -33,8 +33,8 @@ const EXCLUDE_LINE: &str = "/.vibe/run/";
 /// Creates or refreshes everything a task workspace needs, and returns advice lines.
 ///
 /// `brief` is the task brief. A brief that differs from an existing `brief.md` is an error and
-/// nothing is written. With flow data in the primary repository and a brief passed to this call,
-/// a missing cursor is seeded at `feature.design`; an existing cursor is never touched.
+/// nothing is written. With a brief passed to this call, a missing cursor is seeded at
+/// `feature.design`; an existing cursor is never touched.
 pub fn run(
     env: &Env,
     paths: &Paths,
@@ -75,27 +75,6 @@ pub fn run(
         prepare_repo(repo)?;
     }
 
-    // Flow data comes from the primary repository.
-    let flow_data = match entry.repos.first() {
-        Some(primary) => match flow_data_rel(&primary.path) {
-            Some(rel) => Some((primary, rel)),
-            None => {
-                advice.push(format!(
-                    "advice: no repo flow data in {} — .agents/flow/ or .agents/skills/vibe/ has no state-machine.json; the workspace runs without the flow",
-                    primary.name
-                ));
-                None
-            }
-        },
-        None => {
-            advice.push("advice: flow not installed — the workspace has no repositories".into());
-            None
-        }
-    };
-    if let Some((primary, rel)) = &flow_data {
-        link_flow_data(&layout, primary, rel)?;
-    }
-
     // Instructions: workspace and lessons first, so the flow block sorts after them.
     let mut rendered = render_instructions(paths, entry, &layout, brief_text.as_deref())?;
     advice.append(&mut rendered.advice);
@@ -107,24 +86,25 @@ pub fn run(
     }
     link_claude_md(&layout)?;
 
-    if flow_data.is_some() {
-        let root = layout
-            .root
-            .to_str()
-            .ok_or_else(|| format!("workspace root {} is not UTF-8", layout.root.display()))?;
-        flow(env, &layout.root, root, &["init"])?;
-        flow(env, &layout.root, root, &["render", "agents-md", "--write"])?;
-        let cursor = layout.root.join(".vibe/run/flow/state.json");
-        // Seed only when this invocation was given a brief; a stored brief.md alone (a resume
-        // without --brief) never re-seeds a cursor that was removed.
-        if brief_given && lstat(&cursor)?.is_none() {
-            flow(
-                env,
-                &layout.root,
-                root,
-                &["state", "set", "feature.design", &entry.id],
-            )?;
-        }
+    // The flow reads the data embedded in this binary (R31), so the root needs no repository's
+    // data and no link to one: `render agents-md` writes the same policy-derived block either
+    // way, and this is the layout the installer sets up (issue #157).
+    let root = layout
+        .root
+        .to_str()
+        .ok_or_else(|| format!("workspace root {} is not UTF-8", layout.root.display()))?;
+    flow(env, &layout.root, root, &["init"])?;
+    flow(env, &layout.root, root, &["render", "agents-md", "--write"])?;
+    let cursor = layout.root.join(".vibe/run/flow/state.json");
+    // Seed only when this invocation was given a brief; a stored brief.md alone (a resume
+    // without --brief) never re-seeds a cursor that was removed.
+    if brief_given && lstat(&cursor)?.is_none() {
+        flow(
+            env,
+            &layout.root,
+            root,
+            &["state", "set", "feature.design", &entry.id],
+        )?;
     }
     Ok(advice)
 }
@@ -203,39 +183,6 @@ fn prepare_repo(repo: &Repo) -> Result<(), String> {
     text.push_str(EXCLUDE_LINE);
     text.push('\n');
     vibe_core::fs::write_atomic(&exclude, text.as_bytes()).map_err(|e| e.to_string())
-}
-
-/// The flow data folder of a worktree, relative to it, when the worktree carries flow.
-fn flow_data_rel(worktree: &Path) -> Option<&'static str> {
-    [".agents/flow", ".agents/skills/vibe"]
-        .into_iter()
-        .find(|rel| worktree.join(rel).is_dir())
-        .filter(|rel| worktree.join(rel).join("state-machine.json").is_file())
-}
-
-/// Links `<root>/.agents/flow` to the primary repository's flow data, relatively.
-fn link_flow_data(layout: &Layout, primary: &Repo, data_rel: &str) -> Result<(), String> {
-    let inside = primary.path.strip_prefix(&layout.root).map_err(|_| {
-        format!(
-            "worktree {} is outside the workspace {}",
-            primary.path.display(),
-            layout.root.display()
-        )
-    })?;
-    let mut target = PathBuf::from("..");
-    target.push(inside);
-    target.push(data_rel);
-    let link = layout.flow_link();
-    ensure_dirs(&layout.root, ".agents")?;
-    match lstat(&link)? {
-        None => links::create_link(&link, &target),
-        Some(meta) if meta.file_type().is_symlink() && links::is_link_to(&link, &target) => Ok(()),
-        Some(_) => Err(format!(
-            "{} exists and is not a link to {} — refusing to replace it",
-            link.display(),
-            target.display()
-        )),
-    }
 }
 
 /// Points `CLAUDE.md` at `AGENTS.md`.
@@ -324,24 +271,21 @@ fn with_newline(mut text: String) -> String {
     text
 }
 
-/// A repository's spec root: `.vibe/spec.json` `root` when valid, else `docs/spec`.
+/// A repository's spec root, as the one resolver (`vibe_spec::discover_root`) names it: the
+/// `.vibe/spec.json` `root` — relative or absolute, including `..` — the legacy `.spec/`, <!-- literal -->
+/// or `docs/spec`.
+///
+/// Absent is `None`; an unreadable config, or a `root` that names no directory, is an error.
+/// The root used to be re-derived here as `docs/spec` plus a guard that rejected every
+/// non-`Normal` component, so a repo whose spec sits outside it (or on the legacy layout)
+/// produced a task's AGENTS.md with none of its lessons and an advice line claiming it had no
+/// spec root — issue #167.
 fn spec_root(worktree: &Path) -> Result<Option<PathBuf>, String> {
-    let mut rel = PathBuf::from("docs/spec");
-    if let Some(text) = read_regular(&worktree.join(".vibe/spec.json"))?
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
-        && let Some(root) = value.get("root").and_then(|r| r.as_str())
-    {
-        let candidate = PathBuf::from(root);
-        if !root.is_empty()
-            && candidate
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)))
-        {
-            rel = candidate;
-        }
+    match vibe_spec::discover_root(worktree, None, None) {
+        Ok(root) => Ok(Some(root.dir)),
+        Err(vibe_spec::RootMiss::NotFound) => Ok(None),
+        Err(miss) => Err(miss.message()),
     }
-    let dir = worktree.join(rel);
-    Ok(lstat(&dir)?.filter(Metadata::is_dir).map(|_| dir))
 }
 
 /// The user's global lessons; absent is clean.

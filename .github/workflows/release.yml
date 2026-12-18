@@ -137,7 +137,9 @@ jobs:
           fi
           out=$($run ./smoke/vibe --version)
           echo "$out"
-          case $out in "vibe ${VERSION%%-*}") ;; *) echo "unexpected version output: $out" >&2; exit 1 ;; esac
+          # `--version` carries a build revision since #210 ("vibe 0.6.0 (revision abc)"); this
+          # gate only runs at publish time, so it must keep accepting the suffix.
+          case $out in "vibe ${VERSION%%-*}"|"vibe ${VERSION%%-*} (revision "*) ;; *) echo "unexpected version output: $out" >&2; exit 1 ;; esac
           file smoke/vibe || true
 
       - name: Upload
@@ -231,14 +233,64 @@ jobs:
 
       # Created as a draft and published last, so `releases/latest` never serves a release
       # that is still missing assets. --verify-tag refuses to create a tag that does not exist.
+      # A published release is immutable: builds are not reproducible, so re-running this job for
+      # v0.6.2 re-uploaded new bytes under the same tag and broke every pinned sha256 (the tap's
+      # vibe-kit formula, install.sh). Only a draft may still have its assets replaced.
       - name: Create or update the release
         run: |
           set -eu
           set -- dist/vibe-*.tar.gz dist/SHA256SUMS
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::$TAG is already published and its assets are immutable; replacing them would break every pinned sha256. Use 'Re-run failed jobs' for later jobs, or cut a new patch release."
+              exit 1
+            fi
             gh release upload "$TAG" --clobber "$@"
           else
             gh release create "$TAG" --verify-tag --draft --title "$TAG" --generate-notes "$@"
           fi
           gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE"
           gh release view "$TAG" --json tagName,isPrerelease,assets --jq '.tagName, .isPrerelease, (.assets[].name)'
+
+  # #219. The install gate is a job of THIS run, never a workflow on `release: published`: the
+  # release above is published with GITHUB_TOKEN, and GitHub starts no run for an event that token
+  # raises, so that trigger fired exactly zero times in this repository's history while the YAML
+  # said the gate was automatic. Here the gate installs exactly the release this run published
+  # (`needs: publish`, tag from `plan`) and a failing gate fails this run — after publish the
+  # release is already public, so the run's colour is the only remaining report. Manual
+  # re-checks of an old tag still work: `gh workflow run clean-install.yml -f tag=v0.6.1`.
+  clean-install:
+    name: clean install gate
+    needs: [plan, publish]
+    if: needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/clean-install.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+
+  # The tap follows stable releases only. This is its own job on purpose: while it lived inside
+  # `publish`, a missing HOMEBREW_TAP_TOKEN made `publish` red, and `clean-install` (needs: publish)
+  # was skipped. It calls the tap's shared notify workflow, the one implementation every product
+  # uses: it dispatches `release` for this repository and never waits for the tap, whose reconciler
+  # renders Formula/vibe-kit.rb (packaging/homebrew/render at this tag) and merges it on its own
+  # pace. A missing token or a failed dispatch fails this job loudly; re-run it.
+  notify-tap:
+    name: notify the Homebrew tap
+    needs: [plan, publish]
+    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.prerelease != 'true'
+    uses: LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main
+    secrets:
+      token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+  # #219, the half that was still missing, is NOT here any more. The Homebrew install line is the
+  # README's first, and after the dead `release: published` trigger came off it, no machine ran it
+  # on a release at all — so #219 made it a job of this run, waiting on the tap with
+  # `WAIT_SECONDS`. That wait cannot be won: the tap merges its formula through a human-approved
+  # `Verify tap` run, so it carries a tag tens of minutes after `publish` (v0.6.3: published
+  # 11:22:13Z, formula on tap main 11:58:12Z; v0.6.2 the same), and every release run went red on
+  # both brew legs for a race no vibe change fixes. The gate now runs on its own, daily, against
+  # `releases/latest` (`.github/workflows/brew-install.yml`), where the tap's pace is the schedule
+  # instead of a guess. Do not reintroduce it here: a job of this run can only be as fast as the
+  # tap's approval, and a run that is red on every correct release reports nothing.
+  #
+  # What this run still proves about installing: `clean-install` (both hosts, from the published
+  # assets) and `notify-tap` (the tap was told). `scripts/check-release-gates.sh` pins both facts.

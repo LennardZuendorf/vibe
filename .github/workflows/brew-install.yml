@@ -1,0 +1,127 @@
+name: brew-install
+
+# The Homebrew path is the first install line in the README, and until this workflow existed no
+# machine had ever run it from this repository: `scripts/release/homebrew.sh` rendered the
+# formula from verified SHAs, pushed it to the tap, and users ran it untested. The tap's own
+# workflow (LennardZuendorf/homebrew-tap) proves the tap parses and that each package installs;
+# this proves the *release*: a cold tap on a machine with nothing of this repo, the version the
+# tag names, the aliases, `brew test`, and a clean uninstall.
+#
+# It is its own workflow, and never a job of the release run. That is a measured decision, not a
+# preference: the tap renders `Formula/vibe-kit.rb` for a release only after its own
+# `Publish releases` run opens a PR and a **human-approved** `Verify tap` run lets it merge, so
+# the tap carries a tag tens of minutes after `publish`. Measured: v0.6.3 was published
+# 11:22:13Z and its formula landed on tap main 11:58:12Z; v0.6.2 was the same shape. As a
+# release-run job this gate could only wait a guess (300 s), then red the run on a race no vibe
+# change can win — which it did, on both releases. As its own run it is bound to the tap's pace:
+#
+#   schedule  a daily run against the latest stable release: automatic, it cannot race the tap,
+#             and it cannot go unrun because it is not tied to a release event
+#   dispatch  re-check a tag now: `gh workflow run brew-install.yml -f tag=v0.6.3`
+#             (no tag = whatever `releases/latest` names today)
+#
+# A red run here is a real defect: the tap carries a version users install and this machine could
+# not install it. Pass a stable tag only — the tap follows stable releases, so a prerelease has no
+# formula, and an older tag is red because the tap only ever carries the newest.
+
+on:
+  # 04:17 UTC: off the hour, and before the fleet's other daily work.
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag to verify (e.g. v0.6.3). Empty checks the latest stable release.
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One run at a time: two runs would fight over the same tap and Homebrew.
+concurrency:
+  group: brew-install
+  cancel-in-progress: false
+
+jobs:
+  # The tag under test is resolved once, at run time, from `releases/latest`: a pinned literal
+  # would turn the next bump into a red leg that reads like a regression, and the release run no
+  # longer hands the tag over.
+  resolve:
+    name: resolve the tag under test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Resolve the tag under test
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          tag=${INPUT_TAG:-}
+          if [ -z "$tag" ]; then
+            tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) ||
+              { echo "::error::no latest stable release to check; dispatch with -f tag=v<version>"; exit 1; }
+          fi
+          # Stable only: the tap renders a formula for stable releases, so this must be v<x.y.z>.
+          printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' ||
+            { echo "::error::'$tag' is not a stable tag (v<major>.<minor>.<patch>); the tap follows stable only"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "==> checking the Homebrew install path for $tag"
+
+  brew-install:
+    name: brew install (${{ matrix.os }})
+    needs: resolve
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both hosted hosts, because a cask that only parses on macOS breaks the tap load on
+        # Linux and nothing else reports it (homebrew-tap#5). ubuntu-latest is x86_64 and
+        # macos-latest is arm64; the tap's own workflow covers the other two triples.
+        os: [ubuntu-latest, macos-latest]
+    env:
+      # Homebrew on a runner must not phone home or auto-update mid-gate; the tap clone below is
+      # the update. `HOMEBREW_NO_AUTO_UPDATE` keeps `brew install` from touching other taps.
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      # Checkout only for the gate script itself; nothing is built. The gate still installs from
+      # the published release, so the machine carries no Rust toolchain and no repo artifacts.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # macOS runners ship Homebrew; ubuntu runners do NOT, so this gate used to die on Linux at
+      # `brew: command not found` (exit 127) and had never installed anything there. Install it
+      # non-interactively and put it on PATH for the following steps.
+      - name: Install Homebrew (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          NONINTERACTIVE=1 /bin/bash -c \
+            "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+          echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+          echo "/home/linuxbrew/.linuxbrew/sbin" >> "$GITHUB_PATH"
+
+      - name: Homebrew is present
+        run: brew --version
+
+      # Cold tap, then a full load pass, then install, version from the tag, aliases, brew test,
+      # uninstall. Every assertion lives in scripts/check-brew-install.sh so the same code runs
+      # locally and in the mutation check that proves this gate can fail.
+      - name: Prove the tap installs this release
+        env:
+          # The tag resolved above, never a literal: the version asserted is derived from this,
+          # so a bump cannot turn this leg red on its own.
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: bash scripts/check-brew-install.sh

@@ -2,13 +2,13 @@
 name: vibe
 description: >-
   Use this ALWAYS at the start of the main session in a Vibe-managed repository. Load it before
-  reading files or acting, including for read-only questions. Routes build, fix, design, plan,
+  reading files or acting, including for read-only questions. Routes build, fix, refactor, design, plan,
   review, verify, setup, config, workspace, task resume, /flow and “what next” requests. Honor
   the active cursor. Scoped subagents follow their dispatch packet.
 user-invocable: true
-argument-hint: "[spec|flow|config|review|task]"
+argument-hint: "[spec|flow|review|task|config]"
 allowed-tools: Read, Edit, Write, Bash
-compatibility: Requires bash + jq. macOS and Linux.
+compatibility: Required: vibe. Optional: bash, jq.
 metadata:
   author: lennarddib
   version: "3.0"
@@ -20,7 +20,8 @@ metadata:
 
 vibe is the entry point for the main session in every Vibe-managed repository. Load it once at
 session entry, including for read-only work. It checks which capability skills the request needs
-and respects any active Flow cursor.
+and respects any active Flow cursor. Its capability skills are `spec`, `flow`, `review`, `task`
+and `config`.
 
 <SUBAGENT-STOP>
 If you were dispatched for a scoped unit, use the dispatch packet. Follow its project rules,
@@ -43,7 +44,7 @@ scope, skill, proof and check commands. Return the requested evidence to the con
 
 | The work | Load | How to use it |
 |---|---|---|
-| Requirements or Spec artifacts | `spec` | Read the matching hub and lessons. Use Spec's routing table for requirements, decisions, design, plans and other spec edits. |
+| Requirements or Spec artifacts | `spec` | Read the matching hub and lessons. Use Spec's routing table for requirements, rules, decisions, milestones, design, plans and edits under the spec root or `docs/superpowers/`. |
 | Quick | `flow` | Follow the Quick arc for bounded work. |
 | Strategy | `spec` then `flow` | Use Spec for requirements and decisions and Flow for the Strategy arc and its human gate. |
 | Setup, active verification or a cursor question | `flow` | Read the active state and run `vibe flow orders`. Follow its sequence, permitted writes and human gates. |
@@ -51,7 +52,7 @@ scope, skill, proof and check commands. Return the requested evidence to the con
 | End-to-end single-checkout Feature brief or issue when the guided Feature recipe is disabled | `flow` | Use the standalone Feature arc. |
 | End-to-end single-checkout Feature brief or issue when the guided Feature recipe is enabled | `task` | Use the guided Feature recipe. |
 | Guided task ID when the guided Feature recipe is enabled | `task` | Use the guided resume action. |
-| Install or repair Vibe configuration | `config` | Use `vibe config status` for projection and drift. Use Config for skills, MCP servers, shared instructions or local installation. |
+| Install or repair Vibe configuration | `config` | Use `vibe config status` for projection and drift. Use Config for the store, sync, skills, MCP servers, shared instructions and installation. |
 | Review or verify a change | `review` | Use its requirements, diff and finding checks. Invoke it through Flow in verify, or use it directly for standalone review. |
 | Owned workspace or owned task ID | `task` | Use the shipped workspace verbs. Read `vibe task status <id> --json` before resuming Flow at the registered workspace root. |
 

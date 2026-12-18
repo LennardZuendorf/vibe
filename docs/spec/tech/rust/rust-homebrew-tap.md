@@ -3,51 +3,58 @@ type: tech
 applies:
   - "packaging/homebrew/**"
   - "scripts/release/homebrew.sh"
+  - "scripts/check-brew-install.sh"
   - "tests/release-homebrew.sh"
-updated: 2026-12-05
+  - "tests/check-brew-install.sh"
+  - ".github/workflows/brew-install.yml"
+updated: 2026-12-17
 ---
 
 # Homebrew Tap
 
-One stable CLI formula, rendered after a release into the existing tap
-`LennardZuendorf/homebrew-tap`, next to `shards-cli`. No cask: vibe ships one binary.
+One stable CLI formula, published into the shared tap `LennardZuendorf/homebrew-tap`
+(`brew install LennardZuendorf/tap/vibe-kit`). No cask: vibe ships one binary.
 
 ## Publish
 
-```sh
-gh release download v<ver> --dir dist        # the four tarballs + SHA256SUMS
-sh scripts/release/homebrew.sh dist ../homebrew-tap
-git -C ../homebrew-tap add Formula/vibe-kit.rb README.vibe.md .github/workflows/verify-vibe.yml
-git -C ../homebrew-tap commit -m "vibe <ver>"
-git -C ../homebrew-tap push
-```
+Vibe does not push to the tap. After the GitHub release is public, for stable tags only, the
+`release` workflow's `notify-tap` job calls the tap's shared
+`LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main` with `HOMEBREW_TAP_TOKEN`: one
+`repository_dispatch` (`event_type=release`) for this repository, no wait. The tap's reconciler
+runs `packaging/homebrew/render` at the tag, style-checks and validates the output, and merges its
+own PR after `Verify tap`, minutes after publish. A missing token or failed dispatch fails the job;
+re-run that job alone: a full re-run stops at `publish` and skips it. Published releases are
+immutable: `publish` refuses to upload to one, since rebuilt bytes under v0.6.2 broke every pinned
+`sha256`. `scripts/release/homebrew.sh` stays the engine (`SHA256SUMS` re-verified, version from
+the tag, no prerelease without `--allow-prerelease`); `tests/release-homebrew.sh` pins the notify job and runs the publish step against a stub `gh`.
 
-The renderer re-verifies every tarball against `SHA256SUMS` before writing, takes the
-version from the asset names (the tag minus `v`), and refuses a prerelease unless
-`--allow-prerelease` — Homebrew's stable formula must not pin one. `--dry-run` prints the
-formula and touches nothing. An unknown `{{VAR}}` is a hard error, never an empty string.
+## Tap ownership
 
-## Tap files
+The tap is shared. Its `packages.json`, `README.md`, `scripts/` and `.github/` belong to the
+tap repository; its checker refuses stray files and any package whose homepage names another
+project. Vibe writes exactly one file there — `tests/release-homebrew.sh` asserts a render
+leaves every other tap file byte-identical and creates no other file:
 
 | Path | Owner |
 |---|---|
-| `Formula/vibe-kit.rb` | vibe |
-| `README.vibe.md` | vibe |
-| `.github/workflows/verify-vibe.yml` | vibe |
-| `Formula/shards-cli.rb`, `README.md`, `verify.yml`, `Casks/` | shards |
+| `Formula/vibe-kit.rb` | vibe (rendered from `packaging/homebrew/Formula/vibe-kit.rb.in`) |
+| `packages.json`, `README.md`, `scripts/`, `.github/` | the tap |
+| `Formula/shards-cli.rb`, `Casks/shards.rb` | shards |
 
-The tap is shared. Shards' renderer rewrites `README.md` and `verify.yml` wholesale, so
-vibe uses sibling names; neither project's publish can delete the other's docs or CI.
+## Prove the install
+
+The tap's own workflow proves the tap parses and packages install; it cannot prove *this
+repository's release*. `scripts/check-brew-install.sh` does, in its own run — daily against
+`releases/latest`, plus dispatch, never a job of the release run: the tap's merge is
+gated on its own verify run, so an in-run wait only reds the release. It taps from nothing, confirms the tap
+carries that version and loads on every OS and arch (`brew readall` — homebrew-tap#5/#6), installs
+`<tap>/vibe-kit`, asserts `vibe --version` and the aliases, `brew test`, then a clean uninstall.
+Version resolved, never a literal; `TAP_URL` proves it can fail; the tests pin the shape.
 
 ## Formula
 
-Four `url`/`sha256` pairs: macOS arm64/Intel, and Linux arm64/Intel from the static musl
-tarballs. `bin.install "vibe"` plus `bin.install_symlink` for `vibe-spec` and `vibe-flow`,
-matching `install.sh`. `test do` asserts `vibe --version` equals `vibe <version>` and that
-both symlinks resolve to `bin/vibe`.
-
-The tap workflow runs `ruby -c` always, then `brew style` and `brew audit --strict
---online`. Nothing in it reports success for work it did not do: a runner without
-Homebrew fails the style step, and the online probe retries three times before failing,
-because an audit that cannot reach github.com has verified nothing. It is rendered from
-`packaging/homebrew/verify.yml.in`.
+Four `url`/`sha256` pairs: macOS arm64/Intel, Linux arm64/Intel from the static musl tarballs.
+`bin.install "vibe"` plus `bin.install_symlink` for `vibe-spec`, `vibe-flow` and `vibekit`,
+matching `install.sh`. `test do` asserts `vibe --version` equals `vibe <version>` (a build
+revision suffix is allowed) and that the aliases resolve to `bin/vibe`; the tap's own workflow
+runs `ruby -c`, `brew style`, `brew audit --strict` and that test on every platform it names.

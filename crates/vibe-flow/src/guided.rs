@@ -326,6 +326,22 @@ fn primary(paths: &FlowPaths) -> Result<Option<Vec<u8>>, String> {
     read_record(paths, &paths.cursor_path())
 }
 
+type CursorInput = (&'static str, Vec<u8>);
+
+fn unbound_input(paths: &FlowPaths) -> Result<Option<CursorInput>, String> {
+    // Keep the unbound cursor reader's precedence and apply guided record limits.
+    for (kind, path) in [
+        ("primary", paths.cursor_path()),
+        ("legacy", paths.legacy_cursor_path()),
+        ("legacy-flow", paths.root().join(".agents/flow/state.json")),
+    ] {
+        if let Some(bytes) = read_record(paths, &path)? {
+            return Ok(Some((kind, bytes)));
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn fingerprint_for(
     paths: &FlowPaths,
     kind: &str,
@@ -338,21 +354,21 @@ pub(crate) fn fingerprint_for(
     candidate::digest(paths.root(), &tagged)
 }
 
+fn input_fingerprint(paths: &FlowPaths, input: Option<&CursorInput>) -> Result<String, String> {
+    match input {
+        Some((kind, bytes)) => fingerprint_for(paths, kind, bytes),
+        None => Ok("absent".into()),
+    }
+}
+
 /// Observe the exact current primary or legacy cursor input without seeding either path.
 pub fn fingerprint(paths: &FlowPaths) -> Result<String, String> {
-    if !claim_present(paths)? {
-        runtime::legacy_write_allowed(paths)?;
-    }
-    if let Some(bytes) = primary(paths)? {
+    if claim_present(paths)? {
+        let bytes = primary(paths)?.ok_or("guided primary cursor is missing; recovery required")?;
         return fingerprint_for(paths, "primary", &bytes);
     }
-    if claim_present(paths)? {
-        return Err("guided primary cursor is missing; recovery required".into());
-    }
-    if let Some(bytes) = read_record(paths, &paths.legacy_cursor_path())? {
-        return fingerprint_for(paths, "legacy", &bytes);
-    }
-    Ok("absent".into())
+    runtime::legacy_write_allowed(paths)?;
+    input_fingerprint(paths, unbound_input(paths)?.as_ref())
 }
 
 fn mark(doc: &Value) -> Value {
@@ -868,18 +884,15 @@ fn bind_inner(
         ));
     }
     runtime::legacy_write_allowed(paths)?;
-    if fingerprint(paths)? != request.expected_fingerprint
+    let source = unbound_input(paths)?;
+    if input_fingerprint(paths, source.as_ref())? != request.expected_fingerprint
         || checkout(paths, &request.context)? != identity
     {
         return Err("guided cursor fingerprint or checkout changed before bind".into());
     }
-    let source = match primary(paths)? {
-        Some(bytes) => Some(bytes),
-        None => read_record(paths, &paths.legacy_cursor_path())?,
-    };
     let cursor = source
-        .as_deref()
-        .map(|bytes| parse_cursor(paths, bytes))
+        .as_ref()
+        .map(|(_, bytes)| parse_cursor(paths, bytes))
         .transpose()?;
     let previous = cursor
         .as_ref()
@@ -3148,6 +3161,74 @@ mod tests {
             ],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn task_to_pr_guided_respects_flow_dir_cursor_fallback() {
+        let mut fx = Fixture::new();
+        let legacy = fx.paths.legacy_cursor_path();
+        let flow_cursor = fx.paths.root().join(".agents/flow/state.json");
+        fs::create_dir_all(flow_cursor.parent().unwrap()).unwrap();
+        let quick = cursor::body("quick", "triage", &Value::Null).unwrap();
+        fs::write(&flow_cursor, &quick).unwrap();
+        assert_eq!(
+            cursor::read_unbound_cursor(&fx.paths).unwrap().state,
+            "quick.triage"
+        );
+        assert!(
+            bind_inner(&fx.paths, &fx.request, &spec)
+                .unwrap_err()
+                .contains("fingerprint")
+        );
+        let flow_fingerprint = fingerprint(&fx.paths).unwrap();
+        assert_ne!(flow_fingerprint, "absent");
+        fx.request.expected_fingerprint = flow_fingerprint.clone();
+        assert!(
+            bind_inner(&fx.paths, &fx.request, &spec)
+                .unwrap_err()
+                .contains("compatible preapproval")
+        );
+        assert!(!fx.paths.cursor_path().exists());
+
+        fs::write(&legacy, &quick).unwrap();
+        let legacy_fingerprint = fingerprint(&fx.paths).unwrap();
+        assert_eq!(
+            legacy_fingerprint,
+            fingerprint_for(&fx.paths, "legacy", &quick).unwrap()
+        );
+        assert_ne!(flow_fingerprint, legacy_fingerprint);
+        fs::write(fx.paths.cursor_path(), &quick).unwrap();
+        assert_eq!(
+            fingerprint(&fx.paths).unwrap(),
+            fingerprint_for(&fx.paths, "primary", &quick).unwrap()
+        );
+        fs::remove_file(fx.paths.cursor_path()).unwrap();
+        fs::remove_file(&legacy).unwrap();
+
+        fs::File::create(&flow_cursor)
+            .unwrap()
+            .set_len(MAX_RECORD + 1)
+            .unwrap();
+        assert!(fingerprint(&fx.paths).unwrap_err().contains("bounded"));
+        fs::remove_file(&flow_cursor).unwrap();
+        let linked = fx.paths.root().join("linked-cursor");
+        fs::write(&linked, &quick).unwrap();
+        std::os::unix::fs::symlink(&linked, &flow_cursor).unwrap();
+        assert!(fingerprint(&fx.paths).unwrap_err().contains("regular file"));
+        assert!(
+            bind_inner(&fx.paths, &fx.request, &spec)
+                .unwrap_err()
+                .contains("regular file")
+        );
+        fs::remove_file(&flow_cursor).unwrap();
+
+        let feature = cursor::body("feature", "design", &json!("alpha")).unwrap();
+        fs::write(&flow_cursor, &feature).unwrap();
+        fx.request.expected_fingerprint = fingerprint(&fx.paths).unwrap();
+        assert_eq!(fx.bind().state, "feature.design");
+        assert_eq!(fs::read(&flow_cursor).unwrap(), feature);
+        fs::remove_file(fx.paths.cursor_path()).unwrap();
+        assert!(fingerprint(&fx.paths).unwrap_err().contains("primary"));
     }
 
     #[test]

@@ -20,7 +20,7 @@ const ID: &str = "login-fix";
 /// The real flow data shipped by this repository, copied into a fixture repo.
 fn real_flow_dir() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::canonicalize(root.join(".agents/skills/vibe")).unwrap()
+    fs::canonicalize(root.join(".agents/flow")).unwrap()
 }
 
 fn copy_tree(src: &Path, dst: &Path) {
@@ -210,11 +210,11 @@ fn bootstrap_creates_expected_tree() {
     }
     assert!(r.join(".vibe/run").is_dir());
     assert!(r.join(".vibe/providers/flow.json").is_file());
-    assert_eq!(
-        fs::read_link(r.join(".agents/flow")).unwrap(),
-        PathBuf::from("../api/.agents/skills/vibe")
+    // The flow runs on the binary's embedded data (R31): nothing links a repository's data in.
+    assert!(
+        fs::symlink_metadata(r.join(".agents")).is_err(),
+        "a workspace root needs no .agents tree"
     );
-    assert!(r.join(".agents/flow/state-machine.json").is_file());
     assert_eq!(
         fs::read_link(r.join("CLAUDE.md")).unwrap(),
         PathBuf::from("AGENTS.md")
@@ -253,6 +253,77 @@ fn bootstrap_creates_expected_tree() {
         advice,
         vec!["advice: no spec root in web — its lessons were skipped".to_string()]
     );
+}
+
+/// A `.vibe/spec.json` root that steps outside the repository — a layout `vibe-spec` supports
+/// and reads — still feeds the repo's lessons into the task's AGENTS.md.
+#[test]
+fn a_configured_root_outside_the_repo_feeds_its_lessons() {
+    let fx = Fixture::new("bs-spec-outside");
+    let primary = fx.repo("api", true);
+    // `../shared/spec` from the repo worktree, which is `<base>/ws/<id>/api`.
+    let shared = fx.root.join("shared/spec");
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(
+        shared.join("lessons.md"),
+        "# Lessons\n\n### Shared pin\n\n**Rule:** Pin the shared api version.\n**Tags:** api\n",
+    )
+    .unwrap();
+    fs::create_dir_all(primary.path.join(".vibe")).unwrap();
+    fs::write(
+        primary.path.join(".vibe/spec.json"),
+        "{\"root\":\"../shared/spec\"}\n",
+    )
+    .unwrap();
+    let entry = fx.entry(vec![primary]);
+    let advice = fx.run(&entry, None).unwrap();
+
+    assert!(
+        !advice.iter().any(|line| line.contains("no spec root")),
+        "the spec root exists: {advice:?}"
+    );
+    let text = agents_md(&fx);
+    assert!(text.contains("Pin the shared api version"), "{text}");
+}
+
+/// The legacy `.spec/` layout is a root `vibe-spec` still discovers, so its lessons count too. <!-- literal -->
+#[test]
+fn a_legacy_dot_spec_root_feeds_its_lessons() {
+    let fx = Fixture::new("bs-spec-legacy");
+    let primary = fx.repo("api", true);
+    fs::create_dir_all(primary.path.join(".spec")).unwrap(); // literal
+    fs::write(
+        primary.path.join(".spec/lessons.md"), // literal
+        "# Lessons\n\n### Legacy layout\n\n**Rule:** Keep the legacy layout's spec root.\n**Tags:** api\n",
+    )
+    .unwrap();
+    let entry = fx.entry(vec![primary]);
+    let advice = fx.run(&entry, None).unwrap();
+
+    assert!(
+        !advice.iter().any(|line| line.contains("no spec root")),
+        "the legacy root exists: {advice:?}"
+    );
+    let text = agents_md(&fx);
+    assert!(
+        text.contains("Keep the legacy layout's spec root."),
+        "{text}"
+    );
+}
+
+/// A broken `.vibe/spec.json` is a stated error, never "no spec root": guessing is how a
+/// task's AGENTS.md silently loses a repo's lessons.
+#[test]
+fn a_broken_spec_config_is_an_error_not_a_missing_root() {
+    let fx = Fixture::new("bs-spec-broken");
+    let primary = fx.repo("api", true);
+    fs::create_dir_all(primary.path.join(".vibe")).unwrap();
+    fs::write(primary.path.join(".vibe/spec.json"), "{ not json }\n").unwrap();
+    let entry = fx.entry(vec![primary]);
+
+    let err = fx.run(&entry, None).unwrap_err();
+    assert!(err.contains(".vibe/spec.json"), "{err}");
+    assert!(err.contains("not JSON"), "{err}");
 }
 
 #[test]
@@ -366,28 +437,34 @@ fn resume_without_a_brief_does_not_seed_a_missing_cursor() {
 }
 
 #[test]
-fn missing_flow_data_gives_advice_and_continues() {
+fn a_repository_without_flow_data_still_gets_the_workspace_flow() {
+    // The layout `vibe install --local` sets up creates no `.agents/` at all (issue #157). The
+    // flow must come from the binary's embedded data (R31) instead of skipping the flow half.
     let fx = Fixture::new("bs-noflow");
     let primary = fx.repo("api", false);
     let entry = fx.entry(vec![primary.clone()]);
     let advice = fx.run(&entry, Some("Fix the login redirect.\n")).unwrap();
 
-    let expected = "advice: no repo flow data in api — .agents/flow/ or .agents/skills/vibe/ has no state-machine.json; the workspace runs without the flow".to_string();
-    assert!(advice.contains(&expected), "{advice:?}");
-    assert!(fs::symlink_metadata(fx.root.join(".agents/flow")).is_err());
-    assert!(!cursor(&fx).exists(), "no flow, so no cursor seed");
-    assert!(!fx.root.join(".vibe/providers/flow.json").exists());
-    let text = agents_md(&fx);
-    assert!(markers::find(&text, Style::Html, "flow").unwrap().is_none());
     assert!(
-        markers::find(&text, Style::Html, "workspace")
-            .unwrap()
-            .is_some()
+        !advice.iter().any(|a| a.contains("flow")),
+        "a repo with no flow data is not advice any more: {advice:?}"
     );
+    assert!(fx.root.join(".vibe/providers/flow.json").is_file());
     assert!(
-        markers::find(&text, Style::Html, "lessons")
-            .unwrap()
-            .is_some()
+        cursor(&fx).is_file(),
+        "the flow half ran and seeded the cursor"
+    );
+    let state = flow_state_get(&fx);
+    assert!(state.contains("\"phase\": \"design\""), "{state}");
+    assert!(state.contains(&format!("\"feature\": \"{ID}\"")), "{state}");
+    assert!(
+        fs::symlink_metadata(fx.root.join(".agents")).is_err(),
+        "no repository data is linked into the root"
+    );
+    let text = agents_md(&fx);
+    assert!(
+        markers::find(&text, Style::Html, "flow").unwrap().is_some(),
+        "the flow block is rendered from the embedded policy: {text}"
     );
     // The rest of the workspace is still provisioned.
     assert!(fx.root.join(".vibe/spec.json").is_file());
@@ -449,18 +526,20 @@ fn refuses_a_claude_md_that_is_not_our_link() {
 }
 
 #[test]
-fn refuses_a_flow_link_to_somewhere_else() {
+fn a_planted_flow_link_is_left_alone() {
+    // Bootstrap no longer owns `<root>/.agents`: a link someone put there is neither followed
+    // nor replaced, and the flow still runs on the embedded data.
     let fx = Fixture::new("bs-flow-link");
     let primary = fx.repo("api", true);
     let entry = fx.entry(vec![primary]);
     fs::create_dir_all(fx.root.join(".agents")).unwrap();
     std::os::unix::fs::symlink("/elsewhere", fx.root.join(".agents/flow")).unwrap();
-    let err = fx.run(&entry, None).unwrap_err();
-    assert!(err.contains(".agents/flow"), "{err}");
+    fx.run(&entry, None).unwrap();
     assert_eq!(
         fs::read_link(fx.root.join(".agents/flow")).unwrap(),
         PathBuf::from("/elsewhere")
     );
+    assert!(fx.root.join(".vibe/providers/flow.json").is_file());
 }
 
 #[test]

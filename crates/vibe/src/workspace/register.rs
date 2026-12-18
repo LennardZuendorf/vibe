@@ -414,8 +414,11 @@ fn registered(paths: &Paths, id: &str) -> Result<(Entry, Registration), String> 
 }
 
 pub(crate) fn selection_at_root(root: &Path) -> Result<Value, String> {
-    let env = Env::from_process();
-    let paths = Paths::from_env(&env).map_err(|e| e.to_string())?;
+    selection_at_root_in(root, &Env::from_process())
+}
+
+pub(crate) fn selection_at_root_in(root: &Path, env: &Env) -> Result<Value, String> {
+    let paths = Paths::from_env(env).map_err(|e| e.to_string())?;
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     let view = registry::load_view(&paths)?;
     let Some((entry, reg)) = view
@@ -439,7 +442,7 @@ pub(crate) fn selection_at_root(root: &Path) -> Result<Value, String> {
     if !reg.checkout.current(&entry.branch) {
         return Err("registered guided checkout identity changed".into());
     }
-    let preview = preview(&env, entry, reg)?;
+    let preview = preview(env, entry, reg)?;
     Ok(json!({"context":bind_context(entry,reg,&preview)?}))
 }
 

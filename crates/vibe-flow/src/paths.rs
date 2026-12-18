@@ -10,6 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
+use vibe_core::dirs::Env as TaskEnv;
+
 /// Environment lookups, injected so resolution is testable without touching
 /// the process environment.
 pub trait Env {
@@ -26,13 +28,37 @@ impl Env for Process {
     }
 }
 
+/// The host's read-only Task lookup at a pinned checkout root. The response has
+/// the same shape as `vibe task flow-selection`.
+pub type TaskSelection = fn(&Path, &TaskEnv) -> Result<serde_json::Value, String>;
+
 /// The flow data the host binary embeds: maps a path relative to its embedded `skills/` tree
-/// (`vibe/state-machine.json`, `spec/SKILL.md`, ...) to the file's bytes.
+/// (`flow/state-machine.json`, `spec/SKILL.md`, ...) to the file's bytes.
 ///
 /// A repository without flow data of its own reads the machine, the policy and the skills from
 /// here (ruling R31); data in the repository always wins.
-#[derive(Clone, Copy)]
-pub struct Embedded(pub fn(&str) -> Option<&'static [u8]>);
+#[derive(Clone)]
+pub struct Embedded {
+    asset: fn(&str) -> Option<&'static [u8]>,
+    task_selection: Option<(TaskSelection, TaskEnv)>,
+}
+
+impl Embedded {
+    /// Embed the shipped Flow and skill data.
+    pub fn new(asset: fn(&str) -> Option<&'static [u8]>) -> Self {
+        Self {
+            asset,
+            task_selection: None,
+        }
+    }
+
+    /// Resolve Task selections through the host even when Flow data is local.
+    #[must_use]
+    pub fn with_task_selection(mut self, selection: TaskSelection, env: TaskEnv) -> Self {
+        self.task_selection = Some((selection, env));
+        self
+    }
+}
 
 impl std::fmt::Debug for Embedded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -40,10 +66,16 @@ impl std::fmt::Debug for Embedded {
     }
 }
 
-// Two embeddings are interchangeable: one binary has one table.
+// One binary has one asset table and one Task lookup. The environment can vary.
 impl PartialEq for Embedded {
-    fn eq(&self, _: &Embedded) -> bool {
-        true
+    fn eq(&self, other: &Embedded) -> bool {
+        match (&self.task_selection, &other.task_selection) {
+            (None, None) => true,
+            (Some((_, left)), Some((_, right))) => {
+                left.is_windows() == right.is_windows() && left.iter().eq(right.iter())
+            }
+            _ => false,
+        }
     }
 }
 
@@ -84,7 +116,10 @@ impl FlowPaths {
             Some(path) => absolute(cwd, path),
             None => {
                 let current = root.join(".agents").join("flow");
-                if current.is_dir() {
+                if current.is_dir()
+                    && (current.join("state-machine.json").is_file()
+                        || !legacy_data.join("state-machine.json").is_file())
+                {
                     current
                 } else {
                     legacy_data.clone()
@@ -113,17 +148,22 @@ impl FlowPaths {
         self
     }
 
+    pub(crate) fn task_selection(&self) -> Option<Result<serde_json::Value, String>> {
+        let (select, env) = self.embedded.as_ref()?.task_selection.as_ref()?;
+        Some(select(&self.root, env))
+    }
+
     /// True when the flow data comes from the binary: an embedding is set, `--vibe-dir` did
     /// not name a home, and the repository has no data home of its own.
     pub fn uses_embedded(&self) -> bool {
-        self.embedded.is_some() && !self.pinned && !self.data.is_dir()
+        self.embedded.is_some() && !self.pinned && !self.data.join("state-machine.json").exists()
     }
 
     /// The bytes of a data file (`state-machine.json`, `content/policy.json`, `SKILL.md`):
     /// the repository's own, else the embedded copy.
     pub fn read_data(&self, rel: &str) -> std::io::Result<Vec<u8>> {
-        if let Some(embedded) = self.embedded.filter(|_| self.uses_embedded()) {
-            return (embedded.0)(&format!("vibe/{rel}"))
+        if let Some(embedded) = self.embedded.as_ref().filter(|_| self.uses_embedded()) {
+            return (embedded.asset)(&format!("flow/{rel}"))
                 .map(<[u8]>::to_vec)
                 .ok_or_else(|| {
                     std::io::Error::new(
@@ -137,8 +177,8 @@ impl FlowPaths {
 
     /// The embedded `SKILL.md` of a skill, when the data comes from the binary.
     pub fn embedded_skill(&self, skill: &str) -> Option<String> {
-        let embedded = self.embedded.filter(|_| self.uses_embedded())?;
-        let bytes = (embedded.0)(&format!("{skill}/SKILL.md"))?;
+        let embedded = self.embedded.as_ref().filter(|_| self.uses_embedded())?;
+        let bytes = (embedded.asset)(&format!("{skill}/SKILL.md"))?;
         String::from_utf8(bytes.to_vec()).ok()
     }
 
@@ -148,6 +188,7 @@ impl FlowPaths {
         self.machine_path().is_file()
             || self.cursor_path().exists()
             || self.legacy_cursor_path().exists()
+            || self.root.join(".agents/flow/state.json").exists()
     }
 
     /// True when the guard and the Stop gate may act: the legacy keystone script exists, or
@@ -155,7 +196,9 @@ impl FlowPaths {
     pub fn flow_enabled(&self) -> bool {
         self.detect_script().exists()
             || (self.uses_embedded()
-                && (self.cursor_path().exists() || self.legacy_cursor_path().exists()))
+                && (self.cursor_path().exists()
+                    || self.legacy_cursor_path().exists()
+                    || self.root.join(".agents/flow/state.json").exists()))
     }
 
     /// The project root.
@@ -237,7 +280,12 @@ impl FlowPaths {
 
     /// The legacy evidence directory the frozen oracle's receipt tooth reads.
     pub fn legacy_evidence_dir(&self) -> PathBuf {
-        self.legacy_data.join("evidence")
+        if !self.legacy_cursor_path().exists() && self.root.join(".agents/flow/state.json").exists()
+        {
+            self.root.join(".agents/flow/evidence")
+        } else {
+            self.legacy_data.join("evidence")
+        }
     }
 
     /// The posix-relative spelling of a sandbox path, `/`-joined, for the
@@ -467,6 +515,7 @@ mod tests {
         assert_eq!(paths.legacy_data_dir(), legacy);
 
         fs::create_dir_all(root.join(".agents").join("flow")).expect("flow data home");
+        fs::write(root.join(".agents/flow/state-machine.json"), "{}").unwrap();
         let paths = FlowPaths::resolve(Some(&root), None, &root, &env);
         assert_eq!(paths.data_dir(), root.join(".agents").join("flow"));
         assert_eq!(paths.legacy_data_dir(), legacy);
@@ -512,14 +561,14 @@ mod tests {
     }
 
     fn embedded_table(rel: &str) -> Option<&'static [u8]> {
-        (rel == "vibe/state-machine.json").then_some(b"{\"from\":\"binary\"}".as_slice())
+        (rel == "flow/state-machine.json").then_some(b"{\"from\":\"binary\"}".as_slice())
     }
 
     #[test]
     fn embedded_data_serves_a_repo_without_a_data_home() {
         let root = scratch("embedded-fallback");
         let paths = FlowPaths::resolve(Some(&root), None, &root, &Map::new(&[]))
-            .with_embedded(Embedded(embedded_table));
+            .with_embedded(Embedded::new(embedded_table));
         assert!(paths.uses_embedded());
         assert_eq!(
             paths.read_data("state-machine.json").unwrap(),
@@ -539,6 +588,30 @@ mod tests {
     }
 
     #[test]
+    fn tooling_skill_reliability_5_empty_data_and_flow_cursor() {
+        let root = scratch("empty-flow-router");
+        fs::create_dir_all(root.join(".agents/flow")).unwrap();
+        fs::create_dir_all(root.join(".agents/skills/vibe")).unwrap();
+        fs::write(root.join(".agents/skills/vibe/SKILL.md"), "router").unwrap();
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &Map::new(&[]))
+            .with_embedded(Embedded::new(embedded_table));
+        assert!(paths.uses_embedded());
+        fs::write(
+            root.join(".agents/flow/state.json"),
+            "{\"flow\":\"quick\",\"phase\":\"verify\"}",
+        )
+        .unwrap();
+        assert_eq!(
+            crate::cursor::read_cursor(&paths).unwrap().state,
+            "quick.verify"
+        );
+        assert_eq!(
+            paths.legacy_evidence_dir(),
+            root.join(".agents/flow/evidence")
+        );
+    }
+
+    #[test]
     fn repo_data_and_a_pinned_home_win_over_the_embedded_data() {
         let root = scratch("embedded-loses");
         let env = Map::new(&[]);
@@ -546,7 +619,7 @@ mod tests {
         fs::create_dir_all(&data).unwrap();
         fs::write(data.join("state-machine.json"), "{\"from\":\"repo\"}").unwrap();
         let paths = FlowPaths::resolve(Some(&root), None, &root, &env)
-            .with_embedded(Embedded(embedded_table));
+            .with_embedded(Embedded::new(embedded_table));
         assert!(!paths.uses_embedded());
         assert_eq!(
             paths.read_data("state-machine.json").unwrap(),
@@ -555,7 +628,7 @@ mod tests {
         // `--vibe-dir` to a directory that does not exist is an error to see, not a fallback.
         let pinned = root.join("nowhere");
         let paths = FlowPaths::resolve(Some(&root), Some(&pinned), &root, &env)
-            .with_embedded(Embedded(embedded_table));
+            .with_embedded(Embedded::new(embedded_table));
         assert!(!paths.uses_embedded());
         assert!(paths.read_data("state-machine.json").is_err());
     }

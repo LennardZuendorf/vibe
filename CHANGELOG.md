@@ -8,6 +8,242 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-17
+
+### Changed
+
+- **The Homebrew install gate is its own daily run, not a job of the release run.** The tap merges
+  `Formula/vibe-kit.rb` through a human-approved `Verify tap` run, so it carries a release tens of
+  minutes after `publish` — longer than the gate's 300 s wait. Every release run since the gate
+  became a job went red on both brew legs while the tap caught up minutes later (v0.6.3: published
+  11:22:13Z, formula on tap main 11:58:12Z). `brew-install.yml` now runs daily against
+  `releases/latest`, and on dispatch for an on-demand re-check; a red run there is a real tap
+  defect instead of a race the release cannot win. `scripts/check-release-gates.sh` fails if the
+  gate is made a release job again. (#233)
+- **The tap is notified through its shared workflow, and a published release is immutable.**
+  `notify-tap` calls `LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main`, the one
+  notify every product uses. `publish` refuses to upload to an already-published release: a re-run
+  for v0.6.2 replaced its assets with rebuilt bytes and broke `brew install vibe-kit`. A broken
+  release now gets a new patch version.
+
+## [0.6.3] — 2026-12-16
+
+### Fixed
+
+- **The Homebrew formula the tap renders passes `brew style`.** The generated formula carried a
+  124-character assertion, and Homebrew rejects a line over 118, so the tap's verify failed on
+  every release. The template now binds the pattern on its own line, and the renderer itself
+  refuses to emit a line over 118 characters (long `url` lines exempt, as Homebrew allows those).
+  That moves the failure to cut time: the tap renders from the tag, so a bad line in a tag cannot
+  be fixed by editing the tap. (#230)
+
+### Known issues
+
+- **A re-run of the release workflow for a published tag replaces its assets.** The builds are not
+  reproducible, so re-running re-uploads different bytes and invalidates any sha256 pin recorded for
+  that version — which is how 0.6.2's Homebrew package broke. Not fixed here: the fix is to refuse
+  the upload when the tag is already published and the digests differ. Tracked as #231.
+
+## [0.6.2] — 2026-12-15
+
+### Fixed
+
+- **A task workspace on a repository the current installer set up now runs the flow.** `vibe task
+  start` linked `<root>/.agents/flow` to the primary repository's flow data, but the lookup accepted
+  only `.agents/flow/` or `.agents/skills/vibe/` and no shipped command creates either — so on every
+  repo `vibe install --local` provisions, the bootstrap printed `advice: no repo flow data …` and
+  skipped `flow init`, the flow block and the cursor D54 says the root holds. The flow now runs on
+  the data embedded in the binary (R31), which is how `vibe flow`, the hooks and `vibe doctor`
+  already treat a repo with no data of its own: the link, its lookup and the advice are gone, and the
+  root gets the provider manifest, the policy-derived flow block and the seeded cursor. Repo-side
+  flow data still wins where a legacy repo carries it, and `vibe doctor --local` keeps warning that
+  it overrides the embedded copy. (#157)
+
+- **A task's `AGENTS.md` no longer loses a repo's lessons when that repo's spec lives elsewhere.**
+  `workspace::bootstrap` re-derived the spec root as `docs/spec` plus a `root` guard that rejected
+  every `..` and absolute path and never looked at the legacy `.spec/`, so with
+  `{"root": "../shared/spec"}` — a layout `vibe-spec` supports and reads — or on a `.spec/` repo,
+  the task's generated instructions omitted that repo's lessons and said
+  `advice: no spec root in <repo>` about a repo that has one. Bootstrap now asks
+  `vibe_spec::discover_root`, the same resolver `vibe task archive` uses, and a broken
+  `.vibe/spec.json` is a stated error instead of a silent miss. (#167)
+
+- **The install gate now runs inside the release.** `clean-install.yml` was declared to fire on
+  `release: published`, but `release.yml` publishes the release with `GITHUB_TOKEN` and GitHub
+  starts no run for an event that token raises — so the gate had **zero** automatic runs in the
+  repository's history, and its one run ever was a manual dispatch. It is now a reusable workflow
+  called as a job of `release.yml` with `needs: publish`: the gate installs exactly the release
+  that run published, and a red gate is a red release run. `brew-install.yml` loses the same dead
+  trigger and becomes a job of the release run too — after `notify-tap`, so it waits for the tap to
+  carry the tag rather than racing it — and a red brew gate is a red release run as well.
+  `scripts/check-release-gates.sh` now holds **both** gates to that wiring, and
+  `tests/release-gates.sh` turns red on each reversal of it, per gate. (#219)
+
+- **A policy glob counts `?` in UTF-16 code units, like the oracle.** The Rust matcher counted
+  scalars, so a pattern with `?` beside an astral character agreed with the oracle on ASCII and
+  disagreed on everything else — a divergence visible only in data nobody types by hand. (#221)
+
+- **Task archive salvages a task's spec residue under the root the resolver names.** Archiving moved
+  artefacts to a hardcoded `docs/spec`, so a repo whose spec lives elsewhere had its residue left
+  behind. It now uses the same discovered root the other task commands use. (#218)
+
+### Changed
+
+- **The release notifies the Homebrew tap instead of pushing to it.** The publish job sends one
+  `repository_dispatch` after the release is public; the tap's reconciler renders
+  `Formula/vibe-kit.rb` with `packaging/homebrew/render` at the tag and auto-merges. A missing
+  `HOMEBREW_TAP_TOKEN` or a failed dispatch fails the step. `brew-install.yml` is now a job of the
+  release run after `notify-tap` instead of a `release: published` workflow, so it waits for the
+  tap to carry the tag rather than racing it.
+
+## [0.6.1] - 2026-12-10 — install and skill discovery, made reliable (vibe#192–#215)
+
+The 0.6.0 content, with the release gate fixed. `v0.6.0` was tagged and **published
+nothing**: its packaging step rejected the version string `--version` has emitted since
+#210, so two of the four build legs failed before any asset existed. The version is
+0.6.1 because 0.6.0's tag was deleted rather than moved.
+
+### Added
+
+- **Every release now proves `brew install`.** `brew-install.yml` fires on `release: published`
+  for stable tags and runs `scripts/check-brew-install.sh`: tap the shared tap from cold on
+  ubuntu and macos, wait for it to carry the tag's version, install `<tap>/vibe-kit`, assert
+  `vibe --version` is the tag-derived version and that `vibe-spec`/`vibe-flow`/`vibekit` are
+  symlinks to it, `brew test`, then uninstall and assert no alias survives. The Homebrew path
+  was the first install line in the README and no machine had ever run it: a sibling cask that
+  broke the tap *load* on Linux (homebrew-tap#5) could not have been reported by any gate here.
+
+- **`vibe install` shows you what it will do, then asks.** It detects supported agents,
+  preselects the eligible ones, and shows the scope and every destination before writing.
+  Unattended runs and explicit host selections still work without a prompt. (#210)
+- **`vibe install` installs the tooling its skills assume.** One manifest declares the
+  shipped `vibe-spec`/`vibe-flow` links, the `superpowers` and `feature-dev` marketplace
+  plugins, and `bash`/`jq`/`git` on `PATH`; install writes the union for the **detected**
+  harnesses and reports every item, and `doctor` reads the same manifest, so the two
+  cannot disagree. Closes #195. (#199)
+- **Releases publish themselves.** The release workflow renders the Homebrew formula from
+  the assets it just built and opens the tap PR, refusing to move the tap backwards. (#208)
+- **Every release now proves it installs.** `clean-install.yml` fires on
+  `release: published`, running the published tarball through `install.sh`, `doctor`,
+  re-install and uninstall on both `ubuntu-latest` and `macos-latest`. Before this it had
+  run zero times in its existence. (#200)
+
+### Changed
+
+- **Missing, user-owned and Vibe-owned plugins are three different things now.** Install
+  and doctor read native plugin listings instead of inferring, and a filtered install
+  preserves every tool you did not select. (#210)
+- **Host lifecycle follows each host's own rules.** Droid reuses an existing official
+  marketplace registration after checking its source; OMP records when Vibe created the
+  registration and uninstalls through OMP's own command after checking its dependencies. (#210)
+- **The six packaged skill directories match their public names**, and OMP discovers one
+  copy of each. Existing installs keep their cursor and evidence. (#210)
+- **Runtime state moved under `.vibe/run/`**, so the repo ignore is one line instead of
+  four files that each went stale as the runtime grew. Existing installs migrate, and a
+  `.vibe/install-state.json` from the old layout still uninstalls. (#203)
+- `vibe review`'s "engine missing" message names the real remedy — install from a vibe
+  release — instead of pointing at `PATH`, where `npm i -g vibe-flow` is a stranger's
+  package. (#205)
+
+### Fixed
+
+- **The hook failed open on every real guard block when the Rust `vibe-flow` was on
+  `PATH`.** `flow/bin/hook.sh` proves a block by its exact bytes, and its guard proof was
+  pinned to the engine's hint line while the port deliberately prints its own — so the shim
+  rejected a block it had just printed and exited 0. The guard *decided* correctly and the
+  proof allowed the write: the worst shape a gate can take. Both exact hints are accepted
+  now. (#209)
+- **`vibe review` refuses a foreign `vibe-flow` without executing it.** Identity comes from
+  the file — same device and inode as the running executable, or a byte-identical copy —
+  with a two-second bounded probe reserved for a sibling in the install directory, because
+  the obvious remedy for our own error message was an npm package belonging to someone
+  else. (#204, #207)
+- **The release gate accepts the version suffix.** `release.yml`, `clean-install.yml` and
+  the formula's `test` all matched `vibe X.Y.Z` exactly, so the revision suffix added in
+  #210 failed packaging on every Linux leg. (#214)
+- **The install recipe's three version copies are pinned to each other**, so a release that
+  moves the tag but not the `--version` — or the sentence above it — fails a test instead of
+  shipping a command that installs the wrong release. (#213)
+- **Two `serde_json` advisories** (`RUSTSEC-2026-0649`, `-0650`) made `cargo deny` fail
+  every PR; bumped to 1.0.157. (#202)
+- **The repo ignore can no longer hide committed config.** `.vibe/spec.json` is tracked and
+  written by `vibe install --local`; a pin asserts the runtime paths are ignored and the
+  committed ones are not. (#198)
+
+### CI
+
+- Suites sharded into six parallel jobs; the monolith was 20.5 minutes and set the critical
+  path. (#192)
+- An acceptance check that silently did not run in CI now says `SKIP … did NOT run (NOT a
+  pass)` instead of vanishing from the log. (#210)
+
+## [0.6.0] - 2026-12-09 — install and skill discovery, made reliable (vibe#192–#211)
+
+The release where the install path stops lying. Every change here makes something that
+reported success stop reporting success when it isn't — including two gates that were
+deciding correctly and exiting the wrong way.
+
+### Added
+
+- **`vibe install` shows you what it will do, then asks.** It detects supported agents,
+  preselects the eligible ones, and shows the scope and every destination before writing.
+  Unattended runs and explicit host selections still work without a prompt. (#210)
+- **`vibe install` installs the tooling its skills assume.** One manifest declares the
+  shipped `vibe-spec`/`vibe-flow` links, the `superpowers` and `feature-dev` marketplace
+  plugins, and `bash`/`jq`/`git` on `PATH`; install writes the union for the **detected**
+  harnesses and reports every item, and `doctor` reads the same manifest, so the two
+  cannot disagree. Closes #195. (#199)
+- **Releases publish themselves.** The release workflow renders the Homebrew formula from
+  the assets it just built and opens the tap PR, refusing to move the tap backwards. (#208)
+- **Every release now proves it installs.** `clean-install.yml` fires on
+  `release: published`, running the published tarball through `install.sh`, `doctor`,
+  re-install and uninstall on both `ubuntu-latest` and `macos-latest`. Before this it had
+  run zero times in its existence. (#200)
+
+### Changed
+
+- **Missing, user-owned and Vibe-owned plugins are three different things now.** Install
+  and doctor read native plugin listings instead of inferring, and a filtered install
+  preserves every tool you did not select. (#210)
+- **Host lifecycle follows each host's own rules.** Droid reuses an existing official
+  marketplace registration after checking its source; OMP records when Vibe created the
+  registration and uninstalls through OMP's own command after checking its dependencies. (#210)
+- **The six packaged skill directories match their public names**, and OMP discovers one
+  copy of each. Existing installs keep their cursor and evidence. (#210)
+- **Runtime state moved under `.vibe/run/`**, so the repo ignore is one line instead of
+  four files that each went stale as the runtime grew. Existing installs migrate, and a
+  `.vibe/install-state.json` from the old layout still uninstalls. (#203)
+- `vibe review`'s "engine missing" message names the real remedy — install from a vibe
+  release — instead of pointing at `PATH`, where `npm i -g vibe-flow` is a stranger's
+  package. (#205)
+
+### Fixed
+
+- **The hook failed open on every real guard block when the Rust `vibe-flow` was on
+  `PATH`.** `flow/bin/hook.sh` proves a block by its exact bytes, and its guard proof was
+  pinned to the engine's hint line while the port deliberately prints its own — so the shim
+  rejected a block it had just printed and exited 0. The guard *decided* correctly and the
+  proof allowed the write: the worst shape a gate can take. Both exact hints are accepted
+  now, still one line, still no third. (#209)
+- **`vibe review` refused a foreign `vibe-flow` and then stopped running candidates at
+  all.** Identity comes from the file — same device and inode as the running executable, or
+  a byte-identical copy — with a 2-second bounded probe reserved for a sibling in the
+  install directory. A `PATH` candidate is refused **without being executed**, which
+  matters because the obvious fix for our own error message was an npm package belonging to
+  someone else. (#204, #207)
+- **Two `serde_json` advisories** (`RUSTSEC-2026-0649`, `-0650`) made `cargo deny` fail
+  every PR; bumped to 1.0.157. (#202)
+- **The repo ignore can no longer hide committed config.** `.vibe/spec.json` is tracked and
+  written by `vibe install --local`; a pin asserts the runtime paths are ignored and the
+  committed ones are not. (#198)
+
+### CI
+
+- Suites sharded into six parallel jobs; the monolith was 20.5 minutes and set the critical
+  path. (#192)
+- An acceptance check that silently did not run in CI now says `SKIP … did NOT run (NOT a
+  pass)` instead of vanishing from the log. (#210)
+
 ## [0.5.0] - 2026-12-06 — six capabilities, one config store (vibe#163–#191)
 
 The release where the toolkit stops being four skills and a binary and becomes a
@@ -87,11 +323,11 @@ store the whole fleet projects from.
 - **Two-command install.** `curl -fsSL …/install.sh | sh` fetches and verifies the release (the
   bootstrapper, about 120 lines of POSIX `sh`, replaces the 2230-line installer); `vibe install`
   wires the agents. `install.sh --version X.Y.Z`, `--bin-dir DIR` and `--from-source` are the only flags.
-- **Homebrew tap package.** `packaging/homebrew/` carries the formula, tap README and tap CI
-  templates; `scripts/release/homebrew.sh <dist> <tap-checkout>` verifies `SHA256SUMS`, refuses
-  a prerelease unless explicitly allowed, and renders `Formula/vibe-kit.rb` for
-  `LennardZuendorf/homebrew-tap` (shared with `shards-cli`, so vibe writes sibling files).
-  Publishing the tap is a manual step after a release.
+- **Homebrew tap package.** `packaging/homebrew/Formula/vibe-kit.rb.in` is the only template.
+  `scripts/release/homebrew.sh <dist> <tap-checkout>` verifies `SHA256SUMS`, refuses a prerelease
+  unless explicitly allowed, and writes `Formula/vibe-kit.rb` and nothing else into
+  `LennardZuendorf/homebrew-tap`, a tap shared with `shards-cli`. The release publishes the tap
+  after each stable release, and refuses to move it backwards.
 - **`vibe install [hosts] [--global|--local]`** for claude, codex, droid, opencode, hermes and omp.
   Host flags are `--claude --codex --droid --opencode --hermes --omp` (and `--all`, which skips a host without its CLI instead of failing); `--harness` is superseded by the host flags (hidden alias kept).
   Claude, Codex and Droid install the embedded plugin through the agent's own plugin CLI and the

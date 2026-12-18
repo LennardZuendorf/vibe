@@ -142,7 +142,7 @@ jobs:
           - shard: engine
             only: 'engine'
           - shard: rest
-            only: 'spec oracles contracts literals skills bootstrap release homebrew'
+            only: 'spec oracles contracts literals skills bootstrap release homebrew brew-install release-gates'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -334,7 +334,7 @@ jobs:
           - shard: flow
             only: 'flow adapters hookshim'
           - shard: rest
-            only: 'engine spec oracles contracts literals skills bootstrap release homebrew'
+            only: 'engine spec oracles contracts literals skills bootstrap release homebrew release-gates'
     # No `docs_only` skip, for two reasons. The suites lint and read the markdown
     # (the skills suite ships the docs, the flow suite's doctrine fixtures read
     # the spec docs) while the classifier counts every *.md as prose, so skipping
