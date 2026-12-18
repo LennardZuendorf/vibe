@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-17
+
 ### Changed
 
 - **The Homebrew install gate is its own daily run, not a job of the release run.** The tap merges
