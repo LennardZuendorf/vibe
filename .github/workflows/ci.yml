@@ -327,6 +327,14 @@ jobs:
     # `printf: write error: Interrupted system call`, which linux never
     # reproduced.
     name: macOS (bash 3.2) — suites (${{ matrix.shard }})
+    # macOS runner slots are the scarcest resource here: a PR needs three of them (these two shards
+    # plus one rust leg) and they compete with the shared tap's verify matrix. Consecutive sessions
+    # lost hours to `runner_id: 0` cancellations — jobs that never executed a step, retried until a
+    # slot appeared. These shards now run on `main` and on releases, and on a PR only when it is
+    # labelled `macos`. The rust macOS leg still runs on every PR, so macOS behaviour is still
+    # exercised before merge; what this loses is the bash-3.2 lint running *before* merge, which is
+    # why the label exists as the escape hatch for shell changes.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos')
     strategy:
       fail-fast: false
       matrix:
