@@ -8,6 +8,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-19
+
+### Added
+
+- **`strategy` and `quick` are skills of their own.** The two arcs you start *from nothing* — turn a
+  request into rules, or into a small bounded fix — were sections inside `flow`. They now load on their
+  own, with their own trigger phrases: `strategy` for principles, requirements, decisions, milestones and
+  the rules a spec root holds; `quick` for a small change, a typo or a bounded repair, including in a
+  repository with no spec root.
+
+- **`flow` is narrower and says what it is.** It keeps the machine — the cursor, the states, the hooks,
+  the orders — and the continuation arcs (`setup`, `feature`, `verify`, `compound`). The split is on one
+  line: **entry arcs are invoked from nothing; `flow` is invoked when you are mid-work and need to know
+  where you are.** That is why `flow` stays: retiring it would either create four more skills or move the
+  state machine into the router, which is what the router was reduced away from.
+
+### Changed
+
+- **The root skill states the surface as two kinds of thing.** Infra is the state and rules a workflow
+  reads and writes (`spec`, `flow`'s machine, the `.vibe/*.json` data); workflows are sequences with an
+  entry condition and an exit verdict (`strategy`, `quick`, `review`, `task`, `config`, and `flow`'s
+  continuation arcs). `config` appears in both on purpose: it is a workflow whose subject is infra.
+
+Eight skills ship: `vibe` (router), `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`.
+
+
 ## [0.7.1] — 2026-12-18
 
 ### Added
