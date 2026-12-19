@@ -40,6 +40,19 @@ scope, skill, proof and check commands. Return the requested evidence to the con
 5. If the work needs a spec and the repository has no spec root, report that it is spec-less.
    Keep the work repo-local and offer `vibe spec init` once.
 
+## Infra and workflows
+
+**Infra** holds the state and rules that workflows use. Run `vibe doctor` to check it.
+
+| Infra | What it holds |
+|---|---|
+| `spec` | The spec root, decisions, features, milestones and write rules. |
+| `flow` machine | The cursor, state machine and hooks that enforce the workflow. |
+| Config data | `.vibe/spec.json`, `.vibe/flow.json` and `.vibe/instruct.json`. Find their schemas in `docs/spec`. |
+
+**Workflows** use this infrastructure. Flow's arcs have an entry condition and an exit verdict.
+Config can inspect drift and manage the settings workflows use.
+
 ## Which skill loads when
 
 | The work | Load | How to use it |

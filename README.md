@@ -5,7 +5,7 @@
   <img src="docs/img/banner.gif" alt="Vibe Kit: vibe coding with structure." width="100%">
 </picture>
 
-[![status](https://img.shields.io/badge/status-v0.6.1-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](CHANGELOG.md)
+[![status](https://img.shields.io/github/v/release/LennardZuendorf/vibe?style=flat&label=status&labelColor=0A0A0C&color=D4FF00)](CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](LICENSE)
 [![built with](https://img.shields.io/badge/built%20with-rust-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](#install)
 
@@ -39,14 +39,17 @@ plugin and the tooling the skills use, and prints one line per item — `install
 `present`, `missing` or `not-needed`, with the reason. `Enter` accepts the detected set and this machine's store. Confirm with `y` before installation; `--yes` accepts the defaults without a prompt.
 
 The script is the automatic path for machines with no checkout (and what the cloud setup
-script runs). This pinned command installs release 0.6.1, whose installer predates the dialog described above. It installs the binary only; `vibe install` does the wiring:
+script runs). It installs the binary only, from the newest published release; `vibe install`
+does the wiring:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/v0.6.1/install.sh | sh -s -- --version 0.6.1
+curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh | sh
 vibe install
 ```
 
-`install.sh` downloads the tarball for your platform, checks it against `SHA256SUMS` and installs `vibe` into `~/.local/bin`. macOS and Linux, x86_64 and aarch64. On Homebrew: `brew install LennardZuendorf/tap/vibe-kit`, then `vibe install`. If the release download fails, `--from-source` enables the bootstrapper’s source-build fallback (needs cargo). To build the current default branch, use the checkout recipe below.
+`install.sh` reads the newest release tag, downloads the tarball for your platform, checks it
+against `SHA256SUMS` and installs `vibe` into `~/.local/bin`. Pin a specific tag with
+`--version X.Y.Z` when you need an exact one. macOS and Linux, x86_64 and aarch64. On Homebrew: `brew install LennardZuendorf/tap/vibe-kit`, then `vibe install`. If the release download fails, `--from-source` enables the bootstrapper’s source-build fallback (needs cargo). To build the current default branch, use the checkout recipe below.
 
 From source (Rust 1.88):
 

@@ -8,6 +8,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-18
+
+### Added
+
+- **`docs/release.md` — the release runbook.** The one path from a version bump to a Homebrew
+  formula, written against the workflows as they are: the four places the version is pinned, the
+  tag-push job graph, the job-by-job expectations, a symptom→action table, and the rule that a
+  published release is immutable. Every command in it was checked against the repository.
+
+### Fixed
+
+- **"Current doctor reads flow data" (tooling-skill-reliability/5) is asserted by a cargo test, so it
+  runs in CI.** The acceptance item lived in `flow/tests/run.sh` behind `[[ -x "$candidate" ]]`, and the
+  CI suites job carries no Rust toolchain: the binary never existed there, the item never executed, and
+  the suite reported green around it. #210 made the non-run visible (`SKIP … this check did NOT run`),
+  which is honest but still not a gate. `crates/vibe-flow/tests/doctor_reads_flow_data.rs` now runs
+  `vibe-flow doctor --root <checkout>` — cargo builds the binary for the test — and asserts the report
+  names the repository's own `.agents/flow` data home and reads the machine from it
+  (`ok   machine state-machine.json present`), not from a copy embedded in a binary. The bash branch
+  stays as a local convenience with its SKIP line intact.
+
+- **The release-gate checker fails on the reversals it used to pass.** `scripts/check-release-gates.sh`
+  guards the wiring that keeps the curl install gate inside the release run and the Homebrew gate
+  on its own schedule, but its own rules read the YAML too loosely: rule 1 matched only a bare
+  `release:` line, so the dead trigger written as `release: {types: [published]}` was invisible;
+  the `needs` check looked for `publish` anywhere on the line, so `needs: [plan] # publish` — a
+  comment — satisfied it and the gate could run before the release it installs; `tag_is_required`
+  scanned the whole file, where `workflow_dispatch` carries an identical `tag`/`required: true`
+  pair, so the callable trigger's input could lose its requirement with the check still green; and
+  the skip guard sliced `needs:` out with a `sed`/`tr` pipeline that was blind to comments in the
+  same way. The checker now reads the event key in block and flow style, parses a job's `needs:`
+  once (`job_needs`: comments stripped, whole dependency values only) and uses that parser for both
+  the ordering and the skip guard, and walks `workflow_call:`'s own `inputs:` block. The rules are
+  numbered 1–6 in the script's header. `tests/release-gates.sh` gains a mutation case for each hole
+  — inline trigger, comment-only dependency, callable-tag-lost, gate-behind-a-failable-job — so a
+  check that stops biting fails the suite instead of a release. (#225)
+- **The same checker no longer reds a correct workflow.** Tightening the parsers introduced the
+  opposite defect, measured on the branch this change lands on: `needs: [plan, 'publish']`
+  (a quoted dependency name), `required: true # the release tag to install` (a trailing comment),
+  a `workflow_dispatch` *input* named `release` (six-space indentation, not an event key) and
+  `on: {push: {branches: [release]}}` (a branch filter, not an event) were each reported as
+  violations, and a comment reading `# required: true` satisfied the tag check on an optional
+  input. The parsers now decode quotes before comparing, strip a trailing comment before reading a
+  value, require the event key at the event level, and take only top-level items of a flow-style
+  `on:`; `tests/release-gates.sh` gains the accept side it was missing (four shapes that must pass,
+  plus the comment-must-not-satisfy case) so a parser that goes blind or a check that reds a
+  correct release both fail the suite. (#225)
+
 ## [0.7.0] — 2026-12-17
 
 ### Changed

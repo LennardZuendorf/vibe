@@ -142,7 +142,7 @@ jobs:
           - shard: engine
             only: 'engine'
           - shard: rest
-            only: 'spec oracles contracts literals skills bootstrap release homebrew brew-install release-gates'
+            only: 'spec oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -327,6 +327,14 @@ jobs:
     # `printf: write error: Interrupted system call`, which linux never
     # reproduced.
     name: macOS (bash 3.2) — suites (${{ matrix.shard }})
+    # macOS runner slots are the scarcest resource here: a PR needs three of them (these two shards
+    # plus one rust leg) and they compete with the shared tap's verify matrix. Consecutive sessions
+    # lost hours to `runner_id: 0` cancellations — jobs that never executed a step, retried until a
+    # slot appeared. These shards now run on `main` and on releases, and on a PR only when it is
+    # labelled `macos`. The rust macOS leg still runs on every PR, so macOS behaviour is still
+    # exercised before merge; what this loses is the bash-3.2 lint running *before* merge, which is
+    # why the label exists as the escape hatch for shell changes.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos')
     strategy:
       fail-fast: false
       matrix:
@@ -334,7 +342,7 @@ jobs:
           - shard: flow
             only: 'flow adapters hookshim'
           - shard: rest
-            only: 'engine spec oracles contracts literals skills bootstrap release homebrew release-gates'
+            only: 'engine spec oracles contracts literals skills bootstrap release homebrew release-gates release-publish'
     # No `docs_only` skip, for two reasons. The suites lint and read the markdown
     # (the skills suite ships the docs, the flow suite's doctrine fixtures read
     # the spec docs) while the classifier counts every *.md as prose, so skipping
