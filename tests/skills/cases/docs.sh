@@ -57,6 +57,12 @@ else pass "skill-revision/26" "Commands block has no legacy hedge"; fi
 _blk() { awk '/<!-- vibe:instructions:start -->/{f=1} f{print} /<!-- vibe:instructions:end -->/{f=0}' "$1"; }
 _d="$(diff <(_blk "$REPO_ROOT/AGENTS.md") <(_blk "$_tmpl") | wc -l | tr -d ' ')"
 assert_eq "skill-revision/26" "AGENTS.md vibe:instructions block equals the template" "0" "$_d"
+
+# Task 1: the canonical root route also ships in the managed template.
+_route() { awk '/<!-- vibe:route -->/{f=1} f{print} /<!-- \/vibe:route -->/{f=0}' "$1"; }
+_root_route="$(_route "$REPO_ROOT/vibe/SKILL.md")"
+assert_contains "task-to-pr/1" "root skill supplies the entry route" "$_root_route" '<!-- vibe:route -->'
+assert_eq "task-to-pr/1" "managed instructions keep the canonical root route" "$_root_route" "$(_route "$_tmpl")"
 _hand="$(awk '/<!-- vibe:instructions:start -->/{f=1} /<!-- vibe:rules -->/{f=0} f' "$_tmpl")"
 _states="$(printf '%s\n' "$_hand" | grep -Eo '\b(feature|strategy|setup|quick)\.[a-z]+' | sort -u | tr '\n' ' ')"
 assert_eq "skill-revision/26" "template hand-authored half names only setup.apply" "setup.apply " "$_states"

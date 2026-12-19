@@ -86,10 +86,31 @@ fn cursor_label(paths: &FlowPaths) -> (String, String) {
 /// `UserPromptSubmit`: the turn's context. Silent without flow; never blocks.
 /// The payload is not read — the turn's prompt text takes no part in it.
 pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
-    if !has_flow(paths) {
+    let guided = match crate::guided::active(paths) {
+        Ok(guided) => guided,
+        Err(error) => {
+            return Outcome::new(
+                0,
+                line(&format!("guided Flow recovery required: {error}")),
+                String::new(),
+            );
+        }
+    };
+    if guided.is_none() && !has_flow(paths) {
+        if let Some(orders) = crate::orders::guided_idle(paths) {
+            return Outcome::new(0, line(&orders), String::new());
+        }
         return silent();
     }
-    let (state, feature) = cursor_label(paths);
+    let (state, feature) = guided
+        .as_ref()
+        .map(|run| {
+            (
+                run.state.clone(),
+                run.context()["feature"].as_str().unwrap_or_default().into(),
+            )
+        })
+        .unwrap_or_else(|| cursor_label(paths));
     let machine = Machine::load_paths(paths).ok();
     let resolver = Resolver {
         state: &state,
@@ -98,25 +119,46 @@ pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
     };
     let content = Content::load(paths);
 
-    let drift = drift(paths, &state, machine.as_ref());
+    let drift = guided
+        .is_none()
+        .then(|| drift(paths, &state, machine.as_ref()))
+        .flatten();
     // Drained here, emitted last: whether this turn carried an event decides
     // which channels are due, and the relay is half of that answer.
     let warns = drain_relay(paths);
     let event_due = drift.is_some() || !warns.is_empty();
 
-    let key = edge_key(&state, &feature);
-    let moved = cursor_moved(paths, &key);
+    let (marker, key) = guided.as_ref().map_or_else(
+        || (marker_path(paths), edge_key(&state, &feature)),
+        |run| {
+            (
+                guided_marker_path(paths),
+                format!("{} {} {}", paths.root().display(), run.run_id, run.revision),
+            )
+        },
+    );
+    let moved = cursor_moved(&marker, &key);
 
     let mut out = String::new();
     if let Some(text) = &drift {
         out.push_str(&line(&format!("vibe-drift: {text}")));
     }
-    out.push_str(&line(&format!(
-        "state={state} · transition: {}",
-        content::transition(&state, machine.as_ref())
-    )));
-    if moved {
-        out.push_str(&edge_text(paths, &state, &feature, machine.as_ref()));
+    if let Some(run) = &guided {
+        out.push_str(&line(&format!(
+            "state={state} · guided run {} revision {}",
+            run.run_id, run.revision
+        )));
+        if moved {
+            out.push_str(&line(&crate::orders::guided_text(paths, run, &state)));
+        }
+    } else {
+        out.push_str(&line(&format!(
+            "state={state} · transition: {}",
+            content::transition(&state, machine.as_ref())
+        )));
+        if moved {
+            out.push_str(&edge_text(paths, &state, &feature, machine.as_ref()));
+        }
     }
     for (name, trigger) in content.prompt_channels() {
         let due = match trigger {
@@ -129,13 +171,18 @@ pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
         }
     }
     out.push_str(&warns);
-    record_marker(paths, &key);
+    record_marker(paths, &marker, &key);
     Outcome::new(0, out, String::new())
 }
 
 /// The full orders for the state the cursor just moved into: the resolved orders,
 /// the state's delegates, then the spec pointer and the lessons tagged for it.
 fn edge_text(paths: &FlowPaths, state: &str, feature: &str, machine: Option<&Machine>) -> String {
+    if state == "idle"
+        && let Some(orders) = crate::orders::guided_idle(paths)
+    {
+        return line(&orders);
+    }
     let feature_value = if feature.is_empty() {
         Value::Null
     } else {
@@ -189,8 +236,14 @@ fn edge_key(state: &str, feature: &str) -> String {
     format!("{state} {feature}").trim().to_string()
 }
 
-fn cursor_moved(paths: &FlowPaths, key: &str) -> bool {
-    let Ok(bytes) = std::fs::read(marker_path(paths)) else {
+fn guided_marker_path(paths: &FlowPaths) -> PathBuf {
+    // Guidance for a bound revision is transient Flow data and is excluded
+    // from the candidate while the host repeatedly delivers its prompt.
+    paths.cursor_path().with_file_name("guided.last-inject")
+}
+
+fn cursor_moved(marker: &Path, key: &str) -> bool {
+    let Ok(bytes) = std::fs::read(marker) else {
         return true;
     };
     let text = String::from_utf8_lossy(&bytes);
@@ -216,9 +269,8 @@ fn crosses_link(root: &Path, path: &Path) -> bool {
 
 /// Best-effort: a marker that cannot be written costs one extra edge payload.
 /// Never writes through a link, never fails the hook.
-fn record_marker(paths: &FlowPaths, key: &str) {
-    let marker = marker_path(paths);
-    if crosses_link(paths.root(), &marker) {
+fn record_marker(paths: &FlowPaths, marker: &Path, key: &str) {
+    if crosses_link(paths.root(), marker) {
         return;
     }
     let Some(dir) = marker.parent() else {
@@ -227,18 +279,21 @@ fn record_marker(paths: &FlowPaths, key: &str) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    let _ = write_atomic(&marker, format!("{key}\n").as_bytes());
+    let _ = write_atomic(marker, format!("{key}\n").as_bytes());
 }
 
 /// Forgets the delivered edge so the next prompt re-emits the orders. Fail-open
 /// (a marker that cannot be removed costs one missing edge payload) and never
 /// through a link: a linked `.vibe` or a linked marker is left alone.
 fn reset_marker(paths: &FlowPaths) {
-    let marker = marker_path(paths);
-    if crosses_link(paths.root(), &marker) {
-        return;
+    let marker = if crate::guided::claim_present(paths).unwrap_or(true) {
+        guided_marker_path(paths)
+    } else {
+        marker_path(paths)
+    };
+    if !crosses_link(paths.root(), &marker) {
+        let _ = std::fs::remove_file(&marker);
     }
-    let _ = std::fs::remove_file(&marker);
 }
 
 // ---------------------------------------------------------------------------

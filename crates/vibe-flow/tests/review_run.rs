@@ -1396,6 +1396,69 @@ fn run_worse_flag_reraises_a_dismissal_the_latest_run_dropped() {
     assert_eq!(finding(&third, "f-old")["verdict"], "confirmed");
 }
 
+/// A run's `updated` stamp has one-second resolution, so two runs that finish in
+/// the same second tie on it. The store must then pick the run whose status file
+/// was written last, not the one whose run id happens to sort last.
+#[test]
+fn prior_breaks_an_updated_tie_by_the_status_write_not_the_run_id() {
+    use std::time::{Duration, SystemTime};
+
+    let base = vibe_core::testscratch::scratch("vibe-run", "prior-tie");
+    let repo = make_repo(&base, "repo", &[]);
+    let paths = FlowPaths::resolve(Some(&repo), None, &repo, &NoEnv);
+    let reviews = paths.reviews_dir();
+    fs::create_dir_all(&reviews).unwrap();
+    let stamp = "2026-01-01T00:00:00Z";
+    let write = |id: &str, digest: &str, finding: &str, written: u64| {
+        let dir = reviews.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        let status = json!({
+            "v": 1, "run_id": id, "state": "done",
+            "candidate": { "digest": digest, "base": "main" },
+            "host": "claude", "feature": "login", "explicit": false,
+            "started": stamp, "updated": stamp,
+            "stages": [], "findings": [], "counts": {}, "verdict": "passed",
+            "reason": null, "report": null
+        });
+        fs::write(dir.join("status.json"), status.to_string()).unwrap();
+        let latest = json!({ "findings": [{
+            "id": finding, "stage": "S-2", "severity": "should_fix",
+            "category": "correctness", "summary": finding,
+            "evidence": [{ "file": "src/lib.rs", "line": 1 }],
+            "verdict": "confirmed", "pre_existing": false, "acknowledged": false
+        }]});
+        fs::write(dir.join("latest.json"), latest.to_string()).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(dir.join("status.json"))
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(written))
+            .unwrap();
+    };
+    // The larger id sorts last, so a tie broken by run id would pick it; it is
+    // the older write, so the write time must pick the other one.
+    write(
+        "rev-ffffffffffff-1",
+        "git-object:ffffffffffffffffffffffffffffffffffffffff",
+        "older",
+        1_000,
+    );
+    write(
+        "rev-aaaaaaaaaaaa-1",
+        "git-object:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "newer",
+        2_000,
+    );
+    let prior = Store::new(&paths)
+        .prior(
+            "login",
+            "git-object:0000000000000000000000000000000000000000",
+        )
+        .unwrap();
+    assert_eq!(prior.len(), 1, "{prior:?}");
+    assert_eq!(prior[0].finding.id, "newer");
+}
+
 #[test]
 fn run_brief_lists_a_dismissed_id_absent_from_the_latest_run() {
     let fx = Fx::new("dismiss-brief");
@@ -1605,4 +1668,57 @@ fn run_reviewer_brief_documents_worse() {
         p.contains("Set worse to true only when you repeat a dismissed finding under its id because the code got worse"),
         "{p}"
     );
+}
+
+// Task 4: a standalone execution must never adopt a guided run's verdict.
+#[test]
+fn task_to_pr_standalone_review_refuses_guided_reuse() {
+    let fx = Fx::new("standalone-guided-reuse");
+    fx.skip_s1();
+    let first = fx.run();
+    let status_path = fx
+        .paths
+        .reviews_dir()
+        .join(&first.run_id)
+        .join("status.json");
+    let mut status: Value = serde_json::from_slice(&fs::read(&status_path).unwrap()).unwrap();
+    status["guided"] = json!({"flow_run":"different-flow-run"});
+    fs::write(status_path, status.to_string()).unwrap();
+    let second = fx.run();
+    assert!(!second.existing);
+    assert_ne!(second.run_id, first.run_id);
+    assert_eq!(verdict_of(&second), "passed");
+}
+
+// Task 4: a legacy waiter checks the attempt again before recording its result.
+#[test]
+fn task_to_pr_standalone_waiter_refuses_late_guided_marker() {
+    let fx = Fx::new("legacy-late-guided-marker");
+    fx.skip_s1();
+    let first = fx.run();
+    let context = Context {
+        paths: &fx.paths,
+        env: &NoEnv,
+        vars: fx.vars(),
+    };
+    let outcome = execute(
+        &context,
+        &Options {
+            host: Some("claude"),
+            base: Some("main"),
+            worktrees: &[],
+            feature: None,
+            record: Some(&EvidenceTarget::Quick),
+            explicit: false,
+        },
+        &|id, existing| {
+            assert!(existing);
+            assert_eq!(id, first.run_id);
+            let marker = fx.paths.reviews_dir().join(id).join("guided.json");
+            fs::write(marker, b"damaged guided metadata").unwrap();
+        },
+    );
+    let error = outcome.unwrap_err();
+    assert!(error.message().contains("guided review"), "{error}");
+    assert!(!fx.paths.evidence_dir().join("quick.md").exists());
 }

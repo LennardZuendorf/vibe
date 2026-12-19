@@ -32,7 +32,6 @@ const IGNORE_LINES: [&str; 1] = [".vibe/run/"];
 /// The flow cursor of a repository.
 pub const CURSOR: &str = ".vibe/run/flow/state.json";
 /// Where earlier layouts kept the cursor; a live cursor there must not be shadowed.
-const LEGACY_CURSORS: [&str; 2] = [".agents/skills/vibe/state.json", ".agents/flow/state.json"];
 /// What setup says instead of asking for a spec root.
 const SPEC_LESS_NOTE: &str = "spec-less: no spec root — setup and quick flows work; run `vibe spec init` when you want strategy or feature";
 /// An idle cursor, as `vibe flow state get` reads an absent one.
@@ -193,16 +192,19 @@ fn gitignore(paths: &Paths, repo: &Path, out: &mut Init) {
         .push(Record::lines(".gitignore", added, current.is_none()));
 }
 
-fn absent(path: &Path) -> bool {
-    matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+pub(crate) fn flow_paths(repo: &Path) -> vibe_flow::paths::FlowPaths {
+    vibe_flow::paths::FlowPaths::resolve(Some(repo), None, repo, &vibe_flow::paths::Process)
+}
+
+pub(crate) fn cursor_seed(path: &Path, show: &str, bytes: &[u8]) -> Option<PathBuf> {
+    (show == CURSOR && bytes == IDLE_CURSOR.as_bytes() && path.ends_with(CURSOR))
+        .then(|| path.ancestors().nth(4).map(Path::to_path_buf))
+        .flatten()
 }
 
 fn cursor(repo: &Path, out: &mut Init) {
     let path = repo.join(CURSOR);
-    if !LEGACY_CURSORS.iter().all(|l| absent(&repo.join(l))) {
-        return;
-    }
-    if absent(&path) {
+    if vibe_flow::runtime::can_seed_idle(&flow_paths(repo)).unwrap_or(false) {
         out.proj
             .items
             .push(write_item(path, CURSOR, IDLE_CURSOR.to_string()));

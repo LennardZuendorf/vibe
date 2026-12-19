@@ -69,7 +69,13 @@ pub fn embedded_spec_skill() -> Option<&'static str> {
 
 /// The flow data the binary embeds, for a repository that carries none of its own.
 pub fn flow_embedding() -> vibe_flow::paths::Embedded {
-    vibe_flow::paths::Embedded(skill_asset)
+    flow_embedding_with_env(vibe_core::dirs::Env::from_process())
+}
+
+/// Compose the Flow data and Task lookup for a specific host environment.
+pub fn flow_embedding_with_env(env: vibe_core::dirs::Env) -> vibe_flow::paths::Embedded {
+    vibe_flow::paths::Embedded::new(skill_asset)
+        .with_task_selection(crate::workspace::register::selection_at_root_in, env)
 }
 
 /// One file of the marketplace: path under the version directory, bytes, executable.

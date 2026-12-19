@@ -3,7 +3,7 @@
 //! The file is strict: unknown fields, relative or `..` paths and duplicate ids are errors, and
 //! a file that fails to parse is never overwritten. Writers take `<store>/workspaces.lock`
 //! before reading, then replace the file atomically.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -12,7 +12,10 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use vibe_core::lock::{Acquired, Lock, STALE};
 
-use super::id;
+use super::{
+    git::{CheckoutIdentity, Directory},
+    id,
+};
 use crate::paths::Paths;
 
 /// Lock attempts before `update` gives up; one attempt every [`LOCK_WAIT`].
@@ -99,6 +102,64 @@ impl Registry {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    Brief {
+        digest: String,
+    },
+    Issue {
+        owner: String,
+        repo: String,
+        number: u64,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GuidedRef {
+    pub run_id: String,
+    pub released: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Registration {
+    pub reservation: String,
+    pub feature: String,
+    pub outcome: String,
+    pub source: Option<Source>,
+    pub checkout: CheckoutIdentity,
+    pub base_commit: String,
+    pub base_ref: Option<String>,
+    pub guided: Option<GuidedRef>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Cleanup {
+    pub destinations: Vec<PathBuf>,
+    pub prune: Vec<Directory>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct RegistryView {
+    pub legacy: Registry,
+    pub v2: bool,
+    pub registrations: BTreeMap<String, Registration>,
+    pub owned: BTreeMap<String, Vec<CheckoutIdentity>>,
+    pub owned_roots: BTreeMap<String, Directory>,
+    pub cleanup: BTreeMap<String, Cleanup>,
+    pub delivery: BTreeMap<String, Value>,
+}
+
+impl RegistryView {
+    pub fn require_owned(&self, id: &str) -> Result<(), String> {
+        if self.registrations.contains_key(id) {
+            return Err(format!(
+                "refused: {id} is an external checkout registration"
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// The registry file.
 pub fn file(paths: &Paths) -> PathBuf {
     paths.store.join("workspaces.json")
@@ -111,15 +172,19 @@ pub fn lock_file(paths: &Paths) -> PathBuf {
 
 /// Reads the registry; an absent file is an empty registry.
 pub fn load(paths: &Paths) -> Result<Registry, String> {
+    Ok(load_view(paths)?.legacy)
+}
+
+pub(super) fn load_view(paths: &Paths) -> Result<RegistryView, String> {
     let path = file(paths);
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => {}
         Ok(_) => return Err(format!("{}: not a regular file", path.display())),
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Registry::default()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(RegistryView::default()),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     }
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    parse_view(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Changes the registry under the lock.
@@ -130,14 +195,22 @@ pub fn update<T>(
     paths: &Paths,
     f: impl FnOnce(&mut Registry) -> Result<T, String>,
 ) -> Result<T, String> {
-    let lock_path = lock_file(paths);
-    let _held = acquire(&lock_path)?;
-    let mut registry = load(paths)?;
-    let out = f(&mut registry)?;
-    let bytes = render(&registry)?;
-    let path = file(paths);
-    vibe_core::fs::write_atomic(&path, &bytes).map_err(|e| e.to_string())?;
-    Ok(out)
+    update_view(paths, |view| f(&mut view.legacy))
+}
+
+pub(super) fn update_view<T>(
+    paths: &Paths,
+    f: impl FnOnce(&mut RegistryView) -> Result<T, String>,
+) -> Result<T, String> {
+    let _held = acquire(&lock_file(paths))?;
+    let previous = load_view(paths)?;
+    let mut view = previous.clone();
+    let result = f(&mut view)?;
+    if view != previous {
+        let bytes = render_view(&view)?;
+        vibe_core::fs::write_atomic(&file(paths), &bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(result)
 }
 
 /// The entry `id` as it is now, read under the registry lock, which is released before this
@@ -163,18 +236,57 @@ fn acquire(path: &Path) -> Result<Lock, String> {
 
 /// Parses and validates registry text.
 pub fn parse(text: &str) -> Result<Registry, String> {
+    Ok(parse_view(text)?.legacy)
+}
+
+fn parse_view(text: &str) -> Result<RegistryView, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
     from_value(&value)
 }
 
 /// Serialises a registry after validating it, so an invalid registry is never written.
 pub fn render(registry: &Registry) -> Result<Vec<u8>, String> {
-    let workspaces = registry
+    render_view(&RegistryView {
+        legacy: registry.clone(),
+        ..RegistryView::default()
+    })
+}
+
+fn render_view(view: &RegistryView) -> Result<Vec<u8>, String> {
+    let workspaces = view
+        .legacy
         .workspaces
         .iter()
-        .map(entry_value)
-        .collect::<Result<Vec<_>, _>>()?;
-    let value = json!({"v": 1, "workspaces": workspaces});
+        .map(|entry| {
+            let mut value = entry_value(entry)?;
+            if view.v2 {
+                if let Some(registration) = view.registrations.get(&entry.id) {
+                    value["ownership"] = json!("external");
+                    value["registration"] = registration_value(registration);
+                    if let Some(delivery) = view.delivery.get(&entry.id) {
+                        value["delivery"] = delivery.clone();
+                    }
+                } else {
+                    value["ownership"] = json!("owned");
+                    if let Some(root) = view.owned_roots.get(&entry.id) {
+                        value["root_identity"] = directory_value(root);
+                    }
+                    if let Some(identities) = view.owned.get(&entry.id) {
+                        value["identities"] =
+                            json!(identities.iter().map(identity_value).collect::<Vec<_>>());
+                    }
+                    if let Some(cleanup) = view.cleanup.get(&entry.id) {
+                        value["cleanup"] = json!({
+                            "destinations": cleanup.destinations,
+                            "prune": cleanup.prune.iter().map(directory_value).collect::<Vec<_>>(),
+                        });
+                    }
+                }
+            }
+            Ok(value)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let value = json!({"v": if view.v2 { 2 } else { 1 }, "workspaces": workspaces});
     from_value(&value)?;
     let mut bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
     bytes.push(b'\n');
@@ -240,33 +352,109 @@ fn abs_path(obj: &Map<String, Value>, what: &str, key: &str) -> Result<PathBuf, 
     Ok(path)
 }
 
-fn from_value(v: &Value) -> Result<Registry, String> {
+fn from_value(v: &Value) -> Result<RegistryView, String> {
     let root = object(v, "registry", &["v", "workspaces"])?;
-    if root.get("v").and_then(Value::as_u64) != Some(1) {
-        return Err("registry: v must be 1".to_string());
-    }
+    let v2 = match root.get("v").and_then(Value::as_u64) {
+        Some(1) => false,
+        Some(2) => true,
+        _ => return Err("registry: v must be 1 or 2".to_string()),
+    };
     let list = root
         .get("workspaces")
         .and_then(Value::as_array)
         .ok_or_else(|| "registry: workspaces must be an array".to_string())?;
     let mut seen = BTreeSet::new();
-    let mut workspaces = Vec::new();
+    let mut view = RegistryView {
+        v2,
+        ..RegistryView::default()
+    };
     for item in list {
-        let entry = entry_from(item)?;
+        let entry = entry_from(item, v2)?;
+        if v2 {
+            match item["ownership"].as_str() {
+                Some("external")
+                    if item.get("identities").is_none()
+                        && item.get("root_identity").is_none()
+                        && item.get("cleanup").is_none() =>
+                {
+                    let registration = registration_from(&item["registration"])?;
+                    if entry.state != State::Ready
+                        || entry.repos.len() != 1
+                        || entry.root != entry.repos[0].path
+                        || entry.root != registration.checkout.directory.path
+                        || entry.repos[0].spec_mode != "global-first"
+                    {
+                        return Err("invalid external registration".into());
+                    }
+                    if let Some(delivery) = item.get("delivery") {
+                        super::delivery::validate_history(
+                            delivery,
+                            &entry.id,
+                            &registration.reservation,
+                        )?;
+                        view.delivery.insert(entry.id.clone(), delivery.clone());
+                    }
+                    view.registrations.insert(entry.id.clone(), registration);
+                }
+                Some("owned")
+                    if item.get("registration").is_none() && item.get("delivery").is_none() =>
+                {
+                    if let Some(root) = item.get("root_identity") {
+                        view.owned_roots
+                            .insert(entry.id.clone(), directory_from(root)?);
+                    }
+                    if let Some(identities) = item.get("identities") {
+                        view.owned.insert(
+                            entry.id.clone(),
+                            array(identities, "identities")?
+                                .iter()
+                                .map(identity_from)
+                                .collect::<Result<_, _>>()?,
+                        );
+                    }
+                    if let Some(value) = item.get("cleanup") {
+                        object(value, "cleanup", &["destinations", "prune"])?;
+                        let destinations = array(&value["destinations"], "destinations")?
+                            .iter()
+                            .map(|value| path_value(value, "cleanup destination"))
+                            .collect::<Result<_, _>>()?;
+                        let prune = array(&value["prune"], "prune")?
+                            .iter()
+                            .map(directory_from)
+                            .collect::<Result<_, _>>()?;
+                        view.cleanup.insert(
+                            entry.id.clone(),
+                            Cleanup {
+                                destinations,
+                                prune,
+                            },
+                        );
+                    }
+                }
+                _ => return Err("registry v2: invalid or missing workspace ownership".into()),
+            }
+        }
         if !seen.insert(entry.id.clone()) {
             return Err(format!("registry: duplicate workspace id {:?}", entry.id));
         }
-        workspaces.push(entry);
+        view.legacy.workspaces.push(entry);
     }
-    Ok(Registry { workspaces })
+    Ok(view)
 }
 
-fn entry_from(v: &Value) -> Result<Entry, String> {
-    let obj = object(
-        v,
-        "workspace",
-        &["id", "root", "branch", "created", "state", "repos"],
-    )?;
+fn entry_from(v: &Value, v2: bool) -> Result<Entry, String> {
+    let mut fields = vec!["id", "root", "branch", "created", "state", "repos"];
+    if v2 {
+        fields.extend([
+            "ownership",
+            "registration",
+            "identities",
+            "root_identity",
+            "cleanup",
+            "delivery",
+        ]);
+    }
+    let obj = object(v, "workspace", &fields)?;
     let id = text(obj, "workspace", "id")?;
     id::validate(&id)?;
     let what = format!("workspace {id:?}");
@@ -293,6 +481,185 @@ fn entry_from(v: &Value) -> Result<Entry, String> {
         id,
         state,
         repos,
+    })
+}
+
+fn array<'a>(value: &'a Value, what: &str) -> Result<&'a Vec<Value>, String> {
+    value
+        .as_array()
+        .ok_or_else(|| format!("{what}: expected an array"))
+}
+
+fn path_value(value: &Value, what: &str) -> Result<PathBuf, String> {
+    let wrapper = json!({"path": value});
+    abs_path(wrapper.as_object().ok_or("invalid path")?, what, "path")
+}
+
+fn directory_value(dir: &Directory) -> Value {
+    json!({"path": dir.path, "device": dir.device, "inode": dir.inode})
+}
+
+fn directory_from(value: &Value) -> Result<Directory, String> {
+    let fields = object(value, "directory identity", &["path", "device", "inode"])?;
+    Ok(Directory {
+        path: abs_path(fields, "directory identity", "path")?,
+        device: value["device"].as_u64().ok_or("invalid directory device")?,
+        inode: value["inode"].as_u64().ok_or("invalid directory inode")?,
+    })
+}
+
+pub(super) fn identity_value(identity: &CheckoutIdentity) -> Value {
+    json!({
+        "directory": directory_value(&identity.directory),
+        "git_dir": directory_value(&identity.git_dir),
+        "common": directory_value(&identity.common),
+    })
+}
+
+fn identity_from(value: &Value) -> Result<CheckoutIdentity, String> {
+    object(
+        value,
+        "checkout identity",
+        &["directory", "git_dir", "common"],
+    )?;
+    Ok(CheckoutIdentity {
+        directory: directory_from(&value["directory"])?,
+        git_dir: directory_from(&value["git_dir"])?,
+        common: directory_from(&value["common"])?,
+    })
+}
+
+pub(super) fn source_value(source: &Source) -> Value {
+    match source {
+        Source::Brief { digest } => json!({"kind": "brief", "digest": digest}),
+        Source::Issue {
+            owner,
+            repo,
+            number,
+        } => json!({
+            "kind": "github-issue", "owner": owner, "repo": repo, "number": number,
+        }),
+    }
+}
+
+fn registration_value(registration: &Registration) -> Value {
+    let mut value = json!({
+        "v": 1,
+        "reservation": registration.reservation,
+        "recipe": "feature",
+        "feature": registration.feature,
+        "outcome": registration.outcome,
+        "source": registration.source.as_ref().map(source_value),
+        "checkout": identity_value(&registration.checkout),
+        "base_commit": registration.base_commit,
+        "base_ref": registration.base_ref,
+    });
+    if let Some(guided) = &registration.guided {
+        value["guided"] = json!({"run_id":guided.run_id,"released":guided.released});
+    }
+    value
+}
+
+fn registration_from(value: &Value) -> Result<Registration, String> {
+    let what = "external registration";
+    let obj = object(
+        value,
+        what,
+        &[
+            "v",
+            "reservation",
+            "recipe",
+            "feature",
+            "outcome",
+            "source",
+            "checkout",
+            "base_commit",
+            "base_ref",
+            "guided",
+        ],
+    )?;
+    if value["v"].as_u64() != Some(1) || value["recipe"] != "feature" {
+        return Err("unsupported external registration version or recipe".into());
+    }
+    let feature = text(obj, what, "feature")?;
+    let outcome = text(obj, what, "outcome")?;
+    let base_commit = text(obj, what, "base_commit")?;
+    if id::validate(&feature).is_err()
+        || !matches!(outcome.as_str(), "local" | "draft")
+        || ![40, 64].contains(&base_commit.len())
+        || !base_commit.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("invalid external registration feature, outcome or base commit".into());
+    }
+    let source = match obj.get("source") {
+        Some(Value::Null) => None,
+        Some(source) if source["kind"] == "brief" => {
+            let fields = object(source, "brief reference", &["kind", "digest"])?;
+            let digest = text(fields, "brief reference", "digest")?;
+            if digest.len() != 16 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("invalid brief digest".into());
+            }
+            Some(Source::Brief { digest })
+        }
+        Some(source) if source["kind"] == "github-issue" => {
+            let fields = object(
+                source,
+                "issue reference",
+                &["kind", "owner", "repo", "number"],
+            )?;
+            let owner = text(fields, "issue reference", "owner")?;
+            let repo = text(fields, "issue reference", "repo")?;
+            let number = source["number"]
+                .as_u64()
+                .filter(|n| *n != 0)
+                .ok_or("invalid GitHub issue number")?;
+            if !super::register::valid_repo(&owner, &repo) {
+                return Err("invalid GitHub issue repository".into());
+            }
+            Some(Source::Issue {
+                owner,
+                repo,
+                number,
+            })
+        }
+        _ => return Err("missing or invalid source reference".into()),
+    };
+    let base_ref = match obj.get("base_ref") {
+        Some(Value::Null) => None,
+        Some(Value::String(reference))
+            if reference.starts_with("refs/") && !reference.contains(['\0', '\n', '\r']) =>
+        {
+            Some(reference.clone())
+        }
+        _ => return Err("missing or invalid verified base ref".into()),
+    };
+    let guided = obj
+        .get("guided")
+        .map(|doc| {
+            let guided = object(doc, "guided run reference", &["run_id", "released"])?;
+            let run_id = text(guided, "guided run reference", "run_id")?;
+            if run_id.len() > 240
+                || !run_id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            {
+                return Err("invalid guided run reference".to_string());
+            }
+            let released = doc["released"]
+                .as_bool()
+                .ok_or("invalid guided release flag")?;
+            Ok(GuidedRef { run_id, released })
+        })
+        .transpose()?;
+    Ok(Registration {
+        reservation: text(obj, what, "reservation")?,
+        feature,
+        outcome,
+        source,
+        checkout: identity_from(&value["checkout"])?,
+        base_commit,
+        base_ref,
+        guided,
     })
 }
 
@@ -459,7 +826,7 @@ mod tests {
     fn rejects_other_invalid_values() {
         let mut v = valid_value();
         v["v"] = json!(2);
-        assert!(rejects(&v).contains("v must be 1"));
+        assert!(rejects(&v).contains("missing workspace ownership"));
         let mut v = valid_value();
         v["workspaces"][0]["state"] = json!("done");
         assert!(rejects(&v).contains("unknown state"));
