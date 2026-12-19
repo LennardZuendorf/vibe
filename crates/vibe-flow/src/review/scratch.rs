@@ -352,6 +352,7 @@ impl Scratch {
             .filter(|f| !excluded(Path::new(f.trim_end_matches('/'))))
             .collect();
         self.ignored.sort_unstable();
+        crate::candidate::align_modes(root, &self.path)?;
         let snapshot = match self.cleanup {
             Cleanup::Guided(_) => crate::candidate::snapshot_guided_nonignored,
             _ => snapshot_tracked_untracked,

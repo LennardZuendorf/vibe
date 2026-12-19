@@ -141,6 +141,45 @@ pub(crate) fn snapshot_guided_nonignored(root: &Path) -> Result<String, String> 
     snapshot_listing(root, NOT_IGNORED, true)
 }
 
+/// Give the scratch copy of every reproduced path the live tree's permission
+/// bits. Git writes a tracked file as `0666 & ~umask`, so a host whose umask is
+/// `002` gets `664` where the live tree holds `644`; the digest frames the mode,
+/// so the copy would be reported as one it cannot reproduce.
+pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
+    for name in listing(from, NOT_IGNORED)? {
+        let rel = path(&name)?;
+        if rel.is_absolute() || excluded(&rel) || is_nested_repository(from, &name) {
+            continue;
+        }
+        if rel
+            .ancestors()
+            .skip(1)
+            .filter(|p| !p.as_os_str().is_empty())
+            .any(|parent| !fs::symlink_metadata(to.join(parent)).is_ok_and(|m| m.is_dir()))
+        {
+            continue;
+        }
+        let source = from.join(&rel);
+        let target = to.join(&rel);
+        let Ok(meta) = fs::symlink_metadata(&source) else {
+            continue;
+        };
+        if !meta.is_file() || !fs::symlink_metadata(&target).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let live = meta.permissions().mode() & 0o777;
+            if fs::symlink_metadata(&target).is_ok_and(|m| m.permissions().mode() & 0o777 == live) {
+                continue;
+            }
+        }
+        fs::set_permissions(&target, meta.permissions()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// The selection of runtime hook leaves is exact, with no linked ancestors or tracked file.
 pub(crate) fn guided_runtime_leaf(root: &Path, rel: &Path) -> Result<bool, String> {
     if rel != Path::new(".vibe/run/last-inject") && rel != Path::new(".vibe/run/inject/flow.json") {

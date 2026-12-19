@@ -144,6 +144,33 @@ fn scratch_digest_equals_live_tracked_untracked() {
     );
 }
 
+/// The live tree can carry a mode the index does not hold, and Git writes a
+/// tracked file as `0666 & ~umask`, so a scratch checkout under `002` lands on
+/// `664` where the live file is `644`. The digest frames the mode; the copy
+/// must reproduce it rather than call itself unreproducible.
+#[cfg(unix)]
+#[test]
+fn scratch_reproduces_file_modes_the_index_does_not_hold() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = sandbox();
+    dirty(&sb);
+    // A checkout on a share that ignores modes (`core.fileMode=false`) leaves
+    // the tree as the host wrote it while Git calls the file unmodified.
+    git(&sb.root, &["config", "core.fileMode", "false"]);
+    fs::set_permissions(sb.root.join("keep.txt"), fs::Permissions::from_mode(0o700)).unwrap();
+    let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+    assert_eq!(
+        candidate::snapshot_tracked_untracked(&sb.root).unwrap(),
+        candidate::snapshot_tracked_untracked(s.path()).unwrap()
+    );
+    let mode = fs::metadata(s.path().join("keep.txt"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o700, "scratch must carry the live mode");
+}
+
 #[test]
 fn scratch_planted_mismatch_refuses_not_reproducible() {
     let sb = sandbox();
