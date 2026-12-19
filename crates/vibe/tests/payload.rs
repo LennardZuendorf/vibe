@@ -336,13 +336,31 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
                 .collect::<Vec<_>>()
         };
         for (request, capability) in [
-            ("Requirements or Spec artifacts", "`spec`"),
-            ("Quick", "`flow`"),
-            ("Strategy", "`spec` then `flow`"),
-            ("Standalone Feature", "`flow`"),
-            ("Install or repair Vibe configuration", "`config`"),
-            ("Review or verify a change", "`review`"),
-            ("Owned workspace or owned task ID", "`task`"),
+            (
+                "Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/`",
+                "`spec`",
+            ),
+            (
+                "Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules",
+                "`strategy`",
+            ),
+            (
+                "A quick fix: a small change, a typo, a bounded repair without a spec root",
+                "`quick`",
+            ),
+            (
+                "Running the machine — setup, feature, verify, compound — or reading/moving the cursor",
+                "`flow`",
+            ),
+            (
+                "Reviewing or verifying a change: the rubric, the three stages, the verdict",
+                "`review`",
+            ),
+            (
+                "Work that spans repositories or needs its own folder, branch and cursor",
+                "`task`",
+            ),
+            ("Agent configuration, store, sync, installation", "`config`"),
         ] {
             assert_eq!(
                 routes_for(request),
