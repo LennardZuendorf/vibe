@@ -1132,6 +1132,16 @@ fn task_to_pr_integrated_status_resume_and_production_refusal() {
     ]));
     let key = draft_key.strip_prefix("git-object:").unwrap();
     let body = format!("Draft for independent review.\n\n<!-- vibe-task-effect:{key} -->");
+    // A head other than the verified candidate is refused before any effect.
+    let wrong = "0".repeat(40);
+    blocked(
+        invoke(
+            &elsewhere,
+            &["task", "pr", TASK, "draft", "--head", &wrong, "--preview"],
+            b"",
+        ),
+        "requested delivery head is not the current candidate",
+    );
     let tuple = json_out(invoke(
         &elsewhere,
         &["task", "pr", TASK, "draft", "--head", &head, "--preview"],

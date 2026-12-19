@@ -2539,7 +2539,10 @@ mod tests {
         git::exact_commit(&root, &result, &parent, &tree).unwrap();
         assert!(git::exact_commit(&root, &result, &result, &tree).is_err());
         fs::write(root.join("unrelated"), "untracked").unwrap();
-        assert!(git::exact_commit(&root, &result, &parent, &tree).is_err());
+        assert_eq!(
+            git::exact_commit(&root, &result, &parent, &tree).unwrap_err(),
+            "delivery candidate has unrelated or unstaged worktree changes"
+        );
     }
 
     #[test]

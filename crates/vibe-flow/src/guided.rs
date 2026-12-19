@@ -2893,7 +2893,10 @@ mod tests {
             attestation: &wrong,
             ..request
         };
-        assert!(admit_effect_inner(&fixture.paths, &wrong, &spec, &plan).is_err());
+        assert_eq!(
+            admit_effect_inner(&fixture.paths, &wrong, &spec, &plan).unwrap_err(),
+            "operation is outside the current guided delivery approval"
+        );
         let permit = admit_effect_inner(&fixture.paths, &request, &spec, &plan).unwrap();
         fixture.advance("feature.plan");
         let mut reapprove = fixture.move_request("feature.impl");

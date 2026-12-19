@@ -176,6 +176,13 @@ fn task_to_pr_external_lifecycle_has_no_effects() {
     ] {
         let out = fx.vibe(&fx.plain_dir(), args);
         assert_eq!(out.code, 1, "{args:?}: {}", out.stderr);
+        // The ownership guard must be the reason, not an incidental failure
+        // further along: stub `require_owned` and this assertion goes red.
+        assert!(
+            out.stderr.contains("is an external checkout registration"),
+            "{args:?}: {}",
+            out.stderr
+        );
     }
     assert_eq!(snapshot(&linked), files);
     assert_eq!(snapshot(&fx.store()), spec);
