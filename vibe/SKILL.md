@@ -6,7 +6,7 @@ description: >-
   review, verify, setup, config, workspace, task resume, /flow and “what next” requests. Honor
   the active cursor. Scoped subagents follow their dispatch packet.
 user-invocable: true
-argument-hint: "[spec|flow|review|task|config]"
+argument-hint: "[spec|flow|strategy|quick|review|task|config]"
 allowed-tools: Read, Edit, Write, Bash
 compatibility: Required: vibe. Optional: bash, jq.
 metadata:

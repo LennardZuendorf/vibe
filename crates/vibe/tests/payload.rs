@@ -474,10 +474,12 @@ fn skills_copied_not_symlinked() {
 }
 
 #[test]
-fn the_shipped_skill_set_is_exactly_six_named_skills() {
-    // The pin: the installed set is these names, no more and no fewer. A seventh skill, a
+fn the_shipped_skill_set_is_exactly_eight_named_skills() {
+    // The pin: the installed set is these names, no more and no fewer. A ninth skill, a
     // renamed one, or the retired second router fails here — this is not a count.
-    const EXPECTED: [&str; 6] = ["config", "flow", "review", "spec", "task", "vibe"];
+    const EXPECTED: [&str; 8] = [
+        "config", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
+    ];
     let (_home, dir) = materialized("payload-skill-set");
     let tree = snapshot(&dir);
     let mut found: Vec<String> = tree
@@ -512,7 +514,9 @@ fn the_shipped_skill_set_is_exactly_six_named_skills() {
     dirs.dedup();
     assert_eq!(
         dirs,
-        ["config", "flow", "review", "spec", "task", "vibe"],
+        [
+            "config", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
+        ],
         "the installed directories changed"
     );
 
@@ -530,7 +534,14 @@ fn the_shipped_skill_set_is_exactly_six_named_skills() {
         panic!("vibe/SKILL.md is not a regular file");
     };
     let text = String::from_utf8_lossy(bytes);
-    for capability in ["`spec`", "`flow`", "`review`", "`task`"] {
+    for capability in [
+        "`spec`",
+        "`flow`",
+        "`strategy`",
+        "`quick`",
+        "`review`",
+        "`task`",
+    ] {
         assert!(
             text.contains(capability),
             "the root skill does not route to {capability}"
@@ -725,7 +736,9 @@ fn tooling_skill_reliability_6_full_dedup_preserves_legacy_runtime() {
     let p = paths(&home);
     let dir = materialize(&p, Path::new(BIN), VERSION).unwrap();
     let mut state = vibe::state::State::default();
-    for name in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for name in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         let source = home.path(&format!("toolkit/{name}"));
         copy_tree(&dir.join("omp/skills").join(name), &source);
         let hub = home.path(&format!(".agents/skills/{name}"));
@@ -759,7 +772,7 @@ fn tooling_skill_reliability_7_all_packaged_skill_links_resolve() {
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect();
-    assert_eq!(entries.len(), 6);
+    assert_eq!(entries.len(), 8);
     for skill in entries {
         let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
         let name = skill.file_name().unwrap().to_str().unwrap();

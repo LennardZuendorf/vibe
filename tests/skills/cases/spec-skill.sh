@@ -167,7 +167,7 @@ out="$(lint_frontmatter "$_R" "name description user-invocable argument-hint all
 assert_rc "skill-revision/7" "the root skill's frontmatter names it vibe ${out:+— $out}" 0 "$rc"
 out="$(lint_description "$_R" assertive)"; rc=$?
 assert_rc "skill-revision/7" "the root description passes the lint (assertive) ${out:+— $out}" 0 "$rc"
-for _cap in spec flow review task; do
+for _cap in spec flow strategy quick review task; do
   if grep -qF "\`$_cap\`" "$_R"; then pass "skill-revision/7" "the root routes to \`$_cap\`"
   else fail "skill-revision/7" "the root does not name \`$_cap\`"; fi
 done
