@@ -39,6 +39,11 @@ The cursor owns sequencing and artifact paths; state orders override delegated s
 
 Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Run `vibe-flow dispatch` and pass its output as the subagent prompt; subagents receive no per-turn orders.
 
+## The machine — infra
+
+This section describes state, not steps: the cursor, the states it can hold, and the hooks that move
+it. It is what `flow` *is*. Everything after "The arcs" is what you *run* against it.
+
 ## States
 
 Thirteen states with compound `<flow>.<phase>` names. `idle` is always legal and aborts a flow.
@@ -58,6 +63,11 @@ Thirteen states with compound `<flow>.<phase>` names. `idle` is always legal and
 | `quick.triage` | quick.fix, feature.design, idle | — |
 | `quick.fix` | quick.verify, idle | — |
 | `quick.verify` | quick.fix, idle | — |
+
+## The arcs — workflows
+
+Each arc has an entry condition and an exit verdict, and each uses the machine above. `strategy` and
+`quick` are arcs, not peers of `spec`: they are two orders the same state machine can take.
 
 ## setup
 

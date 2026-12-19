@@ -35,15 +35,31 @@ holds your orders.
 5. No spec root is a supported state, not an error: say "spec-less", keep the work repo-local,
    and offer `vibe spec init` once.
 
-## Which skill loads when
+## Infra and workflows
+
+Two kinds of thing live here, and confusing them is what makes the surfaces feel tangled.
+
+**Infra** is the state and rules a workflow reads and writes. It is true before you start and after you
+finish, and `vibe doctor` is what checks it:
+
+| Load | It owns |
+|---|---|
+| `spec` | the rules: the spec root, decisions, features, milestones, what may be written where |
+| `flow` — the machine | the cursor, the state machine, the hooks that move it between states |
+| config data | `.vibe/spec.json`, `.vibe/flow.json`, `.vibe/instruct.json` — the schema lives in `docs/spec`, not in a skill |
+
+**Workflows** are sequences with an entry condition and an exit verdict. They use infra; they are not infra:
 
 | The work | Load | It owns |
 |---|---|---|
-| Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
-| Running the arc — setup, strategy, feature, quick, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates and the per-turn orders |
-| Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
+| Requirements, decisions, milestones, strategy, a feature design, any edit under the spec root | `spec` | the rules themselves |
+| Running an arc — setup, strategy, feature, quick, verify, compound | `flow` | the arc's order and its exit condition |
+| Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity, the gate |
 | Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
-| Agent configuration, store, sync or installation | `config` | store status and host projections |
+| Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+
+`config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
+*changing* the state that the other rows *read*.
 
 `spec` and `flow` are not alternatives. `flow` sequences the work and hands its spec states to
 `spec`; `spec` decides what the rules are, `flow` decides when they are written. `review` is
