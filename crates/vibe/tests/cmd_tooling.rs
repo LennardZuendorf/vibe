@@ -336,6 +336,8 @@ fn shared_kit(name: &str) -> (std::path::PathBuf, vibe_core::testscratch::Scratc
     for (sub, skill) in [
         ("vibe", "flow"),
         ("vibe-root", "vibe"),
+        ("strategy", "strategy"),
+        ("quick", "quick"),
         ("spec", "spec"),
         ("review", "review"),
         ("task", "task"),

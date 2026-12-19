@@ -1,9 +1,9 @@
 ---
 name: flow
 description: >-
-  Navigate the vibe flow, its cursor, states, gates and per-turn orders. Use this ALWAYS for /flow, a flow state, what to do next, or advancing or aborting work. The vibe skill is the entry point; spec owns the rules a state writes.
+  Navigate the vibe flow, its cursor, states, gates and per-turn orders. Use this ALWAYS for /flow, a flow state, what to do next, or advancing or aborting work mid-flight. Covers setup, feature, verify and compound; the strategy and quick entry arcs have their own skills.
 user-invocable: true
-argument-hint: "[setup|strategy|feature|quick]"
+argument-hint: "[setup|feature|verify|compound]"
 allowed-tools: Read, Edit, Write, Bash
 compatibility: Required: vibe. Optional: bash, jq.
 metadata:
@@ -22,11 +22,12 @@ over any delegated skill's idea of what comes next.
 workflow. It keeps two records apart: `docs/spec/` is durable memory — what the product is, why,
 and the rules — and `.vibe/run/flow/state.json` is the disposable cursor: which state runs next.
 
-Six skills ship together. `vibe` is the root: it routes and owns precedence. `spec` writes the
-spec root only. This skill, `flow`, owns the cursor once a flow starts. `review` holds the
-severity rubric and the verdict contract. `task` gives multi-repo work its own workspace.
-`config` owns the store every host is projected from. Hosts:
-Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
+Eight skills ship together. `vibe` is the root: it routes and owns precedence. `spec` writes the
+spec root only. This skill, `flow`, owns the cursor once a flow starts, plus the continuation
+arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
+each with its own skill. `review` holds the severity rubric and the verdict contract. `task`
+gives multi-repo work its own workspace. `config` owns the store every host is projected from.
+Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
 
 Cold start: a missing `.vibe/run/flow/state.json` means `idle`. Run `vibe flow status` to read the
 cursor and `vibe flow orders` for the current state's orders. `vibe install` wires the hosts.
@@ -77,7 +78,7 @@ A Claude Code on the web session starts in a fresh container, so the environment
 
 ## strategy
 
-Strategy owns the spec's rules: principles, requirements, decisions and milestones (D56). This track needs a spec root (`vibe-spec root`); in a spec-less repo it is unavailable until `vibe spec init`. Read the hubs, the decisions index, open `questions/tension-*` notes and lessons, then shape direction through brainstorming. The human approves the direction at the gate. In `strategy.spec`, update the root hubs and typed area, concept, decision, part, platform, question and tech notes as needed; resolve or carry each tension note, validate, and record a durable lesson when one surfaced.
+The entry arc from nothing is the `strategy` skill: it owns the rules track and the two `strategy.*` states, and needs a spec root. Load it to start that direction. This skill keeps the cursor and the orders.
 
 ## feature
 
@@ -85,7 +86,7 @@ Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or r
 
 ## quick
 
-Quick works without a spec root. Read `lessons.md` when a spec root exists. Classify the request: for defects, use systematic debugging to diagnose before the fix; otherwise scope the bounded change and its verification. Keep quick work to three files with no unknowns. If scope grows, announce and confirm escalation to `feature.design` (only with a spec root; otherwise offer `vibe spec init`). Apply TDD with one reproducing test for bug-shaped changes; on review re-entry, use `receiving-code-review`. Verify and review the change, record evidence in `.vibe/run/flow/evidence/quick.md`, and add a tagged durable lesson only when one surfaced. Without a spec root, keep that lesson in the receipt: evidence and lessons stay repo-local and nothing under `docs/spec/` is created. `vibe spec init` ends spec-less mode.
+The entry arc for a bounded change is the `quick` skill: it owns the three `quick.*` states, the three-file bound and spec-less work. Load it to start a small fix. This skill keeps the cursor and the orders.
 
 ## verify
 
