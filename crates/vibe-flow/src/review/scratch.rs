@@ -23,7 +23,7 @@ pub struct Scratch {
 #[derive(Debug)]
 enum Cleanup {
     Standalone,
-    Guided(GuidedOwnership),
+    Guided(Box<GuidedOwnership>),
     Done,
 }
 
@@ -468,11 +468,11 @@ fn create(
     let cleanup = match guided {
         Some((_, residue)) => {
             add.map_err(|e| format!("scratch creation at {}: {e}", path.display()))?;
-            Cleanup::Guided(
+            Cleanup::Guided(Box::new(
                 GuidedOwnership::capture(&root, &path, residue).map_err(|e| {
                     format!("unverified scratch residue at {}: {e}", path.display())
                 })?,
-            )
+            ))
         }
         None => {
             add?;

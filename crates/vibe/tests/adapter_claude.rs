@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The Claude adapter (instructions block, hook, MCP via the CLI) and the skills links.
-#[cfg(unix)]
 mod cmd_support;
 mod common;
 use common::Home;

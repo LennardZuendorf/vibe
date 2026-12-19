@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)]
 //! Task 5. Exercise the installed CLI's fail-closed delivery surface.
 use std::process::{Command, Output};
 
