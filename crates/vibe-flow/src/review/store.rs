@@ -542,7 +542,7 @@ impl<'a> Store<'a> {
     /// Findings of the latest finished run for `feature` on a different
     /// candidate, each with its state.
     pub fn prior(&self, feature: &str, current_candidate: &str) -> Result<Vec<Prior>, String> {
-        let mut latest: Option<(String, String)> = None;
+        let mut latest: Option<((String, SystemTime), String)> = None;
         for id in self.list_runs()? {
             let Some(st) = self.readable(&id, false)? else {
                 continue;
@@ -554,7 +554,7 @@ impl<'a> Store<'a> {
             {
                 continue;
             }
-            let key = st["updated"].as_str().unwrap_or_default().to_string();
+            let key = self.recency(&id, &st);
             if latest.as_ref().is_none_or(|(k, _)| key >= *k) {
                 latest = Some((key, id));
             }
@@ -583,6 +583,21 @@ impl<'a> Store<'a> {
             out.push(Prior { finding, state });
         }
         Ok(out)
+    }
+
+    /// How recent a finished run is: its recorded `updated` stamp, then the
+    /// write time of the status file that carries it. The stamp has one-second
+    /// resolution, so two runs that finish in the same second tie on it; the
+    /// status file's write time separates them, where the run id cannot.
+    fn recency(&self, id: &str, st: &Value) -> (String, SystemTime) {
+        let stamp = st["updated"].as_str().unwrap_or_default().to_string();
+        let written = self
+            .run_path(id)
+            .ok()
+            .and_then(|dir| fs::metadata(dir.join("status.json")).ok())
+            .and_then(|meta| meta.modified().ok())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        (stamp, written)
     }
 }
 
