@@ -138,6 +138,8 @@ fn install_fresh_home_wires_all_five() {
         ".claude/skills/a",
         ".agents/skills/vibe",
         ".agents/skills/flow",
+        ".agents/skills/strategy",
+        ".agents/skills/quick",
         ".agents/skills/spec",
         ".agents/skills/review",
         ".agents/skills/task",
@@ -2634,7 +2636,9 @@ fn assert_omp_standalone(home: &Home) {
         ".local/share/vibe/plugins/{}/omp/skills",
         env!("CARGO_PKG_VERSION")
     ));
-    for name in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for name in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         assert!(packaged.join(name).join("SKILL.md").is_file(), "{name}");
         assert!(
             !home.path(&format!(".agents/skills/{name}")).exists(),
@@ -2743,7 +2747,9 @@ fn tooling_skill_reliability_6_partial_scope_failure_keeps_hub_for_retry() {
     let failed = home.vibe(&args, &[("FAIL_PROJECT_REFRESH", "1")]);
     assert_ne!(failed.code, 0, "{}", failed.text());
     assert!(failed.stderr.contains("omp refresh"), "{}", failed.stderr);
-    for skill in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for skill in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         assert!(
             home.path(&format!(".agents/skills/{skill}/SKILL.md"))
                 .is_file(),
@@ -2835,7 +2841,9 @@ fn tooling_skill_reliability_6_sync_refreshes_omp_when_hub_sources_change() {
         ".local/share/vibe/plugins/{}/omp/skills",
         env!("CARGO_PKG_VERSION")
     ));
-    for name in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for name in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         assert!(!home.path(&format!(".agents/skills/{name}")).exists());
         assert!(packaged.join(name).join("SKILL.md").is_file());
     }
@@ -2847,7 +2855,9 @@ fn tooling_skill_reliability_6_sync_refreshes_omp_when_hub_sources_change() {
     store["skills"]["sources"] = serde_json::json!([kit]);
     fs::write(&store_file, serde_json::to_vec_pretty(&store).unwrap()).unwrap();
     assert_ok(&home.vibe(&["config", "sync"], &[]));
-    for name in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for name in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         assert!(
             home.path(&format!(".agents/skills/{name}/SKILL.md"))
                 .is_file()
@@ -2881,7 +2891,9 @@ fn tooling_skill_reliability_6_sync_refresh_failure_retains_hub() {
     fs::write(&store_file, serde_json::to_vec_pretty(&store).unwrap()).unwrap();
     let failed = home.vibe(&["config", "sync"], &[("FAKE_FAIL_MATCH", "--force")]);
     assert_ne!(failed.code, 0, "{}", failed.text());
-    for name in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for name in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         let link = home.path(&format!(".agents/skills/{name}"));
         assert!(
             !failed
@@ -2897,7 +2909,9 @@ fn tooling_skill_reliability_6_sync_refresh_failure_retains_hub() {
         );
     }
     assert_ok(&home.vibe(&["config", "sync"], &[]));
-    for name in ["vibe", "flow", "spec", "review", "task", "config"] {
+    for name in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+    ] {
         assert!(
             !home.path(&format!(".agents/skills/{name}")).exists(),
             "{name}"

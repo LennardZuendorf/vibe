@@ -120,6 +120,8 @@ _layout_path() {
   case "$rel" in
     spec/*) printf '%s/.agents/skills/spec/%s\n' "$2" "${rel#spec/}" ;;
     flow/*) printf '%s/.agents/skills/flow/%s\n' "$2" "${rel#flow/}" ;;
+    strategy/*) printf '%s/.agents/skills/strategy/%s\n' "$2" "${rel#strategy/}" ;;
+    quick/*) printf '%s/.agents/skills/quick/%s\n' "$2" "${rel#quick/}" ;;
     vibe/*) printf '%s/.agents/skills/vibe/%s\n' "$2" "${rel#vibe/}" ;;
     tasks/*) printf '%s/.agents/skills/task/%s\n' "$2" "${rel#tasks/}" ;;
     config/*) printf '%s/.agents/skills/config/%s\n' "$2" "${rel#config/}" ;;

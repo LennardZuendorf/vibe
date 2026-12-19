@@ -1,10 +1,10 @@
 //! Generates the table of files the `vibe` binary embeds (`$OUT_DIR/embedded.rs`).
 //!
 //! Two sources feed it. The plugin payload templates live in `crates/vibe/payload/`. The skills
-//! (`vibe`, `spec`, `flow`, `review`, `task`, `config`) are embedded from their repository sources,
-//! `vibe/`, `spec/`, `flow/`, `review/`, `tasks/` and `config/`, because no checkout exists where the
-//! binary runs. Each skill has an explicit allowlist of what it needs at runtime, so a new
-//! source-only file never ships by accident.
+//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`) are embedded from their
+//! repository sources, `vibe/`, `spec/`, `flow/`, `strategy/`, `quick/`, `review/`, `tasks/` and
+//! `config/`, because no checkout exists where the binary runs. Each skill has an explicit
+//! allowlist of what it needs at runtime, so a new source-only file never ships by accident.
 //! Whatever the allowlist names, a `tests` directory at any depth and every dotfile are skipped
 //! (`.claude-plugin/` is a directory, so the payload manifest inside it ships).
 //!
@@ -37,6 +37,9 @@ struct Skill {
 /// `flow`: the state machine and the content and reference data the flow reads. The Node
 /// `engine/`, `bin/`, `hooks/`, `hooks-fallback/`, `scripts/` and `tests/` are source-only:
 /// `SKILL.md` calls `vibe flow …`, which the binary serves.
+/// `strategy`: the entry arc that writes the rules; only its `SKILL.md`, because the states it
+/// runs are served by `vibe flow …`.
+/// `quick`: the entry arc for a bounded change without a spec root; only its `SKILL.md`.
 /// `review`: the skill is also the engine's single source: `brief.rs` embeds it and reads
 /// its fenced sections when building a brief, and the README explains the capability to a human.
 /// `task`: the agent-facing half of `vibe task`; the README is the human half.
@@ -79,6 +82,18 @@ const SKILLS: &[Skill] = &[
             "reference/gsd-aliases.json",
             "reference/templates/AGENTS.md",
         ],
+    },
+    Skill {
+        name: "strategy",
+        dir: "strategy",
+        source: "strategy",
+        allow: &["SKILL.md"],
+    },
+    Skill {
+        name: "quick",
+        dir: "quick",
+        source: "quick",
+        allow: &["SKILL.md"],
     },
     Skill {
         name: "review",
