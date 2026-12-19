@@ -19,10 +19,11 @@ else
   pass "spec-less/1" "setup no longer demands a baseline spec root"
 fi
 
-_strategy="$(_section "$_F" strategy)"
+# The two entry arcs own their own prose now; the flow skill only points at them.
+_strategy="$(tr -s '[:space:]' ' ' < "$REPO_ROOT/strategy/SKILL.md")"
 assert_contains "spec-less/1" "strategy says it needs a spec root" "$_strategy" "needs a spec root"
 
-_quick="$(_section "$_F" quick)"
+_quick="$(tr -s '[:space:]' ' ' < "$REPO_ROOT/quick/SKILL.md")"
 assert_contains "spec-less/1" "quick works without a spec root" "$_quick" "without a spec root"
 assert_contains "spec-less/1" "quick names the evidence receipt" "$_quick" ".vibe/run/flow/evidence/quick.md"
 

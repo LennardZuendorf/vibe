@@ -125,12 +125,14 @@ Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace tha
 | Host | Wired by | Start the flow |
 |---|---|---|
 | spec | Project memory in `docs/spec/`: hubs, lessons, strict validation, MCP server | shipped |
+| strategy | The rules track: principles, requirements, decisions and milestones, from nothing | shipped |
+| quick | A bounded fix without a spec root, in three files or fewer | shipped |
 | flow | Phases, gates, per-turn orders and write policy enforced by hooks | shipped |
 | config | One store of instructions, MCP servers and skills, projected into every host | shipped |
 | task | One worktree per feature, one branch, one flow cursor | shipped |
 | steering | Budgeted instruction tiers: the right rule, at the right turn | [ PLANNED ] |
 
-Six skills ship with the binary — `vibe` at the root, then `vibe:spec`, `vibe:flow`, `vibe:review`, `vibe:task` and `vibe:config`.
+Eight skills ship with the binary — `vibe` at the root, then `vibe:spec`, `vibe:flow`, `vibe:strategy`, `vibe:quick`, `vibe:review`, `vibe:task` and `vibe:config`.
 
 The full command guide is in [docs/cli.md](docs/cli.md).
 

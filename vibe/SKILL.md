@@ -1,9 +1,9 @@
 ---
 name: vibe
 description: >-
-  Build, fix, refactor, plan or review work in a vibe-managed repository. Use this ALWAYS as the entry point before reading files, planning or changing code. Routes the cursor and selects spec, flow, review, task or config. Also use for setup, repair and /flow commands; not for explaining unchanged code.
+  Build, fix, refactor, plan or review work in a vibe-managed repository. Use this ALWAYS as the entry point before reading files, planning or changing code. Routes the cursor and selects spec, flow, strategy, quick, review, task or config. Also use for setup, repair and /flow commands; not for explaining unchanged code.
 user-invocable: true
-argument-hint: "[spec|flow|review|task|config]"
+argument-hint: "[spec|flow|strategy|quick|review|task|config]"
 allowed-tools: Read, Edit, Write, Bash
 compatibility: Required: vibe. Optional: bash, jq.
 metadata:
@@ -15,10 +15,10 @@ metadata:
 
 ## What this is
 
-vibe is a workflow harness for coding agents. One cursor decides where the work is, and five
-capability skills carry it: `spec`, `flow`, `review`, `task` and `config`. This skill is the entry point.
-It owns the cursor, states the precedence, and points at the one capability skill the request
-needs. Load that skill after this one, never instead of it.
+vibe is a workflow harness for coding agents. One cursor decides where the work is, and seven
+capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task` and `config`.
+This skill is the entry point. It owns the cursor, states the precedence, and points at the one
+capability skill the request needs. Load that skill after this one, never instead of it.
 
 <SUBAGENT-STOP>
 If you were dispatched as a subagent for a specific task, skip this skill. Your dispatch prompt
@@ -52,19 +52,22 @@ finish, and `vibe doctor` is what checks it:
 
 | The work | Load | It owns |
 |---|---|---|
-| Requirements, decisions, milestones, strategy, a feature design, any edit under the spec root | `spec` | the rules themselves |
-| Running an arc — setup, strategy, feature, quick, verify, compound | `flow` | the arc's order and its exit condition |
-| Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity, the gate |
+| Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
+| Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules | `strategy` | the strategy track and the two `strategy.*` states |
+| A quick fix: a small change, a typo, a bounded repair without a spec root | `quick` | the quick track, its three states and the three-file bound |
+| Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
+| Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
 | Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
 | Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.
 
-`spec` and `flow` are not alternatives. `flow` sequences the work and hands its spec states to
-`spec`; `spec` decides what the rules are, `flow` decides when they are written. `review` is
-called by `flow`'s verify state, and can also be loaded directly to review a change outside a
-flow. `task` wraps a flow in a workspace; it does not replace it.
+`strategy` and `quick` are the entry arcs: load them when the work starts from nothing. `flow`
+takes over once the cursor moves. `spec` and `flow` are not alternatives. `flow` sequences the
+work and hands its spec states to `spec`; `spec` decides what the rules are, `flow` decides when
+they are written. `review` is called by `flow`'s verify state, and can also be loaded directly to
+review a change outside a flow. `task` wraps a flow in a workspace; it does not replace it.
 
 ## Red Flags
 
@@ -80,8 +83,9 @@ flow. `task` wraps a flow in a workspace; it does not replace it.
 vibe is the entry point for any change in this repository. Invoke `vibe` before you read files,
 plan, answer "how should X be built", or write code. It owns the cursor and the precedence, and
 it loads the one capability skill the request needs: `spec` for requirements, rules, decisions,
-milestones and feature design or plans; `flow` for states, gates and transitions; `review` for
-reviewing or verifying a change; `task` for multi-repository work in its own workspace; `config` for store and agent configuration. Load the
-root first, then the capability skill it names. A one-line fix and a "quick question" route the
-same way.
+milestones and feature design or plans; `flow` for the machine, states, gates, transitions and
+the continuation arcs; `strategy` for a direction started from nothing; `quick` for a small fix
+without a spec root; `review` for reviewing or verifying a change; `task` for multi-repository
+work in its own workspace; `config` for store and agent configuration. Load the root first, then
+the capability skill it names. A one-line fix and a "quick question" route the same way.
 <!-- /vibe:route -->

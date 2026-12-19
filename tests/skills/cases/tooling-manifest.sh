@@ -21,7 +21,7 @@ for _src in $_sources; do
   if grep -q "^name: $_name$" "$_file"; then pass "tooling-skill-reliability/7" "$_name frontmatter"; else fail "tooling-skill-reliability/7" "$_name frontmatter"; fi
   _links="$(resolve_links "$_file" "$REPO_ROOT")"; if [[ -z "$_links" ]]; then pass "tooling-skill-reliability/7" "$_name links"; else fail "tooling-skill-reliability/7" "$_name links: $_links"; fi
 done
-assert_eq "tooling-skill-reliability/7" "all six packaged skills covered" "6" "$_count_skills"
+assert_eq "tooling-skill-reliability/7" "all eight packaged skills covered" "8" "$_count_skills"
 # Every card declares prerequisites in a parseable form. `vibe` is the base CLI,
 # not an extra installed by its own tooling manifest.
 for _src in $_sources; do

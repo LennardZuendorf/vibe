@@ -1124,6 +1124,8 @@ fn tooling_skill_reliability_5_mixed_toolkit_fresh_install_is_stable() {
         for (name, source) in [
             ("vibe", "vibe-root"),
             ("flow", "flow"),
+            ("strategy", "strategy"),
+            ("quick", "quick"),
             ("spec", "spec"),
             ("review", "review"),
             ("task", "task"),

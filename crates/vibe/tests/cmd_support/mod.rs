@@ -123,6 +123,8 @@ pub fn toolkit(home: &Home) -> PathBuf {
     for (dir, name) in [
         ("vibe", "flow"),
         ("vibe-root", "vibe"),
+        ("strategy", "strategy"),
+        ("quick", "quick"),
         ("spec", "spec"),
         ("review", "review"),
         ("task", "task"),
