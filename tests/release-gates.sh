@@ -233,6 +233,22 @@ C="$(case_copy callable-tag-optional)"
 edit_drop_before "$C/clean-install.yml" "required: true" "workflow_dispatch:"
 expect_fail "tag-input-callable-only" "tag-input" "$C"
 
+# The called workflow still has its required `tag` input but no longer reads it: release.yml
+# passes `with: tag` and the gate installs something else. The rule that names this has never
+# fired in this suite — deleting it left 31/31 green — so it gets its own case, the same way
+# #238 gave the immutability refusal a case instead of trusting the code to stay there.
+C="$(case_copy no-input-read)"; edit_swap "$C/clean-install.yml" "TAG: \${{ inputs.tag }}" "TAG: \${{ github.ref_name }}"
+expect_fail "input-tag" "input-tag" "$C"
+
+# The release workflow itself is gone: nothing in the release run can install anything.
+C="$(case_copy no-release-workflow)"; rm "$C/release.yml"
+expect_fail "release-workflow" "release-workflow" "$C"
+
+# The scheduled gate is gone: the Homebrew path is proven by nothing at all. (A different absence
+# from the one above — `release.yml` missing vs the workflow nothing runs.)
+C="$(case_copy no-brew-workflow)"; rm "$C/brew-install.yml"
+expect_fail "missing-gate" "missing-gate" "$C"
+
 # ---- 5. the Homebrew gate: out of the release run, and scheduled -----------------------------
 # It was red on a race it could not win for two releases; this is what keeps it from coming back.
 C="$(case_copy brew-back-in-release)"; edit_append_job "$C/release.yml"
