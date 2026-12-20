@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `macos` label on an open PR starts a run.** `ci.yml` declared no `pull_request` activity
+  types, and GitHub's default set is opened/synchronize/reopened — so labelling an already-open PR
+  started nothing, and the opt-in macOS bash-3.2 shards (#242) appeared only on the next push while
+  reading like the label worked. The trigger now declares `labeled` explicitly, pinned by
+  `tests/ci-triggers.sh`. Cost, stated rather than hidden: any label change restarts that PR's run.
+
 ## [0.8.0] — 2026-12-19
 
 ### Added
