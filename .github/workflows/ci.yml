@@ -3,7 +3,16 @@ name: ci
 on:
   push:
     branches: [main]
+  # The activity types are declared, not defaulted, because one of them is load
+  # bearing: the macOS shards below run on a PR only when it carries the `macos`
+  # label (#242), and GitHub's default set is opened/synchronize/reopened — a
+  # label added to an open PR starts NO run, so the escape hatch would appear
+  # only on the next push while reading like it works. `labeled` closes that.
+  # Cost, stated rather than hidden: any label change restarts the PR's run
+  # (concurrency cancels the one in flight); the macOS job itself still checks
+  # which label, and every other job simply re-runs green.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   # Merge queue (#160): a queue entry is only tested if this workflow also
   # triggers on the merge_group ref. Without it the queue waits for required
   # checks that never report, then drops the entry — so the trigger and the
@@ -142,7 +151,7 @@ jobs:
           - shard: engine
             only: 'engine'
           - shard: rest
-            only: 'spec oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish'
+            only: 'spec oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish ci-triggers'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -333,7 +342,8 @@ jobs:
     # slot appeared. These shards now run on `main` and on releases, and on a PR only when it is
     # labelled `macos`. The rust macOS leg still runs on every PR, so macOS behaviour is still
     # exercised before merge; what this loses is the bash-3.2 lint running *before* merge, which is
-    # why the label exists as the escape hatch for shell changes.
+    # why the label exists as the escape hatch for shell changes. The `pull_request` trigger above
+    # declares `labeled`, so labelling an already-open PR starts that run now, not on the next push.
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos')
     strategy:
       fail-fast: false
@@ -342,7 +352,7 @@ jobs:
           - shard: flow
             only: 'flow adapters hookshim'
           - shard: rest
-            only: 'engine spec oracles contracts literals skills bootstrap release homebrew release-gates release-publish'
+            only: 'engine spec oracles contracts literals skills bootstrap release homebrew release-gates release-publish ci-triggers'
     # No `docs_only` skip, for two reasons. The suites lint and read the markdown
     # (the skills suite ships the docs, the flow suite's doctrine fixtures read
     # the spec docs) while the classifier counts every *.md as prose, so skipping
