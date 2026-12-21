@@ -427,7 +427,13 @@ impl<'a> Store<'a> {
     /// Findings of the latest finished run for `feature` on a different
     /// candidate, each with its state.
     pub fn prior(&self, feature: &str, current_candidate: &str) -> Result<Vec<Prior>, String> {
-        let mut latest: Option<(String, String)> = None;
+        // "Latest" is the recorded second, then — when two runs finish inside the same second —
+        // the order their `status.json` files were written. The second alone is too coarse: two
+        // reviews of a small change finish in the same one routinely, and `list_runs` is ordered
+        // by candidate digest (a hash), so tie-breaking with a bare `>=` handed the brief
+        // whichever run's digest happened to sort last. That is how a run that had already
+        // dropped a dismissed finding still reported it as `[dismissed]` (issue #247's class).
+        let mut latest: Option<(String, SystemTime, String)> = None;
         for id in self.list_runs()? {
             let Some(st) = self.readable(&id, false)? else {
                 continue;
@@ -439,11 +445,17 @@ impl<'a> Store<'a> {
                 continue;
             }
             let key = st["updated"].as_str().unwrap_or_default().to_string();
-            if latest.as_ref().is_none_or(|(k, _)| key >= *k) {
-                latest = Some((key, id));
+            let wrote = fs::metadata(self.run_path(&id)?.join("status.json"))
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            if latest
+                .as_ref()
+                .is_none_or(|(k, w, _)| (key.as_str(), wrote) >= (k.as_str(), *w))
+            {
+                latest = Some((key, wrote, id));
             }
         }
-        let Some((_, id)) = latest else {
+        let Some((_, _, id)) = latest else {
             return Ok(Vec::new());
         };
         let result = self.run_path(&id)?.join("latest.json");
