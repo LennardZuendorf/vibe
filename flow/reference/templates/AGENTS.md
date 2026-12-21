@@ -4,11 +4,16 @@
 <!-- Managed by vibe (merge-agents.sh); replaced on setup.apply / install.
      Content outside these markers, including vibe:active-rules, is user-owned. -->
 This project runs the **vibe flow**, a spec-first workflow harness. The spec root (`docs/spec/`, or legacy `.spec/`) is durable memory; sessions are ephemeral.
+<!-- vibe:route -->
+vibe is the entry point for this project. Invoke `vibe` before you read files, plan or act, including for read-only requests.
+Load `vibe` only if it is absent from the current main session. Follow current Flow orders for active work in the selected checkout. A read-only explanation needs no Flow transition.
+Scoped workers follow their dispatch packet.
+<!-- /vibe:route -->
 Read the specs before writing code. Features conform to the spec; only strategy changes its rules. A flow-only install has no spec tree.
 ## Session start
 1. Read the spec root's `lessons.md` and `plan.md` when present.
 2. Load `docs/superpowers/specs/*-<name>-design.md` and `docs/superpowers/plans/*-<name>.md`; fallback: `docs/spec/features/<name>/{product,tech,plan}.md`.
-3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor. Resume the linked `vibe` skill.
+3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor.
 ## Working model
 `design → plan →[gate] impl → verify →[gate] compound`
 Most transitions auto-advance. These edges are **human gates**: get explicit approval before crossing: plan → impl, and verify → ship. Other edges need no pause.
@@ -18,10 +23,8 @@ Strategy has a third gate: the human approves the direction before brainstorm �
 Before the first write, state the state, the spec or plan reference (or `none`), and `plan approved: yes|no`, then run `vibe flow policy decide <path>`. No write to source, tests or specs without an approved plan, unless the change is at most 3 files, no unknowns, no interface/schema/contract change — past that, stop and ask. No spec root (`vibe-spec root` exits 3): ask first, never create one. Done means the real output of the checks that cover the change, `vibe-spec validate` included where a root exists; no output, no claim.
 ## Precedence and policy
 The cursor owns sequencing and artifact destinations; delegated skills own method. Follow current-state orders from the linked `vibe` skill, resolved by `vibe flow orders`,
-over delegated prose or artifact paths. Scope edits stay in the current state's
-write surface. Transition only via `vibe flow state set`; `idle` always aborts.
-Restricted paths and states are data in `content/policy.json`, enforced by
-`vibe flow policy decide` and rendered rule-by-rule below. Absent cursor means idle.
+over delegated prose or artifact paths. Scope edits stay in the current state's write surface. Transition only via `vibe flow state set`; `idle` always aborts.
+Restricted paths and states are data in `content/policy.json`, enforced by `vibe flow policy decide` and rendered rule-by-rule below. Absent cursor means idle.
 Standing blocks compose the per-turn prompt, session start and `vibe:rules` channels. Configure them in root `vibe.json`; edit blocks/config, never generated regions.
 ## Commands
 ```bash
@@ -34,8 +37,7 @@ vibe flow render agents-md --write
 ## Enforcement is partial — do not trust it blindly
 The guard intercepts only `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`.
 Shell redirection (`>`, `tee`, `sed -i`) bypasses it; a warn-only Bash sniffer backs the convention. No hook enforces either human approval. The Stop receipt
-tooth requires fresh evidence in verify only when platform hooks are wired
-(e.g. `.claude/settings.json`). No wiring, no tooth.
+tooth requires fresh evidence in verify only when platform hooks are wired (e.g. `.claude/settings.json`). No wiring, no tooth.
 Scripts graceful-degrade; `jq` is optional (pure bash keeps cursor bytes identical).
 Other agents may edit concurrently: touch only your own files; prefer warn over hard-fail.
 **Output: brief technical English** — answer first, one idea per sentence, active voice, no filler. Compress receipts/summaries; keep security warnings, irreversible-action

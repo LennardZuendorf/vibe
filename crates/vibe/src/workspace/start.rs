@@ -127,6 +127,7 @@ pub(super) fn one_line(msg: &str) -> String {
 
 fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec<String>, Failure> {
     id::validate(&req.id).map_err(Failure::Usage)?;
+    registry::load_view(paths)?.require_owned(&req.id)?;
     let root = layout::workspace_root(env, &req.id)?;
     let projects = resolve_projects(env, cwd, &req.repos)?;
     check_names(&projects)?;
@@ -157,7 +158,12 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
         root: want.root.clone(),
     };
     // Nothing below changes anything until the registry entry is written.
-    let snapshot = registry::load(paths)?.find(&want.id).cloned();
+    let view = registry::load_view(paths)?;
+    view.require_owned(&want.id)?;
+    if view.cleanup.contains_key(&want.id) {
+        return refused(format!("{} has an interrupted cleanup", want.id));
+    }
+    let snapshot = view.legacy.find(&want.id).cloned();
     let bases = resolve_bases(&want, snapshot.as_ref())?;
     let planned = merge(snapshot.as_ref(), &want, &bases)?;
     if snapshot.is_none() {
@@ -168,8 +174,41 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
     }
     bootstrap::resolve_brief(&layout, req.brief.as_deref())?;
 
-    // Record intent before touching git.
-    let (entry, changed) = registry::update(paths, |reg| {
+    let common = planned
+        .repos
+        .iter()
+        .map(|repo| git::common_directory(&repo.main_checkout))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Record intent before touching Git.
+    let (entry, changed) = registry::update_view(paths, |view| {
+        view.require_owned(&want.id)?;
+        if common.iter().any(|directory| !directory.current()) {
+            return Err("a planned repository changed before reservation".into());
+        }
+        let destinations = std::iter::once(planned.root.as_path())
+            .chain(planned.repos.iter().map(|repo| repo.path.as_path()))
+            .collect::<Vec<_>>();
+        super::guard::check_owned_root(view, &planned)?;
+        if view.owned_roots.contains_key(&want.id) && !planned.root.exists() {
+            return Err(format!(
+                "{} is missing; clear the owned workspace before restarting",
+                planned.root.display()
+            ));
+        }
+        super::guard::check_destinations(view, &want.id, &destinations)?;
+        for (id, registered) in &view.registrations {
+            if view
+                .legacy
+                .find(id)
+                .is_some_and(|entry| entry.branch == planned.branch)
+                && common
+                    .iter()
+                    .any(|repo| repo.same_object(&registered.checkout.common))
+            {
+                return Err(format!("the branch is already reserved by {id}"));
+            }
+        }
+        let reg = &mut view.legacy;
         let existing = reg.find(&want.id).cloned();
         let next = merge(existing.as_ref(), &want, &bases)?;
         let changed = existing.as_ref() != Some(&next);
@@ -177,15 +216,58 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
             Some(slot) => *slot = next.clone(),
             None => reg.workspaces.push(next.clone()),
         }
+        view.v2 = true;
+        view.owned.entry(want.id.clone()).or_default();
         Ok((next, changed || existing.is_none()))
     })?;
     let unfinished = entry.state == State::Creating;
+    fs::create_dir_all(&entry.root).map_err(|e| format!("{}: {e}", entry.root.display()))?;
+    let root = git::Directory::read(&entry.root)?;
+    registry::update_view(paths, |view| {
+        if view.legacy.find(&want.id) != Some(&entry)
+            || !root.current()
+            || super::guard::future_path(&entry.root)? != root.path
+        {
+            return Err(format!(
+                "{} changed during workspace provisioning",
+                entry.root.display()
+            ));
+        }
+        super::guard::check_owned_root(view, &entry)?;
+        view.owned_roots.entry(want.id.clone()).or_insert(root);
+        Ok(())
+    })?;
 
     for repo in &entry.repos {
         add_worktree(repo, &entry.branch)?;
+        let identity = git::CheckoutIdentity::read(&repo.path)?;
+        registry::update_view(paths, |view| {
+            if view.legacy.find(&want.id) != Some(&entry) || !identity.current(&entry.branch) {
+                return Err(format!(
+                    "{} changed during checkout provisioning",
+                    repo.path.display()
+                ));
+            }
+            super::guard::check_checkout(view, &want.id, &entry.branch, &identity)?;
+            let checkouts = view.owned.entry(want.id.clone()).or_default();
+            if checkouts.iter().any(|previous| {
+                previous.directory.path == identity.directory.path
+                    && previous != &identity
+                    && previous.linked_checkout().is_some()
+            }) {
+                return Err(format!(
+                    "{} has a different reserved checkout",
+                    repo.path.display()
+                ));
+            }
+            if !checkouts.contains(&identity) {
+                checkouts.push(identity);
+            }
+            Ok(())
+        })?;
     }
     let advice = bootstrap::run(env, paths, &entry, req.brief.as_deref())?;
-    registry::update(paths, |reg| match reg.find_mut(&want.id) {
+    registry::update(paths, |registry| match registry.find_mut(&want.id) {
         Some(slot) => {
             slot.state = State::Ready;
             Ok(())
@@ -237,7 +319,7 @@ fn workspace_lock_file(paths: &Paths, id: &str) -> std::path::PathBuf {
 }
 
 /// Runs the embedded spec tool with an explicit cwd and environment; returns its JSON output.
-fn spec_json(env: &Env, cwd: &Path, args: &[&str]) -> Result<Value, (u8, String)> {
+pub(super) fn spec_json(env: &Env, cwd: &Path, args: &[&str]) -> Result<Value, (u8, String)> {
     let mut argv = vec![OsString::from("vibe-spec")];
     argv.extend(args.iter().map(OsString::from));
     let runtime = vibe_spec::Runtime {

@@ -548,6 +548,7 @@ fn apply_inner(
         legacy,
         snapshot,
         completed_features,
+        Recovery::Run,
         |context| plan(context).map(|changes| (changes, PlannedResponse::Receipt)),
         checkpoint,
     )
@@ -593,10 +594,38 @@ pub(crate) fn apply_reported_planned(
         None,
         false,
         completed_features,
+        Recovery::Run,
         plan,
         |_| Ok(()),
     )
 }
+
+enum Recovery {
+    Run,
+    Refuse,
+}
+
+/// A scoped write can only act on the caller's previewed context. A newly
+/// interrupted publication belongs to its original writer or explicit recovery.
+pub(crate) fn apply_scoped(
+    api: &SpecApi,
+    selector: &ContextSelector,
+    expected: &str,
+    plan: impl FnOnce(&SpecContext) -> Result<Vec<Change>, SpecError>,
+) -> Result<SpecResponse, SpecError> {
+    apply_inner_reported(
+        api,
+        selector,
+        Some(expected),
+        None,
+        false,
+        &[],
+        Recovery::Refuse,
+        |context| plan(context).map(|changes| (changes, PlannedResponse::Receipt)),
+        |_| Ok(()),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn apply_inner_reported(
     api: &SpecApi,
@@ -605,6 +634,7 @@ fn apply_inner_reported(
     legacy: Option<&crate::context::LegacyRoots>,
     snapshot: bool,
     completed_features: &[String],
+    recovery: Recovery,
     plan: impl FnOnce(&SpecContext) -> Result<(Vec<Change>, PlannedResponse), SpecError>,
     checkpoint: impl FnMut(Checkpoint) -> Result<(), SpecError>,
 ) -> Result<SpecResponse, SpecError> {
@@ -613,8 +643,16 @@ fn apply_inner_reported(
     let locked = Locked::acquire(api, &initial)?;
     let recovery_context = resolve_selection(api, selector, legacy, false)?;
     locked.admit_storage(api, &recovery_context)?;
-    recover(api, &recovery_context, &locked)?;
-    same_selection(&initial, &recovery_context)?;
+    match recovery {
+        Recovery::Run => {
+            recover(api, &recovery_context, &locked)?;
+            same_selection(&initial, &recovery_context)?;
+        }
+        Recovery::Refuse => {
+            same_selection(&initial, &recovery_context)?;
+            ensure_readable(&recovery_context, &api.runtime)?;
+        }
+    }
     let context = resolve_selection(api, selector, legacy, true)?;
     // Preserve initial selection even if the user switches checkout while waiting.
     if initial.project_id != context.project_id
@@ -3122,6 +3160,81 @@ pub(crate) mod tests {
             FeatureEvidence::Ambiguous
         );
     }
+    #[test]
+    fn task_to_pr_scoped_create_refuses_recovery_while_waiting_for_its_lock() {
+        let (_owner, api, context) = fixture();
+        let selector = ContextSelector {
+            project: context.project_id.clone(),
+            checkout: context.checkout.clone(),
+            branch: None,
+        };
+        let flow_root = context.checkout.clone().unwrap();
+        let preview = api
+            .execute(SpecRequest::FeatureOp(crate::FeatureOpRequest {
+                selector: selector.clone(),
+                op: crate::FeatureOp::Preview {
+                    feature: "sample".into(),
+                    expected_branch: "main".into(),
+                    flow_root: flow_root.clone(),
+                },
+            }))
+            .unwrap();
+        let revision = preview.data["revision"].as_str().unwrap().to_owned();
+        let product = context.spec_root.join("product.md");
+        let before = fs::read(&product).ok();
+        execute_failure(
+            &api,
+            &context,
+            vec![change("spec/product.md", Some(b"interrupted edit"))],
+            Checkpoint::AfterWrites,
+        );
+        let locked = Locked::acquire(&api, &context).unwrap();
+        let journal = fs::read(&locked.journal).unwrap();
+        let history = locked.revision(&api).unwrap();
+        fs::remove_file(&locked.journal).unwrap();
+        match before {
+            Some(bytes) => fs::write(&product, bytes).unwrap(),
+            None => fs::remove_file(&product).unwrap(),
+        }
+        let (waiting, arrived) = mpsc::channel();
+        WAITING
+            .lock()
+            .unwrap()
+            .insert(locked.lock_path.clone(), waiting);
+        let request = crate::FeatureOpRequest {
+            selector,
+            op: crate::FeatureOp::Create {
+                feature: "sample".into(),
+                expected_branch: "main".into(),
+                flow_root,
+                kind: "design".into(),
+                path: "superpowers/specs/2026-01-15-sample-design.md".into(),
+                content: "# Sample".into(),
+                expected_revision: revision,
+            },
+        };
+        let writer = api.clone();
+        let worker = std::thread::spawn(move || writer.execute(SpecRequest::FeatureOp(request)));
+        arrived
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        fs::write(&product, b"interrupted edit").unwrap();
+        fs::write(&locked.journal, &journal).unwrap();
+        drop(locked);
+        let result = worker.join().unwrap().unwrap_err();
+        assert_eq!(result.code, "recovery_required");
+        let locked = Locked::acquire(&api, &context).unwrap();
+        assert_eq!(locked.revision(&api).unwrap(), history);
+        assert_eq!(fs::read(&locked.journal).unwrap(), journal);
+        assert_eq!(fs::read(product).unwrap(), b"interrupted edit");
+        assert!(
+            !context
+                .artifact_root
+                .join("specs/2026-01-15-sample-design.md")
+                .exists()
+        );
+    }
+
     #[test]
     fn spec_projects_mcp_6_preview_refuses_journal_without_recovery() {
         let (_owner, api, context) = fixture();

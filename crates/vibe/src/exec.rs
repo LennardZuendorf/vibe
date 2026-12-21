@@ -24,6 +24,7 @@ pub struct Outcome {
     pub notes: Vec<Note>,
     /// One `tooling <id> <status>` line per manifest item, when the run reported them.
     pub tooling: Vec<String>,
+    pub(crate) seeded_cursors: BTreeSet<PathBuf>,
     /// A `claude` call found no CLI on `PATH`: the MCP stamp must not advance.
     pub cli_missing: bool,
     /// Hosts with applied operations and hosts whose plugin chain failed.
@@ -49,6 +50,7 @@ enum LinkDone {
 #[derive(Default)]
 struct Undo {
     written: Vec<Write>,
+    cursor_seeds: Vec<(vibe_flow::paths::FlowPaths, vibe_flow::runtime::IdleSeed)>,
     removed: Vec<(Write, Option<fs::Permissions>)>,
     removed_links: Vec<(PathBuf, PathBuf)>,
     dirs: Vec<PathBuf>,
@@ -80,6 +82,11 @@ impl Undo {
         for (path, target) in &self.removed_links {
             if let Err(e) = links::create_link(path, target) {
                 failed.push(format!("{}: {e}", path.display()));
+            }
+        }
+        for (paths, seed) in &self.cursor_seeds {
+            if let Err(error) = vibe_flow::runtime::undo_idle_seed(paths, seed) {
+                failed.push(error);
             }
         }
         remove_dirs(&self.dirs);
@@ -656,11 +663,16 @@ fn file_stage(
     out: &mut Outcome,
 ) -> Result<(), String> {
     let mut writes: Vec<Write> = Vec::new();
+    let mut seeds = Vec::new();
     for (i, item) in items.iter().enumerate() {
         if let PlanItem::FileWrite {
             show, path, bytes, ..
         } = item
         {
+            if let Some(repo) = crate::repoinit::cursor_seed(path, show, bytes) {
+                seeds.push((i, repo, bytes));
+                continue;
+            }
             let staged =
                 read_original(path).and_then(|o| make_parent(path, &mut undo.dirs).map(|()| o));
             let original = match staged {
@@ -686,6 +698,14 @@ fn file_stage(
         return Err(e);
     }
     undo.written = writes;
+    for (i, repo, bytes) in seeds {
+        let paths = crate::repoinit::flow_paths(&repo);
+        if let Some(seed) = vibe_flow::runtime::seed_idle(&paths, bytes)? {
+            undo.cursor_seeds.push((paths, seed));
+            out.seeded_cursors.insert(repo);
+            ok.insert(i);
+        }
+    }
     for (i, item) in items.iter().enumerate() {
         let PlanItem::FileRemove { show, path, .. } = item else {
             continue;
@@ -796,7 +816,64 @@ fn created_dirs(proj: &Projection, i: usize) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::says_absent;
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn task_to_pr_install_cursor_seed_cannot_overwrite_guided_state() {
+        let idle=b"{\n  \"flow\": \"idle\",\n  \"phase\": \"idle\",\n  \"feature\": null,\n  \"updated\": null\n}\n";
+        for seed_before_bind in [false, true] {
+            for leaf in [
+                "guided.marker.json",
+                "guided.binding.json",
+                "guided.journal.json",
+            ] {
+                let owner = vibe_core::testscratch::scratch("vibe", "guided-seed-race");
+                let repo = owner.canonicalize().unwrap();
+                let flow = crate::repoinit::flow_paths(&repo);
+                let cursor = flow.cursor_path();
+                let marker = cursor.with_file_name(leaf);
+                assert!(vibe_flow::runtime::can_seed_idle(&flow).unwrap());
+                let queued = [PlanItem::FileWrite {
+                    harness: Harness::Claude,
+                    show: crate::repoinit::CURSOR.into(),
+                    path: cursor.clone(),
+                    bytes: idle.to_vec(),
+                }];
+                let mut undo = Undo::default();
+                let mut ok = BTreeSet::new();
+                let mut report = Outcome::default();
+                if seed_before_bind {
+                    file_stage(&queued, &mut undo, &mut ok, &mut report).unwrap();
+                    assert_eq!(fs::read(&cursor).unwrap(), idle);
+                }
+                // Pause after projection or after idle publication. A guided writer
+                // publishes one of the three exclusion records before install resumes.
+                fs::create_dir_all(cursor.parent().unwrap()).unwrap();
+                fs::write(&marker, b"{}\n").unwrap();
+                let guided=b"{\"flow\":\"feature\",\"phase\":\"design\",\"feature\":\"alpha\",\"updated\":\"now\"}\n";
+                if seed_before_bind {
+                    vibe_core::fs::write_atomic(&cursor, guided).unwrap();
+                    let failed = Projection {
+                        items: vec![PlanItem::LinkCreate {
+                            path: marker.join("invalid-child"),
+                            target: repo.join("missing"),
+                        }],
+                        ..Projection::default()
+                    };
+                    assert!(link_stage(&failed, &mut undo, &mut ok, &mut report).is_err());
+                    assert!(undo.run().is_empty());
+                    assert_eq!(fs::read(&cursor).unwrap(), guided);
+                } else {
+                    file_stage(&queued, &mut undo, &mut ok, &mut report).unwrap();
+                    assert!(!cursor.exists());
+                    assert!(report.seeded_cursors.is_empty());
+                }
+                assert_eq!(fs::read(&marker).unwrap(), b"{}\n");
+            }
+        }
+    }
 
     #[test]
     fn absent_means_the_plugin_or_marketplace_is_not_there() {

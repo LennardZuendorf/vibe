@@ -26,6 +26,18 @@
         "age_days": { "type": ["integer", "null"], "minimum": 0, "description": "Whole days since the last ledger event; null when no age can be found." },
         "stale": { "type": "boolean", "description": "True when age_days exceeds 14." },
         "problems": { "type": "array", "items": { "type": "string" }, "description": "One line per unreadable or broken part; non-empty means exit code 1." },
+        "ownership": { "enum": ["owned", "external"] },
+        "flow_root": { "type": "string" },
+        "recipe": { "enum": ["feature", null] },
+        "outcome": { "enum": ["local", "draft", null] },
+        "registration": { "type": ["object", "null"] },
+        "spec": { "type": ["object", "null"] },
+        "review": { "type": ["object", "null"] },
+        "candidate": { "type": ["object", "null"] },
+        "pr": { "type": ["object", "null"], "description": "Last-observed pull request facts." },
+        "pending_effect": { "type": ["object", "null"] },
+        "next_action": { "type": ["string", "null"] },
+        "uncommitted_known": { "type": "boolean" },
         "transitions": { "type": "array", "items": { "type": "string" }, "description": "The last five ledger transitions, oldest first, as \"<ts> <from> -> <to>\"." }
       }
     },
@@ -37,7 +49,12 @@
         "branch": { "type": "string", "minLength": 1 },
         "ahead": { "type": ["integer", "null"], "minimum": 0, "description": "Commits on the branch that the base lacks; null when not comparable." },
         "behind": { "type": ["integer", "null"], "minimum": 0, "description": "Commits on the base that the branch lacks; null when not comparable." },
-        "uncommitted": { "type": "integer", "minimum": 0 }
+        "uncommitted": { "type": "integer", "minimum": 0 },
+        "uncommitted_known": { "type": "boolean" },
+        "checkout": { "type": "string" },
+        "base": { "type": "string" },
+        "project": { "type": "string" },
+        "head": { "type": ["string", "null"] }
       }
     }
   }

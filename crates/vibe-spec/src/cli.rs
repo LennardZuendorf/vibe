@@ -308,6 +308,30 @@ enum StrategyCommand {
 /// `feature <op>`: one feature's artifacts.
 #[derive(Subcommand)]
 enum FeatureCommand {
+    /// Preview the pinned Spec context without refreshing or recovering it.
+    Preview {
+        name: String,
+        #[arg(long)]
+        expect_branch: String,
+        #[arg(long)]
+        flow_root: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create one new artifact from Markdown on stdin.
+    Create {
+        name: String,
+        #[arg(long)]
+        expect_branch: String,
+        #[arg(long)]
+        flow_root: PathBuf,
+        #[arg(long, value_parser = ["design", "plan"])]
+        kind: String,
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        expect_revision: String,
+    },
     /// List features, or one feature with its task rows and source revisions.
     Status {
         /// Feature name (lowercase-kebab); omit to list every feature.
@@ -993,6 +1017,21 @@ fn execute(
         domain_runtime
             .env
             .insert("VIBE_SPEC_ROOT".into(), root.as_os_str().to_owned());
+    }
+    if let Some(call) = &op
+        && matches!(&call.request, crate::SpecRequest::FeatureOp(r) if matches!(&r.op,
+            crate::FeatureOp::Preview { .. } | crate::FeatureOp::Create { .. }))
+    {
+        return match crate::SpecApi::new(domain_runtime) {
+            Ok(api) => {
+                let (code, stdout) = op_cli(&cx, &api, call);
+                cx.finish(code, stdout)
+            }
+            Err(error) => {
+                diag!(&cx, "{error}");
+                cx.finish(exit::FINDINGS, Vec::new())
+            }
+        };
     }
     if matches!(&cli.command, Command::Reconcile { input: Some(_), .. })
         && (cli.project.is_some()
@@ -1800,6 +1839,38 @@ fn op_call(
             }
         },
         Command::Feature { command } => match command {
+            FeatureCommand::Preview {
+                name,
+                expect_branch,
+                flow_root,
+                json,
+            } => feature(
+                FeatureOp::Preview {
+                    feature: name.clone(),
+                    expected_branch: expect_branch.clone(),
+                    flow_root: flow_root.clone(),
+                },
+                *json,
+            ),
+            FeatureCommand::Create {
+                name,
+                expect_branch,
+                flow_root,
+                kind,
+                path,
+                expect_revision,
+            } => feature(
+                FeatureOp::Create {
+                    feature: name.clone(),
+                    expected_branch: expect_branch.clone(),
+                    flow_root: flow_root.clone(),
+                    kind: kind.clone(),
+                    path: path.clone(),
+                    content: op_content(cwd, None, stdin)?,
+                    expected_revision: expect_revision.clone(),
+                },
+                true,
+            ),
             FeatureCommand::Status { name, json } => feature(
                 FeatureOp::Status {
                     feature: name.clone(),
@@ -1911,6 +1982,23 @@ fn op_render(
         }
         _ => exit::OK,
     };
+    if matches!(&call.request, SpecRequest::FeatureOp(r) if matches!(r.op, FeatureOp::Preview { .. }))
+    {
+        let code = if data["problem"]["code"] == "recovery_required" {
+            exit::FINDINGS
+        } else {
+            code
+        };
+        return (
+            code,
+            if call.json {
+                format!("{data}\n")
+            } else {
+                format!("{data:#}\n")
+            }
+            .into_bytes(),
+        );
+    }
     if call.json {
         return (code, format!("{data}\n").into_bytes());
     }

@@ -529,6 +529,9 @@ pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
         }
         Ok(None) => {}
     }
+    if crate::guided::active(paths).is_ok_and(|state| state.is_some()) {
+        return pass();
+    }
     if stop_hook_active(stdin) {
         return pass();
     }
