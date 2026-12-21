@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **"The latest review run" no longer depends on a hash.** `Store::prior` picked the run whose
+  findings feed the next brief by comparing the recorded `updated` second with `>=`, and
+  `list_runs` is ordered by candidate digest — so when two reviews of a small change finished in
+  the same second the winner was whichever digest sorted last. The brief could then carry a run
+  that had already dropped a dismissed finding, which is what made
+  `run_brief_lists_a_dismissed_id_absent_from_the_latest_run` fail on a warm box (three runs in one
+  second) and pass on a slower CI leg. The write order of `status.json` now breaks the tie.
 - **The `macos` label on an open PR starts a run.** `ci.yml` declared no `pull_request` activity
   types, and GitHub's default set is opened/synchronize/reopened — so labelling an already-open PR
   started nothing, and the opt-in macOS bash-3.2 shards (#242) appeared only on the next push while
