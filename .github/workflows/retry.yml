@@ -1,0 +1,56 @@
+name: Retry unstarted jobs
+
+# GitHub's macOS arm64 pool sometimes never starts a job: the annotation reads
+# "The job was not acquired by Runner of type hosted even after multiple
+# attempts" and the job is cancelled having run zero steps. That is capacity,
+# not a defect — but it reddens `main` and hides the real verdict, which is the
+# condition that kept the release lane unreachable for days.
+#
+# So: re-run the failed jobs ONCE, and only when every failed job was one
+# GitHub never started. A job that ran and exited non-zero is never retried —
+# a capacity retry must not become a way to make a real failure disappear.
+#
+# The Homebrew tap has run this shape for its own gate since 0.6.x; this is the
+# same rule pointed at `ci` here.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    # attempt 1 only: the retry's own failure must not start another retry.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Re-run when only unstarted jobs failed
+        run: |
+          set -eu
+          # Every job that did not succeed, on the first attempt, as id<TAB>name.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' \
+            > "$RUNNER_TEMP/failed.tsv"
+          if [ ! -s "$RUNNER_TEMP/failed.tsv" ]; then
+            echo "no failed or cancelled job; nothing to retry"
+            exit 0
+          fi
+          while IFS="$(printf '\t')" read -r id name; do
+            messages=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
+            if grep -q 'not acquired by Runner' <<< "$messages"; then
+              echo "unstarted (capacity): $name"
+            else
+              echo "real failure: $name — not retrying"
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/failed.tsv"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "re-ran the failed jobs of run $RUN_ID once"
