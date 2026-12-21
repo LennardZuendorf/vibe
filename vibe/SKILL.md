@@ -48,7 +48,9 @@ finish, and `vibe doctor` is what checks it:
 | `flow` — the machine | the cursor, the state machine, the hooks that move it between states |
 | config data | `.vibe/spec.json`, `.vibe/flow.json`, `.vibe/instruct.json` — the schema lives in `docs/spec`, not in a skill |
 
-**Workflows** are sequences with an entry condition and an exit verdict. They use infra; they are not infra:
+**Workflows** are sequences with an entry condition and an exit verdict. They use infra; they are not infra.
+
+## Which skill loads when
 
 | The work | Load | It owns |
 |---|---|---|
@@ -58,7 +60,15 @@ finish, and `vibe doctor` is what checks it:
 | Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
 | Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
 | Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
+| End-to-end single-checkout Feature brief or issue when the guided Feature recipe is disabled | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
+| End-to-end single-checkout Feature brief or issue when the guided Feature recipe is enabled | `task` | the guided Feature recipe, with `spec` and `review` inside its workspace |
+| Guided task ID when the guided Feature recipe is enabled | `task` | the guided resume action |
 | Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+
+The guided Feature recipe is disabled in this release. Use the standalone Feature route for
+single-repo work and the owned workspace route for existing workspace IDs. Honor an active
+cursor when selecting a route. Outside Git, explicitly invoke the installed Task skill with
+the workspace ID to resume.
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.
@@ -80,12 +90,7 @@ review a change outside a flow. `task` wraps a flow in a workspace; it does not 
 | "The user only asked a question" | "How should we build X" is design, not a question. |
 
 <!-- vibe:route -->
-vibe is the entry point for any change in this repository. Invoke `vibe` before you read files,
-plan, answer "how should X be built", or write code. It owns the cursor and the precedence, and
-it loads the one capability skill the request needs: `spec` for requirements, rules, decisions,
-milestones and feature design or plans; `flow` for the machine, states, gates, transitions and
-the continuation arcs; `strategy` for a direction started from nothing; `quick` for a small fix
-without a spec root; `review` for reviewing or verifying a change; `task` for multi-repository
-work in its own workspace; `config` for store and agent configuration. Load the root first, then
-the capability skill it names. A one-line fix and a "quick question" route the same way.
+vibe is the entry point for this project. Invoke `vibe` before you read files, plan or act, including for read-only requests.
+Load `vibe` only if it is absent from the current main session. Follow current Flow orders for active work in the selected checkout. A read-only explanation needs no Flow transition.
+Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->

@@ -54,6 +54,13 @@ fn idle() -> Cursor {
 
 /// Reads the cursor. `Err` names the malformed file and the reason.
 pub fn read_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
+    if let Some(cursor) = crate::guided::bound_cursor(paths)? {
+        return Ok(cursor);
+    }
+    read_unbound_cursor(paths)
+}
+
+pub(crate) fn read_unbound_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
     if crate::runtime::adoption_records_present(paths)? {
         crate::runtime::read(paths)?;
     }
@@ -110,7 +117,7 @@ fn malformed(path: &Path, reason: &str) -> String {
     format!("cursor at {} is malformed: {reason}", path.display())
 }
 
-fn parse(path: &Path, bytes: &[u8]) -> Result<Cursor, String> {
+pub(crate) fn parse(path: &Path, bytes: &[u8]) -> Result<Cursor, String> {
     let raw: Value =
         serde_json::from_slice(bytes).map_err(|err| malformed(path, &err.to_string()))?;
     if raw.get("v").is_some() {
@@ -147,13 +154,26 @@ pub fn write_cursor(
     phase: &str,
     feature: &Value,
 ) -> Result<(), String> {
-    let (_held, lock_path) = crate::runtime::legacy_lock(paths)?;
+    let held = crate::runtime::legacy_lock(paths)?;
+    write_locked(paths, &held, &body(flow, phase, feature)?)
+}
+
+pub(crate) fn write_locked(
+    paths: &FlowPaths,
+    held: &crate::runtime::RuntimeLock,
+    bytes: &[u8],
+) -> Result<(), String> {
     let path = paths.cursor_path();
     constrain_cursor_path(paths.root(), &path)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
     }
+    held.verify()?;
+    write_atomic(&path, bytes).map_err(|err| err.to_string())
+}
+
+pub(crate) fn body(flow: &str, phase: &str, feature: &Value) -> Result<Vec<u8>, String> {
     let feature_json =
         serde_json::to_string(feature).map_err(|err| format!("cannot encode feature: {err}"))?;
     let body = format!(
@@ -163,8 +183,7 @@ pub fn write_cursor(
         feature_json,
         now_utc_seconds()
     );
-    vibe_core::lock::verify_path(&lock_path)?;
-    write_atomic(&path, body.as_bytes()).map_err(|err| err.to_string())
+    Ok(body.into_bytes())
 }
 
 // Resolve existing ancestors before creating anything; a dangling link fails closed.

@@ -7,21 +7,6 @@ use std::path::Path;
 
 use super::registry::Entry;
 
-/// The most bytes of the brief or the entry excerpt the block quotes.
-const MAX_QUOTE: usize = 8000;
-
-/// Cuts `text` to at most `max` bytes on a character boundary; the flag says whether it cut.
-fn cut_at(text: &str, max: usize) -> (&str, bool) {
-    if text.len() <= max {
-        return (text, false);
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text.get(..end).unwrap_or(""), true)
-}
-
 /// A table cell: the text in code ticks, with `|` escaped.
 fn cell(text: &str) -> String {
     format!("`{}`", text.replace('|', "\\|"))
@@ -29,8 +14,7 @@ fn cell(text: &str) -> String {
 
 /// Renders the block body: eight sections, in a fixed order, with no clock or random input.
 ///
-/// `spec_entry` is the newest design doc as `(path relative to the spec folder, text)`. `brief`
-/// is the text of `brief.md` when the task has one.
+/// Bootstrap supplies the brief and newest design when present. Only their paths are projected.
 pub fn workspace_block(
     entry: &Entry,
     global_spec: &Path,
@@ -49,45 +33,22 @@ pub fn workspace_block(
          You are in the task workspace, not inside a repository. The workspace is `{root}`, \
          for task `{id}`. Each repository below is checked out as a folder here, all on branch \
          `{branch}`.\n\n\
-         Commit, push and open pull requests on that branch, not on one of your own: the \
-         task's pull requests are found by it.\n\n",
+         Get the user's separate approval before committing, pushing or opening a pull request.\n\n",
         branch = entry.branch,
     );
-    if let Some(brief) = brief {
-        md.push_str("The brief for this task, quoted from `brief.md`:\n\n");
-        let (shown, cut) = cut_at(brief.trim(), MAX_QUOTE);
-        for line in shown.lines() {
-            if line.is_empty() {
-                md.push_str(">\n");
-            } else {
-                let _ = writeln!(md, "> {line}");
-            }
-        }
-        if cut {
-            md.push_str("\n(Cut short here. `brief.md` in the workspace root has the rest.)\n");
-        }
-        md.push('\n');
-    }
 
     // 2. The spec.
     let _ = write!(
         md,
         "## The spec\n\n\
-         The spec for this work is in `{spec_dir}`: one folder for the whole task, outside every \
-         repository, and it is the record. Read it before you work. When the plan changes, edit \
-         its files directly; nothing needs approving first. It is the user's spec as much as \
-         yours: meet its requirements, say which you could not, and ask the user its open \
-         questions rather than guessing.\n\n\
-         Work in that order: design first, then plan, then code. Use the absolute paths below, \
-         not paths relative to a repository.\n\n\
-         - Save the design as `{spec_dir}/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`.\n\
-         - Save the implementation plan as \
-         `{spec_dir}/docs/superpowers/plans/YYYY-MM-DD-<feature>.md`.\n\
-         - The plan is a list of `- [ ]` steps.\n\n\
-         ### Ticking steps\n\n\
-         The steps are the `- [ ]` boxes in `{spec_dir}/docs/superpowers/plans/*.md`. Work \
-         through them in order. Tick each step as soon as it is done, before you start the \
-         next, so the user can follow the work: edit its box to `- [x]`. Do not save ticks up.\n\n",
+         The task's spec is in `{spec_dir}`, outside every repository. Read it before you work. \
+         Ask the user about open requirements. Follow current Flow orders for design, planning \
+         and implementation. Use these absolute paths from any checkout.\n\n\
+         - Design: `{spec_dir}/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`.\n\n\
+         - Plan: `{spec_dir}/docs/superpowers/plans/YYYY-MM-DD-<feature>.md`.\n\n\
+         ### Plan progress\n\n\
+         Use the current Flow orders to record verified progress. Get the user's plan approval \
+         before implementing, and return to planning if the scope changes.\n\n",
     );
     if let [a, b, ..] = entry.repos.as_slice() {
         let (a, b) = (&a.name, &b.name);
@@ -106,31 +67,8 @@ pub fn workspace_block(
              repository's worktree.\n\n",
         );
     }
-    if let Some((rel, text)) = spec_entry {
-        let _ = write!(
-            md,
-            "### `{rel}`\n\nThe start of it as this file was written; the file has the current \
-             text. A `vibe task start` re-run refreshes this excerpt.\n\n"
-        );
-        let (shown, cut) = cut_at(text.trim(), MAX_QUOTE);
-        let mut fence = false;
-        for line in shown.lines() {
-            if line.trim_start().starts_with("```") {
-                fence = !fence;
-            }
-            if !fence && line.starts_with('#') {
-                md.push_str("##");
-            }
-            md.push_str(line);
-            md.push('\n');
-        }
-        if cut {
-            let _ = write!(
-                md,
-                "\n(Cut short here. `{rel}` in the spec folder has the rest.)\n"
-            );
-        }
-        md.push('\n');
+    if let Some((rel, _)) = spec_entry {
+        let _ = write!(md, "Current design: `{spec_dir}/{rel}`.\n\n");
     }
 
     // 3. Global spec.
@@ -194,10 +132,10 @@ pub fn workspace_block(
     let _ = write!(
         md,
         "## Ending the task\n\n\
-         At compound, run `vibe task archive {id}`. It moves uncommitted spec files into the \
-         primary repository's `docs/spec/archive/{id}/`, then removes the workspace. To drop the \
-         workspace without keeping its spec, run `vibe task remove {id}`. Both warn about \
-         uncommitted files and refuse only while the flow is mid-task.\n\n",
+         Once Flow returns to idle, get the user's approval before cleaning up the workspace. \
+         `vibe task archive {id}` moves uncommitted spec files into the primary repository's \
+         `docs/spec/archive/{id}/`, then removes the workspace. `vibe task remove {id}` removes \
+         the workspace without archiving its spec.\n\n",
     );
 
     // 8. What earlier tasks learned.
@@ -313,39 +251,20 @@ mod tests {
     }
 
     #[test]
-    fn brief_quoted_only_with_brief() {
+    fn brief_pointer_only_when_present() {
         let with = block(&["a"], Some("line one\n\nline two"), None);
-        assert!(with.contains("> line one\n>\n> line two\n"));
         assert!(with.contains("Start from `brief.md`"));
+        assert!(!with.contains("line one") && !with.contains("line two"));
         let without = block(&["a"], None, None);
         assert!(!without.contains("brief.md"));
-        assert!(!without.contains("\n> "));
     }
 
     #[test]
-    fn brief_is_cut_at_8000_bytes() {
-        let long = "é".repeat(5000);
-        let text = block(&["a"], Some(&long), None);
-        assert!(text.contains("(Cut short here. `brief.md` in the workspace root has the rest.)"));
-        let quoted: usize = text
-            .lines()
-            .filter(|l| l.starts_with("> "))
-            .map(|l| l.len() - 2)
-            .sum();
-        assert!(quoted <= 8000);
-        assert!(quoted > 7990);
-    }
-
-    #[test]
-    fn ticking_steps_always_present() {
-        for names in [&["a"][..], &["a", "b"][..]] {
-            let text = block(names, None, None);
-            assert!(text.contains("### Ticking steps"));
-            assert!(
-                text.contains("`- [ ]` boxes in `/ws/login-fix/spec/docs/superpowers/plans/*.md`")
-            );
-            assert!(text.contains("Do not save ticks up."));
-        }
+    fn plan_progress_follows_flow() {
+        let text = block(&["a"], None, None);
+        assert!(text.contains("### Plan progress"));
+        assert!(text.contains("Use the current Flow orders to record verified progress."));
+        assert!(text.contains("Get the user's plan approval"));
     }
 
     #[test]
@@ -360,20 +279,15 @@ mod tests {
     }
 
     #[test]
-    fn spec_entry_headings_pushed_down_and_cut() {
+    fn spec_entry_keeps_the_absolute_path() {
         let rel = "docs/superpowers/specs/2026-11-28-x-design.md";
-        let mut body = String::from("# Title\n\n## Sub\n\n```\n# not a heading\n```\n");
-        body.push_str(&"x".repeat(9000));
-        let text = block(&["a"], None, Some((rel.into(), body)));
-        assert!(text.contains(&format!("### `{rel}`")));
-        assert!(text.contains("\n### Title\n"));
-        assert!(text.contains("\n#### Sub\n"));
-        assert!(text.contains("\n# not a heading\n"));
-        assert!(text.contains(&format!(
-            "(Cut short here. `{rel}` in the spec folder has the rest.)"
-        )));
-        let uncut = block(&["a"], None, Some((rel.into(), "# T\n".into())));
-        assert!(!uncut.contains("Cut short"));
+        let text = block(
+            &["a"],
+            None,
+            Some((rel.into(), "# A design excerpt\n".into())),
+        );
+        assert!(text.contains(&format!("Current design: `/ws/login-fix/spec/{rel}`.")));
+        assert!(!text.contains("A design excerpt"));
     }
 
     #[test]

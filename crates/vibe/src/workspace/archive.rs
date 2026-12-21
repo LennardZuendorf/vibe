@@ -16,7 +16,7 @@ use vibe_core::exit;
 use super::guard;
 use super::id;
 use super::layout::Layout;
-use super::registry::{self, Entry, Repo};
+use super::registry::{Entry, Repo};
 use super::remove;
 use super::residue;
 use super::start::{lock_workspace, one_line};
@@ -36,12 +36,24 @@ pub fn run(env: &Env, paths: &Paths, id: &str, out: &mut dyn Write, err: &mut dy
     }
     let result = lock_workspace(paths, id, "archive").and_then(|_held| {
         // Slow work under the workspace lock only; see `remove::run`.
-        let entry =
-            registry::find_locked(paths, id)?.ok_or_else(|| format!("no workspace {id:?}"))?;
+        let entry = remove::owned_entry(paths, id)?;
         // Everything that can refuse runs before a single file moves.
         remove::preflight(env, &entry)?;
-        archive(&entry, out)?;
-        remove::execute(env, &entry, out, err)?;
+        let mut moves = plan(&entry)?;
+        let roots = entry
+            .repos
+            .iter()
+            .map(|repo| archive_dir(repo, &entry.id))
+            .collect::<Vec<_>>();
+        let targets = moves.iter().map(|m| m.to.as_path()).collect::<Vec<_>>();
+        check_destinations(&moves)?;
+        let cleanup = remove::reserve_cleanup(paths, &entry, &roots, &targets)?;
+        for (movement, pinned) in moves.iter_mut().zip(&cleanup.archive) {
+            movement.to.clone_from(pinned);
+        }
+        cleanup.verify(paths, &entry)?;
+        archive(&entry, moves, out)?;
+        remove::execute(env, paths, &entry, &cleanup, out, err)?;
         remove::drop_entry(paths, &entry, "archived")
     });
     guard::finish(result, err)
@@ -51,17 +63,8 @@ fn archive_dir(repo: &Repo, id: &str) -> PathBuf {
     repo.main_checkout.join("docs/spec/archive").join(id)
 }
 
-/// Moves the residue and checks the result; prints `archived N files`.
-fn archive(entry: &Entry, out: &mut dyn Write) -> Result<(), String> {
-    let moves = plan(entry)?;
-    let before = moves.len();
-    if before == 0 {
-        let _ = writeln!(out, "archived 0 files");
-        return Ok(());
-    }
-
-    // Refuse before changing anything.
-    for m in &moves {
+fn check_destinations(moves: &[Move]) -> Result<(), String> {
+    for m in moves {
         if residue::exists(&m.to) {
             return Err(format!(
                 "archive destination already exists: {} — nothing was moved",
@@ -77,6 +80,17 @@ fn archive(entry: &Entry, out: &mut dyn Write) -> Result<(), String> {
         }
     }
 
+    Ok(())
+}
+
+/// Moves the planned residue and checks the result.
+fn archive(entry: &Entry, moves: Vec<Move>, out: &mut dyn Write) -> Result<(), String> {
+    let before = moves.len();
+    if before == 0 {
+        let _ = writeln!(out, "archived 0 files");
+        return Ok(());
+    }
+    check_destinations(&moves)?;
     for m in &moves {
         move_file(&m.from, &m.to)?;
     }

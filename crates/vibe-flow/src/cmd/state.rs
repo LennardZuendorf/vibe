@@ -10,9 +10,9 @@
 use serde_json::Value;
 
 use crate::cmd::Outcome;
-use crate::cursor::{read_cursor, write_cursor};
+use crate::cursor::{body, read_cursor, write_locked};
 use crate::ledger;
-use crate::machine::{IDLE, Machine, split_target};
+use crate::machine::{IDLE, Machine, Refusal, split_target};
 use crate::paths::FlowPaths;
 use crate::payload;
 
@@ -45,6 +45,30 @@ fn json_string(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_string())
 }
 
+fn load_machine(paths: &FlowPaths) -> Result<Machine, Outcome> {
+    Machine::load_paths(paths).map_err(|err| {
+        Outcome::new(
+            1,
+            String::new(),
+            line(&format!(
+                "vibe state: ERROR: cannot read state machine: {err}"
+            )),
+        )
+    })
+}
+
+fn preflight_target(paths: &FlowPaths, target: &str) -> Result<(), Outcome> {
+    let machine = load_machine(paths)?;
+    if machine.state_of(target).is_none() {
+        let refusal = Refusal::UnknownState {
+            target: target.to_string(),
+            known: machine.state_keys(),
+        };
+        return Err(Outcome::new(1, String::new(), refusal.message()));
+    }
+    Ok(())
+}
+
 /// `state set <target> [feature] [--confirm]`: checks the move, carries the
 /// feature forward, writes the cursor, appends one ledger event and echoes the
 /// new state's legal `next`.
@@ -64,17 +88,20 @@ pub fn run_set(
             ),
         );
     }
-    let machine = match Machine::load_paths(paths) {
-        Ok(machine) => machine,
+    // The lock can create the runtime directories. Reject static input errors
+    // first, then reload the machine under lock for the transition decision.
+    if let Err(out) = preflight_target(paths, target) {
+        return out;
+    }
+    let held = match crate::runtime::legacy_lock(paths) {
+        Ok(held) => held,
         Err(err) => {
-            return Outcome::new(
-                1,
-                String::new(),
-                line(&format!(
-                    "vibe state: ERROR: cannot read state machine: {err}"
-                )),
-            );
+            return Outcome::new(1, String::new(), line(&format!("vibe state: ERROR: {err}")));
         }
+    };
+    let machine = match load_machine(paths) {
+        Ok(machine) => machine,
+        Err(out) => return out,
     };
     // The gate is asked before anything is written: a refusal must leave the
     // cursor and the ledger exactly as they were.
@@ -119,7 +146,9 @@ pub fn run_set(
             )),
         );
     }
-    if let Err(err) = write_cursor(paths, &flow, &phase, &feature) {
+    if let Err(err) =
+        body(&flow, &phase, &feature).and_then(|bytes| write_locked(paths, &held, &bytes))
+    {
         return Outcome::new(
             1,
             String::new(),

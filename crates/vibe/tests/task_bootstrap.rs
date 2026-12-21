@@ -327,6 +327,64 @@ fn a_broken_spec_config_is_an_error_not_a_missing_root() {
 }
 
 #[test]
+fn task_to_pr_workspace_projection_drops_implicit_grants() {
+    // Task 1: the standing instructions identify the artifacts and preserve their ownership.
+    let fx = Fixture::new("bs-task-to-pr");
+    let primary = fx.repo("api", true);
+    let sibling = fx.repo("web", false);
+    let entry = fx.entry(vec![primary, sibling]);
+    let prose = "# My workspace instructions\n\nKeep this paragraph.\n";
+    let brief = "Private brief body.\n";
+    let design = "# Private design body\n\nDesign details.\n";
+    let plan = "# Private plan body\n\n- [ ] Plan detail.\n";
+    let design_path = fx
+        .root
+        .join("spec/docs/superpowers/specs/2026-12-14-login-design.md");
+    let plan_path = fx
+        .root
+        .join("spec/docs/superpowers/plans/2026-12-14-login.md");
+    fs::create_dir_all(design_path.parent().unwrap()).unwrap();
+    fs::create_dir_all(plan_path.parent().unwrap()).unwrap();
+    fs::write(&design_path, design).unwrap();
+    fs::write(&plan_path, plan).unwrap();
+    fs::write(fx.root.join("AGENTS.md"), prose).unwrap();
+
+    fx.run(&entry, Some(brief)).unwrap();
+    let instructions = agents_md(&fx);
+    assert!(instructions.starts_with(prose));
+    let fragment = fs::read_to_string(fx.root.join(".vibe/run/agents-md/05-workspace.md")).unwrap();
+    for projection in [&instructions, &fragment] {
+        for removed in [
+            "Commit, push and open pull requests",
+            "nothing needs approving first",
+            "edit its box",
+            "Private brief body",
+            "Private design body",
+            "Private plan body",
+        ] {
+            assert!(
+                !projection.contains(removed),
+                "standing instructions include {removed}"
+            );
+        }
+        assert!(projection.contains("Start from `brief.md`"));
+        assert!(projection.contains(design_path.to_str().unwrap()));
+        assert!(projection.contains("spec/docs/superpowers/plans"));
+        assert!(projection.contains("task/login-fix"));
+        assert!(projection.contains("| `api/` |") && projection.contains("| `web/` |"));
+    }
+    assert_eq!(
+        fs::read(fx.root.join("brief.md")).unwrap(),
+        brief.as_bytes()
+    );
+    assert_eq!(fs::read(&design_path).unwrap(), design.as_bytes());
+    assert_eq!(fs::read(&plan_path).unwrap(), plan.as_bytes());
+    let before = snapshot(&fx.root);
+    fx.run(&entry, None).unwrap();
+    assert_eq!(snapshot(&fx.root), before);
+}
+
+#[test]
 fn second_run_is_byte_identical() {
     let fx = Fixture::new("bs-idem");
     let primary = fx.repo("api", true);
@@ -429,7 +487,9 @@ fn brief_seeds_feature_design_cursor() {
     let state = flow_state_get(&fx);
     assert!(state.contains("\"phase\": \"design\""), "{state}");
     assert!(state.contains(&format!("\"feature\": \"{ID}\"")), "{state}");
-    assert!(agents_md(&fx).contains("Fix the login redirect."));
+    let projection = agents_md(&fx);
+    assert!(projection.contains("Start from `brief.md`"));
+    assert!(!projection.contains("Fix the login redirect."));
 }
 
 #[test]

@@ -16,6 +16,7 @@ pub mod doctor;
 pub mod doctrine;
 pub mod emit;
 pub mod evidence;
+pub mod guided;
 pub mod hook;
 pub mod init;
 pub mod inject;
