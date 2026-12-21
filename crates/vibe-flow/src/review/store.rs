@@ -542,6 +542,13 @@ impl<'a> Store<'a> {
     /// Findings of the latest finished run for `feature` on a different
     /// candidate, each with its state.
     pub fn prior(&self, feature: &str, current_candidate: &str) -> Result<Vec<Prior>, String> {
+        // "Latest" is the recorded second, then — when two runs finish inside the same second —
+        // the order their `status.json` files were written. The second alone is too coarse: two
+        // reviews of a small change finish in the same one routinely, and `list_runs` is ordered
+        // by candidate digest (a hash), so tie-breaking with a bare `>=` handed the brief
+        // whichever run's digest happened to sort last. That is how a run that had already
+        // dropped a dismissed finding still reported it as `[dismissed]` (issue #247's class).
+        // `recency` owns that pair; the tuple below is (recency, run id).
         let mut latest: Option<((String, SystemTime), String)> = None;
         for id in self.list_runs()? {
             let Some(st) = self.readable(&id, false)? else {

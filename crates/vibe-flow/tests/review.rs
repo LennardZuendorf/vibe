@@ -1093,6 +1093,70 @@ fn store_a_changed_candidate_carries_earlier_findings_and_marks_dismissed_ones()
     assert_eq!(state("f-1a2b3c4d"), PriorState::Open);
 }
 
+fn latest_with(id: &str) -> Value {
+    let mut doc = blocking_golden();
+    let mut f = doc["findings"][0].clone();
+    f["id"] = json!(id);
+    doc["findings"] = json!([f]);
+    doc
+}
+
+/// #247's class: which run counts as "the latest" must not depend on a hash.
+///
+/// Two reviews of a small change finish inside the same recorded second routinely, and
+/// `list_runs` is ordered by candidate digest — a hash. So with `>=` on the second alone the
+/// winner is whichever digest sorts last, and the brief can carry a run that already dropped a
+/// finding (the `run_brief_lists_a_dismissed_id_absent_from_the_latest_run` failure, seen on a
+/// warm box where three runs land in one second and never on a slower CI leg). Here the older
+/// run deliberately carries the higher digest — it is reached last — so an ordering that
+/// ignores the write is visible.
+#[test]
+fn store_prior_takes_the_run_written_last_when_two_finish_in_the_same_second() {
+    let (root, paths) = flow_paths("store-prior-tie");
+    let store = Store::new(&paths);
+    let reviews = root.join(".vibe/run/flow/reviews");
+
+    let older = store
+        .create_run(&new_run(&digest(2), Some("f"), false))
+        .unwrap();
+    let older_id = older.id().to_string();
+    older
+        .write_immutable("latest.json", &latest_with("f-00000002"))
+        .unwrap();
+    older
+        .finish(RunState::Done, Some(Verdict::GapsFound), None, None)
+        .unwrap();
+    let newer = store
+        .create_run(&new_run(&digest(1), Some("f"), false))
+        .unwrap();
+    let newer_id = newer.id().to_string();
+    newer
+        .write_immutable("latest.json", &latest_with("f-00000001"))
+        .unwrap();
+    newer
+        .finish(RunState::Done, Some(Verdict::GapsFound), None, None)
+        .unwrap();
+
+    // Pin both to one recorded second, writing the older one first so the only remaining
+    // evidence of order is the write itself.
+    let same = "2026-01-01T00:00:00Z";
+    for id in [&older_id, &newer_id] {
+        let path = reviews.join(id).join("status.json");
+        let mut st: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        st["updated"] = json!(same);
+        fs::write(&path, serde_json::to_vec(&st).unwrap()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let prior = store.prior("f", &digest(3)).unwrap();
+    let ids: Vec<&str> = prior.iter().map(|p| p.finding.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["f-00000001"],
+        "the run whose status was written last is the later one (older={older_id}, newer={newer_id})"
+    );
+}
+
 #[test]
 fn store_the_run_cap_stops_the_sixth_automatic_run_and_an_explicit_continue_passes() {
     let (_root, paths) = flow_paths("store-cap");

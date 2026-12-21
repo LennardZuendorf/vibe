@@ -8,6 +8,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **"The latest review run" no longer depends on a hash.** `Store::prior` picked the run whose
+  findings feed the next brief by comparing the recorded `updated` second with `>=`, and
+  `list_runs` is ordered by candidate digest — so when two reviews of a small change finished in
+  the same second the winner was whichever digest sorted last. The brief could then carry a run
+  that had already dropped a dismissed finding, which is what made
+  `run_brief_lists_a_dismissed_id_absent_from_the_latest_run` fail on a warm box (three runs in one
+  second) and pass on a slower CI leg. The write order of `status.json` now breaks the tie.
+- **The `macos` label on an open PR starts a run.** `ci.yml` declared no `pull_request` activity
+  types, and GitHub's default set is opened/synchronize/reopened — so labelling an already-open PR
+  started nothing, and the opt-in macOS bash-3.2 shards (#242) appeared only on the next push while
+  reading like the label worked. The trigger now declares `labeled` explicitly, pinned by
+  `tests/ci-triggers.sh`. Cost, stated rather than hidden: any label change restarts that PR's run.
+
+## [0.8.0] — 2026-12-19
+
+### Added
+
+- **`strategy` and `quick` are skills of their own.** The two arcs you start *from nothing* — turn a
+  request into rules, or into a small bounded fix — were sections inside `flow`. They now load on their
+  own, with their own trigger phrases: `strategy` for principles, requirements, decisions, milestones and
+  the rules a spec root holds; `quick` for a small change, a typo or a bounded repair, including in a
+  repository with no spec root.
+
+- **`flow` is narrower and says what it is.** It keeps the machine — the cursor, the states, the hooks,
+  the orders — and the continuation arcs (`setup`, `feature`, `verify`, `compound`). The split is on one
+  line: **entry arcs are invoked from nothing; `flow` is invoked when you are mid-work and need to know
+  where you are.** That is why `flow` stays: retiring it would either create four more skills or move the
+  state machine into the router, which is what the router was reduced away from.
+
+### Changed
+
+- **The root skill states the surface as two kinds of thing.** Infra is the state and rules a workflow
+  reads and writes (`spec`, `flow`'s machine, the `.vibe/*.json` data); workflows are sequences with an
+  entry condition and an exit verdict (`strategy`, `quick`, `review`, `task`, `config`, and `flow`'s
+  continuation arcs). `config` appears in both on purpose: it is a workflow whose subject is infra.
+
+Eight skills ship: `vibe` (router), `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`.
+
+
 ## [0.7.1] — 2026-12-18
 
 ### Added

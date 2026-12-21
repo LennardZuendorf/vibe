@@ -1389,7 +1389,12 @@ fn severity_of(out: &Out, name: &str) -> Option<String> {
 }
 
 fn doctor_env(fx: &Fx, cwd: &Path, env: &[(&str, &str)]) -> Out {
-    let mut e = vec![("VIBE_DOCTOR_TIMEOUT_MS", "400")];
+    // A generous budget, on purpose. These fixtures drive real subprocesses (a `claude` that
+    // prints a listing), and the 400 ms used to make *hanging* fixtures fast is not enough for
+    // them on a loaded runner: a check that times out reports a broken finding, so a clean
+    // fixture would fail this test on a slow machine and nowhere else. Judged by content, not
+    // by speed.
+    let mut e = vec![("VIBE_DOCTOR_TIMEOUT_MS", "30000")];
     e.extend_from_slice(env);
     fx.home.vibe_in(cwd, &["doctor", "--json"], &e)
 }
@@ -1414,8 +1419,14 @@ fn doctor_cloud_checks_ok_and_warn() {
     let fx = fixture("doctor-cloud");
     let home = fx.home.dir.clone();
     // Clean, in and out of cloud: nothing.
-    assert!(cloud_names(&doctor_env(&fx, &home, &[])).is_empty());
-    assert!(cloud_names(&doctor_env(&fx, &home, &CLOUD)).is_empty());
+    let out = doctor_env(&fx, &home, &[]);
+    assert!(cloud_names(&out).is_empty(), "{:?}", cloud_names(&out));
+    let out = doctor_env(&fx, &home, &CLOUD);
+    assert!(
+        cloud_names(&out).is_empty(),
+        "in cloud: {:?}",
+        cloud_names(&out)
+    );
 
     // vibe is not on PATH.
     fs::remove_file(fx.home.bin_dir().join("vibe")).unwrap();
@@ -1435,7 +1446,8 @@ fn doctor_cloud_checks_ok_and_warn() {
     );
     assert!(!names(&out).contains("vibe-not-on-path"));
     path_vibe(&fx.home, &fx.bin);
-    assert!(cloud_names(&doctor_env(&fx, &home, &[])).is_empty());
+    let out = doctor_env(&fx, &home, &[]);
+    assert!(cloud_names(&out).is_empty(), "{:?}", cloud_names(&out));
 
     // A project-scope plugin: a warning only when cloud is suspected; the hint follows it.
     fx.home
@@ -1463,7 +1475,12 @@ fn doctor_cloud_checks_ok_and_warn() {
     }
     // Back at user scope: ok, and no hint in cloud.
     fx.home.write("claude-list.txt", &listing("claude"));
-    assert!(cloud_names(&doctor_env(&fx, &home, &CLOUD)).is_empty());
+    let out = doctor_env(&fx, &home, &CLOUD);
+    assert!(
+        cloud_names(&out).is_empty(),
+        "back at user scope: {:?}",
+        cloud_names(&out)
+    );
 }
 
 fn dead_declaration(repo: &Path, gone: &Path) {

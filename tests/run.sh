@@ -63,8 +63,8 @@ fi
 # adapters folded under flow/tests/adapters), and the JS engine suite under
 # flow/engine/tests. `engine` runs under `node`, not `bash` — everything else
 # does — so interpreter is its own parallel array rather than assumed.
-SUITE_NAMES=(spec flow adapters hookshim engine oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish)
-SUITE_INTERPRETERS=("$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" node "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH")
+SUITE_NAMES=(spec flow adapters hookshim engine oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish ci-triggers)
+SUITE_INTERPRETERS=("$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" node "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH")
 SUITE_SCRIPTS=(
   "spec/tests/run.sh"
   "flow/tests/run.sh"
@@ -81,6 +81,7 @@ SUITE_SCRIPTS=(
   "tests/check-brew-install.sh"
   "tests/release-gates.sh"
   "tests/release-publish-immutable.sh"
+  "tests/ci-triggers.sh"
 )
 
 # CI shards (see .github/workflows/ci.yml). VIBE_SUITES is a space- or
