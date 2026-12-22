@@ -2,12 +2,12 @@
 type: tech
 applies:
   - "crates/vibe/**"
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Global store and projection
 
-Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local projection only: no network (D42, D43).
+Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local projection only: no network (D42).
 
 **Store** (`$VIBE_STORE` overrides the whole global root, which later slices also use; else `$XDG_CONFIG_HOME/vibe`, else `~/.config/vibe`; Windows `%APPDATA%\vibe`): `AGENTS.md` (root instructions), `mcp.json`, `skills/`, `store.json`.
 - `store.json`: `harnesses.<id>.enabled` (ids `claude`, `codex`, `opencode`, `droid`), `skills.sources` (extra dirs, `~` expanded). Unknown keys tolerated.

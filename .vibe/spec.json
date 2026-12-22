@@ -5,7 +5,6 @@
       "spec/**/*.md",
       "flow/**/*.md",
       "flow/reference/templates/**",
-      "docs/roadmap/**",
       ".github/**",
       "README.md",
       "AGENTS.md"

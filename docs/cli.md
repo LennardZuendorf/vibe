@@ -109,7 +109,7 @@ Everything below is in that release and tested on `main`:
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
-Not shipped yet: budgeted instruction tiers (`instruct`) `[ PLANNED ]` and Windows builds. They are named here so nobody installs this expecting them.
+Not shipped yet: one page of house rules for every agent `[ PLANNED ]` and Windows builds. They are named here so nobody installs this expecting them.
 
 ## Instruction delivery
 
@@ -121,9 +121,8 @@ selected root before continuing a workspace. Workspace instructions point to the
 Spec files.
 
 `vibe config` manages user configuration and projection. The existing projections and hooks
-provide the current Instruct delivery. The future runtime follows the
-[Instruct tiers](spec/tech/instruct/instruct-tiers.md) and
-[provider contract](spec/tech/milestone-instruct-provider-contract.md).
+provide the current Instruct delivery. One page of house rules for every agent is planned
+([D58](spec/decisions/d58-present-everywhere.md)).
 
 ## Questions
 

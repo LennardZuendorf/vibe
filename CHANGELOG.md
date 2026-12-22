@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **A new strategy for 1.0** (D58 to D63). Your request is the approval, the agent gets one work order,
+  a repository that has not adopted vibe is left untouched, and one task on autopilot is 1.0. This is a
+  direction, not a release: none of it is built yet, and the current gates still apply until each
+  milestone changes them. The guided task-to-PR workflow is to be removed in a 0.9.x release.
+
+### Removed
+
+- **`docs/roadmap/` and the finished or never-built spec notes.** The five milestones in
+  `docs/spec/concepts/product-milestones.md` replace them. Retired decisions are listed in
+  `docs/spec/decisions/README.md`.
+
 ## [0.9.0] — 2026-12-22
 
 ### Added

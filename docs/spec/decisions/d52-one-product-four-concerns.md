@@ -3,7 +3,7 @@ type: decision
 updated: 2026-12-22
 ---
 
-- **D52 — One product, four concerns.** Vibe is one product with one CLI. Memory, Flow, Steering and Tasks are concerns inside it, kept apart by narrow interfaces, not by install boundaries. This supersedes the independence half of [D18](d18-three-tools-no-umbrella.md) (each tool a whole product), the file-only coupling of [D20](d20-contracts-are-the-only-coupling.md) between concerns, and the per-tool plugin and release-train framing of [D37](d37-packaging-the-tool-directory-is-the.md) and [D38](d38-one-installer-three-release-trains.md).
+- **D52 — One product, four concerns.** Vibe is one product with one CLI. Memory, Flow, Steering and Tasks are concerns inside it, kept apart by narrow interfaces, not by install boundaries. This supersedes the independence half of D18 (each tool a whole product), the file-only coupling of [D20](d20-contracts-are-the-only-coupling.md) between concerns, and the per-tool plugin and release-train framing of D37 and D38.
   - **Survives.** Committed memory is readable by any agent or none. Versioned contracts bind persisted formats and the host boundary. Degrade, never break. The writer is the gate.
   - **Seams.** A concern is a module with a small interface and its own tests. Calls between concerns are ordinary calls; contracts stay where a file or a host is on the other side.
   - **Hosts.** A supported host has an adapter and a capability matrix. Supported: Claude Code, OpenCode and Codex. Frozen: Factory Droid, Hermes and OMP. A frozen adapter stays in the binary, gets no new work and carries no claim. OpenClaw stays deferred.

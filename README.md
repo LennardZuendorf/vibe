@@ -143,11 +143,11 @@ vibe task status login-fix --json
 
 Registration pins the selected branch, checkout and global-first Spec project. It defaults to a local outcome. Status can be read from outside Git and reports the pinned `flow_root`, scoped Spec, Flow unit progress, Review freshness, last observed PR and pending delivery effects when available. To resume, invoke the installed Task skill with the task ID. It reads Task status and pinned Flow status and orders, then explicitly calls `vibe task pr <task-id> reconcile` if an effect needs observation.
 
-Use standalone Flow for a single-checkout Feature today. The guided Feature commands are packaged. Guided activation and early GitHub writes each require a strategy decision. Production ship and compound remain blocked for guided runs. The integration test exercises the installed payload and hooks with scratch Git and fixture peers. The live Claude Code and GitHub guided draft pilot remains unverified.
+Use standalone Flow for a single-checkout Feature today. The guided Feature commands are packaged. The strategy decision on guided work is made: [D62](docs/spec/decisions/d62-autopilot-on-a-leash.md) replaces it with autopilot, planned for 1.0, and guided leaves the code in a 0.9.x release. Production ship and compound remain blocked for guided runs. The integration test exercises the installed payload and hooks with scratch Git and fixture peers. The live Claude Code and GitHub guided draft pilot remains unverified.
 
 ### Proposed Task workflows
 
-Task coordinates the proposed guided recipes. Spec owns requirements and artifacts. Review owns the independent verdict. Flow owns the cursor, worker attempts and gates. The managed `AGENTS.md` and host hooks provide current Instruct delivery. The [Instruct provider contract](docs/spec/tech/milestone-instruct-provider-contract.md) defines the future runtime boundary.
+Task coordinates the proposed guided recipes. Spec owns requirements and artifacts. Review owns the independent verdict. Flow owns the cursor, worker attempts and gates. The managed `AGENTS.md` and host hooks provide current Instruct delivery.
 
 Quick and Strategy use their standalone Flow routes. Task recipes for Quick and Strategy, checkout rebind and read-only Task MCP are follow-ons. [CLI reference](docs/cli.md#register-an-existing-checkout) · [Task-to-PR design](docs/superpowers/specs/2026-12-14-task-to-pr-design.md)
 
@@ -474,8 +474,7 @@ entry described above are implemented in source; release/install work remains
 gated. Flow, Instruct and general Spaces commands below retain their stated
 planned status. Skills and spec hooks still call the compatibility `vibe-spec`.
 Detail lives in
-[`docs/spec/tech.md`](docs/spec/tech.md) and its branch docs, including
-[`docs/spec/tech/instruct.md`](docs/spec/tech/instruct.md) for the instruct tool.
+[`docs/spec/tech.md`](docs/spec/tech.md) and its branch docs.
 
 ### One binary, one contract layer
 
@@ -558,7 +557,7 @@ vibe/
 
 ## Roadmap
 
-Phases 0–4 and the v0.5 CLI front door are tracked in [docs/roadmap](docs/roadmap/README.md); release notes are in the [changelog](CHANGELOG.md).
+Five milestones lead to 1.0 and beyond: see [product milestones](docs/spec/concepts/product-milestones.md). Release notes are in the [changelog](CHANGELOG.md).
 
 ## License
 

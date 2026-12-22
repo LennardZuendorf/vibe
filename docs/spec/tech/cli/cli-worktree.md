@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-13
+updated: 2026-12-22
 ---
 
 # Task workspaces (`vibe task`)
@@ -42,4 +42,4 @@ Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:less
 
 ## Against D51 and the multi-repo contract
 
-This is the shipped answer to the open design in the [multi-repo task contract](../milestone-workspace-contract.md) ([#109](https://github.com/LennardZuendorf/vibe/issues/109)). The manifest is the registry entry ([workspace registry](cli-registry.md)). The workspace root holds the one flow cursor, as [D53](../../decisions/d53-one-orchestrator-session-guided.md) has one orchestrator session per task; each repository worktree keeps an empty, isolated `.vibe/run/`. The verb is `start`, not D51's `new`. D51 describes one cursor per member worktree and independent member branches; this implementation uses one shared branch name per task, one cursor at the workspace root, and a single task spec folder as the one feature-artifact owner ([D49](../../decisions/d49-the-spec-root-stays-the-durable-owner.md)). Aggregate status in `task status` is derived from the root cursor and each repository's git state, never stored. `--quick`, `--feature` and `review` are not built here: `review` lands with the Flow runner ([#106](https://github.com/LennardZuendorf/vibe/issues/106)).
+This is the shipped answer to the multi-repo task question ([#109](https://github.com/LennardZuendorf/vibe/issues/109)). The manifest is the registry entry ([workspace registry](cli-registry.md)). The workspace root holds the one flow cursor, as [D53](../../decisions/d53-one-orchestrator-session-guided.md) has one orchestrator session per task; each repository worktree keeps an empty, isolated `.vibe/run/`. The verb is `start`, not D51's `new`. D51 describes one cursor per member worktree and independent member branches; this implementation uses one shared branch name per task, one cursor at the workspace root, and a single task spec folder as the one feature-artifact owner ([D49](../../decisions/d49-the-spec-root-stays-the-durable-owner.md)). Aggregate status in `task status` is derived from the root cursor and each repository's git state, never stored. `--quick`, `--feature` and `review` are not built here: `review` lands with the Flow runner ([#106](https://github.com/LennardZuendorf/vibe/issues/106)).

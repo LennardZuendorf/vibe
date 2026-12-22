@@ -5,7 +5,7 @@ applies:
   - "crates/vibe-signals/**"
   - "flow/state-machine.json"
   - ".vibe/run/flow/**"
-updated: 2026-11-21
+updated: 2026-12-22
 ---
 
 # Flow runtime: current source and pending targets
@@ -13,8 +13,7 @@ updated: 2026-11-21
 Rust Flow implements cursor and policy operations, Guard and Stop hooks, legal
 transitions with explicit confirmation, and the local ledger. F8 adds
 `orders`, `doctrine`, `doctor`, `emit`, `init` and `render agents-md` for the
-payload, provider manifest and managed block. See the
-[Flow sequence](../../parts/flow/concepts/flow-feature-sequence.md).
+payload, provider manifest and managed block.
 `policy check` refuses with exit 1; `decide` preserves exit 2.
 
 ## Adopted v2 runs
@@ -46,15 +45,12 @@ is ≤110 lines. Executable checks live in `flow/tests/run.sh`.
 
 ## Pending targets
 
-F11/F12 are in active planning and require feature approval.
-JS remains available until retirement.
-F9 signals and F10 TUI/playback remain pending; advisory signals cannot
-become blocking evidence. The writer-gate and ledger target decisions remain
+JS remains available until M1 removes it. Signals, a TUI and playback were
+never built and are not planned. The writer-gate and ledger target decisions remain
 [D27](../../decisions/d27-the-writer-is-the-gate.md) and
 [D28](../../decisions/d28-ledger-advisory-signals.md).
 `.planning/` is read-only context and never authoritative state.
 Legacy receipts use freshness. Adopted v2 runs use the fail-closed path above.
-Pending recorded flows save to `~/.config/vibe/flows/<name>.json` (`%APPDATA%`
-on Windows); global storage remains a deferred target. A project selects a
+A project can select a
 linear machine subset through `.vibe/flow.json` `{"machine":"<path>"}`,
-falling back to its own machine. These targets do not describe current runtime.
+falling back to its own machine. That is a target, not current runtime.
