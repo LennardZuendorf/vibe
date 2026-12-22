@@ -165,11 +165,19 @@ run_pkg --merge "$MISMATCH" "$REL"
 
 # ---- 5. install.sh consumes the result (the producer/consumer contract) ----------
 BASE_TOOLS="sh uname mktemp tar gzip cp mv ln chmod mkdir rm grep sed cat dirname readlink cut tr head awk basename sha256sum shasum"
+# The system's own binary, not whatever the session puts first on PATH: a wrapper
+# (an `rm` guard) needs tools the narrowed farm PATH does not hold. The farm PATH
+# only ever serves install.sh under `env -i`, inside this suite's scratch dir.
+# Assigning PATH also drops bash's cache of earlier lookups.
+sys_tool() (
+  PATH="/usr/bin:/bin:$PATH"
+  command -v "$1" 2>/dev/null
+)
 mkfarm() { # <dir> <uname-s> <uname-m>
   local d="$1" s="$2" m="$3" t p
   mkdir -p "$d"
   for t in $BASE_TOOLS; do
-    p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$d/$t"
+    p="$(sys_tool "$t")" && ln -sf "$p" "$d/$t"
   done
   rm -f "$d/uname"
   # shellcheck disable=SC2016 # the fake uname must expand $1 when it runs

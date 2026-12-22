@@ -6,6 +6,8 @@
 # failed. Pure bash; no bats.
 #
 # Usage: bash tests/run.sh
+# VIBE_SUITE_JOBS=<n> caps how many suites run side by side (default: the CPU
+# count, at most 4; 1 = one at a time, output streamed live).
 # Exit 0 = every suite passed; 1 = at least one suite failed.
 #
 # Bash-3.2 compatible (js-core/8): stock macOS ships bash 3.2, which has no
@@ -18,6 +20,32 @@
 # exit non-zero as a summary. `errexit` would abort at the first failing
 # suite and break that contract.
 set -uo pipefail
+
+# Git config injected through the environment (Claude Code on the web rewrites
+# remote URLs that way) must not reach a suite.
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+
+# Root reads and writes past file modes, so every "permission denied" case would
+# go red. Where that is so, run the whole tree again without the two override
+# capabilities: same user, same files, modes bind.
+_modes_bind() {
+  local f bound=0
+  f="$(mktemp 2>/dev/null)" || return 0
+  chmod 000 "$f" && { : <"$f"; } 2>/dev/null && bound=1
+  rm -f "$f"
+  return "$bound"
+}
+if ! _modes_bind; then
+  _caps=-dac_override,-dac_read_search
+  if [[ -z "${VIBE_SUITES_REEXEC:-}" ]] &&
+    setpriv "--bounding-set=$_caps" "--inh-caps=$_caps" true >/dev/null 2>&1; then
+    echo "  note: file modes do not bind this user (root?) — re-running without that override" >&2
+    VIBE_SUITES_REEXEC=1 exec setpriv "--bounding-set=$_caps" "--inh-caps=$_caps" "${BASH:-bash}" "${BASH_SOURCE[0]}" "$@"
+  fi
+  echo "  WARNING: file modes do not bind this user and 'setpriv' cannot change that —" >&2
+  echo "           expect failures in the permission-denied cases" >&2
+fi
+unset VIBE_SUITES_REEXEC
 
 # Repo root by upward marker search (docs/spec / .spec / .git) — depth- and symlink-agnostic: # literal
 # resolves the physical path so real and symlinked invocations converge.
@@ -133,22 +161,26 @@ fi
 overall=0
 results=()
 
-i=0
-while [[ "$i" -lt "${#SUITE_NAMES[@]}" ]]; do
-  suite="${SUITE_NAMES[$i]}"
-  interpreter="${SUITE_INTERPRETERS[$i]}"
-  script="${SUITE_SCRIPTS[$i]}"
+JOBS="${VIBE_SUITE_JOBS:-}"
+unset VIBE_SUITE_JOBS # for the same reason as VIBE_SUITES above
+if [[ -z "$JOBS" ]]; then
+  JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
+  [[ "$JOBS" -gt 4 ]] && JOBS=4
+fi
+case "$JOBS" in
+  '' | *[!0-9]* | 0*) echo "VIBE_SUITE_JOBS: '$JOBS' is not a positive integer" >&2; exit 2 ;;
+esac
 
-  if [[ "$SHARDED" -eq 1 ]] && ! _in_selection "$suite"; then
-    i=$((i + 1))
-    continue
-  fi
-  _started=$SECONDS
+# These run cargo, which may rewrite target/ while another suite executes a
+# binary from there. They run one at a time, before anything runs side by side.
+_runs_cargo() { [[ "$1" == spec || "$1" == literals ]]; }
 
+_run_suite() { # <index> — prints the suite; sets rc and _elapsed
+  local suite="${SUITE_NAMES[$1]}" interpreter="${SUITE_INTERPRETERS[$1]}" script="${SUITE_SCRIPTS[$1]}"
+  local _started=$SECONDS
   echo "########################################"
   echo "### suite: $suite"
   echo "########################################"
-
   if ! command -v "$interpreter" >/dev/null 2>&1; then
     echo "  '$interpreter' not found on PATH — cannot run this suite" >&2
     rc=127
@@ -157,18 +189,108 @@ while [[ "$i" -lt "${#SUITE_NAMES[@]}" ]]; do
   else
     rc=$?
   fi
-
   _elapsed=$((SECONDS - _started))
-  if [[ "$rc" -eq 0 ]]; then
-    results+=("PASS  $suite (${_elapsed}s)")
+}
+
+_record() { # <index> <exit status> <seconds>
+  if [[ "$2" -eq 0 ]]; then
+    results+=("PASS  ${SUITE_NAMES[$1]} (${3}s)")
   else
-    results+=("FAIL  $suite (exit $rc, ${_elapsed}s)")
+    results+=("FAIL  ${SUITE_NAMES[$1]} (exit $2, ${3}s)")
     overall=1
   fi
-  echo ""
+}
 
+selected=()
+i=0
+while [[ "$i" -lt "${#SUITE_NAMES[@]}" ]]; do
+  if [[ "$SHARDED" -eq 0 ]] || _in_selection "${SUITE_NAMES[$i]}"; then
+    selected+=("$i")
+  fi
   i=$((i + 1))
 done
+
+# Side by side, each suite writes to its own log. Logs are printed whole and in
+# suite order, so the report reads as a one-at-a-time run does.
+LOGS=""
+if [[ "$JOBS" -gt 1 && "${#selected[@]}" -gt 1 ]]; then
+  LOGS="$(mktemp -d 2>/dev/null || true)"
+  [[ -n "$LOGS" ]] || echo "  note: no temp dir for suite logs — running one at a time" >&2
+fi
+
+if [[ -z "$LOGS" ]]; then
+  for i in ${selected[@]+"${selected[@]}"}; do
+    _run_suite "$i"
+    _record "$i" "$rc" "$_elapsed"
+    echo ""
+  done
+else
+  pids=() # by suite index
+  _next=0 # position in `selected` of the next log to print
+
+  _kill_tree() {
+    local child
+    for child in $(pgrep -P "$1" 2>/dev/null); do _kill_tree "$child"; done
+    kill "$1" 2>/dev/null
+  }
+  # Background jobs ignore Ctrl-C, so stop them and their children by hand.
+  trap 'for p in ${pids[@]+"${pids[@]}"}; do _kill_tree "$p"; done; exit 130' INT TERM
+  trap 'rm -rf "${LOGS:?}" ${BASH_SHIM:+"$BASH_SHIM"}' EXIT
+
+  _background() { # <index>
+    _run_suite "$1" >"$LOGS/$1.log" 2>&1
+    echo "$rc $_elapsed" >"$LOGS/$1.tmp" && mv "$LOGS/$1.tmp" "$LOGS/$1.status"
+  }
+  _running() { # <index>
+    [[ ! -f "$LOGS/$1.status" ]] && kill -0 "${pids[$1]}" 2>/dev/null
+  }
+  _active() { # sets active: started suites that are still running
+    local k
+    active=0
+    for k in ${selected[@]+"${selected[@]}"}; do
+      [[ -n "${pids[$k]:-}" ]] && _running "$k" && active=$((active + 1))
+    done
+  }
+  _flush() { # print every finished suite that is next in order
+    local k status elapsed
+    while [[ "$_next" -lt "${#selected[@]}" ]]; do
+      k="${selected[$_next]}"
+      [[ -n "${pids[$k]:-}" ]] || return 0
+      _running "$k" && return 0
+      cat "$LOGS/$k.log"
+      # No status file: the job died before it could report.
+      status=1 elapsed=0
+      [[ -f "$LOGS/$k.status" ]] && read -r status elapsed <"$LOGS/$k.status"
+      _record "$k" "$status" "$elapsed"
+      echo ""
+      _next=$((_next + 1))
+    done
+  }
+  _start() { # <index> <limit> — wait for a free slot, then start
+    while _active; [[ "$active" -ge "$2" ]]; do
+      sleep 0.2
+      _flush
+    done
+    _background "$1" &
+    pids[$1]=$!
+  }
+
+  for i in ${selected[@]+"${selected[@]}"}; do
+    _runs_cargo "${SUITE_NAMES[$i]}" && _start "$i" 1
+  done
+  while _active; [[ "$active" -gt 0 ]]; do
+    sleep 0.2
+    _flush
+  done
+  for i in ${selected[@]+"${selected[@]}"}; do
+    _runs_cargo "${SUITE_NAMES[$i]}" || _start "$i" "$JOBS"
+  done
+  while [[ "$_next" -lt "${#selected[@]}" ]]; do
+    _flush
+    sleep 0.2
+  done
+  wait
+fi
 
 # Live checks (P4-R17): this repo's own spec tree is checked by vibe-spec itself,
 # on whichever root it sits (the bash scripts hard-code the legacy root).
