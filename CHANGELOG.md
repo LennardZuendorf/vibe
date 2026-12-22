@@ -6,7 +6,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.0] — 2026-12-22
+
+### Added
+
+- **`vibe task pr` — the guided task-to-PR workflow.** Feature work can now run end to end through
+  one path: a registered checkout, a scoped Spec, a guided Flow and an independent Review, with
+  `vibe task pr` for the pull-request half — authorized commit observation, conditional pushes,
+  draft creation, review summaries and replies, and recovery without replaying a write. Guided
+  activation remains strategy-gated and the live Claude/GitHub pilot is unverified; what ships is
+  the workflow and its refusals, each pinned by a test that fails when its guard is mutated away.
 
 ### Fixed
 
@@ -30,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   started nothing, and the opt-in macOS bash-3.2 shards (#242) appeared only on the next push while
   reading like the label worked. The trigger now declares `labeled` explicitly, pinned by
   `tests/ci-triggers.sh`. Cost, stated rather than hidden: any label change restarts that PR's run.
+
+- **A capacity miss no longer reddens `main`.** GitHub's macOS arm64 pool sometimes never starts a
+  job — zero steps, "not acquired by Runner of type hosted" — and the run went red having executed
+  no test. `.github/workflows/retry.yml` now re-runs the failed jobs once, and only when every
+  failed job was one GitHub never started; one real failure blocks the retry. `tests/ci-retry.sh`
+  extracts the step's own body and pins all five cases plus a mutation.
+
 
 ## [0.8.0] — 2026-12-19
 
