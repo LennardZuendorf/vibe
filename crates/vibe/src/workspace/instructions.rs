@@ -133,8 +133,8 @@ pub fn workspace_block(
         md,
         "## Ending the task\n\n\
          Once Flow returns to idle, get the user's approval before cleaning up the workspace. \
-         `vibe task archive {id}` moves uncommitted spec files into the primary repository's \
-         `docs/spec/archive/{id}/`, then removes the workspace. `vibe task remove {id}` removes \
+         `vibe task archive {id}` moves uncommitted spec files into the vibe store's \
+         `archive/{id}/`, outside every repository, then removes the workspace. `vibe task remove {id}` removes \
          the workspace without archiving its spec.\n\n",
     );
 

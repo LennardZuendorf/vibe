@@ -129,22 +129,18 @@ fn archive_refuses_a_sibling_checkout_as_destination() {
             "# Keep this residue
 ",
         );
+        let dst = fx.store().join("archive").join(id);
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
         match id {
-            "direct" => fx.edit_entry(id, |entry| {
-                entry["repos"][0]["main_checkout"] = serde_json::json!(linked)
-            }),
+            "direct" => symlink(&linked, &dst).unwrap(),
             "alias" => {
                 let alias = fx.base.join("alias");
                 symlink(&linked, &alias).unwrap();
-                fx.edit_entry(id, |entry| {
-                    entry["repos"][0]["main_checkout"] = serde_json::json!(alias)
-                });
+                symlink(&alias, &dst).unwrap();
             }
             _ => {
-                let dst = main.join("docs/spec/archive").join(id);
-                fs::create_dir_all(dst.parent().unwrap()).unwrap();
-                symlink(linked.join("subdir"), &dst).unwrap();
                 fs::create_dir(linked.join("subdir")).unwrap();
+                symlink(linked.join("subdir"), &dst).unwrap();
             }
         }
         let workspace = snapshot(&fx.ws(id));
@@ -254,7 +250,7 @@ fn archive_refuses_a_moved_sibling_destination() {
     fx.start("owned", &["--repo", "api"]);
     fx.start("sibling", &["--repo", "api"]);
     let sibling = fx.ws("sibling").join("api");
-    let destination = main.join("docs/spec/archive/owned");
+    let destination = fx.store().join("archive/owned");
     fs::create_dir_all(destination.parent().unwrap()).unwrap();
     git(
         &main,
@@ -384,9 +380,8 @@ fn task_to_pr_archive_refuses_its_own_removal_tree() {
     let main = fx.registered_unique("api", "api", true, "global-first");
     fx.start("owned", &["--repo", "api"]);
     let owned = fx.ws("owned").join("api");
-    fx.edit_entry("owned", |entry| {
-        entry["repos"][0]["main_checkout"] = serde_json::json!(owned)
-    });
+    fs::create_dir_all(fx.store().join("archive")).unwrap();
+    std::os::unix::fs::symlink(&owned, fx.store().join("archive/owned")).unwrap();
     put(
         &fx.ws("owned").join("spec/product.md"),
         "# Save this residue\n",

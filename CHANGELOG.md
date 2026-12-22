@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lessons are read by tag** (#267). Session start names `vibe-spec lessons-for <tag>` instead of the whole
   file. Without a matching tag the command lists the tags. This repository's own lessons file went
   from 19.8k to 4.2k words.
+- **`vibe task archive` leaves repositories clean** (#266). Spec files go to
+  `~/.config/vibe/archive/<id>/` in your store, not to `docs/spec/archive/<id>/`. Archives that an
+  older version wrote stay where they are.
 - **The test suite passes in a cloud session** (#268), also as root and with injected git config.
   `tests/run.sh` runs up to four suites side by side (`VIBE_SUITE_JOBS`).
 

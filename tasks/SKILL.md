@@ -40,8 +40,8 @@ vibe task remove <id>
   repositories.
 - **`list`** and **`status`** are read-only: phase, feature, uncommitted files, ahead/behind,
   recent ledger events, and `stale` after 14 days.
-- **`archive`** moves uncommitted spec residue into the primary repository's archive before it
-  removes the workspace.
+- **`archive`** moves uncommitted spec residue into `<store>/archive/<id>/`, outside every
+  repository, before it removes the workspace.
 - **`remove`** refuses only while the workspace is mid-flow or was not made by `start`. It removes the workspace and its worktrees, including dirty and ignored files. Inspect them before removal.
 
 An `<id>` matches `^[a-z0-9][a-z0-9-]{0,62}$`; the branch is `task/<id>` unless `--branch` is

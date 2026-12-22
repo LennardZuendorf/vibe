@@ -218,6 +218,11 @@ impl Paths {
         self.store.join("skills")
     }
 
+    /// Where `task archive` keeps the spec files of finished tasks, one folder per task.
+    pub fn store_archive(&self) -> PathBuf {
+        self.store.join("archive")
+    }
+
     /// The projection state file.
     pub fn state_file(&self) -> PathBuf {
         self.state_dir.join("state.json")
@@ -300,6 +305,7 @@ mod tests {
         assert_eq!(p.store_agents(), PathBuf::from("/h/.config/vibe/AGENTS.md"));
         assert_eq!(p.store_mcp(), PathBuf::from("/h/.config/vibe/mcp.json"));
         assert_eq!(p.store_skills(), PathBuf::from("/h/.config/vibe/skills"));
+        assert_eq!(p.store_archive(), PathBuf::from("/h/.config/vibe/archive"));
         assert_eq!(
             p.state_file(),
             PathBuf::from("/h/.local/state/vibe/state.json")

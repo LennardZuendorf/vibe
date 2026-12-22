@@ -32,8 +32,9 @@ vibe task archive <id>
   recent ledger events, and `stale` after 14 days. A bad row is a `problem` row and exits 1.
 - **`remove`** refuses only when the workspace is mid-flow or was not made by `start`. Dirty and
   ignored files warn first and go with their worktree; the branch stays.
-- **`archive`** has the same refusals, then moves uncommitted or ignored spec residue into the
-  primary repository's spec archive, proves nothing is left, and removes the workspace.
+- **`archive`** has the same refusals, then moves uncommitted or ignored spec residue into
+  `<store>/archive/<id>/`, outside every repository, prints that path, proves nothing is left,
+  and removes the workspace. It never overwrites an archived file.
 
 An `<id>` matches `^[a-z0-9][a-z0-9-]{0,62}$`; the branch is `task/<id>` unless `--branch` is
 given. Repositories must be registered `vibe-spec` projects.

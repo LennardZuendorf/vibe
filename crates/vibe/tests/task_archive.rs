@@ -1,7 +1,7 @@
 // vibe-spec: literal-file
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! `vibe task archive`, end to end through the real binary: residue is moved into the main
-//! checkout's `docs/spec/archive/<id>/` before the workspace is removed.
+//! `vibe task archive`, end to end through the real binary: residue is moved into the store's
+//! `archive/<id>/` before the workspace is removed; the repositories get nothing.
 mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,8 +15,13 @@ const WS_PLAN: &str = "docs/superpowers/plans/2026-11-29-login-fix.md";
 const FEATURE: &str = "docs/spec/features/login-fix/spec.md";
 const SUPER_PLAN: &str = "docs/superpowers/plans/2026-11-29-login-fix.md";
 
-fn archive_dir(main: &Path) -> PathBuf {
-    main.join("docs/spec/archive").join(ID)
+fn archive_dir(fx: &Fx) -> PathBuf {
+    fx.store().join("archive").join(ID)
+}
+
+/// Where one repository's worktree residue lands.
+fn repo_dir(fx: &Fx, repo: &str) -> PathBuf {
+    archive_dir(fx).join("repos").join(repo)
 }
 
 /// An idle workspace on one repository with flow data; returns (fx, main checkout).
@@ -53,16 +58,33 @@ fn residue_golden() {
     assert_eq!(ws_files.len(), 2, "{ws_files:?}");
     assert!(ws.join("api").join(FEATURE).is_file() && ws.join("api").join(SUPER_PLAN).is_file());
 
+    // An archive an older version left in the repository stays as it is.
+    let old = main.join("docs/spec/archive").join(ID).join(FEATURE);
+    put(&old, "# archived by 0.9.0\n");
+    let repo_before = snapshot(&main.join("docs"));
+    let head = git(&main, &["rev-parse", "HEAD"]);
+    let status = git(&main, &["status", "--porcelain", "--untracked-files=all"]);
+
     let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
     assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(snapshot(&main.join("docs")), repo_before);
+    assert_eq!(git(&main, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git(&main, &["status", "--porcelain", "--untracked-files=all"]),
+        status
+    );
     let text = out.text();
+    assert!(
+        text.contains(&format!("  -> {}\n", archive_dir(&fx).display())),
+        "{text}"
+    );
     assert!(text.starts_with("archived 4 files\n"), "{text}");
     assert!(
         text.trim_end().ends_with(&format!("removed {ID}")),
         "{text}"
     );
 
-    let dest = archive_dir(&main);
+    let dest = archive_dir(&fx);
     assert_eq!(
         fs::read_to_string(dest.join("workspace-spec").join(WS_DESIGN)).unwrap(),
         "# design\n"
@@ -71,12 +93,13 @@ fn residue_golden() {
         fs::read_to_string(dest.join("workspace-spec").join(WS_PLAN)).unwrap(),
         "- [ ] step\n"
     );
+    let api = repo_dir(&fx, "api");
     assert_eq!(
-        fs::read_to_string(dest.join(FEATURE)).unwrap(),
+        fs::read_to_string(api.join(FEATURE)).unwrap(),
         "# feature\n"
     );
     assert_eq!(
-        fs::read_to_string(dest.join(SUPER_PLAN)).unwrap(),
+        fs::read_to_string(api.join(SUPER_PLAN)).unwrap(),
         "# local plan\n"
     );
     assert_eq!(
@@ -84,6 +107,7 @@ fn residue_golden() {
         4,
         "destination count >= before, exactly"
     );
+    assert_private(&fx.store().join("archive"));
 
     // The non-residue file is only warned about, then lost with the worktree.
     assert!(
@@ -100,6 +124,19 @@ fn residue_golden() {
     assert!(!ws.exists());
     assert!(!fx.has_entry(ID));
     assert_eq!(worktrees(&main), vec![main.display().to_string()]);
+}
+
+/// Every folder under `dir` is 0700 and every file 0600.
+fn assert_private(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = fs::symlink_metadata(dir).unwrap();
+    let want = if meta.is_dir() { 0o700 } else { 0o600 };
+    assert_eq!(meta.permissions().mode() & 0o777, want, "{}", dir.display());
+    if meta.is_dir() {
+        for item in fs::read_dir(dir).unwrap() {
+            assert_private(&item.unwrap().path());
+        }
+    }
 }
 
 /// An idle workspace on one repository whose spec root is the legacy `.spec/` layout — the
@@ -122,7 +159,7 @@ fn idle_dot_spec_workspace(name: &str) -> (Fx, PathBuf) {
 /// its uncommitted task spec discarded with the worktree ("archived 0 files", exit 0).
 #[test]
 fn uncommitted_dot_spec_task_edits_are_rescued_not_discarded() {
-    let (fx, main) = idle_dot_spec_workspace("ta-dot-spec");
+    let (fx, _main) = idle_dot_spec_workspace("ta-dot-spec");
     let api = fx.ws(ID).join("api");
     let edited = api.join(".spec/features").join(ID).join("spec.md");
     put(&edited, "# the edit that must survive\n");
@@ -134,7 +171,7 @@ fn uncommitted_dot_spec_task_edits_are_rescued_not_discarded() {
         "the task spec is residue whatever the spec root is: {}",
         out.text()
     );
-    let dest = archive_dir(&main)
+    let dest = repo_dir(&fx, "api")
         .join(".spec/features")
         .join(ID)
         .join("spec.md");
@@ -150,7 +187,7 @@ fn uncommitted_dot_spec_task_edits_are_rescued_not_discarded() {
 /// ignored `.spec/` file was never even listed.
 #[test]
 fn ignored_dot_spec_task_files_are_rescued() {
-    let (fx, main) = idle_dot_spec_workspace("ta-dot-spec-ignored");
+    let (fx, _main) = idle_dot_spec_workspace("ta-dot-spec-ignored");
     let api = fx.ws(ID).join("api");
     put(
         &api.join(".gitignore"),
@@ -169,7 +206,7 @@ fn ignored_dot_spec_task_files_are_rescued() {
         "{}",
         out.text()
     );
-    let dest = archive_dir(&main)
+    let dest = repo_dir(&fx, "api")
         .join(".spec/features")
         .join(ID)
         .join("notes.md");
@@ -202,7 +239,7 @@ fn a_broken_spec_config_refuses_before_the_worktree_is_removed() {
 
 #[test]
 fn zero_residue_archives_cleanly() {
-    let (fx, main) = idle_workspace("ta-zero");
+    let (fx, _main) = idle_workspace("ta-zero");
     let ws = fx.ws(ID);
     // The seeded `.gitkeep` files are not residue.
     assert!(ws.join("spec/docs/superpowers/specs/.gitkeep").is_file());
@@ -214,7 +251,7 @@ fn zero_residue_archives_cleanly() {
     assert!(!ws.exists());
     assert!(!fx.has_entry(ID));
     assert!(
-        !main.join("docs/spec/archive").exists(),
+        !fx.store().join("archive").exists(),
         "no empty archive folder is created"
     );
 }
@@ -236,7 +273,7 @@ fn committed_features_edit_is_not_duplicated() {
         "{}",
         out.text()
     );
-    let dest = archive_dir(&main);
+    let dest = repo_dir(&fx, "api");
     assert_eq!(files_under(&dest), vec![SUPER_PLAN.to_string()]);
     assert!(
         git(&main, &["show", &format!("task/{ID}:{FEATURE}")]).contains("# committed"),
@@ -246,7 +283,7 @@ fn committed_features_edit_is_not_duplicated() {
 
 #[test]
 fn modified_tracked_features_file_is_archived_with_its_edit() {
-    let (fx, main) = idle_workspace("ta-modified");
+    let (fx, _main) = idle_workspace("ta-modified");
     let api = fx.ws(ID).join("api");
     put(&api.join(FEATURE), "# committed\n");
     commit_all(&api, "add feature spec");
@@ -260,7 +297,7 @@ fn modified_tracked_features_file_is_archived_with_its_edit() {
         out.text()
     );
     assert_eq!(
-        fs::read_to_string(archive_dir(&main).join(FEATURE)).unwrap(),
+        fs::read_to_string(repo_dir(&fx, "api").join(FEATURE)).unwrap(),
         "# committed\n# edited\n"
     );
     assert!(!fx.ws(ID).exists());
@@ -269,7 +306,7 @@ fn modified_tracked_features_file_is_archived_with_its_edit() {
 #[test]
 fn midflow_refusal_inherited() {
     let fx = Fx::new("ta-midflow");
-    let main = fx.registered("api", "api", true);
+    fx.registered("api", "api", true);
     fx.start(ID, &["--repo", "api", "--brief", "fix the login"]);
     add_residue(&fx);
     let ws = fx.ws(ID);
@@ -286,20 +323,20 @@ fn midflow_refusal_inherited() {
     );
     assert_eq!(out.text(), "");
     assert_eq!(snapshot(&ws), before, "nothing moved, nothing deleted");
-    assert!(!main.join("docs/spec/archive").exists());
+    assert!(!fx.store().join("archive").exists());
     assert!(fx.has_entry(ID));
 }
 
 #[test]
 fn destination_collision_changes_nothing() {
-    let (fx, main) = idle_workspace("ta-collision");
+    let (fx, _main) = idle_workspace("ta-collision");
     add_residue(&fx);
     let ws = fx.ws(ID);
     // An earlier archive already holds one of the destinations.
-    let taken = archive_dir(&main).join(FEATURE);
+    let taken = repo_dir(&fx, "api").join(FEATURE);
     put(&taken, "# earlier archive\n");
     let before = snapshot(&ws);
-    let dest_before = snapshot(&archive_dir(&main));
+    let dest_before = snapshot(&archive_dir(&fx));
 
     let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
     assert_eq!(out.code, 1);
@@ -311,12 +348,12 @@ fn destination_collision_changes_nothing() {
     );
     assert_eq!(snapshot(&ws), before, "the workspace is unchanged");
     assert_eq!(
-        snapshot(&archive_dir(&main)),
+        snapshot(&archive_dir(&fx)),
         dest_before,
         "so is the archive"
     );
     assert_eq!(fs::read_to_string(&taken).unwrap(), "# earlier archive\n");
-    assert!(!archive_dir(&main).join("workspace-spec").exists());
+    assert!(!archive_dir(&fx).join("workspace-spec").exists());
     assert!(fx.has_entry(ID));
 }
 
@@ -329,33 +366,37 @@ fn archive_unknown_id_exits_1() {
 }
 
 #[test]
-fn workspace_spec_goes_to_the_primary_repo_of_two() {
+fn two_repositories_keep_their_files_apart() {
     let fx = Fx::new("ta-two");
-    let api = fx.registered("api", "api", true);
-    let web = fx.registered("web", "web", false);
+    fx.registered("api", "api", true);
+    fx.registered("web", "web", false);
     fx.start(ID, &["--repo", "api", "--repo", "web"]);
     let ws = fx.ws(ID);
     put(&ws.join("spec").join(WS_DESIGN), "# design\n");
+    put(&ws.join("api").join(FEATURE), "# api feature\n");
     put(&ws.join("web").join(FEATURE), "# web feature\n");
 
     let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(
-        out.text().starts_with("archived 2 files\n"),
+        out.text().starts_with("archived 3 files\n"),
         "{}",
         out.text()
     );
     assert_eq!(
-        files_under(&archive_dir(&api)),
-        vec![format!("workspace-spec/{WS_DESIGN}")]
+        files_under(&archive_dir(&fx)),
+        vec![
+            format!("repos/api/{FEATURE}"),
+            format!("repos/web/{FEATURE}"),
+            format!("workspace-spec/{WS_DESIGN}"),
+        ]
     );
-    assert_eq!(files_under(&archive_dir(&web)), vec![FEATURE.to_string()]);
     assert!(!ws.exists());
 }
 
 #[test]
 fn stray_file_refuses_before_anything_moves() {
-    let (fx, main) = idle_workspace("ta-stray");
+    let (fx, _main) = idle_workspace("ta-stray");
     add_residue(&fx);
     let ws = fx.ws(ID);
     put(&ws.join("notes.txt"), "keep me\n");
@@ -371,7 +412,7 @@ fn stray_file_refuses_before_anything_moves() {
         before,
         "the residue was not moved: the workspace is whole"
     );
-    assert!(!main.join("docs/spec/archive").exists());
+    assert!(!fx.store().join("archive").exists());
     assert!(fx.has_entry(ID));
 
     // With the stray file dealt with, the retry archives everything.
@@ -383,12 +424,12 @@ fn stray_file_refuses_before_anything_moves() {
         "{}",
         again.text()
     );
-    assert_eq!(files_under(&archive_dir(&main)).len(), 4);
+    assert_eq!(files_under(&archive_dir(&fx)).len(), 4);
 }
 
 #[test]
 fn symlinked_repo_folder_is_refused_before_any_residue_moves() {
-    let (fx, main) = idle_workspace("ta-repo-symlink");
+    let (fx, _main) = idle_workspace("ta-repo-symlink");
     let ws = fx.ws(ID);
     put(&ws.join("spec").join(WS_DESIGN), "# design\n");
     // The real worktree moves away; a link to it takes its place.
@@ -409,13 +450,13 @@ fn symlinked_repo_folder_is_refused_before_any_residue_moves() {
         moved_before,
         "the link target is not read or moved"
     );
-    assert!(!main.join("docs/spec/archive").exists());
+    assert!(!fx.store().join("archive").exists());
     assert!(fx.has_entry(ID));
 }
 
 #[test]
 fn ignored_spec_files_are_residue() {
-    let (fx, main) = idle_workspace("ta-ignored");
+    let (fx, _main) = idle_workspace("ta-ignored");
     let api = fx.ws(ID).join("api");
     put(
         &api.join(".gitignore"),
@@ -433,7 +474,7 @@ fn ignored_spec_files_are_residue() {
         "git will not carry ignored spec files, so archive must: {}",
         out.text()
     );
-    let dest = archive_dir(&main);
+    let dest = repo_dir(&fx, "api");
     assert_eq!(
         fs::read_to_string(dest.join(FEATURE)).unwrap(),
         "# ignored feature\n"

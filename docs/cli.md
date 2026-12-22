@@ -56,7 +56,7 @@ vibe task status login-fix
 vibe task archive login-fix   # keep the spec files, remove the workspace
 ```
 
-Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
+Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
 
 ## Shipped and working today
 
