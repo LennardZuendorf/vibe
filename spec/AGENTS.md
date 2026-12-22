@@ -19,7 +19,6 @@ dereferenced copy).
 | `reference/` | Templates + per-doc authoring references |
 | `scripts/` | Legacy bash scripts, flat root only — deterministic, shellcheck-clean |
 | `agents/` | Claude Code agents (`spec-promoter.md`, `spec-health.md`) |
-| `hooks/` | `run-hook.sh`, the fail-open shim for `vibe-spec hook` |
 | `tests/` | Behaviour suites (`spec/tests/`) — **source-only, never ships** |
 
 ## Working here

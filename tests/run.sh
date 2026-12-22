@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/run.sh — combined test runner: spec + flow + adapters + hookshim + engine + oracles + contracts + literals + skills + bootstrap + release + homebrew + brew-install + release-gates + release-publish + evals (self-test) suites, plus live vibe-spec checks.
+# tests/run.sh — combined test runner: spec + flow + literals + skills + bootstrap + release + homebrew + brew-install + release-gates + release-publish + evals (self-test) suites, plus live vibe-spec checks.
 #
 # This is a reporter/aggregator: it runs ALL suites even when one fails, prints a
 # per-suite PASS/FAIL line plus a final summary, and exits non-zero if any suite
@@ -64,12 +64,12 @@ ROOT="$(_find_repo_root)" || { echo "cannot locate repo root (docs/spec/.spec/.g
 # bash 3.2 — but dispatching sub-suites through a PATH-resolved `bash` handed
 # them whatever the runner's PATH points at (GitHub's macOS images also carry a
 # Homebrew bash 5), so the one leg built to catch a bash-3.2 regression ran the
-# three bash suites under a shell that cannot see one.
+# bash suites under a shell that cannot see one.
 #
 # Two halves, because the suites nest: (1) dispatch on $BASH explicitly, and
 # (2) prepend a shim dir whose `bash` IS $BASH, so the ~200 nested
-# `bash "$SOME_SCRIPT"` calls inside the suites (the hooks, the
-# flow scripts) inherit the same shell instead of re-resolving through PATH.
+# `bash "$SOME_SCRIPT"` calls inside the suites
+# inherit the same shell instead of re-resolving through PATH.
 SELF_BASH="${BASH:-}"
 if [[ -z "$SELF_BASH" || "$SELF_BASH" != /* ]]; then
   SELF_BASH="$(command -v bash 2>/dev/null || true)"
@@ -87,20 +87,13 @@ else
   fi
 fi
 
-# Suites live inside their monorepo half: spec/tests, flow/tests (with
-# adapters folded under flow/tests/adapters), and the JS engine suite under
-# flow/engine/tests. `engine` runs under `node` and `evals` under `python3`, not `bash` — everything else
-# does — so interpreter is its own parallel array rather than assumed.
-SUITE_NAMES=(spec flow adapters hookshim engine oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish ci-triggers ci-retry evals)
-SUITE_INTERPRETERS=("$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" node "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" python3)
+# `evals` runs under `python3`, everything else under `bash`, so the interpreter
+# is its own parallel array.
+SUITE_NAMES=(spec flow literals skills bootstrap release homebrew brew-install release-gates release-publish ci-triggers ci-retry evals)
+SUITE_INTERPRETERS=("$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" python3)
 SUITE_SCRIPTS=(
   "spec/tests/run.sh"
   "flow/tests/run.sh"
-  "flow/tests/adapters/run.sh"
-  "flow/tests/hooks.sh"
-  "flow/engine/tests/run.mjs"
-  "tests/oracles/run.sh"
-  "contracts/run.sh"
   "tests/literals/run.sh"
   "tests/skills/run.sh"
   "tests/install-bootstrap.sh"
@@ -128,7 +121,7 @@ SUITE_SCRIPTS=(
 # Copy the selection out and unset the variable before anything runs: the flow
 # suite executes a miniature copy of THIS script (js-core/8's interpreter probe),
 # and an inherited shard would silently turn that nested run into a partial one —
-# measured: the probe's "all three bash suites dispatched" assertion drops to 2.
+# the probe's "both bash suites" assertion then finds one.
 _SUITE_SELECT="${VIBE_SUITES:-}"
 unset VIBE_SUITES
 SHARDED=0

@@ -44,9 +44,7 @@ fn add_flow_data(repo: &Path) {
     for file in ["state-machine.json", "SKILL.md"] {
         fs::copy(src.join(file), dst.join(file)).unwrap();
     }
-    for dir in ["content", "scripts"] {
-        copy_tree(&src.join(dir), &dst.join(dir));
-    }
+    copy_tree(&src.join("content"), &dst.join("content"));
     commit_all(repo, "add flow data");
 }
 

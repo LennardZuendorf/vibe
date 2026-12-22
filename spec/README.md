@@ -299,7 +299,6 @@ Everything below is the `spec` skill, addressed at runtime under `.agents/skills
 | [feature.md](feature.md) | Fallback feature-layer authoring flow |
 | [reference/](reference/) | Per-doc writing guides (`product`, `tech`, `design`, `plan`) and [templates/](reference/templates/) |
 | [agents/](agents/) | Claude Code agents: `spec-promoter`, `spec-health` |
-| [hooks/](hooks/) | Fail-open shim that runs `vibe-spec hook <event>` |
 | `scripts/` | Bash scripts, legacy (flat root only) |
 
 ## More

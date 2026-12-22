@@ -15,8 +15,8 @@ flow/evidence/
 # truncated). Physical path through the .agents/skills/vibe -> flow symlink.
 flow/warnings.log
 # Per-project runtime state: the inject edge marker, the spec session marker and
-# the install record all live under run/ (cursorChangedSince()/recordInject() in
-# flow/engine/content.mjs). Never memory — same reason as the cursor and evidence
+# the install record all live under run/ (crates/vibe-flow/src/inject.rs).
+# Never memory — same reason as the cursor and evidence
 # dir above. A directory ignore hides everything under it: anything committable
 # there needs an explicit `!` re-include.
 .vibe/run/
@@ -28,8 +28,7 @@ REPORT.md
 # packages for an in-flight plan. Scratch by contract — git log is the record.
 .superpowers/
 
-# js-core engine: zero runtime dependencies by contract — this should never
-# populate, but ignore it defensively rather than trust that convention.
+# No JavaScript package lives here; ignored in case a tool creates one.
 node_modules/
 
 # Cargo build output (F4).

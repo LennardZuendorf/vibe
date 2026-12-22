@@ -113,7 +113,7 @@ pub const ITEMS: &[Item] = &[
     },
     Item {
         id: "jq",
-        what: "the bash hook fallback and the legacy scripts",
+        what: "optional checks in `vibe flow doctor`",
         mechanism: Mechanism::OnPath,
         hosts: EVERY,
         required: false,

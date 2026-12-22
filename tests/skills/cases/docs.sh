@@ -3,15 +3,12 @@
 # tests/skills/cases/docs.sh — Track E: shipped instructions and repo docs
 # (skill-revision/25-27). Sourced by run.sh after lib.sh. Owned by Track E.
 
-_ENGINE="$REPO_ROOT/flow/engine/cli.mjs"
+# The rendered blocks are the managed regions: `vibe flow render agents-md --check` and
+# crates/vibe-flow/tests hold them against the content they come from.
+_rules() { awk '/^<!-- vibe:rules -->$/{f=1;next} /^<!-- \/vibe:rules -->$/{f=0} f' "$1"; }
 
 # --- skill-revision/25 — neutral delegation defaults -------------------------
-_dt="$(mktemp -d)"
-_cleanup_docs() { rm -rf "$_dt"; }
-trap _cleanup_docs EXIT
-mkdir -p "$_dt/.agents/skills"
-ln -s "$REPO_ROOT/flow" "$_dt/.agents/skills/vibe"
-_shipped="$(CLAUDE_PROJECT_DIR="$_dt" node "$_ENGINE" render agents-md 2>&1)"
+_shipped="$(_rules "$REPO_ROOT/flow/reference/templates/AGENTS.md")"
 
 for _tier in haiku sonnet opus; do
   assert_contains "skill-revision/25" "shipped agents-md names $_tier" "$_shipped" "\`$_tier\`"
@@ -25,17 +22,16 @@ for _w in '\bme\b' '\bmy\b' 'fable' 'ultracode'; do
 done
 assert_contains "skill-revision/25" "shipped agents-md keeps delegation.workflows" "$_shipped" "Dynamic workflows"
 _dr="$(grep -c 'render agents-md' "$REPO_ROOT/flow/content/vibe.default.json" || true)"
-_dr_bad="$(grep -E 'vibe render agents-md' "$REPO_ROOT/flow/content/vibe.default.json" | grep -vc 'cli.mjs render agents-md' || true)"
+_dr_bad="$(grep -E 'vibe render agents-md' "$REPO_ROOT/flow/content/vibe.default.json" | grep -c . || true)"
 assert_eq "skill-revision/25" "default config has no bare 'vibe render agents-md'" "0" "$_dr_bad"
 assert_population "skill-revision/25" "default config render commands examined" "$_dr" 2
-_repo_render="$(CLAUDE_PROJECT_DIR="$REPO_ROOT" node "$_ENGINE" render agents-md 2>&1)"
+_repo_render="$(_rules "$REPO_ROOT/AGENTS.md")"
 assert_contains "skill-revision/25" "this repo's render keeps the Fable rule" "$_repo_render" "fable"
 assert_contains "skill-revision/25" "this repo's render keeps the ultracode rule" "$_repo_render" "ultracode"
 _lines="$(printf '%s\n' "$_repo_render" | wc -l | tr -d ' ')"
 if [[ "$_lines" -le 80 ]]; then pass "skill-revision/25" "repo render is <=80 lines ($_lines)"; else fail "skill-revision/25" "repo render is <=80 lines ($_lines)"; fi
 _shl="$(printf '%s\n' "$_shipped" | wc -l | tr -d ' ')"
 if [[ "$_shl" -le 80 ]]; then pass "skill-revision/25" "shipped render is <=80 lines ($_shl)"; else fail "skill-revision/25" "shipped render is <=80 lines ($_shl)"; fi
-node "$_ENGINE" render --check >/dev/null 2>&1; assert_rc "skill-revision/25" "render --check exits 0" 0 "$?"
 
 # --- skill-revision/26 — template and managed block --------------------------
 _tmpl="$REPO_ROOT/flow/reference/templates/AGENTS.md"
@@ -66,7 +62,6 @@ assert_eq "task-to-pr/1" "managed instructions keep the canonical root route" "$
 _hand="$(awk '/<!-- vibe:instructions:start -->/{f=1} /<!-- vibe:rules -->/{f=0} f' "$_tmpl")"
 _states="$(printf '%s\n' "$_hand" | grep -Eo '\b(feature|strategy|setup|quick)\.[a-z]+' | sort -u | tr '\n' ' ')"
 assert_eq "skill-revision/26" "template hand-authored half names only setup.apply" "setup.apply " "$_states"
-node "$_ENGINE" render --check >/dev/null 2>&1; assert_rc "skill-revision/26" "render --check exits 0" 0 "$?"
 
 # --- skill-revision/27 — repo docs -------------------------------------------
 _README="$REPO_ROOT/README.md"
@@ -110,28 +105,20 @@ assert_eq "skill-revision/27" "README has an Install section" "0" "$_r"
 # flow README claims
 _has "$_FREADME" 'no `?/spec`? command' && _r=1 || _r=0
 assert_eq "skill-revision/27" "flow README does not deny a /spec command" "0" "$_r"
-_nscripts=0; _miss=""
-for _s in "$REPO_ROOT"/flow/scripts/*; do
-  [[ -f "$_s" ]] || continue
-  _nscripts=$((_nscripts + 1))
-  grep -qF "[$(basename "$_s")](scripts/$(basename "$_s"))" "$_FREADME" || _miss="$_miss $(basename "$_s")"
-done
-assert_population "skill-revision/27" "flow scripts examined" "$_nscripts" 10
-assert_eq "skill-revision/27" "flow README script table lists every script" "" "$_miss"
-for _d in 'content/' 'engine/' 'hooks-fallback/'; do
+for _d in 'content/' 'reference/' 'tests/'; do
   assert_contains "skill-revision/27" "flow AGENTS lists $_d" "$(cat "$_FAGENTS")" "\`$_d\`"
 done
 
-# Orders arrive on the turn after the cursor moves; orders.sh recovers them.
+# Orders arrive on the turn after the cursor moves; `vibe flow orders` recovers them.
 for _f in "$_CLI" "$_FREADME"; do
   assert_contains "skill-revision/27" "${_f#"$REPO_ROOT"/} says when orders arrive" "$(_flat "$_f")" 'on the turn after the cursor moves'
-  assert_contains "skill-revision/27" "${_f#"$REPO_ROOT"/} says orders.sh recovers them" "$(_flat "$_f")" 'recovers them'
+  assert_contains "skill-revision/27" "${_f#"$REPO_ROOT"/} says what recovers them" "$(_flat "$_f")" 'recovers them'
 done
 
-# The file-tool list given for the flow guard equals the matcher in merge-settings.sh.
-_matcher="$(sed -n 's/^#.*PreToolUse .*(matcher \([A-Za-z|]*\)).*/\1/p' "$REPO_ROOT/flow/scripts/merge-settings.sh" | head -n 1)"
+# The file-tool list given for the flow guard equals the wired matcher.
+_matcher="$(awk '/"PreToolUse"/{f=1} f && /"matcher"/{print; exit}' "$REPO_ROOT/.claude/settings.json" | cut -d'"' -f4)"
 _want="($(printf '%s' "$_matcher" | tr '|' '/'))"
-assert_eq "skill-revision/27" "matcher read from merge-settings.sh" "(Edit/Write/MultiEdit/NotebookEdit/Bash)" "$_want"
+assert_eq "skill-revision/27" "matcher read from .claude/settings.json" "(Edit/Write/MultiEdit/NotebookEdit/Bash)" "$_want"
 _lists=0; _bad=""
 for _f in "$_README" "$_CLI" "$_AGENTS" "$_FREADME" "$_FAGENTS"; do
   while IFS= read -r _l; do
@@ -152,7 +139,7 @@ assert_contains "skill-revision/27" "Task routing names the superpowers plan pat
 assert_contains "skill-revision/27" "Task routing keeps the feature folder as the fallback" "$_route" 'fallback'
 assert_contains "skill-revision/27" "Task routing names the fallback folder" "$_route" 'docs/spec/features/<feature>/'
 _layout="$(_section "$_AGENTS" '## Repo layout')"
-for _d in 'flow/' 'spec/' 'crates/' 'contracts/' 'oracles/' 'tests/' 'docs/superpowers/'; do
+for _d in 'flow/' 'spec/' 'crates/' 'contracts/' 'tests/' 'docs/superpowers/'; do
   assert_contains "skill-revision/27" "Repo layout lists $_d" "$_layout" "$_d"
 done
 _sl="$(_section "$_AGENTS" '## Spec layout' | tr -s '[:space:]' ' ' | tr '[:upper:]' '[:lower:]')"

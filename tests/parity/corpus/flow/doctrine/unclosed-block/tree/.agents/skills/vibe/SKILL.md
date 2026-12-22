@@ -1,2 +1,0 @@
-<!-- vibe:doctrine -->
-leak?
