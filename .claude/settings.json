@@ -1,11 +1,22 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v vibe >/dev/null 2>&1; then vibe hook session-start --host claude || :; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/user-prompt-submit-inject.sh\"",
+            "command": "if command -v vibe >/dev/null 2>&1; then vibe hook prompt --host claude || :; fi",
             "timeout": 10
           }
         ]
@@ -17,17 +28,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/pre-tool-use-guard.sh\"",
+            "command": "command -v vibe >/dev/null 2>&1 || exit 0; out=$(vibe hook pre-tool --host claude); code=$?; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; case \"$code$out\" in 2'{\"decision\":\"block\"'*) exit 2 ;; esac; exit 0",
             "timeout": 10
           }
         ]
-      },
+      }
+    ],
+    "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "matcher": "Edit|Write|MultiEdit|Agent|Task",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/spec/hooks/run-hook.sh\" guard",
+            "command": "if command -v vibe >/dev/null 2>&1; then vibe hook post-tool --host claude || :; fi",
             "timeout": 10
           }
         ]
@@ -38,59 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-gate.sh\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/spec/hooks/run-hook.sh\" validate",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start-doctrine.sh\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "startup|clear|compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/spec/hooks/run-hook.sh\" session-start",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/spec/hooks/run-hook.sh\" validate",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Agent|Task",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/delegate-returned.sh\"",
+            "command": "command -v vibe >/dev/null 2>&1 || exit 0; out=$(vibe hook stop --host claude); code=$?; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; case \"$code$out\" in 2'{\"decision\":\"block\"'*) exit 2 ;; esac; exit 0",
             "timeout": 10
           }
         ]
