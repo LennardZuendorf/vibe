@@ -76,6 +76,8 @@ pub fn check_graph(meta: &Value) -> Result<usize, Vec<String>> {
                         "{name}: {dep_name} differs from the reviewed MCP selection"
                     ));
                 }
+            } else if name == "vibe" && dep_name == "saphyr-parser" && dep["kind"] == "dev" {
+                // Test only: the frontmatter lint needs a real YAML parser.
             } else if !ALLOWED_EXTERNAL.contains(&dep_name) {
                 errors.push(format!(
                     "{name} depends on {dep_name}, outside the allowlist {ALLOWED_EXTERNAL:?}"
@@ -98,7 +100,7 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// Check declared MSRVs against [`MSRV`]. Five exact reviewed registry versions
+/// Check declared MSRVs against [`MSRV`]. Six exact reviewed registry versions
 /// have no declaration; they are exceptions, not proof of all-target builds.
 /// Every other missing, unreadable or raised declaration fails. Executed build
 /// evidence remains separate. Return how many packages were examined.
@@ -132,6 +134,7 @@ fn missing_declaration_exception(pkg: &Value) -> bool {
         && matches!(
             (pkg["name"].as_str(), pkg["version"].as_str()),
             (Some("ident_case"), Some("1.0.1"))
+                | (Some("arraydeque"), Some("0.5.1"))
                 | (Some("wasi"), Some("0.11.1+wasi-snapshot-preview1"))
                 | (Some("android_system_properties"), Some("0.1.6"))
                 | (Some("core-foundation-sys"), Some("0.8.7"))
@@ -316,6 +319,21 @@ mod tests {
         let m = meta(vec![reg("regex")], vec![]);
         let errs = check_graph(&m).unwrap_err();
         assert!(errs[0].contains("regex"), "{errs:?}");
+    }
+
+    #[test]
+    fn the_yaml_parser_is_a_test_dependency_of_vibe_alone() {
+        let yaml = |kind: Value| {
+            let mut dep = reg("saphyr-parser");
+            dep["kind"] = kind;
+            dep
+        };
+        let mut m = meta(vec![], vec![]);
+        m["packages"][4]["dependencies"] = json!([yaml(json!("dev"))]);
+        assert_eq!(check_graph(&m).unwrap(), 5);
+        m["packages"][4]["dependencies"] = json!([yaml(Value::Null)]);
+        assert!(check_graph(&m).is_err(), "it must not ship in the binary");
+        assert!(check_graph(&meta(vec![yaml(json!("dev"))], vec![])).is_err());
     }
 
     #[test]

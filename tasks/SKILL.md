@@ -6,8 +6,7 @@ description: >-
   Use this skill to inspect a registered checkout or when the `vibe` root skill routes here.
 user-invocable: true
 argument-hint: "[start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
-allowed-tools: Read, Bash
-compatibility: Required: vibe. Optional: none.
+compatibility: "Required: vibe. Optional: none."
 ---
 
 # task

@@ -28,6 +28,13 @@
     "dependencies": []
   },
   {
+    "name": "arraydeque",
+    "version": "0.5.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
     "name": "autocfg",
     "version": "1.5.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1664,6 +1671,34 @@
     "dependencies": []
   },
   {
+    "name": "saphyr-parser",
+    "version": "0.4.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "arraydeque@0.5.1",
+        "name": "arraydeque",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "thiserror@2.0.21",
+        "name": "thiserror",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "schemars",
     "version": "1.2.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2624,6 +2659,16 @@
         "kinds": [
           {
             "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "saphyr-parser@0.4.1",
+        "name": "saphyr_parser",
+        "kinds": [
+          {
+            "kind": "dev",
             "target": null
           }
         ]

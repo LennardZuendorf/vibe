@@ -4,15 +4,7 @@ description: >-
   Write requirements, plans, designs, decisions or roadmap notes. Use this ALWAYS for the spec layer and edits under the spec root or docs/superpowers. Route through vibe first; skip it for explaining unchanged code.
 user-invocable: true
 argument-hint: "[strategy|feature [<feature>]|interview [<feature>]|promote <feature>|diff <feature>|health|research <feature>|lessons-for <tag>|product|tech|design|plan|lessons|setup|validate]"
-allowed-tools:
-  - Read
-  - Edit
-  - Write
-  - Glob
-  - Grep
-  - Bash
-  - Agent
-compatibility: Required: vibe-spec. Optional: none.
+compatibility: "Required: vibe-spec. Optional: none."
 ---
 
 # spec
@@ -163,4 +155,4 @@ Read [reference/setup.md](reference/setup.md) § Config (`.vibe/spec.json` keys 
 
 ## Current Project State
 
-!`vibe-spec list-specs 2>/dev/null || echo "(vibe-spec is not installed; see § Commands)"`
+Run `vibe-spec list-specs` before you route. Without the binary, see § Commands.

@@ -4,8 +4,7 @@ description: >-
   Use this ALWAYS for strategy: principles, requirements, decisions, milestones or the rules a spec root records. Also for /strategy, a direction to shape, a tension note to resolve, a milestone review, or a spec that needs new rules. Load it to enter the strategy arc and run the rules track; flow owns the cursor, states and orders. Needs a spec root.
 user-invocable: true
 argument-hint: "[brainstorm|spec]"
-allowed-tools: Read, Edit, Write, Bash
-compatibility: Required: vibe. Optional: bash, jq.
+compatibility: "Required: vibe. Optional: bash, jq."
 metadata:
   author: lennarddib
   version: "3.0"

@@ -91,8 +91,10 @@ for _x in '.config.yaml' 'build it'; do
   if grep -qF "$_x" "$_S"; then fail "skill-revision/5" "SKILL.md does not say '$_x'"
   else pass "skill-revision/5" "SKILL.md does not say '$_x'"; fi
 done
-_inj="$(grep -E '^!`vibe-spec list-specs' "$_S" || true)"
-assert_contains "skill-revision/5" "the injection line falls back when the binary is missing" "$_inj" '2>/dev/null ||'
+# An injected `!` command fails the skill load unless `allowed-tools` pre-approves it,
+# and `allowed-tools` makes every load ask the user. The skill asks for the run instead.
+assert_eq "skill-revision/5" "SKILL.md injects no shell command" "" "$(grep '^!`' "$_S" || true)"
+assert_contains "skill-revision/5" "SKILL.md says to list specs" "$(cat "$_S")" 'Run `vibe-spec list-specs`'
 assert_contains "skill-revision/5" "SKILL.md links reference/layered.md" "$(cat "$_S")" "(reference/layered.md)"
 assert_contains "skill-revision/5" "SKILL.md links reference/setup.md" "$(cat "$_S")" "(reference/setup.md)"
 _su="$(cat "$_R/setup.md" 2>/dev/null)"
