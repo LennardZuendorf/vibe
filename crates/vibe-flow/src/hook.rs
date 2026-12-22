@@ -13,19 +13,13 @@
 //! single, reason-bearing `warn:`/`block:` line is forwarded, so a crash, a
 //! banner, a partial line or a stray second line can never become a block.
 //!
-//! Two events, mirroring the frozen oracle pair in
-//! `oracles/bash/flow/hooks-fallback/` and the shipped engine
-//! (`oracles/js/commands/hook.mjs`):
+//! Two events:
 //!
 //! - [`GUARD`] (`PreToolUse`) — file tools get the write policy's verdict
 //!   translated to exit codes; a `Bash` call gets the warn-only text sniffer.
 //! - [`STOP`] (`Stop`) — the re-entry guard, the warn-only TDD nudge, and the
 //!   one promoted tooth: a fresh evidence receipt in a `*.verify` state, and
 //!   for a review-bound receipt a matching `passed` run (vibe-review/11).
-//!
-//! Where the two oracles disagree, this port follows the **engine** (the
-//! shipped behaviour) and the difference is pinned as an expected divergence
-//! in `tests/parity/flow.json`, never "fixed" by editing the frozen oracle.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -1171,7 +1165,7 @@ fn review_binding_check(
             head(&format!("the review verdict is {verdict}, not passed."))
                 + &line(&format!("  run: {run}"))
                 + &line(&format!(
-                    "  route the findings back with set-state.sh {route} and fix them, or re-run the review with: vibe-flow review --record"
+                    "  route the findings back with vibe flow state set {route} and fix them, or re-run the review with: vibe-flow review --record"
                 ))
                 + &line(ABORT_HINT),
         );
@@ -1199,20 +1193,20 @@ mod tests {
         vibe_core::testscratch::scratch("vibe-flow", name)
     }
 
-    /// A root with the legacy data home: the shipped policy and a placeholder
-    /// `detect-context.sh` (the guard only stats it; the in-process answer
-    /// never spawns).
+    /// A root with the legacy data home: the shipped machine and policy, no scripts.
     fn root_with_policy(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
         let root = scratch(name);
         let vibe = root.join(".agents").join("skills").join("vibe");
         fs::create_dir_all(vibe.join("content")).expect("content dir");
-        fs::create_dir_all(vibe.join("scripts")).expect("scripts dir");
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/content/policy.json"),
-            vibe.join("content").join("policy.json"),
-        )
-        .expect("copy policy");
-        fs::write(vibe.join("scripts").join("detect-context.sh"), "").expect("detect stub");
+        for rel in ["content/policy.json", "state-machine.json"] {
+            fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../flow")
+                    .join(rel),
+                vibe.join(rel),
+            )
+            .expect("copy flow data");
+        }
         let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
         (root, paths)
     }
@@ -1523,15 +1517,46 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_detect_script_degrades_to_pass() {
-        let (root, paths) = root_with_policy("guard-no-detect");
-        fs::remove_file(root.join(".agents/skills/vibe/scripts/detect-context.sh")).expect("rm");
-        let out = guard(
-            &paths,
-            &payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#),
-        );
-        assert_eq!(out.code, 0);
-        assert!(out.stderr.is_empty(), "{}", out.stderr);
+    fn the_guard_needs_the_policy_data_not_a_script() {
+        let (root, paths) = root_with_policy("guard-no-policy");
+        let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
+        assert_eq!(guard(&paths, &input).code, 2);
+        fs::remove_file(root.join(".agents/skills/vibe/content/policy.json")).expect("rm");
+        let out = guard(&paths, &input);
+        assert_eq!((out.code, out.stderr.as_str()), (0, ""));
+    }
+
+    /// An old vendored install whose policy data is gone still has its own script to ask.
+    #[cfg(unix)]
+    #[test]
+    fn an_old_install_without_policy_data_asks_its_own_script() {
+        let (root, paths) = root_with_policy("guard-old-install");
+        let vibe = root.join(".agents/skills/vibe");
+        fs::remove_file(vibe.join("content/policy.json")).expect("rm");
+        fs::create_dir_all(vibe.join("scripts")).expect("scripts");
+        let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
+        for (answer, code, stderr) in [
+            (
+                "block:not now",
+                2,
+                "vibe-guard: BLOCKED — not now\nvibe-guard: transition with vibe flow state set, or edit within the current state's write rules.\n",
+            ),
+            ("block:", 0, ""),
+            (" block:not now", 0, ""),
+            ("block:not now\nand more", 0, ""),
+        ] {
+            fs::write(
+                vibe.join("scripts/detect-context.sh"),
+                format!("printf '%s\\n' '{answer}'\n"),
+            )
+            .expect("script");
+            let out = guard(&paths, &input);
+            assert_eq!(
+                (out.code, out.stderr.as_str()),
+                (code, stderr),
+                "{answer:?}"
+            );
+        }
     }
 
     #[test]
@@ -1682,12 +1707,13 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_without_detect_degrades_to_pass() {
-        let (root, paths) = root_with_policy("stop-no-detect");
-        fs::remove_file(root.join(".agents/skills/vibe/scripts/detect-context.sh")).expect("rm");
+    fn a_stop_without_flow_data_passes() {
+        let (root, paths) = root_with_policy("stop-no-data");
+        set_cursor(&root, "feature.verify", Some("demo"));
+        assert_eq!(stop(&paths, b"{}").code, 2);
+        fs::remove_file(root.join(".agents/skills/vibe/content/policy.json")).expect("rm");
         let out = stop(&paths, b"{}");
-        assert_eq!(out.code, 0);
-        assert!(out.stderr.is_empty(), "{}", out.stderr);
+        assert_eq!((out.code, out.stderr.as_str()), (0, ""));
     }
 
     #[test]

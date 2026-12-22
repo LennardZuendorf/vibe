@@ -154,14 +154,18 @@ impl FlowPaths {
             || self.root.join(".agents/flow/state.json").exists()
     }
 
-    /// True when the guard and the Stop gate may act: the legacy keystone script exists, or
-    /// the data is embedded and the repository has a cursor. In-process either way.
+    /// True when the guard and the Stop gate may act: the repository's data home holds the
+    /// machine and the write policy (or an old install's fallback script), or the data is
+    /// embedded and the repository has a cursor. In-process either way.
     pub fn flow_enabled(&self) -> bool {
+        if self.uses_embedded() {
+            return self.detect_script().exists()
+                || self.cursor_path().exists()
+                || self.legacy_cursor_path().exists()
+                || self.root.join(".agents/flow/state.json").exists();
+        }
         self.detect_script().exists()
-            || (self.uses_embedded()
-                && (self.cursor_path().exists()
-                    || self.legacy_cursor_path().exists()
-                    || self.root.join(".agents/flow/state.json").exists()))
+            || (self.machine_path().is_file() && self.policy_path().is_file())
     }
 
     /// The project root.
@@ -194,9 +198,8 @@ impl FlowPaths {
         self.data.join("SKILL.md")
     }
 
-    /// `<data>/scripts/detect-context.sh` — the hook keystone: the guard and
-    /// the stop gate no-op when it is absent, and the guard's spawn fallback
-    /// runs it.
+    /// `<data>/scripts/detect-context.sh`, which only an old vendored install has: the guard
+    /// asks it when that install's policy data cannot be used.
     pub fn detect_script(&self) -> PathBuf {
         self.data.join("scripts").join("detect-context.sh")
     }
@@ -241,7 +244,7 @@ impl FlowPaths {
         }
     }
 
-    /// The legacy evidence directory the frozen oracle's receipt tooth reads.
+    /// The legacy evidence directory, a read fallback for old installs.
     pub fn legacy_evidence_dir(&self) -> PathBuf {
         if !self.legacy_cursor_path().exists() && self.root.join(".agents/flow/state.json").exists()
         {

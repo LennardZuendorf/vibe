@@ -17,9 +17,13 @@ fn root() -> vibe_core::testscratch::Scratch {
         p.join(".agents/flow/state-machine.json"),
     )
     .unwrap();
-    // The guard and the Stop gate act only where this script exists.
-    fs::create_dir_all(p.join(".agents/flow/scripts")).unwrap();
-    fs::write(p.join(".agents/flow/scripts/detect-context.sh"), "").unwrap();
+    // The guard and the Stop gate act only where the policy data exists.
+    fs::create_dir_all(p.join(".agents/flow/content")).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/content/policy.json"),
+        p.join(".agents/flow/content/policy.json"),
+    )
+    .unwrap();
     p
 }
 fn run(p: &Path, args: &[&str]) -> (u8, String, String) {
