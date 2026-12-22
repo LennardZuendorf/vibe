@@ -133,7 +133,7 @@ Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace tha
 
 ### Register and resume an existing checkout
 
-Registration reserves the checkout, and release requires a terminal guided run, so a new unbound reservation cannot be released while guided activation is disabled.
+Registration reserves the checkout, and `vibe task flow <task-id> release` gives it back: a registration that never attached a run is removed outright, because it holds no run and no delivery effect; a bound one needs a matching terminal run and its reconciled effects. So a registration made by mistake costs one command, not the checkout, and guided activation stays strategy-gated either way.
 
 ```bash
 vibe task register login-fix --checkout "$CODE" --base main --feature login-fix --project "$PROJECT"
