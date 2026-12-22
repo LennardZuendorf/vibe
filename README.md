@@ -277,7 +277,7 @@ What each host gets:
 
 | Host | Mechanism |
 |---|---|
-| Claude Code | the embedded plugin, installed through `claude plugin`; the plugin carries the hooks and the `spec`, `using-spec` and `vibe` skills |
+| Claude Code | the embedded plugin, installed through `claude plugin`; the plugin carries the hooks and the skills |
 | Codex | the embedded plugin through `codex plugin`; hooks inline in the manifest (trust them once in `/hooks`) |
 | Factory Droid | the embedded plugin through `droid plugin` |
 | OpenCode, OMP | a `vibe.ts` hook shim that calls `vibe hook` |
@@ -415,7 +415,7 @@ never hard-fails.
 your-repo/                     # after `vibe install --local`
 ├── .claude/ .codex/ .factory/ # per host: project plugin registration and settings (the plugin carries the hooks)
 ├── .opencode/ …               # OpenCode and OMP: the vibe.ts hook shim and commands
-├── .agents/skills/            # spec, using-spec, vibe (materialized from the binary)
+├── .agents/skills/            # the skills (materialized from the binary)
 ├── .vibe/run/                 # runtime only, gitignored: install record, flow cursor, markers
 ├── .vibe/install-state.json   # (pre-layout installs; read, migrated under run/ on the next install)
 ├── docs/spec/                 # your durable project memory (never touched by install)
@@ -425,13 +425,13 @@ your-repo/                     # after `vibe install --local`
 Only the hosts you wired appear. In **this** repo the canonical skill sources live at
 [`spec/`](spec/) and [`flow/`](flow/), the plugin payload at
 [`crates/vibe/payload/`](crates/vibe/payload/) and the installer in
-[`crates/vibe/`](crates/vibe/); `.agents/skills/{spec,using-spec,vibe}` are
-compatibility symlinks (three sibling skill dirs, `using-spec` never nested).
+[`crates/vibe/`](crates/vibe/); `.agents/skills/` holds
+links to the skill folders.
 
 ## Tests
 
 ```bash
-bash tests/run.sh   # spec, flow, adapters, hookshim, engine, oracles, contracts, literals, skills, bootstrap, release + live vibe-spec checks
+bash tests/run.sh   # spec, flow, literals, skills, bootstrap, release, evals + live vibe-spec checks
 ```
 
 The full suite belongs to CI: locally, run one test by name
@@ -444,7 +444,7 @@ the dead run left. Where the host cannot prove a dead owner (`/proc` unavailable
 Linux), the leftovers stay — cleanup is never guessed.
 
 CI runs `shellcheck` on every tracked `*.sh`, the combined suite on Linux and
-macOS `bash` 3.2, the engine suite jq-less and from a space-containing path, a
+macOS `bash` 3.2, `cargo test` on both, a
 `CLAUDE_PROJECT_DIR` hermeticity leg, `vibe-spec validate --strict`,
 `vibe-spec check-drift`, and `vibe-spec migrate --to docs/spec --check`.
 
@@ -519,22 +519,7 @@ Any subset can be installed; each still does something useful alone.
 | spec + instruct | blocks composed; spec drift events injected |
 | all three | today's behaviour, decoupled |
 
-### Target repo layout
-
-```text
-vibe/
-├── crates/{vibe-core,vibe-spec,vibe-flow,vibe-parity,vibe}/
-├── spec/        # plugin: .claude-plugin/ skills/spec/ commands/ agents/ hooks/ bin/ opencode/ reference/ README.md
-├── flow/        # plugin: … + state-machine.json policy.json bin/fallback/
-├── instruct/    # plugin: … + blocks/ (shipped defaults)
-├── contracts/   # schemas + goldens + run.sh
-├── oracles/{js,bash}/ + MANIFEST.sha256
-├── tests/parity/ (corpus, GREEN.hard)   tests/run.sh
-├── install.sh                  # POSIX bootstrapper: fetch + verify the release
-├── .vibe/       # this repo's own config + blocks (+ run/, local/ ignored)
-├── docs/spec/   # this repo's memory
-└── .agents/skills/{spec,flow,instruct} → ../../<tool>/skills/<tool>  (compat)
-```
+The repository layout is in [file layout](docs/spec/platform/file-layout.md).
 
 ## Roadmap
 

@@ -37,12 +37,11 @@ Know what exists before you read or create files.
 | `.agents/skills/spec/` | **Live** — spec skill; validation runs `vibe-spec` (`crates/vibe-spec/`) |
 | `AGENTS.md` / `CLAUDE.md` | **Live** — this guide; `CLAUDE.md` → `AGENTS.md` |
 | `.agents/flow/state-machine.json` | **Present** — static flow definition (data to edit when building flow) |
-| `.agents/flow/scripts/` | **Legacy** — `set-state.sh`, `detect-context.sh`, etc. Frozen-oracle twins (pinned by `oracles/check.sh`), not shipped; the binary serves `vibe flow …` |
 | `.agents/flow/state.example.json` | **Present** — template for the cursor file |
 | `.vibe/run/flow/state.json` | **Often absent** — gitignored runtime cursor; missing is normal |
 | `.vibe/run/flow/evidence/` (`flow/evidence/`) | **Often absent** — gitignored `*.verify` receipts (`feature-<feature>.md`, `quick.md`); written during verify, missing is normal |
 | `.agents/skills/flow/` | **Present** — workflow skill (SKILL.md router + phase files) |
-| `.claude/commands/`, `.claude/hooks/`, `.claude/settings.json` | **Present** — this repo's own Claude Code wiring (`/flow` command + legacy hook scripts wired via `settings.json`). The `.claude/hooks/*` scripts are frozen-oracle twins until the compound stage retires them; installs elsewhere use `vibe install` (plugin carries the hooks) |
+| `.claude/{commands,skills,settings.json}` | **Present** — this repo's own Claude Code wiring: links to the shipped skills and `/flow`, and `vibe hook` for the five events. Without `vibe` on `PATH` the hooks do nothing; build it with `cargo install --path crates/vibe` |
 | `crates/vibe/payload/`, `crates/vibe/build.rs` | **Live** — the plugin payload the `vibe` binary embeds (Claude, Codex, Droid trees, OpenCode/OMP shims) plus the allowlisted `spec/` and `flow/` skill files |
 | `install.sh` | **Live** — POSIX bootstrapper only: fetches and verifies the `vibe` release tarball; then run `vibe install` |
 | **`flow.json`** | **Does not exist** — never expect, read, or create this file |
@@ -62,7 +61,7 @@ Route by **intent**, not by flow cursor.
 | Spec / plan work | `.agents/skills/spec/SKILL.md` | `docs/spec/**` per write rules |
 | Build flow machinery | `docs/spec/tech.md` + `.agents/skills/flow/` | `flow/`, `flow` skill |
 | Build adapters / hooks | `docs/spec/tech.md` + `crates/vibe/` | `crates/vibe/{src,payload,tests}`, `install.sh` |
-| Build AGENTS.md provisioning | `flow/reference/templates/AGENTS.md` | templates, merge scripts |
+| Build AGENTS.md provisioning | `flow/reference/templates/AGENTS.md` | the template, `crates/vibe-flow/src/agents_md.rs` |
 | Set up or repair harness | `.agents/skills/vibe/SKILL.md` | `.agents/**`, managed blocks |
 
 `flow` skill phases are **helpers** for their domains. Read the matching feature spec first;
@@ -87,12 +86,11 @@ This is the **end-state** the repo is building. Reference the root
 ## Repo layout
 
 ```text
-flow/                  # vibe skill source: router, machine, content; legacy scripts/engine/bin kept as oracle twins
+flow/                  # flow skill source: router, machine, content
 spec/                  # spec skill source: guides, reference, agents, tests
-crates/                # Rust workspace: vibe (CLI, installer, embedded plugin payload), vibe-core, vibe-spec, vibe-flow, vibe-parity
+crates/                # Rust workspace: vibe (CLI, installer, embedded plugin payload), vibe-core, vibe-spec, vibe-flow
 contracts/             # schemas and golden fixtures
-oracles/               # frozen JS and bash oracles — never edited
-tests/                 # umbrella suite, parity corpus, skills lint
+tests/                 # umbrella suite, literal behaviour transcripts, skills lint
 docs/spec/             # durable memory (hubs, lessons.md, kind folders, features/)
 docs/superpowers/      # superpowers-layer specs and plans (the default feature layer)
 .agents/skills/        # compatibility symlinks to spec/ and flow/

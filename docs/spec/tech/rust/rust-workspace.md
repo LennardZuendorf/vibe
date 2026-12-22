@@ -15,8 +15,7 @@ crates/
 ├── vibe            # bin: vibe (C0 store/projection and embedded spec entry)
 ├── vibe-core       # lib, publish = false — internal only
 ├── vibe-spec       # shared spec lib + compatibility bin: vibe-spec
-├── vibe-flow       # bin: vibe-flow (F5/F6 source)
-└── vibe-parity     # dev-only differential harness
+└── vibe-flow       # shared flow lib + compatibility bin: vibe-flow
 ```
 
 Tools use `vibe-core` primitives. The sole approved tool-crate edge is central
@@ -27,7 +26,7 @@ transport or async dependency permission to other tools/core.
 MSRV remains 1.88, pinned in `rust-toolchain.toml` and `rust-version`, bumped only
 at a tagged release and built in CI. `cargo-deny` checks the reviewed dependency
 and license graph. No toml, regex or tempfile is admitted. JSON remains
-the config format; core glob/atomic-write primitives retain frozen parity.
+the config format; core holds the shared glob and atomic-write primitives.
 
 Errors: core returns `Result<T, vibe_core::Error>`; no panics on input
 (clippy `-D unwrap_used`). Bins map errors to the exit codes in

@@ -147,12 +147,12 @@ cargo build -p vibe     # the single binary
 bash tests/run.sh       # the full suite; must reach ALL SUITES PASSED
 ```
 
-The suite covers the spec, flow, adapters, hook shims, engine, oracles, contracts, literal checks, skills, bootstrap, release and live `vibe-spec` checks. CI runs it on Linux and macOS, alongside `shellcheck`, strict spec validation and drift checks.
+The suite covers the spec, flow, literal checks, skills, bootstrap, release, evals and live `vibe-spec` checks. The commands themselves are covered by `cargo test --workspace`. Neither needs Node; the tests of the OpenCode and OMP shims run only where Node is present. CI runs it on Linux and macOS, alongside `shellcheck`, strict spec validation and drift checks.
 
 To run one group of suites — what CI does, so no single job is the queue's bottleneck — set `VIBE_SUITES` to any subset of those names:
 
 ```bash
-VIBE_SUITES="flow adapters hookshim" bash tests/run.sh   # one shard
+VIBE_SUITES="flow skills literals" bash tests/run.sh   # one shard
 ```
 
 A shard prints its selection in the header, reports `ALL SHARD SUITES PASSED`, and

@@ -32,7 +32,7 @@ Hooks fail open, except for a proven guard block.
 | OMP | TypeScript shim | frozen |
 | Hermes | marked blocks in `config.yaml` | frozen |
 
-Any other agent that reads `AGENTS.md` gets the rules as prose. Known gaps per host: [the vibe binary](../tech/cli/cli-binary.md). Install paths: [installer](../areas/installer.md). The older shell shims and their discovery order: [shim and discovery](../tech/rust/rust-shim-discovery.md).
+Any other agent that reads `AGENTS.md` gets the rules as prose. Known gaps per host: [the vibe binary](../tech/cli/cli-binary.md). Install paths: [installer](../areas/installer.md).
 
 ## Instructions
 

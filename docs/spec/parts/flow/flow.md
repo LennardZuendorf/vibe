@@ -23,4 +23,4 @@ An optional cursor for planned features and strategy, with write guards, evidenc
 ## Tech
 
 - [Independent review](../../tech/flow-review.md) — `vibe review`
-- [Rust Workspace — Tech](../../tech/rust.md) — transition check, ledger, shim, oracles
+- [Rust Workspace — Tech](../../tech/rust.md) — transition check, ledger, behaviour tests

@@ -52,7 +52,7 @@ order lives in the [product milestones](concepts/product-milestones.md).
 | Document | Covers |
 |---|---|
 | [tech-contracts.md](tech/contracts.md) | Payload, marker grammar, provider manifest, spec JSON — schemas, examples, exit codes, versioning. |
-| [tech-rust.md](tech/rust.md) | Workspace, crates, shim discovery, oracles and parity, distribution, CI. |
+| [tech-rust.md](tech/rust.md) | Workspace, crates, behaviour tests, distribution, CI. |
 | [tech-spec.md](tech/spec.md) | Root discovery, migration, OpenSpec interchange, strictness, subagents, hooks. |
 | [tech-cli.md](tech/cli.md) | The `vibe` binary, the global store, the workspace registry and task workspaces. |
 | [evals.md](tech/evals.md) | How agent behaviour is measured: tiers, cases, baseline, exit criteria. |

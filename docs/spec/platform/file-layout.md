@@ -7,15 +7,13 @@ updated: 2026-12-22
 
 ```text
 vibe/
-├── crates/{vibe,vibe-core,vibe-spec,vibe-flow,vibe-parity}/   # vibe-parity goes in M1
+├── crates/{vibe,vibe-core,vibe-spec,vibe-flow}/
 ├── crates/vibe/payload/   # plugin files embedded in the binary, per agent family
 ├── vibe/ spec/ flow/ strategy/ quick/ review/ tasks/ config/   # the shipped skills
 ├── flow/{state-machine.json,content/}   # machine, policy and injected text
-├── flow/{engine,scripts,bin}/           # JS engine and shell twins, go in M1
-├── contracts/   # schemas, golden fixtures, run.sh
-├── oracles/     # frozen predecessors, go in M1
+├── contracts/   # schemas, golden fixtures, the test validator
 ├── eval/        # skill activation today; the eval system from M1
-├── tests/       # suites, lints and the parity corpus
+├── tests/       # suites, lints and literal behaviour transcripts
 ├── docs/spec/   # this repository's memory
 ├── .agents/skills/   # links to the skill folders
 └── install.sh   # fetches and verifies the release

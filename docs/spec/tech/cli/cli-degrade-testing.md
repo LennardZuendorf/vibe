@@ -31,7 +31,7 @@ task workspaces are in [worktree lifecycle](cli-worktree.md).
 
 ## Testing posture
 
-New code, not a port — no oracles. The house rules apply: every check
+The house rules apply: every check
 asserts its own population (registry floor, residue floor ≥1 before "archived
 0 files" can pass); refusal paths get discriminating tests (the mid-flow
 `remove` refusal must fail if replaced by a naive `rm -rf`); `task start`

@@ -34,8 +34,7 @@ Seven clauses.
 - *Not a backlog.* The root plan holds milestones and current focus. Feature status
   comes from the feature layer (`vibe-spec feature status`), not from root rows.
 - *Carried.* The `check-drift` plan-row rule (every live fallback feature folder
-  named in the root plan) contradicts the backlog clause. It retires in a follow-up
-  together with its frozen oracle pin; until then fallback features keep their row.
+  named in the root plan) contradicts the backlog clause. It retires in a follow-up; until then fallback features keep their row.
   Policy guards the hubs and `decisions/`; rule notes under `concepts/` rely on
   the orders and review until a follow-up guards them.
 

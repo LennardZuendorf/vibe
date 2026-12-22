@@ -21,7 +21,7 @@ and local stdio MCP. Bundled bash scripts remain legacy flat-root fallbacks.
 - [Root and discovery](spec/spec-root-discovery.md) — discovery order and superpowers artifact root
 - [Migrate](spec/spec-migrate.md) — migrate to docs/spec, population assertion, layered layout
 - [OpenSpec interchange](spec/spec-openspec.md) — grammar, mapping table, export and import, lossy list
-- [Safety of promote, export, import, check-drift](spec/spec-openspec-safety.md) — fail-closed rules and divergences from the oracles
+- [Safety of promote, export, import, check-drift](spec/spec-openspec-safety.md) — fail-closed rules and root discovery
 - [Strictness](spec/spec-strictness.md) — levels, registry, allow markers
 - [Adherence checks](spec/spec-adherence.md) — layout, budgets, links, names, typed notes, trace
 - [Subagents](spec/spec-subagents.md) — spec-promoter and spec-health

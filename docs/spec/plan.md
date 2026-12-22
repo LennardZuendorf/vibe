@@ -19,7 +19,6 @@ Five milestones lead to several tasks at once; 1.0 is the fourth. The
 
 1. The eval set and a recorded baseline ([evals](tech/evals.md)).
 2. The known bugs: skill metadata that does not parse, feature review against the real binary, one meaning of "small".
-3. Delete the JS engine, the oracles and the parity suite. Their notes go in the same change.
 
 M2 starts when the M1 exit criteria hold.
 

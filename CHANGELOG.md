@@ -30,11 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`vibe flow render active-rules [--write]`** writes the pinned lessons into the Active Rules block of
+  `AGENTS.md`. It replaces `regen-active-rules.sh`, which no install could run. `--check` says whether
+  the block is current. Both `render` commands keep the mode of the file.
 - **`eval/run` and `eval/probe`** (#259, #260). One runs real tasks with a real agent and compares them with
   the recorded 0.9.0 baseline. The other shows, for free, what Claude Code receives after an install.
 
 ### Fixed
 
+- **Messages name commands that exist** (#40). Hooks, policy reasons, orders and the machine said
+  `set-state.sh`, `orders.sh` or `regen-active-rules.sh`; they now name the `vibe flow` command.
 - **Claude Code sees vibe's skills again** (#261). Invalid YAML dropped all eight after a release install.
   The `allowed-tools` lists are gone, and `/flow` works after a release install.
 - **Feature review reads the requirements** (#263). It called a `vibe-spec` command that no longer exists,
@@ -46,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The Node engine and the bash scripts that vibe replaced** (#40, #166), with their oracles and the
+  parity suite. Installs since 0.4 never used them. Building and testing vibe needs no Node; only the tests of
+  the OpenCode and OMP shims, which are TypeScript, use it and say so when it is absent.
+  `vibe flow doctor` no longer looks for `node` or for the old scripts.
 - **The guided task-to-PR workflow and the v2 Flow runtime.** (#266) No guided run could finish: its
   two activation checks always refused. Autopilot (D62) replaces it. These commands are gone:
   `vibe task register|flow|unit|pr`, `vibe flow state guided|upgrade|transition|task-result|recover|candidate`,

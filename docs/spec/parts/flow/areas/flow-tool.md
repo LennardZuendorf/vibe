@@ -3,7 +3,6 @@ type: area
 code:
   - "flow"
   - "crates/vibe-flow"
-  - "flow/bin/hook.sh"
 updated: 2026-12-22
 ---
 

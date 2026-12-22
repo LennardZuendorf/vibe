@@ -335,6 +335,17 @@ fn session_start_emits_doctrine() {
         "{}",
         out.stdout
     );
+    for fact in [
+        "feature.plan>feature.impl",
+        "feature.verify>feature.compound",
+        "strategy.brainstorm>strategy.spec",
+        "lessons.md",
+        ".vibe/run/flow/state.json",
+        "vibe-flow state set",
+        "vibe-flow policy decide",
+    ] {
+        assert!(out.stdout.contains(fact), "{fact}: {}", out.stdout);
+    }
     // No live state rides the doctrine (a resumed session replays it stale): the
     // output is exactly the skill's doctrine block, whatever the cursor says.
     assert_eq!(

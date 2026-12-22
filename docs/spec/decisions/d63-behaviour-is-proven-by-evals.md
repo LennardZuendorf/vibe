@@ -23,8 +23,9 @@ questions.
 **Instead of:** frozen oracles and a parity suite as proof, and evals that only ask
 whether a skill was picked.
 
-Replaces [D30](d30-port-with-frozen-oracles-hard-units.md), whose reason ended with the
-port. D30 and its oracles stay until the code they describe is deleted in M1.
+Replaces D30, whose reason ended with the port. The old engine, its oracles and the
+parity suite are deleted; [behaviour tests](../tech/rust/rust-behaviour-tests.md) hold the
+exact output of the commands.
 
 **Status:** planned for M1. No baseline exists yet. Cases, baseline and exit
 criteria: [evals](../tech/evals.md).

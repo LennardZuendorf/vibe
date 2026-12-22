@@ -46,6 +46,5 @@ cover planned features and strategy ([D59](../../../decisions/d59-the-request-is
 CLI usage errors exit 1, not hook block status 2. Spawned policy verdicts
 remove trailing newlines only; leading whitespace never becomes a verdict.
 Persisted numbers and true still name evidence receipts; containers use compact
-JSON. Null, false and an empty string are unnamed. Numeric zero follows Bash
-with jq and names a receipt; JS warns instead. Bash without jq reads only
-quoted feature strings. The cursor writer still accepts only strings or null.
+JSON. Null, false and an empty string are unnamed. Numeric zero names a receipt.
+The cursor writer still accepts only strings or null.

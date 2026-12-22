@@ -19,7 +19,6 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D26 — Hook shim and discovery](d26-hook-shim-and-discovery.md)
 - [D27 — The writer is the gate](d27-the-writer-is-the-gate.md)
 - [D28 — Ledger + advisory signals](d28-ledger-advisory-signals.md)
-- [D30 — Port with frozen oracles, hard units first](d30-port-with-frozen-oracles-hard-units.md)
 - [D33 — Spec root and discovery](d33-spec-root-and-discovery.md)
 - [D34 — Document model](d34-document-model.md)
 - [D35 — Strictness ratchet](d35-strictness-ratchet.md)
@@ -62,6 +61,7 @@ Git keeps the text of each. D1 to D7 and D9 to D11 were removed earlier.
 | D23 | Budgets keep today's numbers | [D58](d58-present-everywhere.md) |
 | D25 | Hook ownership | [D48](d48-global-store-and-projection.md) and [D58](d58-present-everywhere.md) |
 | D29 | TUI and recorded workflows | Never built. Bare `vibe` in M3 answers the same need |
+| D30 | Port with frozen oracles, hard units first | [D63](d63-behaviour-is-proven-by-evals.md) |
 | D31 | Instruct tiers | Never built. [D58](d58-present-everywhere.md) |
 | D32 | Sources and sync | Never built. [D58](d58-present-everywhere.md) |
 | D37 | Packaging: the tool directory is the plugin | [D48](d48-global-store-and-projection.md) |
