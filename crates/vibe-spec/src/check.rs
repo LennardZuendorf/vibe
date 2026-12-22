@@ -9,9 +9,9 @@ use serde_json::Value;
 /// Who introduced a check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// In the frozen oracle: numbered there, or a family it left unnumbered.
+    /// In the original bash validator: numbered there, or a family it left unnumbered.
     Legacy,
-    /// Added by F17; `off` in the parity corpus (P3b-R2).
+    /// Added by F17.
     New,
 }
 
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn the_corpus_config_turns_off_exactly_the_new_checks() {
-        let text = include_str!("../../../tests/parity/legacy-strictness.json");
+        let text = include_str!("../tests/fixtures/legacy-strictness.json");
         let v: serde_json::Value = serde_json::from_str(text).unwrap();
         let mut got: Vec<&str> = v["strictness"]
             .as_object()

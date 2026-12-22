@@ -1,11 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The per-turn prompt inject and the session-start doctrine (Task 3).
 //!
-//! Each case reproduces what the Node engine's `hook user-prompt-submit-inject`
-//! and `hook session-start-doctrine` printed over the same fixture, with the one
-//! deliberate change: the transition commands cite `vibe flow state set`, not
-//! `set-state.sh`. The expected lines below were captured from the Node engine
-//! (`node flow/engine/cli.mjs hook <name>` over a repo carrying the shipped flow).
+//! The expected lines are literal: what a repo carrying the shipped flow gets.
 
 mod support;
 
@@ -16,7 +12,7 @@ use std::process::Command;
 use support::{paths_for, root, write_cursor};
 use vibe_flow::hook::{prompt, session_start};
 
-/// The shipped standing rule, as the Node engine's `user-prompt` channel renders it.
+/// The shipped standing rule.
 const STYLE: &str = "style: brief technical English · answer first · one idea per sentence · active voice · cut filler and hedging · keep code, paths, commands byte-exact\n";
 
 /// A root with the shipped machine and skill, so orders and doctrine resolve.

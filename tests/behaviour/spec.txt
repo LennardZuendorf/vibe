@@ -1,0 +1,4570 @@
+# Expected behaviour of `vibe-spec`, as literal transcripts. Read by tests/behaviour/mod.rs,
+# which documents the format. Edit the expected lines by hand when a change is wanted.
+# vibe-spec: literal-file
+
+=== features/base
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|updated: 2026-01-15
+|---
+|
+|# Demo — Design
+|
+|Plain text output.
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var", never $var.
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Read lessons first
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Open lessons.md before editing.
+|**Tags:** spec, process
+|**Date:** 2026-01-02
+|
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|| Feature | Status |
+||---|---|
+|| auth | IN PROGRESS |
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# Demo — Product
+|
+|Demo turns notes into reports.
+@file .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+
+=== features/closed-blocks
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|Local notes.
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 12
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-12         ## Auth
+>auth                      .spec/features/auth/tech.md                   16-18        Tokens expire after 1 hour.
+$ ["scan-merges", "--format", "json"]
+exit 0
+>[{"feature":"auth","file":".spec/features/auth/tech.md","start":8,"end":12,"preview":"## Auth"},{"feature":"auth","file":".spec/features/auth/tech.md","start":16,"end":18,"preview":"Tokens expire after 1 hour."}]
+$ ["scan-merges", "--format", "plain"]
+exit 0
+>.spec/features/auth/tech.md:8-12: ## Auth
+>.spec/features/auth/tech.md:16-18: Tokens expire after 1 hour.
+$ ["scan-merges", "auth"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-12         ## Auth
+>auth                      .spec/features/auth/tech.md                   16-18        Tokens expire after 1 hour.
+$ ["scan-merges", "nope"]
+exit 0
+>No merge blocks found.
+$ ["scan-merges", "/auth"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features//auth/tech.md                  8-12         ## Auth
+>auth                      .spec/features//auth/tech.md                  16-18        Tokens expire after 1 hour.
+$ ["scan-merges", "//auth"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features///auth/tech.md                 8-12         ## Auth
+>auth                      .spec/features///auth/tech.md                 16-18        Tokens expire after 1 hour.
+$ ["promote", "auth", "--dry-run"]
+exit 0
+>--- would promote 2 block(s) to .spec/tech.md (0 already present) ---
+>
+>## Auth
+>
+>Sessions live in signed cookies.
+>
+>Tokens expire after 1 hour.
+$ ["promote", "auth"]
+exit 0
+>PROMOTED 2 block(s) from .spec/features/auth/tech.md → .spec/tech.md (0 already present)
++ .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+$ ["promote", "missing"]
+exit 1
+!ERROR: .spec/features/missing/tech.md not found
+
+=== features/delta-removed
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product-auth.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|## REMOVED Requirements
+|
+|### Requirement: Legacy login (R9)
+|**Reason**: replaced by passkeys.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|Local notes.
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/product-auth.md
+|---
+|type: product-topic
+|parent: product.md
+|scope: auth
+|covers: sign-in
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|## Requirements
+|
+|### Requirement: Legacy login (R9)
+|The system SHALL accept passwords.
+|
+|#### Scenario: password
+|- **WHEN** a password is sent
+|- **THEN** a session starts
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product-auth.md ---
+>\x1b[32m  OK:    product-auth.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 9
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-12         ## Auth
+>auth                      .spec/features/auth/tech.md                   16-18        Tokens expire after 1 hour.
+$ ["promote", "auth", "--dry-run"]
+exit 0
+>--- would promote 2 block(s) to .spec/tech.md (0 already present) ---
+>
+>## Auth
+>
+>Sessions live in signed cookies.
+>
+>Tokens expire after 1 hour.
+>--- would apply 1 requirement change(s) to .spec/product-auth.md (0 already applied) ---
+>REMOVED Legacy login (R9)
+$ ["promote", "auth"]
+exit 0
+>PROMOTED 2 block(s) from .spec/features/auth/tech.md → .spec/tech.md (0 already present)
+>APPLIED 1 requirement change(s) from .spec/features/auth/product.md → .spec/product-auth.md (0 already applied)
++ .spec/product-auth.md
+|---
+|type: product-topic
+|parent: product.md
+|scope: auth
+|covers: sign-in
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|## Requirements
++ .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+
+=== features/empty-feature
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|Local notes.
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/features/draft/notes.txt
+|x
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech.md [tech] (entrypoint: technical)
+>
+>## Features
+>
+>### auth
+>- features/auth/plan.md [plan] (feature-plan: )
+>- features/auth/product.md [product] (feature-product: )
+>- features/auth/tech.md [tech] (feature-tech: )
+>
+>### draft
+>- (no docs)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>--- features/draft/ ---
+>\x1b[31m  ERROR: features/draft/: missing required 'product.md'\x1b[0m
+>\x1b[31m  ERROR: features/draft/: missing required 'tech.md'\x1b[0m
+>\x1b[32m  OK:    features/draft/: checked\x1b[0m
+>
+>========================
+>Errors:   5
+>Warnings: 12
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-12         ## Auth
+>auth                      .spec/features/auth/tech.md                   16-18        Tokens expire after 1 hour.
+$ ["check-drift"]
+exit 1
+!check-drift: ERROR: feature 'draft' has no row in .spec/plan.md — a merged feature must be compounded into the root plan
+!check-drift: live feature 'auth' — root plan says: IN PROGRESS
+!check-drift: note: feature 'draft' has no Feature Sequence row in .spec/plan.md.
+!check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:8:- M1: NOT STARTED
+!check-drift: FAIL — 1 error(s), 1 warning(s).
+$ ["promote"]
+exit 2
+!usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--base <ref>] [--json]
+!  --done only deletes the bound superpowers artifacts and ignores --target; --base applies to --done only
+
+=== features/long-preview
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé and more text after it
+|<!-- /merge -->
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 12
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-10         aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xc3
+$ ["scan-merges", "--format", "json"]
+exit 0
+>[{"feature":"auth","file":".spec/features/auth/tech.md","start":8,"end":10,"preview":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�"}]
+$ ["scan-merges", "--format", "plain"]
+exit 0
+>.spec/features/auth/tech.md:8-10: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xc3
+
+=== features/no-trailing-newline
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|Last block.
+|<!-- /merge -->\
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 12
+$ ["scan-merges"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+!ERROR: unclosed <!-- merge --> block starting at line 8 in .spec/features/auth/tech.md
+$ ["scan-merges", "--format", "json"]
+exit 1
+>[]
+!ERROR: unclosed <!-- merge --> block starting at line 8 in .spec/features/auth/tech.md
+
+=== features/quoted-preview
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|Use "signed" cookies, not C:\\tokens
+|<!-- /merge -->
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 12
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-10         Use "signed" cookies, not C:\\tokens
+$ ["scan-merges", "--format", "json"]
+exit 0
+>[{"feature":"auth","file":".spec/features/auth/tech.md","start":8,"end":10,"preview":"Use \\"signed\\" cookies, not C:\\\\tokens"}]
+
+=== features/regex-feature
+@like features/base
+@file .spec/features/a.b/plan.md
+|---
+|type: feature-plan
+|feature: a.b
+|parent: ../../plan.md
+|updated: 2026-01-15
+|---
+|
+|## Requirements Trace
+|
+|### a.b/1 — x
+|
+|Cites a-b/2, axb/3 and a.b/4.
+@file .spec/features/a.b/product.md
+|---
+|type: feature-product
+|feature: a.b
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| dots | rest |
+@file .spec/features/a.b/tech.md
+|---
+|type: feature-tech
+|feature: a.b
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/a.b/ ---
+>\x1b[33m  WARN:  features/a.b/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[36m  INFO:  features/a.b: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'a-b/2' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'axb/3' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'b/1' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'b/4' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[32m  OK:    features/a.b/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 6
+$ ["scan-merges"]
+exit 0
+>No merge blocks found.
+
+=== features/rfc-boundary
+@like features/base
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| sessions | billing |
+|
+|### Requirement: Mayor sign in
+|They enter the shallow end.
+|#### Scenario: ok
+|Works.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|feature: auth
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|[design](design.md) [plan](plan.md) [gone](gone.md) [abs](/nonexistent/x.md)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: requirement missing RFC-2119 keyword (SHALL|MUST|SHOULD|MAY) -> Mayor sign in\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: requirement hint — use '### Requirement: Title SHALL ...' with one or more '#### Scenario: ...' blocks\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to 'gone.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to '/nonexistent/x.md'\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   5
+>Warnings: 3
+$ ["scan-merges"]
+exit 0
+>No merge blocks found.
+
+=== features/rich-features
+@like features/base
+@file .spec/features/auth/design.md
+|# no frontmatter
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|feature: auth
+|parent: ../../plan.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|Covers R1 and R10.
+|
+|### auth/1 — Login
+|
+|### auth/1 — Login again
+|
+|### billing/2 — Cross
+|
+|Depends on billing/3 and auth/2.
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|## Scope
+|
+|| | |
+||---|---|
+|| **Owns** | session cookies, login form, ui |
+|| **Does not own** | billing |
+|
+|## Requirements
+|
+|### Requirement: Sign in (R1)
+|Users MUST sign in.
+|#### Scenario: ok
+|Works.
+|
+|### Requirement: Sign out (R10)
+|Users MAY sign out.
+|
+|## Requirements Trace
+|
+|| R2 | missing |
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|feature: auth
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|[design](design.md) [plan](plan.md) [gone](gone.md) [abs](/nonexistent/x.md)
+@file .spec/features/billing/plan.md
+|---
+|type: feature-plan
+|feature: billing
+|parent: ../../plan.md
+|updated: 2026-01-15
+|---
+|
+|# billing — Plan
+|
+|## Requirements Trace
+|
+|None yet.
+@file .spec/features/billing/product.md
+|---
+|type: feature-product
+|feature: billing
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|# billing — Product
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| `Session Cookies` | auth |
+|| invoices | |
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech.md [tech] (entrypoint: technical)
+>
+>## Features
+>
+>### auth
+>- features/auth/design.md [design] (: )
+>- features/auth/plan.md [plan] (feature-plan: )
+>- features/auth/product.md [product] (feature-product: )
+>- features/auth/tech.md [tech] (feature-tech: )
+>
+>### billing
+>- features/billing/plan.md [plan] (feature-plan: )
+>- features/billing/product.md [product] (feature-product: )
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: requirement has zero #### Scenario: blocks -> Sign out (R10)\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: requirement hint — use '### Requirement: Title SHALL ...' with one or more '#### Scenario: ...' blocks\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to 'gone.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to '/nonexistent/x.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/design.md: missing YAML frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[33m  WARN:  features/auth: duplicate unit heading ID 'auth/1' in plan\x1b[0m
+>\x1b[33m  WARN:  features/auth: R2 in product.md not cited in plan.md (light traceability check)\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/2' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/3' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>--- features/billing/ ---
+>\x1b[31m  ERROR: features/billing/: missing required 'tech.md'\x1b[0m
+>\x1b[33m  WARN:  features/billing/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[36m  INFO:  features/billing: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/billing/: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF14: scope conflict — 'auth' and 'billing' both own: session cookies\x1b[0m
+>========================
+>Errors:   7
+>Warnings: 10
+$ ["scan-merges"]
+exit 0
+>No merge blocks found.
+$ ["check-drift"]
+exit 1
+!check-drift: ERROR: feature 'billing' has no row in .spec/plan.md — a merged feature must be compounded into the root plan
+!check-drift: live feature 'auth' — root plan says: IN PROGRESS
+!check-drift: note: feature 'billing' has no Feature Sequence row in .spec/plan.md.
+!check-drift: FAIL — 1 error(s), 0 warning(s).
+
+=== features/rid-prefix
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|feature: auth
+|parent: ../../plan.md
+|updated: 2026-01-15
+|---
+|
+|Covers R10.
+|
+|### auth/1 — Login
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|## Scope
+|
+|| | |
+||---|---|
+|| **Owns** | session cookies, login form, ui |
+|| **Does not own** | billing |
+|
+|## Requirements
+|
+|### Requirement: Sign in (R1)
+|Users MUST sign in.
+|#### Scenario: ok
+|Works.
+|
+|### Requirement: Sign out (R10)
+|Users MAY sign out.
+|
+|## Requirements Trace
+|
+|| R2 | missing |
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|feature: auth
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|[design](design.md) [plan](plan.md) [gone](gone.md) [abs](/nonexistent/x.md)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: requirement has zero #### Scenario: blocks -> Sign out (R10)\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: requirement hint — use '### Requirement: Title SHALL ...' with one or more '#### Scenario: ...' blocks\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to 'gone.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to '/nonexistent/x.md'\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[33m  WARN:  features/auth: R1 in product.md not cited in plan.md (light traceability check)\x1b[0m
+>\x1b[33m  WARN:  features/auth: R2 in product.md not cited in plan.md (light traceability check)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   5
+>Warnings: 6
+$ ["scan-merges"]
+exit 0
+>No merge blocks found.
+
+=== features/scope-section
+@like features/base
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|TBD.
+|
+|## Notes
+|
+|The downstream team does not own billing.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|feature: auth
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|[design](design.md) [plan](plan.md) [gone](gone.md) [abs](/nonexistent/x.md)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: Scope section missing 'Owns' column or row\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: Scope section missing 'Does not own' column or row\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to 'gone.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to '/nonexistent/x.md'\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   5
+>Warnings: 3
+$ ["scan-merges"]
+exit 0
+>No merge blocks found.
+
+=== features/sf14-awk
+@like features/base
+@file .spec/features/left/product.md
+|---
+|type: feature-product
+|feature: left
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| C:\\\\tokens | rest |
+|| 00001 | rest |
+@file .spec/features/left/tech.md
+|---
+|type: feature-tech
+|feature: left
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+@file .spec/features/right/product.md
+|---
+|type: feature-product
+|feature: right
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| C:\\\\tokens | rest |
+|| 1.000 | rest |
+@file .spec/features/right/tech.md
+|---
+|type: feature-tech
+|feature: right
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/left/ ---
+>\x1b[32m  OK:    features/left/: checked\x1b[0m
+>
+>--- features/right/ ---
+>\x1b[32m  OK:    features/right/: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF14: scope conflict — 'left' and 'right' both own: c:\\tokens\x1b[0m
+>========================
+>Errors:   3
+>Warnings: 2
+$ ["scan-merges"]
+exit 0
+>No merge blocks found.
+
+=== features/superpowers-artifact
+@like features/base
+@file docs/superpowers/plans/2026-01-14-auth.md
+|# auth plan
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 1
+$ ["scan-merges"]
+exit 0
+!No feature tech.md files found.
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 1 warning(s).
+!check-drift: WARN: superpowers artifact remains: docs/superpowers/plans/2026-01-14-auth.md — promote its facts, then run vibe-spec promote <feature> --done
+$ ["promote", "auth"]
+exit 0
+>superpowers artifacts for 'auth':
+>  docs/superpowers/plans/2026-01-14-auth.md
+>Promote durable facts, then run: vibe-spec promote auth --done
+>  [ ] declared shape changes (description of the code only; never rules, D56) → .spec/tech.md
+>  [ ] failures → .spec/lessons.md
+
+=== features/table-preview
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|| Key | Value |
+||---|---|
+|<!-- /merge -->
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 12
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   8-11         | Key | Value |
+$ ["scan-merges", "--format", "json"]
+exit 0
+>[{"feature":"auth","file":".spec/features/auth/tech.md","start":8,"end":11,"preview":"| Key | Value |"}]
+$ ["scan-merges", "--format", "plain"]
+exit 0
+>.spec/features/auth/tech.md:8-11: | Key | Value |
+
+=== features/unclosed-block
+@like features/base
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|# auth — Plan
+|
+|- M1: NOT STARTED
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|updated: 2026-01-15
+|---
+|
+|# auth — Product
+|
+|Users sign in.
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|# auth — Tech
+|
+|<!-- merge -->
+|Never closed.
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|No features listed.
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: missing '## Scope' section (add Owns / Does not own table)\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/auth: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 12
+$ ["scan-merges"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+!ERROR: unclosed <!-- merge --> block starting at line 8 in .spec/features/auth/tech.md
+$ ["scan-merges", "--format", "json"]
+exit 1
+>[]
+!ERROR: unclosed <!-- merge --> block starting at line 8 in .spec/features/auth/tech.md
+$ ["promote", "auth"]
+exit 1
+!ERROR: unclosed <!-- merge --> block in .spec/features/auth/tech.md
+
+=== filled/branch-doc
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|updated: 2026-01-15
+|---
+|
+|# Demo — Design
+|
+|Plain text output.
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var", never $var.
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Read lessons first
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Open lessons.md before editing.
+|**Tags:** spec, process
+|**Date:** 2026-01-02
+|
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|| Feature | Status |
+||---|---|
+|| auth | IN PROGRESS |
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# Demo — Product
+|
+|Demo turns notes into reports.
+@file .spec/tech-api.md
+|---
+|type: tech-topic
+|parent: tech.md
+|scope: api
+|covers: endpoints
+|updated: 2026-01-15
+|---
+|
+|# API — Tech
+|
+|[tech.md](tech.md)
+@file .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+@file README.md
+|# Demo
+|
+|All 12 passing.
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech-api.md [tech] (tech-topic: api)
+>- tech.md [tech] (entrypoint: technical)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech-api.md ---
+>\x1b[32m  OK:    tech-api.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 1
+$ ["check-drift"]
+exit 1
+!check-drift: ERROR: hand-written test count in README.md:3:All 12 passing.
+!check-drift: FAIL — 1 error(s), 0 warning(s).
+
+=== filled/long-root
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|updated: 2026-01-15
+|---
+|
+|# Demo — Design
+|
+|Plain text output.
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var", never $var.
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Read lessons first
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Open lessons.md before editing.
+|**Tags:** spec, process
+|**Date:** 2026-01-02
+|
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|| Feature | Status |
+||---|---|
+|| auth | IN PROGRESS |
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+|Line.
+@file .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech.md [tech] (entrypoint: technical)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF15: .spec/product.md is 307 lines (>300); consider splitting into a branch doc (product-{topic}.md, tech-{topic}.md)\x1b[0m
+>========================
+>Errors:   3
+>Warnings: 2
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+
+=== filled/minimal
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|updated: 2026-01-15
+|---
+|
+|# Demo — Design
+|
+|Plain text output.
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var", never $var.
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Read lessons first
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Open lessons.md before editing.
+|**Tags:** spec, process
+|**Date:** 2026-01-02
+|
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|| Feature | Status |
+||---|---|
+|| auth | IN PROGRESS |
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# Demo — Product
+|
+|Demo turns notes into reports.
+@file .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech.md [tech] (entrypoint: technical)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 1
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+
+=== lessons/edge-args
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var".
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Guard empty arrays
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Expand ${a[@]+"${a[@]}"}.
+|**Tags:** bash, bash32
+|**Date:** 2026-01-02
+|
+|### Route before reading
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Invoke the spec skill first.
+|**Tags:** spec, skills
+|**Date:** 2026-01-02
+|
+|### Untagged lesson
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Has tags but none match.
+|**Tags:** misc
+|**Date:** 2026-01-02
+|
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["lessons-for", "--format"]
+exit 2
+!lessons-for: --format requires a value (markdown|inject|json)
+$ ["lessons-for", "--format", "xml", "bash"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Guard empty arrays
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Expand ${a[@]+"${a[@]}"}.
+>**Tags:** bash, bash32
+>**Date:** 2026-01-02
+>
+>---
+$ ["lessons-for", "inject", "bash"]
+exit 0
+><!-- lessons: bash -->
+>### Quote every expansion
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>
+>### Guard empty arrays
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Expand ${a[@]+"${a[@]}"}.
+>**Tags:** bash, bash32
+>**Date:** 2026-01-02
+>
+>
+><!-- /lessons -->
+$ ["lessons-for", "b.sh"]
+exit 0
+!lessons-for: tags in .spec/lessons.md: bash, bash32, misc, quoting, skills, spec
+$ ["lessons-for", ""]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Guard empty arrays
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Expand ${a[@]+"${a[@]}"}.
+>**Tags:** bash, bash32
+>**Date:** 2026-01-02
+>
+>---
+>### Route before reading
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Invoke the spec skill first.
+>**Tags:** spec, skills
+>**Date:** 2026-01-02
+>
+>---
+>### Untagged lesson
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Has tags but none match.
+>**Tags:** misc
+>**Date:** 2026-01-02
+>
+>---
+$ ["lessons-for", "BASH"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Guard empty arrays
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Expand ${a[@]+"${a[@]}"}.
+>**Tags:** bash, bash32
+>**Date:** 2026-01-02
+>
+>---
+
+=== lessons/no-newline
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### First
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Has a newline.
+|**Tags:** bash
+|**Date:** 2026-01-02
+|
+|### Last lesson
+|**Rule:** No newline at the end.
+|**Tags:** spec, bash\
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["lessons-for", "bash"]
+exit 0
+>### First
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Has a newline.
+>**Tags:** bash
+>**Date:** 2026-01-02
+>
+>---
+>### Last lesson
+>**Rule:** No newline at the end.
+>**Tags:** spec, bash
+>---
+$ ["lessons-for", "--format", "json", "bash"]
+exit 0
+>[{"title":"First","pattern":"Seen once in the corpus.","rule":"Has a newline.","tags":"bash","date":"2026-01-02"},{"title":"Last lesson","pattern":"","rule":"No newline at the end.","tags":"spec, bash","date":""}]
+$ ["lessons-for", "spec"]
+exit 0
+>### Last lesson
+>**Rule:** No newline at the end.
+>**Tags:** spec, bash
+>---
+
+=== lessons/quotes
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### A "quoted" title with a back\\slash
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Escape "quotes" and \\ in JSON.
+|**Tags:** escape
+|**Date:** 2026-01-02
+|
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["lessons-for", "escape"]
+exit 0
+>### A "quoted" title with a back\\slash
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Escape "quotes" and \\ in JSON.
+>**Tags:** escape
+>**Date:** 2026-01-02
+>
+>---
+$ ["lessons-for", "--format", "json", "escape"]
+exit 0
+>[{"title":"A \\"quoted\\" title with a back\\\\slash","pattern":"Seen once in the corpus.","rule":"Escape \\"quotes\\" and \\\\ in JSON.","tags":"escape","date":"2026-01-02"}]
+
+=== lessons/tagged
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var".
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Guard empty arrays
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Expand ${a[@]+"${a[@]}"}.
+|**Tags:** bash, bash32
+|**Date:** 2026-01-02
+|
+|### Route before reading
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Invoke the spec skill first.
+|**Tags:** spec, skills
+|**Date:** 2026-01-02
+|
+|### Untagged lesson
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Has tags but none match.
+|**Tags:** misc
+|**Date:** 2026-01-02
+|
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["lessons-for", "bash"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Guard empty arrays
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Expand ${a[@]+"${a[@]}"}.
+>**Tags:** bash, bash32
+>**Date:** 2026-01-02
+>
+>---
+$ ["lessons-for", "bash", "spec"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Guard empty arrays
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Expand ${a[@]+"${a[@]}"}.
+>**Tags:** bash, bash32
+>**Date:** 2026-01-02
+>
+>---
+>### Route before reading
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Invoke the spec skill first.
+>**Tags:** spec, skills
+>**Date:** 2026-01-02
+>
+>---
+$ ["lessons-for", "--format", "json", "bash"]
+exit 0
+>[{"title":"Quote every expansion","pattern":"Seen once in the corpus.","rule":"Write \\"$var\\".","tags":"bash, quoting","date":"2026-01-02"},{"title":"Guard empty arrays","pattern":"Seen once in the corpus.","rule":"Expand ${a[@]+\\"${a[@]}\\"}.","tags":"bash, bash32","date":"2026-01-02"}]
+$ ["lessons-for", "--format=inject", "spec"]
+exit 0
+><!-- lessons: spec -->
+>### Route before reading
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Invoke the spec skill first.
+>**Tags:** spec, skills
+>**Date:** 2026-01-02
+>
+>
+><!-- /lessons -->
+$ ["lessons-for", "nomatch"]
+exit 0
+!lessons-for: tags in .spec/lessons.md: bash, bash32, misc, quoting, skills, spec
+$ ["lessons-for", "--bogus"]
+exit 2
+!Unknown option: --bogus
+$ ["lessons-for"]
+exit 2
+!usage: vibe-spec lessons-for <tag> [<tag>...] [--format markdown|inject|json]
+!lessons-for: tags in .spec/lessons.md: bash, bash32, misc, quoting, skills, spec
+
+=== lessons/whole-tag
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Decide in writing
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Record the decision.
+|**Tags:** decision
+|**Date:** 2026-01-02
+|
+|### Keep CI green
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Fix the build first.
+|**Tags:** ci
+|**Date:** 2026-01-02
+|
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["lessons-for", "ci"]
+exit 0
+>### Keep CI green
+>**Pattern:** Seen once in the corpus.
+>**Rule:** Fix the build first.
+>**Tags:** ci
+>**Date:** 2026-01-02
+>
+>---
+
+=== malformed/broken-link
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|updated: 2026-01-15
+|---
+|
+|# Demo — Design
+|
+|Plain text output.
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var", never $var.
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Read lessons first
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Open lessons.md before editing.
+|**Tags:** spec, process
+|**Date:** 2026-01-02
+|
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|| Feature | Status |
+||---|---|
+|| auth | IN PROGRESS |
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# Demo — Product
+|
+|Demo turns notes into reports.
+@file .spec/tech.md
+|---
+|type: bogus
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Tech
+|
+|See [missing](missing.md).
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech.md [tech] (bogus: technical)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: broken link to 'missing.md'\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 1
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+
+=== malformed/empty-root
+@file .spec/notes.txt
+|no markdown here
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["list-specs"]
+exit 0
+>No spec files found in .spec/
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>\x1b[31m  ERROR: No spec files found in .spec/\x1b[0m
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 1 warning(s).
+!check-drift: WARN: root plan .spec/plan.md not found; skipping plan-row check.
+
+=== malformed/no-frontmatter
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|updated: 2026-01-15
+|---
+|
+|# Demo — Design
+|
+|Plain text output.
+@file .spec/lessons.md
+|# Lessons
+|
+|Tagged mistakes. Read at session start.
+|
+|### Quote every expansion
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Write "$var", never $var.
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Read lessons first
+|**Pattern:** Seen once in the corpus.
+|**Rule:** Open lessons.md before editing.
+|**Tags:** spec, process
+|**Date:** 2026-01-02
+|
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Demo — Plan
+|
+|| Feature | Status |
+||---|---|
+|| auth | IN PROGRESS |
+@file .spec/product.md
+|# Product without frontmatter
+@file .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|updated: 2026-01-15
+|---
+|
+|# Demo — Tech
+|
+|One bash script, no services.
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (: )
+>- tech.md [tech] (entrypoint: technical)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[31m  ERROR: design.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: missing YAML frontmatter\x1b[0m
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>========================
+>Errors:   3
+>Warnings: 1
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+
+=== malformed/rich-root
+@file .spec/design.md
+|---
+|type: entrypoint
+|scope: design
+|children:
+|colors:
+|typography:
+|  body: Inter
+|rounded:
+|# a comment
+|spacing: 4px
+|components:
+|updated: 2026-01-15
+|---
+|
+|# Design
+@file .spec/lessons.md
+|# Lessons
+|
+|### Tagged
+|**Tags:** spec
+|
+|### Escape \\t in titles
+|**Rule:** untagged.
+|
+|### Last
+|**Rule:** x
+|**Tags:** spec\
+@file .spec/notes.md
+|---
+|type: note
+|updated: 2026-01-15
+|---
+@file .spec/plan.md
+|---
+|type: entrypoint
+|scope: plan
+|updated: 2026-01-15
+|---
+|
+|# Plan
+|
+|## M1 — Alpha
+|
+|### auth/1 — leaked unit
+|
+|| auth/2 | leaked row |
+|| AB12 | caps row |
+|
+|## Notes
+|
+|### auth/3 — fine here
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# Demo — Product
+|
+|### Requirement: Users sign in
+|They do.
+|
+|### Requirement:
+|Empty title.
+|
+|### Requirement: Export SHALL work
+|#### Scenario: happy path
+|Given data.
+|
+|## Links
+|
+|[a](b(c).md) [web](https://x.md) [tpl]({name}.md) [top](tech.md#top) [dir](features/ghost/) (archive/old/)
+@file .spec/tech-Bad_Topic.md
+|---
+|type: tech-topic
+|parent: tech.md
+|scope: s
+|covers: c
+|updated: 2026-01-15
+|---
+@file .spec/tech-api.md
+|---
+|type: tech-topic
+|parent: tech.md
+|scope: api
+|covers: endpoints
+|updated: 2026-01-15
+|---
+|
+|# API — Tech
+|
+|[tech.md](tech.md)
+@file .spec/tech-orphan.md
+|---
+|type: tech-topic
+|updated: 2026-01-15
+|---
+@file .spec/tech.md
+|---
+|type: entrypoint
+|scope: technical
+|children:
+|  - tech-api.md
+|  - tech-{topic}.md
+|  - tech-missing.md
+|updated: 2026-01-15
+|---
+|
+|# Tech
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+@file CLAUDE.md
+|[ok](.spec/product.md) [bad](.spec/gone.md)
+$ ["list-specs"]
+exit 0
+>- design.md [design] (entrypoint: design)
+>- lessons.md [lessons] (: )
+>- notes.md [unknown] (note: )
+>- plan.md [plan] (entrypoint: plan)
+>- product.md [product] (entrypoint: product)
+>- tech-Bad_Topic.md [tech] (tech-topic: s)
+>- tech-api.md [tech] (tech-topic: api)
+>- tech-orphan.md [tech] (tech-topic: )
+>- tech.md [tech] (entrypoint: technical)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[33m  WARN:  design.md: empty token group 'colors'\x1b[0m
+>\x1b[33m  WARN:  design.md: empty token group 'rounded'\x1b[0m
+>\x1b[33m  WARN:  design.md: empty token group 'components'\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- notes.md ---
+>\x1b[31m  ERROR: notes.md: must start with 'product-', 'tech-', or 'plan-' (e.g., product-design.md, tech-api.md, plan-editor.md)\x1b[0m
+>\x1b[32m  OK:    notes.md: checked\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit heading (move to feature plan) -> ### auth/1 — leaked unit\x1b[0m
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit table row (move to feature plan) -> | auth/2 | leaked row |\x1b[0m
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit table row (move to feature plan) -> | AB12 | caps row |\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: entrypoint missing 'children:' list\x1b[0m
+>\x1b[33m  WARN:  product.md: requirement missing RFC-2119 keyword (SHALL|MUST|SHOULD|MAY) -> Users sign in\x1b[0m
+>\x1b[33m  WARN:  product.md: requirement has zero #### Scenario: blocks -> Users sign in\x1b[0m
+>\x1b[33m  WARN:  product.md: requirement hint — use '### Requirement: Title SHALL ...' with one or more '#### Scenario: ...' blocks\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- tech-Bad_Topic.md ---
+>\x1b[31m  ERROR: tech-Bad_Topic.md: topic must be lowercase with hyphens only, no leading/trailing hyphens (found: 'Bad_Topic')\x1b[0m
+>\x1b[32m  OK:    tech-Bad_Topic.md: checked\x1b[0m
+>
+>--- tech-api.md ---
+>\x1b[32m  OK:    tech-api.md: checked\x1b[0m
+>
+>--- tech-orphan.md ---
+>\x1b[31m  ERROR: tech-orphan.md: branch doc missing 'parent:' field\x1b[0m
+>\x1b[33m  WARN:  tech-orphan.md: branch doc missing 'scope:' field\x1b[0m
+>\x1b[33m  WARN:  tech-orphan.md: branch doc missing 'covers:' field\x1b[0m
+>\x1b[32m  OK:    tech-orphan.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>\x1b[31m  ERROR: tech.md: child 'tech-missing.md' listed in frontmatter but file doesn't exist\x1b[0m
+>--- CLAUDE.md ---
+>\x1b[31m  ERROR: CLAUDE.md: broken link to '.spec/gone.md'\x1b[0m
+>\x1b[32m  OK:    CLAUDE.md: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF13: stale link in .spec/product.md → features/ghost/ (not found)\x1b[0m
+>\x1b[33m  WARN:  SF13: stale link in .spec/product.md → archive/old/ (not found)\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Escape \t in titles' in lessons.md has no **Tags:** line\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Last' in lessons.md has no **Tags:** line\x1b[0m
+>========================
+>Errors:   6
+>Warnings: 13
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+
+=== no-root/bare
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+@file README.md
+|# Demo
+$ ["list-specs"]
+exit 0
+!vibe-spec list-specs: WARN: no spec root (searched docs/spec/ and the legacy root up to .git). Run: vibe-spec init
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>\x1b[31m  ERROR: No spec root found. Run setup first: vibe-spec init\x1b[0m
+$ ["lessons-for", "bash"]
+exit 0
+!vibe-spec lessons-for: no spec root (searched docs/spec/ and the legacy root up to .git)
+$ ["scan-merges"]
+exit 0
+!No feature tech.md files found.
+$ ["scan-merges", "--format", "json"]
+exit 0
+!No feature tech.md files found.
+$ ["check-drift"]
+exit 0
+!check-drift: no .spec/ under {root}; nothing to check.
+
+=== no-root/subdir
+@cwd src/deep
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+@file src/deep/notes.txt
+|echo hi
+$ ["list-specs"]
+exit 0
+!vibe-spec list-specs: WARN: no spec root (searched docs/spec/ and the legacy root up to .git). Run: vibe-spec init
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>\x1b[31m  ERROR: No spec root found. Run setup first: vibe-spec init\x1b[0m
+$ ["lessons-for", "bash"]
+exit 0
+!vibe-spec lessons-for: no spec root (searched docs/spec/ and the legacy root up to .git)
+$ ["scan-merges"]
+exit 0
+!No feature tech.md files found.
+$ ["check-drift"]
+exit 0
+!check-drift: no .spec/ under {root}; nothing to check.
+
+=== check-drift/streams/1
+@file .spec/features/auth/plan.md
+|### auth/1 — a
+@file .spec/plan.md
+|| auth | IN PROGRESS |
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+!check-drift: live feature 'auth' — root plan says: IN PROGRESS
+
+=== check-drift/streams/2
+@file .spec/features/billing/tech.md
+|x
+@file .spec/plan.md
+|# Plan
+$ ["check-drift"]
+exit 1
+!check-drift: ERROR: feature 'billing' has no row in .spec/plan.md — a merged feature must be compounded into the root plan
+!check-drift: note: feature 'billing' has no Feature Sequence row in .spec/plan.md.
+!check-drift: FAIL — 1 error(s), 0 warning(s).
+
+=== check-drift/streams/3
+@file .spec/features/auth/plan.md
+|x
+@file .spec/features/oauth/plan.md
+|x
+@file .spec/plan.md
+|| auth | **DONE** | js-core DONE |
+|| oauth | DONE ✅ |
+$ ["check-drift"]
+exit 1
+!check-drift: live feature 'auth' — root plan says: DONE
+!check-drift: ERROR: feature 'auth' is DONE in .spec/plan.md but .spec/features/auth/ still exists — compound promotes AND archives; move it to .spec/archive/
+!check-drift: live feature 'oauth' — root plan says: DONE
+!check-drift: ERROR: feature 'oauth' is DONE in .spec/plan.md but .spec/features/oauth/ still exists — compound promotes AND archives; move it to .spec/archive/
+!check-drift: FAIL — 2 error(s), 0 warning(s).
+
+=== check-drift/streams/4
+@file .spec/features/auth/plan.md
+|- M1: NOT STARTED
+|- M2: NOT STARTED\
+@file .spec/plan.md
+|- **auth** — IN PROGRESS | x
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 2 warning(s).
+!check-drift: live feature 'auth' — root plan says: NOT STARTED
+!check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:1:- M1: NOT STARTED
+!check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:2:- M2: NOT STARTED
+
+=== check-drift/streams/5
+@file .spec/features/auth/tech.md
+|x
+@file .spec/plan.md
+|| oauth | DONE |
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
+!check-drift: note: feature 'auth' has no Feature Sequence row in .spec/plan.md.
+
+=== check-drift/streams/6
+@file .spec/.hidden.md
+|4 passed
+@file .spec/archive/old.md
+|9 passing
+@file .spec/plan.md
+|x
+@file .spec/sub/deep.md
+|7 assertions
+|v2 passed
+@file README.md
+|All 12 passing.
+|3 green
+$ ["check-drift"]
+exit 1
+!check-drift: ERROR: hand-written test count in README.md:1:All 12 passing.
+!check-drift: ERROR: hand-written test count in README.md:2:3 green
+!check-drift: ERROR: hand-written test count in .spec/.hidden.md:1:4 passed
+!check-drift: ERROR: hand-written test count in .spec/sub/deep.md:1:7 assertions
+!check-drift: ERROR: hand-written test count in .spec/sub/deep.md:2:v2 passed
+!check-drift: FAIL — 5 error(s), 0 warning(s).
+
+=== check-drift/streams/7
+@file .spec/features/spec-delta/plan.md
+|NOT STARTED
+@file .spec/features/spec/plan.md
+|NOT STARTED
+@file .spec/plan.md
+|| spec | IN PROGRESS |
+|| spec-delta | IN PROGRESS |
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 2 warning(s).
+!check-drift: live feature 'spec-delta' — root plan says: IN PROGRESS
+!check-drift: live feature 'spec' — root plan says: IN PROGRESS
+!check-drift: WARN: NOT STARTED unit in .spec/features/spec-delta/plan.md:1:NOT STARTED
+!check-drift: WARN: NOT STARTED unit in .spec/features/spec/plan.md:1:NOT STARTED
+
+=== check-drift/streams/8
+@file .spec/features/auth/plan.md
+|NOT STARTED
+$ ["check-drift"]
+exit 0
+>check-drift: OK — 0 errors, 2 warning(s).
+!check-drift: WARN: root plan .spec/plan.md not found; skipping plan-row check.
+!check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:1:NOT STARTED
+
+=== check-drift/streams/9
+$ ["check-drift"]
+exit 0
+!check-drift: no .spec/ under {root}; nothing to check.
+
+=== lessons-for/formats/1
+@file .spec/lessons.md
+|# Lessons
+|
+|Intro text.
+|
+|### Quote every expansion
+|**Pattern:** Seen once.
+|**Rule:** Write "$var".
+|**Tags:** bash, quoting
+|**Date:** 2026-01-02
+|
+|### Pinned rule
+|**Rule:** Read lessons first.
+|**Tags:** spec
+|**Date:** someday
+|**Pinned-by:** review
+|
+|### No rule here
+|**Tags:** bash
+$ ["lessons-for", "bash"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### No rule here
+>**Tags:** bash
+>---
+$ ["lessons-for", "BASH", "spec"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Pinned rule
+>**Rule:** Read lessons first.
+>**Tags:** spec
+>**Date:** someday
+>**Pinned-by:** review
+>
+>---
+>### No rule here
+>**Tags:** bash
+>---
+$ ["lessons-for", "--format", "inject", "spec"]
+exit 0
+><!-- lessons: spec -->
+>### Pinned rule
+>**Rule:** Read lessons first.
+>**Tags:** spec
+>**Date:** someday
+>**Pinned-by:** review
+>
+>
+><!-- /lessons -->
+$ ["lessons-for", "--format=markdown", "quoting"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+$ ["lessons-for", "json", "spec"]
+exit 0
+>[{"title":"Pinned rule","pattern":"","rule":"Read lessons first.","tags":"spec","date":"someday"}]
+$ ["lessons-for", "--format", "xml", "bash"]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### No rule here
+>**Tags:** bash
+>---
+$ ["lessons-for", "nomatch"]
+exit 0
+!lessons-for: tags in .spec/lessons.md: bash, quoting, spec
+$ ["lessons-for", ""]
+exit 0
+>### Quote every expansion
+>**Pattern:** Seen once.
+>**Rule:** Write "$var".
+>**Tags:** bash, quoting
+>**Date:** 2026-01-02
+>
+>---
+>### Pinned rule
+>**Rule:** Read lessons first.
+>**Tags:** spec
+>**Date:** someday
+>**Pinned-by:** review
+>
+>---
+>### No rule here
+>**Tags:** bash
+>---
+
+=== lessons-for/formats/2
+$ ["lessons-for"]
+exit 0
+!vibe-spec lessons-for: no spec root (searched docs/spec/ and the legacy root up to .git)
+$ ["lessons-for", "bash"]
+exit 0
+!vibe-spec lessons-for: no spec root (searched docs/spec/ and the legacy root up to .git)
+
+=== list-specs/trees/1
+@link .spec/broken.md -> nowhere
+@dir .spec/dir.md/
+@link .spec/features/auth/broken.md -> nowhere
+@dir .spec/features/auth/dir.md/
+@file .spec/features/auth/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# P
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# P
+$ ["list-specs"]
+exit 0
+>- broken.md [unknown] (: )
+>- dir.md [unknown] (: )
+>- product.md [product] (entrypoint: product)
+>
+>## Features
+>
+>### auth
+>- features/auth/broken.md [unknown] (: )
+>- features/auth/dir.md [unknown] (: )
+>- features/auth/product.md [product] (entrypoint: product)
+
+=== list-specs/trees/2
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|---
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|scope: auth
+|---
+@file .spec/features/empty/notes.txt
+|x
+@file .spec/lessons.md
+|# Lessons
+@file .spec/odd.md
+|no frontmatter, type: inline
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# P
+@file .spec/tech-api.md
+|---
+|type: tech-topic
+|scope:x
+|---
+@file src/deep/x.txt
+|x
+$ ["list-specs"]
+exit 0
+>- lessons.md [lessons] (: )
+>- odd.md [unknown] (: )
+>- product.md [product] (entrypoint: product)
+>- tech-api.md [tech] (tech-topic: scope:x)
+>
+>## Features
+>
+>### auth
+>- features/auth/plan.md [plan] (feature-plan: )
+>- features/auth/product.md [product] (feature-product: auth)
+>
+>### empty
+>- (no docs)
+$ ["list-specs", "ignored", "--args"]
+exit 0
+>- lessons.md [lessons] (: )
+>- odd.md [unknown] (: )
+>- product.md [product] (entrypoint: product)
+>- tech-api.md [tech] (tech-topic: scope:x)
+>
+>## Features
+>
+>### auth
+>- features/auth/plan.md [plan] (feature-plan: )
+>- features/auth/product.md [product] (feature-product: auth)
+>
+>### empty
+>- (no docs)
+
+=== list-specs/trees/3
+@file .spec/notes.txt
+|x
+$ ["list-specs"]
+exit 0
+>No spec files found in .spec/
+
+=== list-specs/trees/4
+@file .spec/features/spec-delta/product.md
+|---
+|type: feature-product
+|scope: x
+|---
+@file .spec/features/spec/product.md
+|---
+|type: feature-product
+|scope: x
+|---
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# P
+$ ["list-specs"]
+exit 0
+>- product.md [product] (entrypoint: product)
+>
+>## Features
+>
+>### spec-delta
+>- features/spec-delta/product.md [product] (feature-product: x)
+>
+>### spec
+>- features/spec/product.md [product] (feature-product: x)
+
+=== list-specs/trees/5
+@cwd src/deep
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|---
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|scope: auth
+|---
+@file .spec/features/empty/notes.txt
+|x
+@file .spec/lessons.md
+|# Lessons
+@file .spec/odd.md
+|no frontmatter, type: inline
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|updated: 2026-01-15
+|---
+|
+|# P
+@file .spec/tech-api.md
+|---
+|type: tech-topic
+|scope:x
+|---
+@file src/deep/x.txt
+|x
+$ ["list-specs"]
+exit 0
+>- lessons.md [lessons] (: )
+>- odd.md [unknown] (: )
+>- product.md [product] (entrypoint: product)
+>- tech-api.md [tech] (tech-topic: scope:x)
+>
+>## Features
+>
+>### auth
+>- features/auth/plan.md [plan] (feature-plan: )
+>- features/auth/product.md [product] (feature-product: auth)
+>
+>### empty
+>- (no docs)
+
+=== promote/merge-blocks/1
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|# Tech
+$ ["promote", "auth"]
+exit 0
+>PROMOTED 2 block(s) from .spec/features/auth/tech.md → .spec/tech.md (0 already present)
++ .spec/tech.md
+|# Tech
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+
+=== promote/merge-blocks/2
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|# Tech
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+$ ["promote", "auth"]
+exit 0
+>No new blocks to promote — all 2 already present in .spec/tech.md
+
+=== promote/merge-blocks/3
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|# Tech
+$ ["promote", "auth", "--dry-run"]
+exit 0
+>--- would promote 2 block(s) to .spec/tech.md (0 already present) ---
+>
+>## Auth
+>
+>Sessions live in signed cookies.
+>
+>Tokens expire after 1 hour.
+$ ["promote", "auth"]
+exit 0
+>PROMOTED 2 block(s) from .spec/features/auth/tech.md → .spec/tech.md (0 already present)
++ .spec/tech.md
+|# Tech
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+
+=== promote/merge-blocks/4
+@file .spec/features/auth/tech.md
+|<!-- merge -->
+|same
+|<!-- /merge -->
+|<!-- merge -->
+|same
+|<!-- /merge -->
+@file .spec/tech.md
+|# Tech
+$ ["promote", "auth"]
+exit 0
+>PROMOTED 1 block(s) from .spec/features/auth/tech.md → .spec/tech.md (1 already present)
++ .spec/tech.md
+|# Tech
+|
+|same
+$ ["promote", "auth", "--dry-run"]
+exit 0
+>--- would promote 1 block(s) to .spec/tech.md (1 already present) ---
+>
+>same
+
+=== promote/merge-blocks/5
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|x
+$ ["promote", "auth/sub"]
+exit 1
+!ERROR: .spec/features/auth/sub/tech.md not found
+$ ["promote", "../features/auth"]
+exit 0
+>PROMOTED 2 block(s) from .spec/features/../features/auth/tech.md → .spec/tech.md (0 already present)
++ .spec/tech.md
+|x
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+
+=== promote/merge-blocks/6
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|# Tech
+|
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+$ ["promote", "auth"]
+exit 0
+>No new blocks to promote — all 2 already present in .spec/tech.md
+$ ["promote", "auth", "--dry-run"]
+exit 0
+>--- nothing to promote: all 2 block(s) already present in .spec/tech.md ---
+
+=== promote/merge-blocks/7
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|x
+$ ["promote", "missing"]
+exit 1
+!ERROR: .spec/features/missing/tech.md not found
+$ ["promote", "--dry-run"]
+exit 1
+!ERROR: .spec/features/--dry-run/tech.md not found
+$ ["promote", "auth", "--target", "nope.md"]
+exit 1
+!ERROR: nope.md not found
+$ ["promote", "auth", "--target", ".spec/tech.md", "--dry-run"]
+exit 0
+>--- would promote 2 block(s) to .spec/tech.md (0 already present) ---
+>
+>## Auth
+>
+>Sessions live in signed cookies.
+>
+>Tokens expire after 1 hour.
+
+=== promote/merge-blocks/8
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|---
+|
+|<!-- merge -->
+|## Auth
+|
+|Sessions live in signed cookies.
+|<!-- /merge -->
+|
+|<!-- merge -->
+|Tokens expire after 1 hour.
+|<!-- /merge -->
+@file .spec/tech.md
+|# Tech\
+$ ["promote", "auth"]
+exit 0
+>PROMOTED 2 block(s) from .spec/features/auth/tech.md → .spec/tech.md (0 already present)
++ .spec/tech.md
+|# Tech
+|## Auth
+|
+|Sessions live in signed cookies.
+|
+|Tokens expire after 1 hour.
+
+=== promote/merge-blocks/9
+@file .spec/features/auth/tech.md
+|<!-- merge -->
+|a
+|<!-- merge -->
+@file .spec/tech.md
+|x
+$ ["promote", "auth"]
+exit 1
+!ERROR: nested <!-- merge --> at line 3 in .spec/features/auth/tech.md
+
+=== promote/merge-blocks/10
+@file .spec/features/auth/tech.md
+|<!-- /merge -->
+|## bad
+|<!-- merge -->
+@file .spec/tech.md
+|x
+$ ["promote", "auth"]
+exit 1
+!ERROR: <!-- /merge --> without opener at line 1 in .spec/features/auth/tech.md
+
+=== promote/merge-blocks/11
+@file .spec/features/auth/tech.md
+|<!-- merge -->
+|a
+|<!-- /merge -->\
+@file .spec/tech.md
+|x
+$ ["promote", "auth"]
+exit 1
+!ERROR: unclosed <!-- merge --> block in .spec/features/auth/tech.md
+
+=== promote/merge-blocks/12
+@file .spec/features/auth/tech.md
+|no blocks
+@file .spec/tech.md
+|x
+$ ["promote", "auth"]
+exit 0
+!WARN: no <!-- merge --> blocks found in .spec/features/auth/tech.md
+
+=== promote/merge-blocks/13
+@file .spec/features/auth/tech.md
+|<!-- merge -->
+|<!-- /merge -->
+@file .spec/tech.md
+|x
+$ ["promote", "auth"]
+exit 0
+>No new blocks to promote — all 1 already present in .spec/tech.md
+
+=== scan-merges/blocks/1
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|<!-- merge -->
+|
+|| Key | Value |
+|<!-- /merge -->
+|<!-- /merge -->
+|<!-- merge -->
+|x
+|<!-- merge -->
+|nested
+|<!-- /merge -->
+@file .spec/features/billing-and-invoicing-long-name/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|<!-- merge -->
+|yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+|<!-- /merge -->
+@file .spec/features/draft/notes.md
+|no tech
+$ ["scan-merges"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   6-9          | Key | Value |
+>auth                      .spec/features/auth/tech.md                   11-15        x
+>billing-and-invoicing-long-name .spec/features/billing-and-invoicing-long-name/tech.md 6-8          yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth/tech.md (nested open at 13)
+$ ["scan-merges", "--format", "plain"]
+exit 1
+>.spec/features/auth/tech.md:6-9: | Key | Value |
+>.spec/features/auth/tech.md:11-15: x
+>.spec/features/billing-and-invoicing-long-name/tech.md:6-8: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth/tech.md (nested open at 13)
+$ ["scan-merges", "--format=table"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   6-9          | Key | Value |
+>auth                      .spec/features/auth/tech.md                   11-15        x
+>billing-and-invoicing-long-name .spec/features/billing-and-invoicing-long-name/tech.md 6-8          yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth/tech.md (nested open at 13)
+$ ["scan-merges", "auth"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   6-9          | Key | Value |
+>auth                      .spec/features/auth/tech.md                   11-15        x
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth/tech.md (nested open at 13)
+$ ["scan-merges", "missing"]
+exit 0
+>No merge blocks found.
+$ ["scan-merges", ""]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   6-9          | Key | Value |
+>auth                      .spec/features/auth/tech.md                   11-15        x
+>billing-and-invoicing-long-name .spec/features/billing-and-invoicing-long-name/tech.md 6-8          yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth/tech.md (nested open at 13)
+$ ["scan-merges", "auth", ""]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth/tech.md                   6-9          | Key | Value |
+>auth                      .spec/features/auth/tech.md                   11-15        x
+>billing-and-invoicing-long-name .spec/features/billing-and-invoicing-long-name/tech.md 6-8          yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth/tech.md (nested open at 13)
+$ ["scan-merges", "auth/"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/auth//tech.md                  6-9          | Key | Value |
+>auth                      .spec/features/auth//tech.md                  11-15        x
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/auth//tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/auth//tech.md (nested open at 13)
+$ ["scan-merges", "/auth"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features//auth/tech.md                  6-9          | Key | Value |
+>auth                      .spec/features//auth/tech.md                  11-15        x
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features//auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features//auth/tech.md (nested open at 13)
+$ ["scan-merges", "//auth"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features///auth/tech.md                 6-9          | Key | Value |
+>auth                      .spec/features///auth/tech.md                 11-15        x
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features///auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features///auth/tech.md (nested open at 13)
+$ ["scan-merges", "./auth"]
+exit 1
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>auth                      .spec/features/./auth/tech.md                 6-9          | Key | Value |
+>auth                      .spec/features/./auth/tech.md                 11-15        x
+!ERROR: <!-- /merge --> without opener at line 10 in .spec/features/./auth/tech.md
+!ERROR: unclosed <!-- merge --> at line 11 in .spec/features/./auth/tech.md (nested open at 13)
+$ ["scan-merges", "."]
+exit 0
+>No merge blocks found.
+$ ["scan-merges", ".."]
+exit 0
+>No merge blocks found.
+
+=== scan-merges/blocks/2
+@file .spec/product.md
+|x
+$ ["scan-merges"]
+exit 0
+!No feature tech.md files found.
+$ ["scan-merges", "auth"]
+exit 0
+>No merge blocks found.
+
+=== scan-merges/blocks/3
+@file .spec/features/spec-delta/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|<!-- merge -->
+|x
+|<!-- /merge -->
+@file .spec/features/spec/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+|
+|<!-- merge -->
+|x
+|<!-- /merge -->
+$ ["scan-merges"]
+exit 0
+>feature                   file                                          lines        preview
+>-------                   ----                                          -----        -------
+>spec-delta                .spec/features/spec-delta/tech.md             6-8          x
+>spec                      .spec/features/spec/tech.md                   6-8          x
+
+=== scan-merges/blocks/4
+$ ["scan-merges"]
+exit 0
+!No feature tech.md files found.
+$ ["scan-merges", "auth"]
+exit 0
+>No merge blocks found.
+
+=== validate/degenerate-trees/1
+@file .spec/notes.txt
+|x
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>\x1b[31m  ERROR: No spec files found in .spec/\x1b[0m
+
+=== validate/a-clean-tree/1
+@file .spec/lessons.md
+|# Lessons
+|
+|### One
+|**Tags:** a
+@file .spec/product-ux.md
+|---
+|type: product-topic
+|parent: product.md
+|scope: ux
+|covers: flows
+|updated: 2026-01-15
+|---
+|
+|[up](product.md)
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|children:
+|  - product-ux.md
+|updated: 2026-01-15
+|---
+|
+|# P
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["validate"]
+exit 0
+>Validating .spec/...
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- product-ux.md ---
+>\x1b[32m  OK:    product-ux.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>========================
+>Errors:   0
+>Warnings: 0
+
+=== validate/content-checks/1
+@file .spec/design.md
+|---
+|type: entrypoint
+|children:
+|colors:
+|typography:
+|  body: Inter
+|rounded:
+|# note
+|spacing: 4px
+|components:
+|updated: 2026-01-15
+|---
+@file .spec/features/auth/design.md
+|---
+|type: feature-design
+|feature: auth
+|parent: x
+|updated: 2026-01-15
+|colors:
+|---
+@file .spec/features/auth/plan.md
+|---
+|type: feature-plan
+|feature: auth
+|parent: ../../plan.md
+|updated: 2026-01-15
+|---
+|
+|Covers R1 and R10.
+|
+|### auth/1 — Login
+|
+|### auth/1 — Login again
+|
+|### billing/2 — Cross
+|
+|Depends on billing/3, auth/2 and x_y/4.
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| | |
+||---|---|
+|| **Owns** | session cookies, login form, ui |
+|| **Does not own** | billing |
+|
+|## Requirements
+|
+|### Requirement: Sign in (R1)
+|Users MUST sign in.
+|#### Scenario: ok
+|Works.
+|
+|### Requirement: Sign out (R10)
+|They leave.
+|
+|### Requirement:
+|Empty title.
+|
+|## Requirements Trace
+|
+|| R2 | missing |
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|updated: 2026-01-15
+|---
+@file .spec/features/billing/plan.md
+|---
+|type: feature-plan
+|updated: 2026-01-15
+|---
+|
+|No units.
+@file .spec/features/billing/product.md
+|---
+|type: feature-product
+|feature: billing
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| `Session Cookies` | auth |
+|| invoices | |
+@file .spec/features/billing/tech.md
+|---
+|type: feature-tech
+|feature: billing
+|parent: x
+|sibling: y
+|updated: 2026-01-15
+|---
+@file .spec/plan.md
+|---
+|type: entrypoint
+|updated: 2026-01-15
+|---
+|
+|## M1 — Alpha
+|
+|### auth/1 — leaked
+|
+|| auth/2 | row |
+||  AB12  | caps |
+|
+|## Notes
+|
+|### auth/3 — fine
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|children:
+|updated: 2026-01-15
+|---
+|
+|### Requirement: Users sign in
+|They do.
+|
+|### Requirement: Export SHALL work
+|#### Scenario: ok
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["validate"]
+exit 0
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[33m  WARN:  design.md: empty token group 'colors'\x1b[0m
+>\x1b[33m  WARN:  design.md: empty token group 'rounded'\x1b[0m
+>\x1b[33m  WARN:  design.md: empty token group 'components'\x1b[0m
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit heading (move to feature plan) -> ### auth/1 — leaked\x1b[0m
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit table row (move to feature plan) -> | auth/2 | row |\x1b[0m
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit table row (move to feature plan) -> |  AB12  | caps |\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[33m  WARN:  product.md: requirement missing RFC-2119 keyword (SHALL|MUST|SHOULD|MAY) -> Users sign in\x1b[0m
+>\x1b[33m  WARN:  product.md: requirement has zero #### Scenario: blocks -> Users sign in\x1b[0m
+>\x1b[33m  WARN:  product.md: requirement hint — use '### Requirement: Title SHALL ...' with one or more '#### Scenario: ...' blocks\x1b[0m
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[33m  WARN:  features/auth/product.md: requirement missing RFC-2119 keyword (SHALL|MUST|SHOULD|MAY) -> Sign out (R10)\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: requirement has zero #### Scenario: blocks -> Sign out (R10)\x1b[0m
+>\x1b[33m  WARN:  features/auth/product.md: requirement hint — use '### Requirement: Title SHALL ...' with one or more '#### Scenario: ...' blocks\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/tech.md: missing 'sibling:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/auth/design.md: empty token group 'colors'\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[33m  WARN:  features/auth: duplicate unit heading ID 'auth/1' in plan\x1b[0m
+>\x1b[33m  WARN:  features/auth: R2 in product.md not cited in plan.md (light traceability check)\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/2' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/3' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>--- features/billing/ ---
+>\x1b[33m  WARN:  features/billing/plan.md: missing 'feature:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/billing/plan.md: missing 'parent:' in frontmatter\x1b[0m
+>\x1b[33m  WARN:  features/billing/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
+>\x1b[33m  WARN:  features/billing/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
+>\x1b[36m  INFO:  features/billing: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
+>\x1b[32m  OK:    features/billing/: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF14: scope conflict — 'auth' and 'billing' both own: session cookies\x1b[0m
+>========================
+>Errors:   0
+>Warnings: 24
+
+=== validate/features-sf13-sf15-and-sf16/1
+@file .spec/features/auth/design.md
+|no frontmatter
+@file .spec/features/auth/product.md
+|---
+|type: feature-product
+|feature: auth
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|| Owns | Does not own |
+||---|---|
+|| x | y |
+@file .spec/features/auth/tech.md
+|---
+|type: feature-tech
+|feature: auth
+|parent: ../../tech.md
+|sibling: product.md
+|updated: 2026-01-15
+|---
+|
+|[design](design.md) [plan](plan.md) [gone](gone.md) [abs](/nonexistent/x.md) [web](http://x.md) [ok](product.md#top)
+@file .spec/features/billing/product.md
+|---
+|type: product
+|feature: billing
+|parent: ../../product.md
+|sibling: tech.md
+|updated: 2026-01-15
+|---
+|
+|## Scope
+|
+|Owns invoices; does not own auth.
+@file .spec/lessons.md
+|# Lessons
+|
+|### Escape \\t in titles
+|**Rule:** x
+|
+|### Tagged
+|**Tags:** a
+|
+|### Last
+|**Tags:** no newline\
+@file .spec/plan.md
+|---
+|type: entrypoint
+|children:
+|updated: 2026-01-15
+|---
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+|line
+@file .spec/product-ux.md
+|---
+|type: product-topic
+|parent: product.md
+|scope: ux
+|covers: flows
+|updated: 2026-01-15
+|---
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|children:
+|  - product-ux.md
+|updated: 2026-01-15
+|---
+|
+|# P
+|
+|[f](features/auth/) [g](features/ghost/) [a](archive/old/) [t](features/{x}/)
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- plan.md ---
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product-ux.md ---
+>\x1b[32m  OK:    product-ux.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>--- features/auth/ ---
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to 'gone.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/tech.md: broken link to '/nonexistent/x.md'\x1b[0m
+>\x1b[31m  ERROR: features/auth/design.md: missing YAML frontmatter\x1b[0m
+>\x1b[32m  OK:    features/auth/: checked\x1b[0m
+>
+>--- features/billing/ ---
+>\x1b[33m  WARN:  features/billing/product.md: expected 'type: feature-product'\x1b[0m
+>\x1b[31m  ERROR: features/billing/: missing required 'tech.md'\x1b[0m
+>\x1b[32m  OK:    features/billing/: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF13: stale link in .spec/product.md → features/ghost/ (not found)\x1b[0m
+>\x1b[33m  WARN:  SF13: stale link in .spec/product.md → archive/old/ (not found)\x1b[0m
+>\x1b[33m  WARN:  SF15: .spec/plan.md is 306 lines (>300); consider splitting into a branch doc (product-{topic}.md, tech-{topic}.md)\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Escape \t in titles' in lessons.md has no **Tags:** line\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Last' in lessons.md has no **Tags:** line\x1b[0m
+>========================
+>Errors:   4
+>Warnings: 6
+
+=== validate/a-clean-tree/2
+@cwd .spec
+@file .spec/lessons.md
+|# Lessons
+|
+|### One
+|**Tags:** a
+@file .spec/product-ux.md
+|---
+|type: product-topic
+|parent: product.md
+|scope: ux
+|covers: flows
+|updated: 2026-01-15
+|---
+|
+|[up](product.md)
+@file .spec/product.md
+|---
+|type: entrypoint
+|scope: product
+|children:
+|  - product-ux.md
+|updated: 2026-01-15
+|---
+|
+|# P
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["validate"]
+exit 0
+>Validating .spec/...
+>
+>--- lessons.md ---
+>\x1b[32m  OK:    lessons.md: checked (lessons file, no frontmatter required)\x1b[0m
+>
+>--- product-ux.md ---
+>\x1b[32m  OK:    product-ux.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[32m  OK:    product.md: checked\x1b[0m
+>
+>========================
+>Errors:   0
+>Warnings: 0
+
+=== validate/milestone-warnings/1
+@file .spec/plan.md
+|---
+|type: entrypoint
+|children:
+|updated: 2026-01-15
+|---
+|
+|## M1
+|
+|### auth/1 — leaked
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+$ ["validate"]
+exit 0
+>Validating .spec/...
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: milestone section embeds unit heading (move to feature plan) -> ### auth/1 — leaked\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>========================
+>Errors:   0
+>Warnings: 0
+
+=== validate/root-layer-errors/1
+@file .spec/design.md
+|---
+|type: entrypoint
+|children:
+|updated: 2026-01-15
+|---
+@file .spec/notes.md
+|---
+|type: note
+|updated: 2026-01-15
+|---
+@file .spec/plan.md
+|---
+|type: entrypoint
+|updated: 2026-01-15
+|---
+@file .spec/product.md
+|# no frontmatter
+@file .spec/tech-Bad_Topic.md
+|---
+|type: tech-topic
+|parent: tech.md
+|scope: s
+|covers: c
+|updated: 2026-01-15
+|---
+@file .spec/tech-api.md
+|---
+|type: tech-topic
+|updated: 2026-01-15
+|---
+@file .spec/tech.md
+|---
+|type: entrypoint
+|children:
+|  - tech-api.md
+|  - tech-{topic}.md
+|  - tech-gone.md
+|-\tbare
+|next: x
+|---
+|
+|[a](b(c).md) [t]({x}.md) [m](missing.md) [s](features/x/)
+@copy crates/vibe-spec/tests/fixtures/legacy-strictness.json .vibe/spec.json
+@file CLAUDE.md
+|[ok](.spec/plan.md) [bad](.spec/gone.md) [other](docs/x.md)
+$ ["validate"]
+exit 1
+>Validating .spec/...
+>
+>--- design.md ---
+>\x1b[32m  OK:    design.md: checked\x1b[0m
+>
+>--- notes.md ---
+>\x1b[31m  ERROR: notes.md: must start with 'product-', 'tech-', or 'plan-' (e.g., product-design.md, tech-api.md, plan-editor.md)\x1b[0m
+>\x1b[32m  OK:    notes.md: checked\x1b[0m
+>
+>--- plan.md ---
+>\x1b[33m  WARN:  plan.md: entrypoint has no 'children:' list (add sub-plans if needed)\x1b[0m
+>\x1b[32m  OK:    plan.md: checked\x1b[0m
+>
+>--- product.md ---
+>\x1b[31m  ERROR: product.md: missing YAML frontmatter\x1b[0m
+>--- tech-Bad_Topic.md ---
+>\x1b[31m  ERROR: tech-Bad_Topic.md: topic must be lowercase with hyphens only, no leading/trailing hyphens (found: 'Bad_Topic')\x1b[0m
+>\x1b[32m  OK:    tech-Bad_Topic.md: checked\x1b[0m
+>
+>--- tech-api.md ---
+>\x1b[31m  ERROR: tech-api.md: branch doc missing 'parent:' field\x1b[0m
+>\x1b[33m  WARN:  tech-api.md: branch doc missing 'scope:' field\x1b[0m
+>\x1b[33m  WARN:  tech-api.md: branch doc missing 'covers:' field\x1b[0m
+>\x1b[32m  OK:    tech-api.md: checked\x1b[0m
+>
+>--- tech.md ---
+>\x1b[31m  ERROR: tech.md: missing 'updated:' in frontmatter\x1b[0m
+>\x1b[31m  ERROR: tech.md: broken link to 'missing.md'\x1b[0m
+>\x1b[32m  OK:    tech.md: checked\x1b[0m
+>
+>\x1b[31m  ERROR: tech.md: child 'tech-gone.md' listed in frontmatter but file doesn't exist\x1b[0m
+>\x1b[31m  ERROR: tech.md: child 'bare' listed in frontmatter but file doesn't exist\x1b[0m
+>--- CLAUDE.md ---
+>\x1b[31m  ERROR: CLAUDE.md: broken link to '.spec/gone.md'\x1b[0m
+>\x1b[32m  OK:    CLAUDE.md: checked\x1b[0m
+>
+>\x1b[33m  WARN:  SF13: stale link in .spec/tech.md → features/x/ (not found)\x1b[0m
+>========================
+>Errors:   9
+>Warnings: 4

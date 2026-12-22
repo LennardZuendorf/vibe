@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! The real workspace satisfies the structural rules in `vibe_parity::workspace`.
+//! The real workspace satisfies the structural rules in `workspace`.
+mod workspace;
+
 use std::process::Command;
 
 use serde_json::Value;
-use vibe_parity::workspace::{check_graph, check_msrv};
+use workspace::{check_graph, check_msrv, check_resolved_graph};
 
 fn metadata(extra: &[&str]) -> Value {
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
@@ -31,21 +33,16 @@ fn metadata(extra: &[&str]) -> Value {
 fn member_graph_holds() {
     let meta = metadata(&["--no-deps"]);
     let n = check_graph(&meta).unwrap_or_else(|e| panic!("{e:#?}"));
-    assert_eq!(n, 5);
+    assert_eq!(n, 4);
     let edges = meta["packages"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|p| {
-            matches!(
-                p["name"].as_str(),
-                Some("vibe" | "vibe-spec" | "vibe-parity" | "vibe-flow")
-            )
-        })
+        .filter(|p| matches!(p["name"].as_str(), Some("vibe" | "vibe-spec" | "vibe-flow")))
         .flat_map(|p| p["dependencies"].as_array().unwrap())
         .filter(|d| d["name"] == "vibe-core")
         .count();
-    assert!(edges >= 4, "examined only {edges} edges to vibe-core");
+    assert!(edges >= 3, "examined only {edges} edges to vibe-core");
 }
 
 #[test]
@@ -57,7 +54,7 @@ fn resolved_msrv_declarations_and_exact_reviewed_exceptions_hold() {
 #[test]
 fn resolved_packages_are_the_reviewed_set() {
     let meta = metadata(&[]);
-    vibe_parity::workspace::check_resolved_graph(&meta).unwrap();
+    check_resolved_graph(&meta).unwrap();
     for feature in ["client", "auth", "transport-streamable-http-server"] {
         let mut bad = meta.clone();
         let id = bad["packages"]
@@ -76,11 +73,11 @@ fn resolved_packages_are_the_reviewed_set() {
             .as_array_mut()
             .unwrap()
             .push(serde_json::json!(feature));
-        assert!(vibe_parity::workspace::check_resolved_graph(&bad).is_err());
+        assert!(check_resolved_graph(&bad).is_err());
     }
     let mut bad = meta.clone();
     bad["packages"][0]["version"] = serde_json::json!("999.0.0");
-    assert!(vibe_parity::workspace::check_resolved_graph(&bad).is_err());
+    assert!(check_resolved_graph(&bad).is_err());
 }
 
 #[test]
@@ -88,7 +85,7 @@ fn spec_mcp_exception_cannot_spread_or_broaden_features() {
     // spec-projects-mcp/8: already-reviewed names cannot hide new capability edges.
     let original = metadata(&["--no-deps"]);
     check_graph(&original).unwrap();
-    for member in ["vibe", "vibe-core", "vibe-flow", "vibe-parity"] {
+    for member in ["vibe", "vibe-core", "vibe-flow"] {
         let mut bad = original.clone();
         let packages = bad["packages"].as_array_mut().unwrap();
         let spec = packages.iter().find(|p| p["name"] == "vibe-spec").unwrap();
@@ -176,7 +173,7 @@ fn reviewed_package_names_cannot_hide_renamed_target_build_edges() {
             "1.0.2"
         });
         assert!(check_msrv(&bad).is_err());
-        assert!(vibe_parity::workspace::check_resolved_graph(&bad).is_err());
+        assert!(check_resolved_graph(&bad).is_err());
     }
     let mut bad = original.clone();
     bad["packages"]
@@ -198,5 +195,5 @@ fn reviewed_package_names_cannot_hide_renamed_target_build_edges() {
         .as_array_mut()
         .unwrap()
         .push(target);
-    assert!(vibe_parity::workspace::check_resolved_graph(&bad).is_err());
+    assert!(check_resolved_graph(&bad).is_err());
 }

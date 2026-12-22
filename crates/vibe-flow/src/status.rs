@@ -1,4 +1,4 @@
-//! `vibe-flow status` (mirrors `commands/status.mjs`; conductor-role Task 2.5).
+//! `vibe-flow status` (conductor-role Task 2.5).
 //!
 //! A read-only, line-oriented snapshot of the conductor's position:
 //! `state`, `feature`, `next`, `delegate`, `tier`, `artifact`, `evidence`.

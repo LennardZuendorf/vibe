@@ -1,5 +1,4 @@
-//! Cursor I/O: the only reader and writer of `state.json` (mirrors
-//! `cursor.mjs` + `set-state.sh`).
+//! Cursor I/O: the only reader and writer of `state.json`.
 //!
 //! Read: the new path first, then the legacy one, then idle. Only an *absent*
 //! cursor may mean idle — a present but unparseable or non-object document is
@@ -453,7 +452,7 @@ mod tests {
 
     #[test]
     fn an_object_without_cursor_keys_reads_as_idle() {
-        // The oracle defaults every field of a well-formed object; only a
+        // The original defaults every field of a well-formed object; only a
         // malformed or non-object document is an error.
         let root = scratch("empty-object");
         write_raw(&root, "{}");

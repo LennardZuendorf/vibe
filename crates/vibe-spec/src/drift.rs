@@ -1,5 +1,5 @@
 //! `vibe-spec check-drift` — port of `spec/scripts/check-drift.sh` (F18,
-//! P3c-R3). For a `.spec` root the output is the oracle's, byte for byte: // literal
+//! P3c-R3). For a `.spec` root the output is the original script's, byte for byte: // literal
 //! stdout carries only the final OK line, everything else goes to stderr.
 //! Paths print relative to the project through `Root::display()`.
 use std::io::Write;
@@ -37,7 +37,7 @@ fn event(sev: Sev, msg: Vec<u8>, file: Option<String>) -> Event {
     Event { sev, msg, file }
 }
 
-/// The oracle's `find_repo_root`, from the cwd: the nearest ancestor (not
+/// The original's `find_repo_root`, from the cwd: the nearest ancestor (not
 /// `/`) holding `docs/spec/`, the legacy root or `.git`, else the cwd.
 fn marker_root(cwd: &Path) -> PathBuf {
     let mut d = Some(cwd);
@@ -61,7 +61,7 @@ fn first_line_with<'a>(text: &'a [u8], needle: &[u8]) -> Option<&'a [u8]> {
     lines(text).into_iter().find(|l| find(l, needle).is_some())
 }
 
-/// The oracle's status-cell scan: split on `|`, keep each cell's ASCII
+/// The original's status-cell scan: split on `|`, keep each cell's ASCII
 /// letters, and match the whole cell. The text after the last `|` is never
 /// read.
 fn row_status(row: &[u8]) -> &'static str {
@@ -97,7 +97,7 @@ fn hand_count(line: &[u8]) -> bool {
     })
 }
 
-// A symlinked spec root is scanned; the oracle's `find` without -H skips it
+// A symlinked spec root is scanned; the original's `find` without -H skips it
 // (P3c Task 3 ruling: counts there are still drift).
 /// `find "$SPEC_DIR" -type f -name '*.md' -not -path "$SPEC_DIR/archive/*"`,
 /// as paths relative to the root, sorted. Dot files count; symlinks do not.

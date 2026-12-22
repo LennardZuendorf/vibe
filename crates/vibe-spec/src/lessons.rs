@@ -1,7 +1,7 @@
 //! `vibe-spec lessons-for` — port of `spec/scripts/lessons-for.sh`, plus
 //! `--json` (Spec JSON v1 `lessons-for`) and `--tag <t>`.
 //!
-//! Deliberate divergences (pinned in tests/parity/spec.json): tags match as
+//! Deliberate divergences (pinned in tests/behaviour/spec.txt): tags match as
 //! whole, case-insensitive tags, not as regexes or substrings; the legacy
 //! `--format json` array escapes its strings.
 use serde_json::{Value, json};

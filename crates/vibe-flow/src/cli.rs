@@ -1,5 +1,5 @@
 //! The command line: clap for the shape, a hand-rolled leading-option scan for
-//! `policy --vibe-dir` (mirrors `commands/policy.mjs`'s `parseLeadingOptions`).
+//! `policy --vibe-dir`.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

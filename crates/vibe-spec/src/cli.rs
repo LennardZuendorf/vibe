@@ -93,7 +93,7 @@ enum Command {
     /// List spec files with type and scope.
     #[command(disable_help_flag = true)]
     ListSpecs {
-        /// Ignored, as the oracle ignores them.
+        /// Ignored, as the original ignores them.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -1312,7 +1312,7 @@ fn execute(
 
 /// The argv after the subcommand token, exactly as typed. clap strips a
 /// leading `--` from trailing arguments, but the legacy commands must see it
-/// (the oracles reject it as `Unknown option`). Every legacy subcommand
+/// (the originals reject it as `Unknown option`). Every legacy subcommand
 /// reads its arguments through this; `validate` no longer does (clap parses
 /// its flags). Non-UTF-8 arguments are read lossily,
 /// never a panic.

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 // vibe-spec: literal-file
-//! `vibe-spec lessons-for`: legacy formats match `lessons-for.sh`; `--json`
-//! answers Spec JSON v1.
+//! `vibe-spec lessons-for`: `--json` answers Spec JSON v1. The other formats
+//! are transcripts in `tests/behaviour/spec.txt`.
 mod common;
 
 use common::{project, spec, write};
@@ -11,29 +11,6 @@ const LESSONS: &str = "# Lessons\n\nIntro text.\n\n\
 ### Quote every expansion\n**Pattern:** Seen once.\n**Rule:** Write \"$var\".\n**Tags:** bash, quoting\n**Date:** 2026-01-02\n\n\
 ### Pinned rule\n**Rule:** Read lessons first.\n**Tags:** spec\n**Date:** someday\n**Pinned-by:** review\n\n\
 ### No rule here\n**Tags:** bash\n";
-
-#[cfg(unix)]
-#[test]
-fn legacy_formats_match_the_oracle() {
-    use common::assert_parity;
-    let p = project("lessons-legacy");
-    write(&p, ".spec/lessons.md", LESSONS);
-    for args in [
-        &["bash"][..],
-        &["BASH", "spec"],
-        &["--format", "inject", "spec"],
-        &["--format=markdown", "quoting"],
-        &["json", "spec"],
-        &["--format", "xml", "bash"],
-        &["nomatch"],
-        &[""],
-    ] {
-        assert_parity(&p, "lessons-for", "lessons-for.sh", args);
-    }
-    let none = project("lessons-none");
-    assert_parity(&none, "lessons-for", "lessons-for.sh", &[]);
-    assert_parity(&none, "lessons-for", "lessons-for.sh", &["bash"]);
-}
 
 #[test]
 fn json_answers_spec_json_v1() {

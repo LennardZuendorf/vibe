@@ -303,7 +303,7 @@ mod tests {
             .join(src);
         // The committed bytes are the fixture. A Windows checkout hands the
         // same file back with CRLF, and the marker grammar — like the JS
-        // oracle's — matches whole lines, so a CRLF copy would read as "no
+        // original's — matches whole lines, so a CRLF copy would read as "no
         // block at all" and fail the test for a reason the product does not
         // have on a LF tree.
         let text = fs::read_to_string(&source).expect("read");

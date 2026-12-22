@@ -1,4 +1,4 @@
-//! Hand-written versions of the oracles' `grep -oE`, `sed` and `awk`
+//! Hand-written versions of the original scripts' `grep -oE`, `sed` and `awk`
 //! patterns (no `regex` crate). Each function names the pattern it ports.
 //! `grep -o` semantics: leftmost match, scanning resumes after it.
 

@@ -826,15 +826,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vibe-parity"
-version = "0.9.0"
-dependencies = [
- "serde",
- "serde_json",
- "vibe-core",
-]
-
-[[package]]
 name = "vibe-spec"
 version = "0.9.0"
 dependencies = [

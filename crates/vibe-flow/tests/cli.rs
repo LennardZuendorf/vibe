@@ -255,6 +255,54 @@ fn state_set_refuses_an_illegal_edge_with_exit_one_and_the_legal_next_list() {
     assert!(!root.join(".vibe/run/flow/ledger.jsonl").exists());
 }
 
+/// The whole machine as a user sees it: where each state may go, and what is printed there.
+#[test]
+fn state_set_walks_every_legal_edge() {
+    const NEXT: [(&str, &str); 13] = [
+        (
+            "idle",
+            "setup.detect, strategy.brainstorm, feature.design, quick.triage",
+        ),
+        ("setup.detect", "setup.apply, idle"),
+        ("setup.apply", "idle"),
+        ("strategy.brainstorm", "strategy.spec, idle"),
+        ("strategy.spec", "strategy.brainstorm, idle"),
+        ("feature.design", "feature.plan, idle"),
+        ("feature.plan", "feature.impl, feature.design, idle"),
+        ("feature.impl", "feature.verify, idle"),
+        (
+            "feature.verify",
+            "feature.compound, feature.impl, feature.plan, idle",
+        ),
+        ("feature.compound", "idle"),
+        ("quick.triage", "quick.fix, feature.design, idle"),
+        ("quick.fix", "quick.verify, idle"),
+        ("quick.verify", "quick.fix, idle"),
+    ];
+    let next = |state: &str| NEXT.iter().find(|(from, _)| *from == state).unwrap().1;
+    let root = support::root("set-edges");
+    let mut edges = 0;
+    for (from, targets) in NEXT {
+        for target in targets.split(", ") {
+            let (flow, phase) = from.split_once('.').unwrap_or((from, from));
+            let cursor = serde_json::json!({"flow": flow, "phase": phase, "feature": "auth"});
+            write_cursor(&root, &cursor.to_string());
+            let args = ["state", "set", target, "--confirm"];
+            assert_eq!(
+                run(&root, &args),
+                (
+                    0,
+                    format!("-> {target}\n   next: {}\n", next(target)),
+                    String::new()
+                ),
+                "{from} -> {target}"
+            );
+            edges += 1;
+        }
+    }
+    assert_eq!(edges, 30);
+}
+
 #[test]
 fn state_set_refuses_a_gated_edge_until_confirm_allows_it() {
     let root = support::root("set-gate");
@@ -505,8 +553,8 @@ fn help_and_version_keep_exit_zero() {
     assert_eq!(code, 0, "{stderr}");
 }
 
-// conductor-role Task 2.5: `status` and `dispatch` read the same golden files
-// as the JS suites (`flow/engine/tests/{status,dispatch}.test.mjs`).
+// conductor-role Task 2.5: `status` and `dispatch` print these golden files
+// over the shipped machine.
 mod conductor {
     use super::*;
 
@@ -693,4 +741,86 @@ fn a_plain_checkout_is_not_a_task_member() {
         !format!("{stdout}{stderr}").contains("--root"),
         "{stdout}{stderr}"
     );
+}
+
+// --- the rules block -------------------------------------------------------------------
+
+/// The binary renders only the invariants of `vibe:rules`; the rest is copied from its blocks
+/// by hand, so this is what keeps the copies honest.
+#[test]
+fn the_rules_blocks_of_the_template_and_this_repo_match_their_sources() {
+    let repo = support::manifest().join("../..");
+    let read = |rel: &str| fs::read_to_string(repo.join(rel)).unwrap();
+    let block = |rel: &str| {
+        let text = read(rel);
+        let (_, rest) = text
+            .strip_prefix("---\n")
+            .unwrap()
+            .split_once("\n---\n")
+            .unwrap();
+        let (head, tail) = rest
+            .split_once("<!-- vibe:summary -->")
+            .unwrap_or((rest, ""));
+        let tail = tail
+            .split_once("<!-- /vibe:summary -->")
+            .map_or("", |(_, tail)| tail);
+        format!("{}{}", head.trim(), tail.trim())
+    };
+    let config: serde_json::Value = serde_json::from_str(&read("vibe.json")).unwrap();
+    let local = &config["blocks"]["local.delegation-policy"];
+    let local = format!(
+        "## {}\n\n{}",
+        local["title"].as_str().unwrap(),
+        local["body"].as_str().unwrap()
+    );
+    for (file, extra) in [
+        ("flow/reference/templates/AGENTS.md", None),
+        ("AGENTS.md", Some(local.as_str())),
+    ] {
+        let text = read(file);
+        let (_, rules) = text.split_once("<!-- vibe:rules -->\n").unwrap();
+        let (rules, _) = rules.split_once("<!-- /vibe:rules -->").unwrap();
+        for want in [
+            block("flow/content/blocks/delegation/subagents.md").as_str(),
+            block("flow/content/blocks/delegation/workflows.md").as_str(),
+        ]
+        .into_iter()
+        .chain(extra)
+        {
+            assert!(rules.contains(want.trim_end()), "{file} lacks:\n{want}");
+        }
+        assert_eq!(rules.contains("maintainer"), extra.is_some(), "{file}");
+    }
+}
+
+// --- render active-rules ----------------------------------------------------------------
+
+#[test]
+fn render_active_rules_prints_checks_and_writes_the_digest() {
+    let root = support::root("render-active");
+    let lessons = "# Lessons\n\n### Quote it\n**Rule:** Quote expansions.\n**Tags:** bash\n\n\
+        ### Pin it\n**Rule:** Pin the port.\n**Tags:** bash\n**Pinned-by:** ci\n";
+    let agents =
+        "# A\n\n<!-- vibe:active-rules:start -->\nold\n<!-- vibe:active-rules:end -->\nend\n";
+    fs::create_dir_all(root.join("docs/spec")).unwrap();
+    fs::write(root.join("docs/spec/product.md"), "# P\n").unwrap();
+    fs::write(root.join("docs/spec/lessons.md"), lessons).unwrap();
+    fs::write(root.join("AGENTS.md"), agents).unwrap();
+    let rules = "- 📌 **Pin it** — Pin the port.\n- **Quote it** — Quote expansions.\n";
+
+    let (code, stdout, _) = run(&root, &["render", "active-rules"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains(rules), "{stdout}");
+    assert_eq!(run(&root, &["render", "active-rules", "--check"]).0, 1);
+    assert_eq!(fs::read_to_string(root.join("AGENTS.md")).unwrap(), agents);
+
+    assert_eq!(run(&root, &["render", "active-rules", "--write"]).0, 0);
+    let written = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    assert!(written.starts_with("# A\n\n<!-- vibe:active-rules:start -->\n"));
+    assert!(written.ends_with("<!-- vibe:active-rules:end -->\nend\n"));
+    assert!(
+        written.contains(rules) && !written.contains("old"),
+        "{written}"
+    );
+    assert_eq!(run(&root, &["render", "active-rules", "--check"]).0, 0);
 }

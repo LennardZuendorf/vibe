@@ -1,10 +1,10 @@
 //! `vibe-spec validate` — port of `spec/scripts/validate.sh`.
 //!
 //! F16 ports it byte for byte: ANSI colours, `echo -e` escapes, the error
-//! and warning counters (including the one warning the oracle prints from a
+//! and warning counters (including the one warning the original prints from a
 //! pipeline subshell and so never counts), and the exit code. F17 changes
 //! behaviour. Deliberate divergence (pinned): with no spec root, the error
-//! names `vibe-spec init`, not the oracle's `setup.sh` path.
+//! names `vibe-spec init`, not the original's `setup.sh` path.
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ const ENTRYPOINTS: [&str; 4] = ["product.md", "tech.md", "design.md", "plan.md"]
 /// `--format`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
-    /// The oracle's coloured report.
+    /// The original's coloured report.
     Text,
     /// Spec JSON v1 `validate`.
     Json,
@@ -370,7 +370,7 @@ fn produce(
 }
 
 /// The run's answer: the exit code and stdout in the chosen format. Text
-/// mode closes a full run with the oracle's summary lines.
+/// mode closes a full run with the original's summary lines.
 fn finish(
     mut r: Report,
     display: &str,
@@ -381,7 +381,7 @@ fn finish(
 ) -> (u8, Vec<u8>) {
     let format = opts.format;
     if !matches!(filter, Filter::All) {
-        // The counts come from the kept findings, so the oracle's uncounted warning counts here.
+        // The counts come from the kept findings, so the original's uncounted warning counts here.
         let header = format!("Validating {display}/...\n\n");
         r.retain(header.as_bytes(), |f| filter.keeps(&f.file));
     }
@@ -409,12 +409,12 @@ fn finish(
 pub struct Ctx<'a> {
     /// The spec root (absolute).
     pub dir: &'a Path,
-    /// The project directory: the oracle's cwd after it `cd`s to the root's parent.
+    /// The project directory: the original's cwd after it `cd`s to the root's parent.
     pub project: Option<&'a Path>,
     pub artifacts: &'a Path,
     pub external_lint: bool,
     pub managed: bool,
-    /// The root relative to the project, as the oracle spells `$SPEC_DIR` (`.spec`). // literal
+    /// The root relative to the project, as the original spells `$SPEC_DIR` (`.spec`). // literal
     pub display: &'a str,
     /// Under `--changed`: the changed files, project-relative. SF29 reads this
     /// edit as a bump against the file at `HEAD` rather than as one commit.
@@ -717,7 +717,7 @@ fn feature(cx: &crate::api::Execution<'_>, r: &mut Report, ctx: &Ctx, fdir: &Pat
 }
 
 /// Frontmatter, `type:`/`updated:` and expected-type checks of one feature
-/// doc. False when it has no frontmatter (the oracle `continue`s).
+/// doc. False when it has no frontmatter (the original `continue`s).
 fn feature_doc(r: &mut Report, text: &[u8], doc: &str, file: &str) -> bool {
     if first_line(text) != b"---" {
         r.error(
@@ -867,7 +867,7 @@ fn parse_arith(raw: &str) -> Option<i64> {
 }
 
 /// SF16: lessons without a `**Tags:**` line. A final line without a
-/// newline is not read (the oracle's `while read` drops it).
+/// newline is not read (the original's `while read` drops it).
 fn sf16(r: &mut Report, dir: &Path, display: &str) {
     let path = dir.join("lessons.md");
     if !path.is_file() {
@@ -902,7 +902,7 @@ fn sf16(r: &mut Report, dir: &Path, display: &str) {
 }
 
 /// SF4: the optional external design.md linter (`VIBE_DESIGN_LINT=1`),
-/// advisory and graceful-degrade, run from the project like the oracle.
+/// advisory and graceful-degrade, run from the project like the original.
 fn lint_design(
     cx: &crate::api::Execution<'_>,
     r: &mut Report,

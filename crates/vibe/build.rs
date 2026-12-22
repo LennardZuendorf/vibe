@@ -9,7 +9,7 @@
 //! (`.claude-plugin/` is a directory, so the payload manifest inside it ships).
 //!
 //! This is a build script, not the `include_dir` crate, because the workspace's dependency
-//! graph is pinned to `clap`, `serde` and `serde_json` (`vibe-parity`'s `ALLOWED_EXTERNAL`).
+//! graph is pinned to `clap`, `serde` and `serde_json` (`ALLOWED_EXTERNAL` in `tests/workspace/mod.rs`).
 use std::env;
 use std::error::Error;
 use std::fmt::Write as _;
@@ -22,8 +22,6 @@ struct Skill {
     /// The frontmatter `name:`. Claude reads the namespace from here, never from the path.
     name: &'static str,
     /// The directory under `skills/`, hence also under `.agents/skills/` once installed.
-    /// It is *not* always the name: the flow skill keeps the legacy `vibe` path because the
-    /// frozen parity corpus and the engine read it, so the root `vibe` skill sits beside it.
     dir: &'static str,
     source: &'static str,
     /// Regular files, relative to `source`, and directories (a trailing `/`) copied whole.
@@ -32,11 +30,10 @@ struct Skill {
 
 /// `vibe`: the root. It only carries `SKILL.md`; it owns routing and points at the other four.
 /// `spec`: the spec layer, its guides and references, its agents, and the three scripts
-/// `SKILL.md` still names for a flat legacy root. `hooks/`, `tests/`, `AGENTS.md` and the other
+/// `SKILL.md` still names for a flat legacy root. `tests/`, `AGENTS.md` and the other
 /// scripts are not referenced at runtime.
-/// `flow`: the state machine and the content and reference data the flow reads. The Node
-/// `engine/`, `bin/`, `hooks/`, `hooks-fallback/`, `scripts/` and `tests/` are source-only:
-/// `SKILL.md` calls `vibe flow …`, which the binary serves.
+/// `flow`: the state machine and the content and reference data the flow reads. `tests/`
+/// is source-only: `SKILL.md` calls `vibe flow …`, which the binary serves.
 /// `strategy`: the entry arc that writes the rules; only its `SKILL.md`, because the states it
 /// runs are served by `vibe flow …`.
 /// `quick`: the entry arc for a bounded change without a spec root; only its `SKILL.md`.

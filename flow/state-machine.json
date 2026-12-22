@@ -1,5 +1,5 @@
 {
-  "$comment": "vibe flow state machine. Static source of truth for the flow. States are compound <flow>.<phase> keys. Under D12 the per-turn orders are NOT stored here: skill-owning states carry inject:null and the orders live in the linked vibe skill's SKILL.md `## Orders (D12)` section (a <!-- vibe:orders:<state> --> block), resolved by .agents/skills/vibe/scripts/orders.sh. Only `idle` keeps an inline inject (skill-less fallback). The orders block is byte-stable; only <feature> interpolates, so the per-turn inject stays prompt-cache safe. set-state.sh is the only sanctioned writer of state.json. A single top-level `style` note governs output density for every state.",
+  "$comment": "vibe flow state machine. Static source of truth for the flow. States are compound <flow>.<phase> keys. Under D12 the per-turn orders are NOT stored here: skill-owning states carry inject:null and the orders live in the linked vibe skill's SKILL.md `## Orders (D12)` section (a <!-- vibe:orders:<state> --> block), resolved by `vibe flow orders`. Only `idle` keeps an inline inject (skill-less fallback). The orders block is byte-stable; only <feature> interpolates, so the per-turn inject stays prompt-cache safe. `vibe flow state set` is the only sanctioned writer of state.json. A single top-level `style` note governs output density for every state.",
   "version": "1",
   "initial": "idle",
   "flows": ["idle", "setup", "strategy", "feature", "quick"],
@@ -19,7 +19,7 @@
       "inject": "state=idle · no active flow · pick a flow → vibe-flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}",
       "injectSpecLess": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
       "next": ["setup.detect", "strategy.brainstorm", "feature.design", "quick.triage"],
-      "exit": "user has named the work; agent has chosen a flow and called set-state.sh"
+      "exit": "user has named the work; agent has chosen a flow and run `vibe flow state set`"
     },
 
     "setup.detect": {

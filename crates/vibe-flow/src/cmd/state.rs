@@ -1,4 +1,4 @@
-//! `vibe-flow state get|set` (mirrors `commands/state.mjs`).
+//! `vibe-flow state get|set`.
 //!
 //! `set` is the gate D27 names. It asks [`Machine::check_transition`] before
 //! anything is written — unknown target, a target outside the current state's

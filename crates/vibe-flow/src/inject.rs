@@ -1,6 +1,5 @@
 //! The flow's two context hooks: the per-turn prompt inject and the session-start
-//! doctrine. Ports `runInjectHook` and `runDoctrineHook` of the Node engine
-//! (`engine/commands/hook.mjs`) and the `detect-context.sh infer` drift nudge.
+//! doctrine, and the drift nudge.
 //!
 //! Both never block (exit 0 always) and both are silent in a repo without flow
 //! (no state machine and no cursor), so a global install is a no-op there.
@@ -297,7 +296,7 @@ fn drain_relay(paths: &FlowPaths) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// drift (the port of `detect-context.sh infer`)
+// drift
 // ---------------------------------------------------------------------------
 
 /// `<advice>` when working-tree activity under `src/` or `tests/` contradicts

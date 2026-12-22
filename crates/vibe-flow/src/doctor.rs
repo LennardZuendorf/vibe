@@ -817,6 +817,57 @@ mod tests {
     }
 
     #[test]
+    fn dependencies_are_found_where_the_host_installs_them() {
+        let root = scratch("deps");
+        let data = root.join(".agents/skills/vibe");
+        fs::create_dir_all(data.join("reference")).expect("reference");
+        fs::write(
+            data.join("reference/deps.json"),
+            r#"{"deps":[
+                {"name":"a-skill","kind":"skill","degrade":"do it inline"},
+                {"name":"deep","kind":"plugin","degrade":"skip it"},
+                {"name":"too-deep","kind":"plugin","degrade":"skip it"},
+                {"kind":"nameless"}]}"#,
+        )
+        .expect("deps");
+        let home = scratch("deps-home");
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+        let report = || {
+            let mut opts = options();
+            opts.home = Some(home.display().to_string());
+            let out = run(&paths, &opts).stdout;
+            let lines = out.lines();
+            let wanted = |l: &&str| l.contains(" dep.") || l.contains(" instruction.coverage ");
+            lines.filter(wanted).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let before = report();
+        assert!(
+            before[0].starts_with("warn instruction.coverage "),
+            "{before:?}"
+        );
+        assert_eq!(
+            &before[1..],
+            [
+                "warn dep.a-skill skill 'a-skill' not found — degrade: do it inline",
+                "warn dep.deep plugin 'deep' not found — degrade: skip it",
+                "warn dep.too-deep plugin 'too-deep' not found — degrade: skip it",
+            ]
+        );
+        let claude = home.join(".claude");
+        fs::create_dir_all(claude.join("skills/a-skill")).expect("skill");
+        fs::create_dir_all(claude.join("plugins/1/2/3/4/DEEP")).expect("plugin");
+        fs::create_dir_all(claude.join("plugins/1/2/3/4/5/too-deep")).expect("plugin");
+        assert_eq!(
+            &report()[1..],
+            [
+                "ok   dep.a-skill skill 'a-skill' present on disk",
+                "ok   dep.deep plugin 'deep' present on disk",
+                "warn dep.too-deep plugin 'too-deep' not found — degrade: skip it",
+            ]
+        );
+    }
+
+    #[test]
     fn a_corrupt_machine_is_reported_as_invalid_json() {
         let root = scratch("bad-machine");
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));

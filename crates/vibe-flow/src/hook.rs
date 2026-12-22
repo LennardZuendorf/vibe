@@ -39,7 +39,7 @@ pub const STOP: &str = "stop-gate";
 
 pub use crate::inject::{PROMPT, SESSION_START, prompt, session_start};
 
-/// The gate's escape hatch, byte-identical to the oracle's line.
+/// The gate's escape hatch, byte-identical to the original's line.
 const ABORT_HINT: &str = "  not verifying? abort with: vibe flow state set idle";
 
 /// The `git status` ceiling (32 MiB, the engine's `PORCELAIN_MAX_BUFFER`):
@@ -363,7 +363,7 @@ fn is_verdict(text: &str) -> bool {
 }
 
 /// The destructive verbs the sniffer treats as a write: a whitespace-delimited
-/// whole word, exactly as the oracle's `(^|\s)(tee|truncate|mv|cp|rm)(\s|$)`.
+/// whole word, exactly as the original's `(^|\s)(tee|truncate|mv|cp|rm)(\s|$)`.
 const WRITE_WORDS: [&str; 5] = ["tee", "truncate", "mv", "cp", "rm"];
 
 const LESSONS: [&str; 2] = ["docs/spec/lessons.md", ".spec/lessons.md"];
@@ -416,7 +416,7 @@ fn is_sanctioned_writer(command: &str) -> bool {
 }
 
 /// A write-shaped operator anywhere: a redirect, a destructive verb, or an
-/// in-place `sed`. Evaluated per line because both oracle legs see one line at
+/// in-place `sed`. Evaluated per line because both originals saw one line at
 /// a time (`grep -E` here, `.` never matching `\n` in the engine).
 fn writes(command: &str) -> bool {
     command.split('\n').any(|line| {
@@ -447,7 +447,7 @@ fn sed_in_place(line: &str) -> bool {
     false
 }
 
-/// The oracle's `(^|[^A-Za-z0-9_])` guard: the match must not be glued to a
+/// The original's `(^|[^A-Za-z0-9_])` guard: the match must not be glued to a
 /// word, so `xdocs/spec/lessons.md` is not a hit while `…/docs/spec/…` is.
 fn boundary_before(text: &str, index: usize) -> bool {
     match text[..index].chars().next_back() {
@@ -476,7 +476,7 @@ fn find_guarded(text: &str, needles: &[&str]) -> Option<usize> {
     best.map(|(_, index)| index)
 }
 
-/// `.agents/skills/vibe/state.json` is matched unanchored by the oracle;
+/// `.agents/skills/vibe/state.json` is matched unanchored by the original;
 /// `flow/state.json` is boundary-anchored.
 fn hits_state_json(command: &str) -> bool {
     command.contains(".agents/skills/vibe/state.json")
@@ -586,8 +586,8 @@ fn cursor_state_feature(paths: &FlowPaths) -> (String, Option<String>) {
 ///
 /// Null, false and an empty string remain unnamed. Other scalar values follow
 /// the frozen Bash reader with jq; numeric zero therefore names a receipt even
-/// though the JS oracle treats it as unnamed. Bash without jq extracts quoted
-/// strings only. Containers already differ between the oracles; use compact
+/// though the original treated it as unnamed. Bash without jq extracted quoted
+/// strings only. Containers already differed between the two; use compact
 /// JSON here. The cursor writer still accepts only strings or null.
 fn feature_name(feature: &Value) -> Option<String> {
     match feature {
@@ -786,10 +786,9 @@ fn read_capped(source: &mut impl Read, cap: usize, into: &mut Vec<u8>) -> bool {
 
 /// The `/`-joined spelling a gate message shows for `path`.
 ///
-/// The frozen oracle prints `$ROOT/<rel>` and its separator is always `/`, so
+/// The original prints `$ROOT/<rel>` and its separator is always `/`, so
 /// the gate text is byte-identical across platforms only if `\` never leaks
-/// into it. Decided against `oracles/bash/flow/hooks-fallback/stop-gate.sh`:
-/// the oracle is the contract, the test is not.
+/// into it.
 #[cfg(windows)]
 fn shown_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
@@ -1611,7 +1610,7 @@ mod tests {
         assert_eq!(shape_gated(Some(b"boom\n")), "allow");
         assert_eq!(shape_gated(Some(b"block:\n")), "allow");
         assert_eq!(shape_gated(Some(b"block:a\nblock:b\n")), "allow");
-        // Leading whitespace is never part of a verdict: both oracle shapes are
+        // Leading whitespace is never part of a verdict: both original shapes are
         // anchored on the first byte (the bash `case`, `is_verdict`'s
         // `block:?*`), so a banner that merely contains a block line is a
         // diagnostic and must not become a block.
@@ -1661,7 +1660,7 @@ mod tests {
         assert_eq!(sniff_bash("grep -n x .spec/plan.md"), None);
         assert_eq!(sniff_bash("echo x > notes.md"), None);
         assert_eq!(sniff_bash("echo x > xdocs/spec/lessons.md"), None);
-        // Unanchored on purpose: the oracle's `state\.json` has no boundary
+        // Unanchored on purpose: the original's `state\.json` has no boundary
         // guard, so a longer name that contains it still counts.
         assert_eq!(
             sniff_bash("echo x > .agents/skills/vibe/state.jsonx").as_deref(),
@@ -1729,7 +1728,7 @@ mod tests {
             &mut |_| {},
         )
         .expect("block");
-        // The oracle prints `$ROOT/<rel>` — `/`-joined on every platform. Spell
+        // The original prints `$ROOT/<rel>` — `/`-joined on every platform. Spell
         // the expectation independently of the product helper so this stays a
         // check, not a tautology.
         let expected_path = receipt.display().to_string().replace('\\', "/");

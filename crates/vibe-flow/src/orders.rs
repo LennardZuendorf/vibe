@@ -1,5 +1,4 @@
-//! `vibe-flow orders` (mirrors `commands/orders.mjs`, which mirrors
-//! `orders.sh` — the oracle).
+//! `vibe-flow orders`.
 //!
 //! D12 resolution chain: cursor → the state's `skill` link in the machine →
 //! the `<!-- vibe:orders:<state> -->` block in that skill's `SKILL.md` → the
@@ -11,8 +10,7 @@
 //! [`enrichment`] is the spec half of the same answer: a soft `vibe-spec` probe
 //! that appends the spec root and its state-tagged lessons to the *payload's*
 //! edge, or a bare path pointer when the tool or the tree is absent. It is not
-//! on the `orders` stdout: that output is byte-parity with the frozen oracle,
-//! which knows nothing about a spec peer.
+//! on the `orders` stdout: that output is the block and nothing else.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -177,7 +175,7 @@ pub fn orders_text(paths: &FlowPaths, state: &str, feature: &Value) -> String {
 }
 
 /// The cursor's state and feature. An absent cursor is idle; a *corrupt* one
-/// also degrades to idle here — orders paper over it exactly like the oracle,
+/// also degrades to idle here — orders paper over it,
 /// unlike `state get`, whose job is to surface the damage.
 pub fn current_state_and_feature(paths: &FlowPaths) -> (String, Value) {
     match read_cursor(paths) {
@@ -340,7 +338,7 @@ mod tests {
             .join(src);
         // The committed bytes are the fixture. A Windows checkout hands the
         // same file back with CRLF, and the marker grammar — like the JS
-        // oracle's — matches whole lines, so a CRLF copy would read as "no
+        // original's — matches whole lines, so a CRLF copy would read as "no
         // block at all" and fail the test for a reason the product does not
         // have on a LF tree.
         let text = fs::read_to_string(&source).expect("read");
@@ -349,7 +347,7 @@ mod tests {
         fs::set_permissions(dest, permissions).expect("perms");
     }
 
-    /// A project whose data home is the legacy skill dir (the oracle layout).
+    /// A project whose data home is the legacy skill dir.
     fn installed(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
         let root = scratch(name);
         fs::create_dir_all(root.join("docs/spec")).expect("spec root");

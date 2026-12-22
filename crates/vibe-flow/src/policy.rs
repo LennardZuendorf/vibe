@@ -1,4 +1,4 @@
-//! The flow write policy: the fnmatch dialect of `policy.mjs`, as data.
+//! The flow write policy: a bash-style fnmatch dialect, as data.
 //!
 //! `match` entries are literal paths or globs (`*` = any run, `?` = any one
 //! character; both cross `/`, matching bash's own case patterns). A literal
@@ -468,13 +468,13 @@ fn posix_normalize(path: &str) -> String {
 /// Whether `pattern` matches `path` in full, with `*` spanning `/`.
 ///
 /// The unit of `?` is the **UTF-16 code unit**, not the byte and not the
-/// scalar value: the oracle compiles the pattern into a `RegExp` with the `s`
+/// scalar value: the original compiles the pattern into a `RegExp` with the `s`
 /// flag, and a JS `.` matches one code unit — so `?` matches `é` (one unit,
 /// two bytes) and does not match `😀` (a surrogate pair), which `??` does.
 /// `s` also makes `.` span a line terminator, so `?` matches a newline.
 /// Comparing bytes instead would let a `?` in a policy rule miss every
 /// non-ASCII path and let `??` match one two-byte character — a rule firing
-/// where the oracle would not.
+/// where the original would not.
 ///
 /// Memoized on failed positions, so a hostile pattern costs
 /// `pattern length * path length * path length` at worst, never exponential
@@ -637,10 +637,9 @@ mod tests {
 
     #[test]
     fn glob_crosses_slashes_and_questions_match_one_code_unit() {
-        // `?` is the oracle's `.` under the `s` flag: exactly one UTF-16 code
+        // `?` is the original's `.` under the `s` flag: exactly one UTF-16 code
         // unit, line terminators included. The expectations below were taken
-        // from `flow/engine/policy.mjs`'s `decide()` itself, not from this
-        // implementation — `é` is one unit, `😀` two, `e` + U+0301 two.
+        // from the original engine, not from this implementation — `é` is one unit, `😀` two, `e` + U+0301 two.
         let cases: &[(&str, &str, bool)] = &[
             ("*", "", true),
             ("*", "a/b/c", true),
@@ -836,7 +835,7 @@ mod tests {
     fn an_exact_rule_outranks_a_glob_rule_whatever_the_order() {
         // The shipped `docs/spec/lessons.md` rule is exact; the `docs/spec/*`
         // shape is exercised with a hand-built policy so the divergence from
-        // the bash oracle's top-to-bottom read stays pinned.
+        // the original's top-to-bottom read stays pinned.
         let dir = scratch("exact-first");
         fs::create_dir_all(dir.join("content")).expect("content dir");
         fs::write(

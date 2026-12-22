@@ -1,6 +1,6 @@
 # cargo-deny policy (D19). CI runs it via EmbarkStudios/cargo-deny-action.
 # The shared direct-dependency allowlist and exact spec-only MCP exception are
-# enforced structurally by crates/vibe-parity/tests/workspace_graph.rs.
+# enforced structurally by crates/vibe/tests/workspace_graph.rs.
 # This file bans the named crates anywhere in the graph.
 [graph]
 all-features = true

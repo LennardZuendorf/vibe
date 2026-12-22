@@ -112,7 +112,7 @@ impl Report {
         self.push(check, Level::Warn, true, msg);
     }
 
-    /// A warning the oracle prints from a pipeline subshell and so never
+    /// A warning the original prints from a pipeline subshell and so never
     /// counts; it counts once it resolves to error.
     pub fn warn_uncounted(&mut self, check: &'static str, msg: &[u8]) {
         self.push(check, Level::Warn, false, msg);

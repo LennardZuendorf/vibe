@@ -11,7 +11,7 @@ use vibe_spec::{SPEC_LESS, SPEC_MODE_KEY};
 
 /// The AGENTS.md template the managed block comes from.
 const TEMPLATE: &str = include_str!("../../../flow/reference/templates/AGENTS.md");
-/// The block markers, matched as whole lines (the grammar `merge-agents.sh` used).
+/// The block markers, matched as whole lines (the grammar older installs used).
 pub const START: &str = "<!-- vibe:instructions:start -->";
 /// The end marker of the block.
 pub const END: &str = "<!-- vibe:instructions:end -->";

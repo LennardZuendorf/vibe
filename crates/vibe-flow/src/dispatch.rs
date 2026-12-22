@@ -1,5 +1,4 @@
-//! `vibe-flow dispatch` (mirrors `commands/dispatch.mjs`; conductor-role
-//! Task 2.5): the subagent prompt for the current state. Three labelled
+//! `vibe-flow dispatch` (conductor-role Task 2.5): the subagent prompt for the current state. Three labelled
 //! sections: `orders:` (verbatim), `model:` and `write surface:`. A state with
 //! no delegate prints `no delegate for <state>`. Always exits 0.
 

@@ -1,7 +1,7 @@
-//! `vibe-flow policy` (mirrors `commands/policy.mjs`).
+//! `vibe-flow policy`.
 //!
-//! `decide` is the byte-parity alias: an answered verdict exits 0, a refused
-//! policy exits 2 (the oracle's refusal). `check` prints the same output but
+//! `decide` keeps the exit codes of the original script: an answered verdict exits 0,
+//! a refused policy exits 2. `check` prints the same output but
 //! exits 1 on refusal (FV-R5, contract-clean).
 
 use crate::cmd::Outcome;
@@ -107,7 +107,7 @@ fn current_state(paths: &FlowPaths) -> String {
         .unwrap_or_else(|_| "idle".to_string())
 }
 
-/// The oracle's `path="${path#./}"`, applied before the matcher.
+/// Drops one leading `./`, before the matcher runs.
 fn strip_leading_dot_slash(path: &str) -> &str {
     path.strip_prefix("./").unwrap_or(path)
 }
