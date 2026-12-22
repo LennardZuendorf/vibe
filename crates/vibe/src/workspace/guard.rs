@@ -108,11 +108,7 @@ pub(super) fn check_destinations(
 }
 
 fn claims_for<'a>(view: &'a RegistryView, id: &str) -> impl Iterator<Item = &'a CheckoutIdentity> {
-    view.owned.get(id).into_iter().flatten().chain(
-        view.registrations
-            .get(id)
-            .map(|registration| &registration.checkout),
-    )
+    view.owned.get(id).into_iter().flatten()
 }
 
 fn other_claims<'a>(
@@ -127,17 +123,14 @@ fn other_claims<'a>(
 }
 
 pub(super) fn protected_common(view: &RegistryView, id: &str, common: &Directory) -> bool {
-    view.registrations
-        .values()
-        .any(|reg| reg.checkout.common.same_object(common))
-        || view.owned.iter().any(|(owner, claims)| {
-            owner != id
-                && claims.iter().any(|checkout| {
-                    checkout.common.same_object(common)
-                        && !checkout.still_located()
-                        && checkout.linked_checkout().is_none()
-                })
-        })
+    view.owned.iter().any(|(owner, claims)| {
+        owner != id
+            && claims.iter().any(|checkout| {
+                checkout.common.same_object(common)
+                    && !checkout.still_located()
+                    && checkout.linked_checkout().is_none()
+            })
+    })
 }
 
 /// Only unavailable locators need a physical search through the cleanup tree.
@@ -314,23 +307,9 @@ pub(super) fn check_cleanup(
 pub(super) fn check_checkout(
     view: &RegistryView,
     id: &str,
-    branch: &str,
     identity: &CheckoutIdentity,
 ) -> Result<(), String> {
     check_destinations(view, id, &[&identity.directory.path])?;
-    for (other, registration) in &view.registrations {
-        if other != id
-            && (registration.checkout.same_checkout(identity)
-                || view.legacy.find(other).is_some_and(|entry| {
-                    entry.branch == branch
-                        && registration.checkout.common.same_object(&identity.common)
-                }))
-        {
-            return Err(format!(
-                "the checkout or branch is already reserved by {other}"
-            ));
-        }
-    }
     for (other, checkouts) in &view.owned {
         if other != id
             && checkouts

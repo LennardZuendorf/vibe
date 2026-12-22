@@ -15,8 +15,8 @@ use vibe_flow::cursor;
 use vibe_flow::paths::FlowPaths;
 
 use super::git;
-use super::registry::{self, Entry, Registration, Repo, Source, State};
-use super::{id, register};
+use super::id;
+use super::registry::{self, Entry, Repo, State};
 use crate::flow::FlowEnv;
 use crate::paths::Paths;
 
@@ -71,12 +71,6 @@ pub struct Row {
     /// The last [`TRANSITIONS`] ledger transitions, oldest first, as `<ts> <from> -> <to>`.
     pub transitions: Vec<String>,
     flow_root: PathBuf,
-    ownership: &'static str,
-    registration: Option<Value>,
-    spec: Option<Value>,
-    guided: Option<Value>,
-    review: Option<Value>,
-    delivery: Option<Value>,
     uncommitted_known: bool,
 }
 
@@ -92,36 +86,19 @@ pub fn collect_at(
     id: Option<&str>,
     now: u64,
 ) -> Result<Vec<Row>, String> {
-    let view = registry::load_view(paths)?;
-    let registry = &view.legacy;
+    let registry = registry::load(paths)?;
     match id {
         Some(id) => {
             id::validate(id)?;
             let entry = registry
                 .find(id)
                 .ok_or_else(|| format!("no workspace {id:?}"))?;
-            Ok(vec![row(
-                env,
-                paths,
-                entry,
-                view.registrations.get(id),
-                view.delivery.get(id),
-                now,
-            )])
+            Ok(vec![row(env, entry, now)])
         }
         None => Ok(registry
             .workspaces
             .iter()
-            .map(|entry| {
-                row(
-                    env,
-                    paths,
-                    entry,
-                    view.registrations.get(&entry.id),
-                    view.delivery.get(&entry.id),
-                    now,
-                )
-            })
+            .map(|entry| row(env, entry, now))
             .collect()),
     }
 }
@@ -132,64 +109,21 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn row(
-    env: &Env,
-    paths: &Paths,
-    entry: &Entry,
-    registration: Option<&Registration>,
-    delivery: Option<&Value>,
-    now: u64,
-) -> Row {
+fn row(env: &Env, entry: &Entry, now: u64) -> Row {
     let mut problems = Vec::new();
     let mut flow = "unknown".to_string();
     let mut phase = "unknown".to_string();
-    let mut feature = registration.map(|r| r.feature.clone());
+    let mut feature = None;
     let mut transitions = Vec::new();
     let mut age_days = None;
 
-    let released = registration
-        .and_then(|selected| selected.guided.as_ref())
-        .is_some_and(|reference| reference.released);
-    let checkout_live = match registration {
-        Some(_) if released => false,
-        None => entry.root.is_dir(),
-        Some(registration) => {
-            let result = git::CheckoutIdentity::read(&entry.root).and_then(|current| {
-                if current != registration.checkout {
-                    return Err("checkout identity changed".into());
-                }
-                if git::named_branch(&entry.root)? != entry.branch {
-                    return Err("checkout branch changed".into());
-                }
-                Ok(())
-            });
-            if let Err(problem) = &result {
-                problems.push(format!(
-                    "pinned checkout {}: {problem}",
-                    entry.root.display()
-                ));
-            }
-            result.is_ok()
-        }
-    };
-    if released {
-        "idle".clone_into(&mut flow);
-        "idle".clone_into(&mut phase);
-    } else if checkout_live {
+    if entry.root.is_dir() {
         let flow_paths = FlowPaths::resolve(Some(&entry.root), None, &entry.root, &FlowEnv(env));
         match cursor::read_cursor(&flow_paths) {
             Ok(c) => {
                 flow = c.flow;
                 phase = c.phase;
-                if let Some(selected) = registration {
-                    if flow != "idle" && c.feature.as_str() != Some(&selected.feature) {
-                        problems.push("the pinned cursor names a different feature".into());
-                        flow = "unknown".into();
-                        phase = "unknown".into();
-                    }
-                } else {
-                    feature = c.feature.as_str().map(str::to_owned);
-                }
+                feature = c.feature.as_str().map(str::to_owned);
             }
             Err(e) => problems.push(e),
         }
@@ -203,110 +137,18 @@ fn row(
             .or(ledger.mtime)
             .or_else(|| parse_ts(&entry.created))
             .map(|then| now.saturating_sub(then) / 86_400);
-    } else if registration.is_none() {
+    } else {
         problems.push(format!(
             "workspace root {} is missing",
             entry.root.display()
         ));
     }
 
-    let mut repos: Vec<RepoRow> = entry
+    let repos: Vec<RepoRow> = entry
         .repos
         .iter()
-        .map(|repo| {
-            repo_row(
-                repo,
-                &entry.branch,
-                registration.map(|_| checkout_live),
-                registration.map(|r| r.base_ref.as_deref().unwrap_or(&r.base_commit)),
-                &mut problems,
-            )
-        })
+        .map(|repo| repo_row(repo, &entry.branch, &mut problems))
         .collect();
-    let mut spec = if let Some(registration) = registration.filter(|_| !released) {
-        if let Err(problem) = register::checked_source(paths, &entry.id, registration) {
-            problems.push(problem);
-        }
-        if checkout_live {
-            match register::preview(env, entry, registration) {
-                Ok(data) => {
-                    if let Some(problem) = data["problem"]["message"].as_str() {
-                        problems.push(problem.to_owned());
-                    }
-                    Some(data)
-                }
-                Err(problem) => {
-                    problems.push(problem);
-                    None
-                }
-            }
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    if checkout_live && registration.is_some_and(|r| !r.checkout.current(&entry.branch)) {
-        problems.push("the pinned checkout changed during status collection".into());
-        flow = "unknown".into();
-        phase = "unknown".into();
-        transitions.clear();
-        repos = entry
-            .repos
-            .iter()
-            .map(|repo| repo_row(repo, &entry.branch, Some(false), None, &mut problems))
-            .collect();
-        spec = None;
-    }
-    let guided = registration
-        .filter(|_| checkout_live || released)
-        .map(|registration| {
-            match register::guided_projection(env, entry, registration, spec.as_ref()) {
-                Ok(status) => status,
-                Err(error) => {
-                    problems.push(error.clone());
-                    json!({"status":"blocked","reason":error})
-                }
-            }
-        });
-    let review = guided
-        .as_ref()
-        .filter(|flow| flow["status"] == "bound")
-        .and_then(|flow| {
-            let flow_paths =
-                FlowPaths::resolve(Some(&entry.root), None, &entry.root, &FlowEnv(env));
-            match vibe_flow::review::run::recorded_review(&flow_paths, flow, spec.as_ref()) {
-                Ok(review) => review,
-                Err(problem) => Some(json!({"fresh":false,"problem":problem})),
-            }
-        });
-    if let Some(sources) = spec
-        .as_mut()
-        .and_then(|data| data.get_mut("requirements"))
-        .and_then(|requirements| requirements.get_mut("source"))
-        .and_then(Value::as_array_mut)
-    {
-        for source in sources {
-            if let Some(object) = source.as_object_mut() {
-                object.remove("content");
-            }
-        }
-    }
-    let delivery = if checkout_live && registration.is_some() {
-        let flow_paths = FlowPaths::resolve(Some(&entry.root), None, &entry.root, &FlowEnv(env));
-        let history = delivery.cloned().unwrap_or_else(|| json!([]));
-        match vibe_flow::guided::pending_effect(&flow_paths)
-            .and_then(|permit| super::delivery::status(&history, &entry.root, permit.as_ref()))
-        {
-            Ok(status) => Some(status),
-            Err(error) => {
-                problems.push(error);
-                None
-            }
-        }
-    } else {
-        delivery.and_then(|history| super::delivery::status(history, &entry.root, None).ok())
-    };
     let uncommitted_known = repos.iter().all(|repo| repo.uncommitted_known);
     let uncommitted = if uncommitted_known {
         repos.iter().map(|r| r.uncommitted).sum()
@@ -330,43 +172,11 @@ fn row(
         problems,
         transitions,
         flow_root: entry.root.clone(),
-        ownership: if registration.is_some() {
-            "external"
-        } else {
-            "owned"
-        },
-        registration: registration.map(|selected| {
-            let source = selected.source.as_ref().map(|source| {
-                let mut value = registry::source_value(source);
-                if let Source::Brief { digest } = source {
-                    value["path"] = json!(register::brief_path(paths, &entry.id, digest));
-                }
-                value
-            });
-            json!({
-                "v": 1,
-                "reservation": selected.reservation,
-                "recipe": "feature",
-                "outcome": selected.outcome,
-                "source": source,
-                "base_commit": selected.base_commit,
-            })
-        }),
-        spec,
-        guided,
-        review,
-        delivery,
         uncommitted_known,
     }
 }
 
-fn repo_row(
-    repo: &Repo,
-    branch: &str,
-    pinned_live: Option<bool>,
-    pinned_base: Option<&str>,
-    problems: &mut Vec<String>,
-) -> RepoRow {
+fn repo_row(repo: &Repo, branch: &str, problems: &mut Vec<String>) -> RepoRow {
     let mut out = RepoRow {
         name: repo.name.clone(),
         branch: branch.to_string(),
@@ -379,10 +189,7 @@ fn repo_row(
         head: None,
         uncommitted_known: false,
     };
-    if pinned_live == Some(false) {
-        return out;
-    }
-    let main_ok = pinned_live.is_some() || repo.main_checkout.is_dir();
+    let main_ok = repo.main_checkout.is_dir();
     if !main_ok {
         problems.push(format!(
             "{}: main checkout {} is missing",
@@ -417,7 +224,7 @@ fn repo_row(
         }
         Err(e) => problems.push(format!("{}: {e}", repo.name)),
     }
-    let base = git::commit_at(&repo.path, pinned_base.unwrap_or(&repo.base));
+    let base = git::commit_at(&repo.path, &repo.base);
     let counts = base.and_then(|base| {
         let range = format!("{base}...HEAD");
         git::run(&repo.path, &["rev-list", "--left-right", "--count", &range])
@@ -470,29 +277,20 @@ fn ledger(path: &Path) -> Ledger {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs());
-    let events: Vec<(String, String, String, bool)> = text
+    let events: Vec<(String, String, String)> = text
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter_map(|v| {
             let field = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-            Some((
-                field("ts")?,
-                field("from")?,
-                field("to")?,
-                v["kind"] == "guided",
-            ))
+            Some((field("ts")?, field("from")?, field("to")?))
         })
         .collect();
-    out.last_ts = events.last().and_then(|(ts, _, _, _)| parse_ts(ts));
-    let transitions: Vec<_> = events
-        .into_iter()
-        .filter(|(_, _, _, guided)| !guided)
-        .collect();
-    let skip = transitions.len().saturating_sub(TRANSITIONS);
-    out.transitions = transitions
+    out.last_ts = events.last().and_then(|(ts, _, _)| parse_ts(ts));
+    let skip = events.len().saturating_sub(TRANSITIONS);
+    out.transitions = events
         .into_iter()
         .skip(skip)
-        .map(|(ts, from, to, _)| format!("{ts} {from} -> {to}"))
+        .map(|(ts, from, to)| format!("{ts} {from} -> {to}"))
         .collect();
     out
 }
@@ -556,18 +354,7 @@ pub fn render_json(rows: &[Row]) -> String {
                 })).collect::<Vec<_>>(),
                 "uncommitted": r.uncommitted,
                 "uncommitted_known": r.uncommitted_known,
-                "ownership": r.ownership,
                 "flow_root": r.flow_root,
-                "recipe": r.registration.as_ref().and_then(|reg| reg.get("recipe")),
-                "outcome": r.registration.as_ref().and_then(|reg| reg.get("outcome")),
-                "registration": r.registration,
-                "spec": r.spec,
-                "guided": r.guided,
-                "review": r.review,
-                "candidate": r.delivery.as_ref().and_then(|v| v.get("candidate")),
-                "pr": r.delivery.as_ref().and_then(|v| v.get("pr")),
-                "pending_effect": r.delivery.as_ref().and_then(|v| v.get("pending_effect")),
-                "next_action": r.delivery.as_ref().and_then(|v| v.get("next_action")),
                 "age_days": r.age_days,
                 "stale": r.stale,
                 "problems": r.problems,

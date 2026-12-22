@@ -59,15 +59,12 @@ finish, and `vibe doctor` is what checks it:
 | Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
 | Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
 | Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
-| End-to-end single-checkout Feature brief or issue when the guided Feature recipe is disabled | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
-| End-to-end single-checkout Feature brief or issue when the guided Feature recipe is enabled | `task` | the guided Feature recipe, with `spec` and `review` inside its workspace |
-| Guided task ID when the guided Feature recipe is enabled | `task` | the guided resume action |
+| End-to-end single-checkout Feature brief or issue | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
 | Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 
-The guided Feature recipe is disabled in this release. Use the standalone Feature route for
-single-repo work and the owned workspace route for existing workspace IDs. Honor an active
-cursor when selecting a route. Outside Git, explicitly invoke the installed Task skill with
-the workspace ID to resume.
+Use the standalone Feature route for single-repo work and the owned workspace route for
+existing workspace IDs. Honor an active cursor when selecting a route.
+Outside Git, explicitly invoke the installed Task skill with the workspace ID to resume.
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.

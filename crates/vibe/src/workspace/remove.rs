@@ -46,7 +46,6 @@ pub fn run(env: &Env, paths: &Paths, id: &str, out: &mut dyn Write, err: &mut dy
 
 pub(super) fn owned_entry(paths: &Paths, id: &str) -> Result<Entry, String> {
     let view = registry::load_view(paths)?;
-    view.require_owned(id)?;
     view.legacy
         .find(id)
         .cloned()
@@ -117,7 +116,6 @@ pub(super) fn reserve_cleanup(
     let offline = guard::offline_directories(&snapshot, &entry.id);
     guard::check_cleanup_trees(&scan_roots, &offline)?;
     registry::update_view(paths, |view| {
-        view.require_owned(&entry.id)?;
         if view.legacy.find(&entry.id) != Some(entry) {
             return Err(format!("{} changed before cleanup reservation", entry.id));
         }
@@ -188,7 +186,6 @@ pub(super) fn reserve_cleanup(
 /// overwrite it.
 pub(super) fn drop_entry(paths: &Paths, entry: &Entry, verb: &str) -> Result<(), String> {
     registry::update_view(paths, |view| {
-        view.require_owned(&entry.id)?;
         if view.legacy.find(&entry.id) != Some(entry) {
             return Err(format!(
                 "{} changed in the registry while it was being {verb} — the registry was left as it is; inspect it before re-running",
