@@ -200,18 +200,11 @@ fn json_pre_merge_reports_artifacts_with_file() {
     assert_eq!(f[0]["file"], "docs/superpowers/plans/2026-01-01-auth.md");
 }
 
-fn is_root() -> bool {
-    std::process::Command::new("id")
-        .arg("-u")
-        .output()
-        .is_ok_and(|o| o.stdout == b"0\n")
-}
-
 #[test]
 fn unreadable_artifact_dir_fails_closed() {
     use std::os::unix::fs::PermissionsExt;
-    if is_root() {
-        return; // root reads everything: the test would pass vacuously.
+    if vibe_core::testpriv::delegated() {
+        return;
     }
     let p = project("dr-locked");
     write(&p, ".spec/plan.md", "x\n");
@@ -240,8 +233,8 @@ fn unreadable_artifact_dir_fails_closed() {
 
 fn locked_run(rel: &str, dir: bool, name: &str) {
     use std::os::unix::fs::PermissionsExt;
-    if is_root() {
-        return; // root reads everything: the test would pass vacuously.
+    if vibe_core::testpriv::delegated() {
+        return;
     }
     let p = project(name);
     write(&p, ".spec/plan.md", "x\n");
@@ -285,7 +278,7 @@ fn unreadable_dir_in_the_count_walk_fails_closed() {
 #[test]
 fn unreadable_feature_plan_fails_closed() {
     use std::os::unix::fs::PermissionsExt;
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = project("dr-locked-fplan");
@@ -339,7 +332,7 @@ fn symlinked_artifacts_are_findings() {
 #[test]
 fn an_entry_that_cannot_be_inspected_in_the_count_walk_fails_closed() {
     use std::os::unix::fs::PermissionsExt;
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = project("dr-noexec");

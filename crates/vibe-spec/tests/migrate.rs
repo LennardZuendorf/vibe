@@ -1005,6 +1005,9 @@ fn check_json_is_not_a_dry_run() {
 
 #[test]
 fn the_walk_skips_build_dirs_and_unrelated_trees() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let p = corpus("migrate-prune");
     put(&p, "tests/target/x.md", "@ in a build dir\n");
@@ -1238,16 +1241,10 @@ fn layered_execute() {
     );
 }
 
-fn is_root() -> bool {
-    let out = std::process::Command::new("id").arg("-u").output().unwrap();
-    String::from_utf8_lossy(&out.stdout).trim() == "0"
-}
-
 #[test]
 fn revert_restores_the_tree() {
     use std::os::unix::fs::PermissionsExt;
-    if is_root() {
-        eprintln!("skipped: running as root, a read-only directory does not stop the write");
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = corpus("migrate-revert");

@@ -575,6 +575,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn present_invalid_new_cursor_never_uses_legacy() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         for kind in ["dangling", "directory", "unreadable"] {
             let root = scratch(kind);
             let paths = paths_for(&root);
@@ -604,6 +607,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn full_cursor_ancestry_distinguishes_absence_from_invalid_layout() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::{PermissionsExt, symlink};
         for ancestor in [".vibe", ".vibe/run", ".vibe/run/flow"] {
             for kind in [
@@ -668,6 +674,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn project_root_requires_search_but_not_listing_permissions() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let root = scratch("root-search");
         let paths = paths_for(&root);

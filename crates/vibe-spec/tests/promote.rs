@@ -149,15 +149,6 @@ fn promote_from_a_subdirectory_uses_the_discovered_root() {
 }
 
 #[cfg(unix)]
-fn is_root() -> bool {
-    std::process::Command::new("id")
-        .arg("-u")
-        .output()
-        .map(|o| o.stdout.starts_with(b"0"))
-        .unwrap_or(false)
-}
-
-#[cfg(unix)]
 fn chmod(path: &std::path::Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -165,7 +156,7 @@ fn chmod(path: &std::path::Path, mode: u32) {
 
 #[test]
 fn an_unreadable_target_fails_without_writing() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     for dry in [false, true] {
@@ -193,7 +184,7 @@ fn an_unreadable_target_fails_without_writing() {
 
 #[test]
 fn an_unreadable_feature_tech_fails() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = tree("pr-unread-tech", TECH, "# Tech\n");
@@ -349,7 +340,7 @@ fn deltas_run_without_merge_blocks_and_share_a_target() {
 
 #[test]
 fn unreadable_delta_files_fail_without_writing() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     for (file, shown) in [
@@ -388,7 +379,7 @@ fn unreadable_delta_files_fail_without_writing() {
 
 #[test]
 fn a_failed_delta_write_restores_the_merge_target() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = delta_tree(
@@ -635,7 +626,7 @@ fn done_reports_every_path_it_could_not_delete() {
     write(&p, ".spec/plan.md", "changed\n");
     let plans = p.join("docs/superpowers/plans");
     let specs = p.join("docs/superpowers/specs");
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     chmod(&plans, 0o555);
@@ -673,7 +664,7 @@ fn done_reports_every_path_it_could_not_delete() {
 
 #[test]
 fn an_unreadable_artifact_dir_fails_closed() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = sp_repo("pr-sp-unread");

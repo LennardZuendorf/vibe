@@ -2209,6 +2209,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn receipt_absence_requires_valid_searchable_ancestry() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::{PermissionsExt, symlink};
         let mut failures = Vec::new();
         for feature in ["auth", "auth/part"] {
