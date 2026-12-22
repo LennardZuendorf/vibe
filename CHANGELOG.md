@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that had already dropped a dismissed finding, which is what made
   `run_brief_lists_a_dismissed_id_absent_from_the_latest_run` fail on a warm box (three runs in one
   second) and pass on a slower CI leg. The write order of `status.json` now breaks the tie.
+- **A registration that never bound a run can be given back.** `vibe task register` reserves a
+  checkout's branch against every later task, and the only way out — `vibe task flow <id> release` —
+  refused an unbound registration with *"attach a matching terminal Flow run before releasing the
+  Task"*, i.e. a run that cannot exist while guided activation is strategy-gated. A registration made
+  by mistake therefore held the checkout for good, with no command that freed it. Release now removes
+  an unbound registration outright — it has no run, no delivery effect (`vibe task pr` refuses without
+  an attached run) and no approval — and a bound registration keeps the existing terminal-run and
+  effect-reconciliation path.
 - **The `macos` label on an open PR starts a run.** `ci.yml` declared no `pull_request` activity
   types, and GitHub's default set is opened/synchronize/reopened — so labelling an already-open PR
   started nothing, and the opt-in macOS bash-3.2 shards (#242) appeared only on the next push while

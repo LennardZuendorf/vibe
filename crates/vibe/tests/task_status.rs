@@ -1128,3 +1128,60 @@ fn task_to_pr_task_attachment_and_release_preserve_history() {
             .is_empty()
     );
 }
+
+// A registration that never bound a Flow run holds no run, no delivery effect and
+// no approval, so releasing it is the inverse of `task register`. It has to work
+// while guided activation stays strategy-closed: otherwise a registration made by
+// mistake keeps the checkout's branch reserved against every later task, and no
+// command gives it back.
+#[cfg(unix)]
+#[test]
+fn task_to_pr_unbound_registration_is_released_by_the_task_that_made_it() {
+    let fx = common::ws::Fx::new("guided-unbound-release");
+    let code = fx.registered_unique("api", "api", false, "global-first");
+    let code = code.to_str().unwrap();
+    let register = |id: &str| {
+        fx.vibe(
+            &fx.plain_dir(),
+            &[
+                "task",
+                "register",
+                id,
+                "--checkout",
+                code,
+                "--base",
+                "main",
+                "--project",
+                "api",
+                "--feature",
+                id,
+            ],
+        )
+    };
+    let first = register("alpha");
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    let reserved = register("beta");
+    assert_ne!(reserved.code, 0);
+    assert!(
+        reserved.stderr.contains("alpha"),
+        "the refusal must name the task holding the checkout: {}",
+        reserved.stderr
+    );
+
+    let mislabelled = fx.vibe(
+        &fx.plain_dir(),
+        &["task", "flow", "alpha", "release", "--run", "no-such-run"],
+    );
+    assert_ne!(mislabelled.code, 0);
+    assert!(fx.has_entry("alpha"));
+
+    let released = fx.vibe(&fx.plain_dir(), &["task", "flow", "alpha", "release"]);
+    assert_eq!(released.code, 0, "{}", released.stderr);
+    let doc = json_of(&released);
+    assert_eq!(doc["status"], "unregistered");
+    assert_eq!(doc["task_id"], "alpha");
+    assert!(!fx.has_entry("alpha"));
+
+    let freed = register("beta");
+    assert_eq!(freed.code, 0, "{}", freed.stderr);
+}
