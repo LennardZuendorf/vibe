@@ -69,7 +69,7 @@ pub fn embedded_spec_skill() -> Option<&'static str> {
 
 /// The flow data the binary embeds, for a repository that carries none of its own.
 pub fn flow_embedding() -> vibe_flow::paths::Embedded {
-    vibe_flow::paths::Embedded::new(skill_asset)
+    vibe_flow::paths::Embedded(skill_asset)
 }
 
 /// One file of the marketplace: path under the version directory, bytes, executable.

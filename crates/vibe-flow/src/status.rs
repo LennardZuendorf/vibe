@@ -116,7 +116,7 @@ fn glob_here(tokens: &[Tok], text: &[char]) -> bool {
     }
 }
 
-pub(crate) fn glob_matches(pattern: &str, path: &str) -> bool {
+fn glob_matches(pattern: &str, path: &str) -> bool {
     let text: Vec<char> = path.chars().collect();
     glob_here(&glob_tokens(pattern), &text)
 }
@@ -294,19 +294,6 @@ pub fn facts(paths: &FlowPaths) -> Result<Facts, String> {
 
 /// `status`: always exits 0.
 pub fn run(paths: &FlowPaths) -> Outcome {
-    match crate::guided::active(paths) {
-        Ok(Some(state)) => {
-            return Outcome::new(0, format!("{}\n", state.project_live(paths)), String::new());
-        }
-        Ok(None) => {}
-        Err(reason) => {
-            return Outcome::new(
-                0,
-                format!("state: pending guided recovery\nreason: {reason}\n"),
-                String::new(),
-            );
-        }
-    }
     if let Some(note) = crate::cursor::task_member_note(paths) {
         return Outcome::new(0, format!("{note}\n"), String::new());
     }

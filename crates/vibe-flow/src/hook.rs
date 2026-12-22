@@ -190,23 +190,6 @@ pub fn guard(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
 /// The write guard with verified host identity, or no actor when the host cannot
 /// attest it. Actor-blind policy still runs, including every blocking rule.
 pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcome {
-    match crate::runtime::hook_cursor(paths) {
-        Err(err) => {
-            return Outcome::new(2, String::new(), format!("vibe-guard: BLOCKED — {err}\n"));
-        }
-        Ok(Some(cursor)) => {
-            let verdict = serde_json::from_slice::<Value>(stdin)
-                .map_err(|err| err.to_string())
-                .and_then(|payload| crate::runtime::guard(paths, &cursor, &payload));
-            return match verdict {
-                Ok(()) => pass(),
-                Err(err) => {
-                    Outcome::new(2, String::new(), format!("vibe-guard: BLOCKED — {err}\n"))
-                }
-            };
-        }
-        Ok(None) => {}
-    }
     if !paths.flow_enabled() || stdin.is_empty() {
         return pass();
     }
@@ -513,30 +496,23 @@ fn hits_state_json(command: &str) -> bool {
 /// The `Stop` gate: re-entry guard, TDD nudge (warn-only), evidence receipt
 /// (the one promoted block).
 pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
-    match crate::runtime::hook_cursor(paths) {
-        Err(err) => {
-            return Outcome::new(2, String::new(), format!("vibe-gate: BLOCKED — {err}\n"));
-        }
-        Ok(Some(cursor)) => {
-            // A v2 cursor never degrades to the v1 receipt tooth: the trusted
-            // collector it would need does not exist, so verify/ship fail closed.
-            if matches!(cursor["phase"].as_str(), Some("verify" | "ship"))
-                && let Err(err) = crate::evidence::production_readiness(&cursor, None)
-            {
-                return Outcome::new(2, String::new(), format!("vibe-gate: BLOCKED — {err}\n"));
-            }
-            return pass();
-        }
-        Ok(None) => {}
-    }
-    if crate::guided::active(paths).is_ok_and(|state| state.is_some()) {
-        return pass();
-    }
     if stop_hook_active(stdin) {
         return pass();
     }
     if !paths.flow_enabled() {
         return pass();
+    }
+    if let Some(note) = crate::cursor::v2_leftover(paths) {
+        return Outcome::new(0, String::new(), line(&format!("vibe-gate: {note}")));
+    }
+    if let Some(err) = corrupt_cursor(paths) {
+        return Outcome::new(
+            2,
+            String::new(),
+            line(&format!(
+                "vibe-gate: BLOCKED — corrupt current cursor: {err}; `vibe flow state set idle` resets it"
+            )),
+        );
     }
     let (state, feature) = cursor_state_feature(paths);
     // Only two predicates consult the working tree; an idle Stop must do no
@@ -565,6 +541,21 @@ pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
             Outcome::new(2, String::new(), stderr + &blocked)
         }
         None => Outcome::new(0, String::new(), stderr),
+    }
+}
+
+/// Why the present cursor file is not JSON; `None` when it is, or when there is none.
+fn corrupt_cursor(paths: &FlowPaths) -> Option<String> {
+    let path = paths.cursor_path();
+    match crate::cursor::regular_file_absent(&path) {
+        Ok(true) => None,
+        Ok(false) => std::fs::read(&path)
+            .map_err(|err| err.to_string())
+            .and_then(|bytes| {
+                serde_json::from_slice::<Value>(&bytes).map_err(|err| err.to_string())
+            })
+            .err(),
+        Err(err) => Some(err),
     }
 }
 

@@ -821,57 +821,38 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn task_to_pr_install_cursor_seed_cannot_overwrite_guided_state() {
+    fn install_cursor_seed_cannot_overwrite_another_writer() {
         let idle=b"{\n  \"flow\": \"idle\",\n  \"phase\": \"idle\",\n  \"feature\": null,\n  \"updated\": null\n}\n";
-        for seed_before_bind in [false, true] {
-            for leaf in [
-                "guided.marker.json",
-                "guided.binding.json",
-                "guided.journal.json",
-            ] {
-                let owner = vibe_core::testscratch::scratch("vibe", "guided-seed-race");
-                let repo = owner.canonicalize().unwrap();
-                let flow = crate::repoinit::flow_paths(&repo);
-                let cursor = flow.cursor_path();
-                let marker = cursor.with_file_name(leaf);
-                assert!(vibe_flow::runtime::can_seed_idle(&flow).unwrap());
-                let queued = [PlanItem::FileWrite {
-                    harness: Harness::Claude,
-                    show: crate::repoinit::CURSOR.into(),
-                    path: cursor.clone(),
-                    bytes: idle.to_vec(),
-                }];
-                let mut undo = Undo::default();
-                let mut ok = BTreeSet::new();
-                let mut report = Outcome::default();
-                if seed_before_bind {
-                    file_stage(&queued, &mut undo, &mut ok, &mut report).unwrap();
-                    assert_eq!(fs::read(&cursor).unwrap(), idle);
-                }
-                // Pause after projection or after idle publication. A guided writer
-                // publishes one of the three exclusion records before install resumes.
-                fs::create_dir_all(cursor.parent().unwrap()).unwrap();
-                fs::write(&marker, b"{}\n").unwrap();
-                let guided=b"{\"flow\":\"feature\",\"phase\":\"design\",\"feature\":\"alpha\",\"updated\":\"now\"}\n";
-                if seed_before_bind {
-                    vibe_core::fs::write_atomic(&cursor, guided).unwrap();
-                    let failed = Projection {
-                        items: vec![PlanItem::LinkCreate {
-                            path: marker.join("invalid-child"),
-                            target: repo.join("missing"),
-                        }],
-                        ..Projection::default()
-                    };
-                    assert!(link_stage(&failed, &mut undo, &mut ok, &mut report).is_err());
-                    assert!(undo.run().is_empty());
-                    assert_eq!(fs::read(&cursor).unwrap(), guided);
-                } else {
-                    file_stage(&queued, &mut undo, &mut ok, &mut report).unwrap();
-                    assert!(!cursor.exists());
-                    assert!(report.seeded_cursors.is_empty());
-                }
-                assert_eq!(fs::read(&marker).unwrap(), b"{}\n");
+        let other=b"{\"flow\":\"feature\",\"phase\":\"design\",\"feature\":\"alpha\",\"updated\":\"now\"}\n";
+        for seeded_first in [false, true] {
+            let owner = vibe_core::testscratch::scratch("vibe", "cursor-seed-race");
+            let repo = owner.canonicalize().unwrap();
+            let flow = crate::repoinit::flow_paths(&repo);
+            let cursor = flow.cursor_path();
+            assert!(vibe_flow::runtime::can_seed_idle(&flow).unwrap());
+            let queued = [PlanItem::FileWrite {
+                harness: Harness::Claude,
+                show: crate::repoinit::CURSOR.into(),
+                path: cursor.clone(),
+                bytes: idle.to_vec(),
+            }];
+            let mut undo = Undo::default();
+            let mut ok = BTreeSet::new();
+            let mut report = Outcome::default();
+            if seeded_first {
+                file_stage(&queued, &mut undo, &mut ok, &mut report).unwrap();
+                assert_eq!(fs::read(&cursor).unwrap(), idle);
             }
+            // Another writer moves the cursor while the install is paused.
+            fs::create_dir_all(cursor.parent().unwrap()).unwrap();
+            vibe_core::fs::write_atomic(&cursor, other).unwrap();
+            if seeded_first {
+                assert!(undo.run().is_empty());
+            } else {
+                file_stage(&queued, &mut undo, &mut ok, &mut report).unwrap();
+                assert!(report.seeded_cursors.is_empty());
+            }
+            assert_eq!(fs::read(&cursor).unwrap(), other);
         }
     }
 

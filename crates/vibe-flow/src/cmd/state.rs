@@ -99,9 +99,9 @@ pub fn run_set(
     }
     let abort = target == IDLE;
     let locked = if abort {
-        crate::runtime::abort_lock(paths)
+        crate::runtime::locked(paths)
     } else {
-        crate::runtime::legacy_lock(paths)
+        crate::runtime::write_lock(paths)
     };
     let held = match locked {
         Ok(held) => held,
@@ -157,10 +157,10 @@ pub fn run_set(
         );
     }
     if abort {
-        match crate::runtime::retire_adoption(paths, &held) {
+        match crate::runtime::retire_v2(paths, &held) {
             Ok(None) => {}
             Ok(Some(dir)) => stderr.push_str(&line(&format!(
-                "vibe state: WARN — aborted the adopted v2 run; its records are in {}",
+                "vibe state: WARN — moved the records of the removed v2 runtime to {}",
                 dir.display()
             ))),
             Err(err) => {

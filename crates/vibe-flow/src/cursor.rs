@@ -54,16 +54,6 @@ fn idle() -> Cursor {
 
 /// Reads the cursor. `Err` names the malformed file and the reason.
 pub fn read_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
-    if let Some(cursor) = crate::guided::bound_cursor(paths)? {
-        return Ok(cursor);
-    }
-    read_unbound_cursor(paths)
-}
-
-pub(crate) fn read_unbound_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
-    if crate::runtime::adoption_records_present(paths)? {
-        crate::runtime::read(paths)?;
-    }
     let new_path = paths.cursor_path();
     let flow_cursor = paths.root().join(".agents/flow/state.json");
     for path in [&new_path, &paths.legacy_cursor_path(), &flow_cursor] {
@@ -144,6 +134,15 @@ pub(crate) fn regular_file_absent(path: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+/// The one line for a cursor the removed v2 runtime left; `None` for any other cursor.
+pub(crate) fn v2_leftover(paths: &FlowPaths) -> Option<String> {
+    let path = paths.cursor_path();
+    let bytes = std::fs::read(&path).ok()?;
+    let raw: Value = serde_json::from_slice(&bytes).ok()?;
+    raw.get("v")?;
+    parse(&path, &bytes).err()
+}
+
 fn malformed(path: &Path, reason: &str) -> String {
     format!("cursor at {} is malformed: {reason}", path.display())
 }
@@ -152,7 +151,10 @@ pub(crate) fn parse(path: &Path, bytes: &[u8]) -> Result<Cursor, String> {
     let raw: Value =
         serde_json::from_slice(bytes).map_err(|err| malformed(path, &err.to_string()))?;
     if raw.get("v").is_some() {
-        crate::runtime::validate(&raw).map_err(|err| malformed(path, &err))?;
+        return Err(format!(
+            "cursor at {} is from the removed v2 runtime; run `vibe flow state set idle` to move it aside",
+            path.display()
+        ));
     }
     let Some(object) = raw.as_object() else {
         return Err(malformed(path, "top-level JSON value is not an object"));
@@ -185,7 +187,7 @@ pub fn write_cursor(
     phase: &str,
     feature: &Value,
 ) -> Result<(), String> {
-    let held = crate::runtime::legacy_lock(paths)?;
+    let held = crate::runtime::write_lock(paths)?;
     write_locked(paths, &held, &body(flow, phase, feature)?)
 }
 

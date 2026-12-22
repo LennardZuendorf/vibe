@@ -5,7 +5,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
-use serde_json::{Value, json};
 
 use crate::cmd::{self, Outcome};
 use crate::hook;
@@ -57,19 +56,7 @@ enum Command {
     /// Print the conductor's position: state, next, delegate, tier, artifact.
     Status,
     /// Print the subagent prompt for the cursor's state.
-    Dispatch {
-        #[arg(long, requires_all = ["run", "expect_revision", "unit"])]
-        guided: bool,
-        #[arg(long, requires = "guided")]
-        run: Option<String>,
-        #[arg(long, requires = "guided")]
-        expect_revision: Option<u64>,
-        #[arg(long, requires = "guided")]
-        unit: Option<String>,
-        /// Supersede one returned attempt after the conductor inspects its failed check.
-        #[arg(long, requires = "guided")]
-        replace_attempt: Option<String>,
-    },
+    Dispatch,
     /// Print the working-model doctrine.
     Doctrine,
     /// Report on the install (warn-only; always exits 0).
@@ -110,34 +97,6 @@ enum RenderCommand {
 
 #[derive(Subcommand, Debug)]
 enum StateCommand {
-    /// Inspect or change the guided Feature binding.
-    Guided {
-        #[command(subcommand)]
-        command: GuidedCommand,
-    },
-    /// Print the full worktree candidate identity without a commit.
-    Candidate,
-    /// Record an untrusted TaskBrief/TaskResult pair at the expected revision.
-    TaskResult {
-        expected_revision: u64,
-        brief: String,
-        result: String,
-    },
-    /// Recover damaged current bytes into a new unapproved idle run.
-    Recover {
-        expected_digest: String,
-        run_id: String,
-        plan_digest: String,
-        scope_digest: String,
-    },
-    /// Explicitly adopt revision-checked v2 state.
-    Upgrade {
-        run_id: String,
-        plan_digest: String,
-        scope_digest: String,
-    },
-    /// Apply a v1 TransitionRequest JSON document.
-    Transition { request: String },
     /// Print the resolved cursor as pretty JSON.
     Get,
     /// Write the cursor: `set <flow.phase> [feature] [--confirm]`.
@@ -151,41 +110,6 @@ enum StateCommand {
         #[arg(long)]
         confirm: bool,
     },
-}
-
-#[derive(Subcommand, Debug)]
-enum GuidedCommand {
-    /// Bind one reserved checkout using strict JSON from stdin.
-    Bind,
-    /// Advance the matching run using strict JSON from stdin.
-    Advance,
-    /// Record the advisory worker return from strict JSON stdin.
-    WorkerResult,
-    /// Finish an interrupted publication for this reservation or run.
-    Recover {
-        #[command(flatten)]
-        identity: GuidedIdentity,
-    },
-    /// Release a terminal run after reconciling its effects.
-    Release {
-        #[command(flatten)]
-        identity: GuidedIdentity,
-        #[arg(long)]
-        reconciled: bool,
-    },
-    /// Read the binding or pending recovery without mutation.
-    Status {
-        #[command(flatten)]
-        identity: GuidedIdentity,
-    },
-}
-
-#[derive(clap::Args, Debug)]
-struct GuidedIdentity {
-    #[arg(long, required_unless_present = "run", conflicts_with = "run")]
-    reservation: Option<String>,
-    #[arg(long)]
-    run: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -273,84 +197,9 @@ pub fn run_embedded(
     )
 }
 
-fn guided_command(paths: &FlowPaths, command: GuidedCommand) -> Outcome {
-    use crate::guided;
-    crate::runtime::outcome(match command {
-        GuidedCommand::Bind => guided::stdin_json()
-            .and_then(|doc| guided::BindRequest::parse(&doc))
-            .and_then(|request| guided::bind(paths, &request).map(|state| state.json())),
-        GuidedCommand::Advance => guided::stdin_json()
-            .and_then(|doc| guided::AdvanceRequest::parse(&doc))
-            .and_then(|request| guided::advance(paths, &request).map(|state| state.json())),
-        GuidedCommand::WorkerResult => {
-            guided::stdin_json().and_then(|doc| guided::worker_result(paths, &doc))
-        }
-        GuidedCommand::Status { identity } => guided::status(
-            paths,
-            identity.reservation.as_deref(),
-            identity.run.as_deref(),
-        ),
-        GuidedCommand::Recover { identity } => guided::recover(
-            paths,
-            identity.reservation.as_deref(),
-            identity.run.as_deref(),
-        ),
-        GuidedCommand::Release {
-            identity,
-            reconciled,
-        } => guided::release(
-            paths,
-            identity.reservation.as_deref(),
-            identity.run.as_deref(),
-            reconciled,
-        ),
-    })
-}
-
 fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
     match command {
         Command::State { command } => match command {
-            StateCommand::Guided { command } => guided_command(paths, command),
-            StateCommand::Candidate => {
-                let exclusions = json!([".vibe/run/flow", "target"]);
-                crate::runtime::outcome(crate::candidate::snapshot(paths.root()).map(|digest| {
-                    json!({"candidate_digest": digest, "source": "agent", "exclusions": exclusions})
-                }))
-            }
-            StateCommand::TaskResult {
-                expected_revision,
-                brief,
-                result,
-            } => crate::runtime::outcome(parse(&brief).and_then(|brief| {
-                parse(&result).and_then(|result| {
-                    crate::runtime::record_task(paths, expected_revision, &brief, &result)
-                })
-            })),
-            StateCommand::Recover {
-                expected_digest,
-                run_id,
-                plan_digest,
-                scope_digest,
-            } => crate::runtime::outcome(crate::runtime::recover(
-                paths,
-                &expected_digest,
-                &run_id,
-                &plan_digest,
-                &scope_digest,
-            )),
-            StateCommand::Upgrade {
-                run_id,
-                plan_digest,
-                scope_digest,
-            } => crate::runtime::outcome(crate::runtime::upgrade(
-                paths,
-                &run_id,
-                &plan_digest,
-                &scope_digest,
-            )),
-            StateCommand::Transition { request } => crate::runtime::outcome(
-                parse(&request).and_then(|request| crate::runtime::transition(paths, &request)),
-            ),
             StateCommand::Get => cmd::state::run_get(paths),
             StateCommand::Set {
                 target,
@@ -395,17 +244,7 @@ fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
         }
         Command::Orders { state } => orders::run(paths, state.as_deref()),
         Command::Status => crate::status::run(paths),
-        Command::Dispatch { guided: false, .. } => crate::dispatch::run(paths),
-        Command::Dispatch {
-            run: Some(run),
-            expect_revision: Some(revision),
-            unit: Some(unit),
-            replace_attempt,
-            ..
-        } => crate::dispatch::guided(paths, &run, revision, &unit, replace_attempt.as_deref()),
-        Command::Dispatch { .. } => {
-            crate::runtime::outcome(Err("guided dispatch needs run, revision and unit".into()))
-        }
+        Command::Dispatch => crate::dispatch::run(paths),
         Command::Doctrine => doctrine::run(paths),
         Command::Doctor => doctor::run(paths, &doctor::Options::default()),
         Command::Emit => emit::run(paths),
@@ -441,12 +280,6 @@ fn operands(path: Option<String>, state: Option<String>) -> Vec<String> {
         args.push(state);
     }
     args
-}
-
-/// One JSON document from an argv operand. Malformed input is a named error,
-/// never a panic and never a silent empty default.
-fn parse(document: &str) -> Result<Value, String> {
-    serde_json::from_str(document).map_err(|err| format!("invalid JSON document: {err}"))
 }
 
 /// Pulls a leading `--vibe-dir <dir>` / `--vibe-dir=<dir>` off the arguments
