@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **House rules in every agent** (#269). `vibe install` puts one page of at most 300 words into Claude Code,
+  Codex and OpenCode, so they follow it in any repository, also one without vibe. It is a marked region of
+  `~/.config/vibe/AGENTS.md`; your own text there stays as it is. After an upgrade the next session
+  updates it, and `vibe uninstall` removes it. A linked store file is never written.
 - **`vibe flow render active-rules [--write]`** writes the pinned lessons into the Active Rules block of
   `AGENTS.md`. It replaces `regen-active-rules.sh`, which no install could run. `--check` says whether
   the block is current. Both `render` commands keep the mode of the file.

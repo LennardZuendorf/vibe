@@ -107,6 +107,8 @@ def broken_installs(tmp):
     check("canary: no instructions installed", "no instructions" in error_of(lambda: good.canary("")))
     (good.repo / "AGENTS.md").write_text("<!-- note -->\nRead the spec.\nThen act.\n")
     check("canary: a lost line", "never reached" in error_of(lambda: good.canary("Read the spec.")))
+    check("house rules: complete", harness.house_rules("x\n# House rules\n\nBe good. Follow that task.\n") == 8)
+    check("house rules: cut short", harness.house_rules("# House rules\n\nBe good.\n") == 0)
     check("canary: received", good.canary("Read the spec.\nThen act.") == 5)
 
     skill, words = tmp / "plugin" / "skills" / "flow", "Navigate the cursor, its states and its gates."

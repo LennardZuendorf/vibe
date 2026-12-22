@@ -82,8 +82,12 @@ selected root before continuing a workspace. Workspace instructions point to the
 Spec files.
 
 `vibe config` manages user configuration and projection. The existing projections and hooks
-provide the current Instruct delivery. One page of house rules for every agent is planned
-([D58](spec/decisions/d58-present-everywhere.md)).
+deliver it.
+
+**House rules.** One page of at most 300 words reaches Claude Code, Codex and OpenCode in every
+repository, with or without vibe in it. It lives in a marked region of `~/.config/vibe/AGENTS.md`. Write
+your own rules in that file outside the markers; vibe never changes them. An upgrade updates the page at the
+next session, and `vibe uninstall` removes it ([D58](spec/decisions/d58-present-everywhere.md)).
 
 ## Questions
 

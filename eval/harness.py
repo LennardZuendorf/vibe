@@ -32,6 +32,12 @@ class SetupError(Exception):
     pass
 
 
+def house_rules(text):
+    """Words of the house rules in the received text; 0 without a complete page."""
+    page = re.search(r"^# House rules$(.*?)^.*Follow that task\.$", text, re.M | re.S)
+    return len(re.sub(r"<!--.*?-->", "", page.group(0)).split()) if page else 0
+
+
 def sha(*parts):
     return hashlib.sha256(b"".join(p if isinstance(p, bytes) else str(p).encode() for p in parts)).hexdigest()[:12]
 

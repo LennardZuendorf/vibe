@@ -5,6 +5,7 @@ use common::Home;
 use std::fs;
 use std::path::Path;
 use vibe::paths::{Harness, Paths};
+use vibe::store::house;
 use vibe::store::mcp::{Transport, placeholders};
 use vibe::store::{self, import, init, skills};
 use vibe_core::dirs::Env;
@@ -293,7 +294,7 @@ fn init_creates_skeleton_and_is_idempotent() {
     );
     assert_eq!(
         fs::read_to_string(p.store_agents()).unwrap(),
-        "<!-- vibe store: edit this file; every harness reads it -->\n"
+        house::apply("<!-- vibe store: write your own rules here, outside the vibe:house markers; every agent reads this file -->\n").unwrap()
     );
     assert_eq!(
         fs::read_to_string(p.store_mcp()).unwrap(),
@@ -331,7 +332,7 @@ fn init_copies_instructions() {
     init::init(&p, Some(&home.path("src.md"))).unwrap();
     assert_eq!(
         fs::read_to_string(p.store_agents()).unwrap(),
-        "# Mine\n\nbody\n"
+        house::apply("# Mine\n\nbody\n").unwrap()
     );
     let home = Home::new("init-instr-missing");
     let err = init::init(&paths(&home), Some(&home.path("nope.md")))

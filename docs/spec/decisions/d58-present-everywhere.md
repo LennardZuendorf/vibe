@@ -18,8 +18,8 @@ line while work is active. Nothing else is injected.
 - *Proof.* An install counts as present when the agent's real first request contains
   the page. A file on disk is not proof.
 
-**Why:** a global install of 0.9.0 gives an agent no working instruction. The file is
-delivered, but it holds a placeholder, and the hooks are silent in a repository without
+**Why:** a global install of 0.9.0 gave an agent no working instruction. The file was
+delivered, but it held a placeholder, and the hooks are silent in a repository without
 vibe.
 
 **Instead of:** an instruction runtime with tiers, sources and its own sync, and rules
@@ -28,4 +28,5 @@ repeated in every repository.
 Replaces D23, D25, D31, D32 and D43. Amends [D12](d12-orders-in-the-skill.md): the house
 rules do the routing. Amends D48: session start may carry instruction text.
 
-**Status:** planned for M2. Until then the store page is a placeholder.
+**Status:** the page ships ([house rules](../tech/cli/cli-store.md)). The repository facts
+and the resume line at session start are planned for M2 and M3.

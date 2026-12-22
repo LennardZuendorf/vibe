@@ -36,4 +36,4 @@ Any other agent that reads `AGENTS.md` gets the rules as prose. Known gaps per h
 
 ## Instructions
 
-`vibe install` and `vibe config sync` write the store's `AGENTS.md` into the global instruction file of each host. OpenCode and Hermes have no such file and read the store text through the shim or hook. The house rules use this path ([D58](../decisions/d58-present-everywhere.md), planned for M2).
+`vibe install` and `vibe config sync` write the store's `AGENTS.md` into the global instruction file of each host. OpenCode and Hermes have no such file and read the store text through the shim or hook. The house rules use this path ([D58](../decisions/d58-present-everywhere.md)).

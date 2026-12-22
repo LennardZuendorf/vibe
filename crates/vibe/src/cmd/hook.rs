@@ -12,7 +12,7 @@ use crate::exec::{self, with_lock};
 use crate::hookengine::{self, Kind};
 use crate::paths::{Harness, Paths};
 use crate::plan::{PlanItem, Stamp};
-use crate::store;
+use crate::store::{self, house};
 
 /// The hook never runs `claude`; a path that cannot exist makes any slip fail loudly.
 const NO_CLI: &str = "/nonexistent/vibe-hook/claude";
@@ -31,16 +31,23 @@ fn session(paths: &Paths) -> Result<Option<String>, String> {
 }
 
 fn refresh(paths: &Paths) -> Result<Option<String>, String> {
-    let loaded = common::load(paths)?;
+    let mut loaded = common::load(paths)?;
+    let mut proj = house::refresh(paths, &mut loaded.store);
     let hash = store::store_hash(paths, &loaded.store);
     let harnesses = enabled_harnesses(paths, &loaded.store, None, true);
-    if hash == loaded.state.store_hash {
+    if hash == loaded.state.store_hash && proj.items.is_empty() {
         let stale =
             harnesses.contains(&Harness::Claude) && common::mcp_out_of_date(paths, &loaded.state);
         return Ok(stale.then(|| STALE_MCP.to_string()));
     }
     let bin = common::vibe_bin()?;
-    let mut proj = common::project_set(paths, &loaded, &bin, Mode::Hook, &harnesses);
+    proj.merge(common::project_set(
+        paths,
+        &loaded,
+        &bin,
+        Mode::Hook,
+        &harnesses,
+    ));
     proj.drop_cli();
     let omp_installed = loaded
         .state
@@ -59,6 +66,7 @@ fn refresh(paths: &Paths) -> Result<Option<String>, String> {
         .items
         .iter()
         .filter_map(|i| match i {
+            PlanItem::FileWrite { path, .. } if *path == paths.store_agents() => None,
             PlanItem::FileWrite { harness, .. } | PlanItem::FileRemove { harness, .. } => {
                 Some(*harness)
             }

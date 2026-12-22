@@ -526,7 +526,7 @@ mod tests {
     const GLOBAL: &str = include_str!("../../../flow/reference/templates/agents-global.md");
 
     /// D59: what a direct request needs, and when to stop, is written once, in the
-    /// `quick` skill. Both instruction templates carry those exact bytes, the repo's
+    /// `quick` skill. Both instruction templates and the house rules carry those exact bytes, the repo's
     /// AGENTS.md follows its template, and orders and doctrine name the rule.
     #[test]
     fn the_request_rule_has_one_source() {
@@ -541,6 +541,7 @@ mod tests {
         let source = rule(QUICK);
         assert_eq!(rule(template_block().unwrap()), source);
         assert_eq!(rule(GLOBAL), source);
+        assert_eq!(rule(crate::store::house::RULES), source);
 
         let block = |opener: &str, closer: &str| {
             let (_, rest) = FLOW.split_once(opener).expect("opener");

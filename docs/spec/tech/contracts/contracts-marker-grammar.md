@@ -22,7 +22,8 @@ mechanism, so the workspace takes no hash crate. In files that use `#` comments
 
 Owners and render order: `spec` (10), `flow` (20), `instruct` (30). The `store`
 owner belongs to the `vibe` binary (D48): it writes `vibe:store` blocks into
-harness instruction files and `config.toml`, outside the render order above. Each
+harness instruction files and `config.toml`, outside the render order above. The `house` owner is
+the region of the house rules in the store's own `AGENTS.md` (D58). Each
 tool writes its own block standalone (`<tool> render agents-md --write`)
 plus its fragment to `.vibe/run/agents-md/<NN>-<owner>.md`; instruct's
 `write` recomposes all fragments in order and appends its rules block.

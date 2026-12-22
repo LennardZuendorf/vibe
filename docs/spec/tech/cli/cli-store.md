@@ -17,9 +17,9 @@ Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local proje
 
 | Harness | Instructions | MCP | Skills |
 |---|---|---|---|
-| Claude | block in `CLAUDE.md` with `@<store>/AGENTS.md` | `claude mcp add-json --scope user`, `sync` only | links in `~/.claude/skills` |
+| Claude | copied block in `CLAUDE.md` | `claude mcp add-json --scope user`, `sync` only | links in `~/.claude/skills` |
 | Codex | copied block in `AGENTS.md` | marker block at end of `config.toml` | links in `~/.agents/skills` |
-| OpenCode | plugin `vibe-store.js` (live) | plugin, set-if-absent | `~/.agents/skills` (native) |
+| OpenCode | plugin `vibe.ts` (live) | plugin, set-if-absent | `~/.agents/skills` (native) |
 | Factory | copied block in `~/.factory/AGENTS.md` | owned keys in `mcp.json` | `~/.agents/skills` (native) |
 
 **Command namespace:** the store operations live under `vibe config` (`init`, `import-mcp`, `status`, `sync`); old `store` and bare `sync` spellings have no aliases. `install`, `uninstall` and `doctor` stay top-level: they wire agents, not the store ([installer](../../areas/installer.md), D48 amended). Store paths, schemas, ownership markers, environment variables and hook registrations stay unchanged; no data migration is required. `vibe doctor` checks wiring and can exit 1; Flow has its own `vibe flow doctor`.
@@ -29,6 +29,8 @@ Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local proje
 **State** (`$VIBE_STATE`, else XDG state, else `~/.local/state/vibe`; schemas in `contracts/`): `v`, `store_hash` (may be empty), `mcp_hash`, `targets` keyed `claude:instructions`, `codex:instructions`, `codex:mcp`, `droid:instructions`, `droid:mcp` with `{hash}`, `owned.{mcp,hooks,plugins,links,created}`. `store_hash` covers `store.json`, `AGENTS.md`, `mcp.json`, the sorted skill list and the binary version; the hook stops when it matches.
 
 **Markers** (D24, owner `store`): `<!-- vibe:store:begin v=1 hash=<h> -->` … `<!-- vibe:store:end -->` in Markdown; `# vibe:store:begin v=1 hash=<h>` … `# vibe:store:end` in TOML. Exact-line match, begin before end; reversed or duplicate markers refuse and leave the file untouched. `upsert` adds one blank line before a block; `remove` drops the block and that blank line only when the block ends the file or the blank line follows another blank line.
+
+**House rules** (D58): `crates/vibe/src/store/house-rules.md` is the one source. `config init`, `install`, `config sync` and the session hook keep it in a `vibe:house` region of the store's `AGENTS.md`, so every host gets it with the rest of that file. An edit inside the region is replaced with a note; text outside it is yours. When the store file is a link, vibe does not write it: Claude and Codex get the rules in their copy, and a note says that OpenCode does not. A full `uninstall` removes the region. `vibe doctor` reports `house-rules-outdated` when a host has another version.
 
 **Ownership:** vibe changes only what state records or what sits between its markers. A same-named foreign entry wins (reported kept). Symlinked target files are refused; target parents must stay beneath the resolved configured root. Intentional root/internal links and linked read-only store inputs remain supported; escaping or dangling descendant links refuse. Skills links never replace a real dir or a foreign link. All file writes of a run go through one `vibe_core::fs::commit`; an exclusive lock guards the plan (hook skips when held). Unique owner tokens and a heartbeat cover blocking calls; state writes/release verify ownership, and one registry mutex orders retirement before filesystem release. Age alone never permits takeover: independently verify the holder stopped before manually removing its lock and retrying. This is advisory ownership on a stable filesystem, not fencing against forced external replacement.
 

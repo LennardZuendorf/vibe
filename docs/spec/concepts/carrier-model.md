@@ -7,7 +7,7 @@ updated: 2026-12-22
 
 Vibe is one product with one binary. It reaches an agent host through three carriers, from most to least portable:
 
-1. **Files.** Global and repository instructions, skills, MCP definitions and the spec itself. Every host reads these, so every capability has a file form. This is the main path: the house rules arrive as a file ([D58](../decisions/d58-present-everywhere.md), planned for M2).
+1. **Files.** Global and repository instructions, skills, MCP definitions and the spec itself. Every host reads these, so every capability has a file form. This is the main path: the house rules arrive as a file ([D58](../decisions/d58-present-everywhere.md)).
 2. **Verbs.** The CLI, which the session calls from the shell, and a thin MCP façade over the same functions. One verb surface serves every host.
 3. **Hooks.** Convenience where a host provides them: repository facts at session start, guards on some writes. Nothing correctness-critical depends on a hook.
 

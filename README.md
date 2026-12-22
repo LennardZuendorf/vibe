@@ -188,7 +188,7 @@ flowchart TD
 | flow | Phases, gates, per-turn orders and write policy enforced by hooks | shipped |
 | config | One store of instructions, MCP servers and skills, projected into every host | shipped |
 | task | Owned workspaces and read-only status | shipped |
-| house rules | One short page in the global instructions of every agent, in any repository | [ PLANNED ] |
+| house rules | One short page in the global instructions of every agent, in any repository | next release |
 
 Eight skills ship with the binary — `vibe` at the root, then `vibe:spec`, `vibe:flow`, `vibe:strategy`, `vibe:quick`, `vibe:review`, `vibe:task` and `vibe:config`.
 
@@ -295,7 +295,7 @@ from an empty record list:
 vibe uninstall [hosts] [--global|--local [DIR]] [--dry-run]
 ```
 
-The global store (`~/.config/vibe`) stays; the `vibe-spec` / `vibe-flow` links made
+The global store (`~/.config/vibe`) stays, without the house rules; the `vibe-spec` / `vibe-flow` links made
 by `install.sh` are removed by hand if you want them gone.
 
 **Migrating a repository from the old installer (< 0.4).** `vibe install --local` on a

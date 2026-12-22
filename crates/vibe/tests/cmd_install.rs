@@ -216,7 +216,7 @@ fn install_creates_store_skeleton_and_projects_its_instructions() {
     assert!(home.path(".config/vibe/skills").is_dir());
     assert!(
         home.read(".codex/AGENTS.md")
-            .contains("vibe store: edit this file")
+            .contains(vibe::store::house::RULES)
     );
     assert!(home.read(".claude/CLAUDE.md").contains("vibe:store"));
     let again = install(&home, &kit, &ALL);

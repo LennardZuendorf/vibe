@@ -2,7 +2,8 @@
 """Shows what Claude Code really receives after a vibe install. Free: no model, no login.
 
 Usage: eval/probe [--vibe PATH] [--show]
-Exit 0: every shipped skill arrives. 1: one does not. 2: the setup is broken.
+Exit 0: every shipped skill and the house rules arrive, and a guest repository is untouched.
+1: something does not. 2: the setup is broken.
 """
 import argparse
 import sys
@@ -22,9 +23,13 @@ def probe(label, install, vibe, show):
     ok = bool(skills) and not bad
     print(f"{'PASS' if ok else 'FAIL'}  {label}: {len(skills) - len(bad)} of {len(skills)} shipped skills listed with "
           f"their description{'; missing: ' + ', '.join(bad) if bad else ''}")
-    print(f"info  {label}: {box.canary(text)} words of vibe instructions received"
-          + (" (not required yet, #269)" if install == "global" else ""))
-    return ok
+    box.canary(text)
+    rules = harness.house_rules(text)
+    print(f"{'PASS' if 150 <= rules <= 300 else 'FAIL'}  {label}: {rules} words of house rules received (150 to 300)")
+    left = harness.git(box.repo, "status", "--porcelain", "--ignored") if install == "global" else ""
+    if install == "global":
+        print(f"{'FAIL' if left else 'PASS'}  {label}: {left.strip() or 'nothing written to the repository'}")
+    return ok and 150 <= rules <= 300 and not left
 
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

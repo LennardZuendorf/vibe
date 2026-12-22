@@ -20,7 +20,7 @@ use crate::paths::{Harness, Paths};
 use crate::payload;
 use crate::plan::{Note, OwnedEdit, PlanItem, Projection, json_file_item};
 use crate::state::{State, plugin_key};
-use crate::store::{self, Store, init, skills};
+use crate::store::{self, Store, house, init, skills};
 use crate::tooling;
 use crate::{legacy, links, repoinit};
 
@@ -712,6 +712,9 @@ fn plan(
             path: f.path.clone(),
             bytes: bytes.clone(),
         });
+    }
+    if !files.iter().any(|f| f.path == paths.store_agents()) {
+        proj.merge(house::refresh(paths, &mut store));
     }
     if let Some(t) = &toolkit {
         store = with_toolkit(paths, state, store, t, bin, &mut proj);

@@ -15,7 +15,8 @@ Build first: `cargo build -p vibe`. `eval/probe` is free and meant for CI (#260)
 
 It installs vibe into a clean HOME, starts the real Claude Code against a local stub and
 reads the request. Every shipped skill must be listed **with its own description**, in an
-adopted repo and in one that only has the global install. `--show` prints the whole text.
+adopted repo and in one that only has the global install. The house rules must arrive in
+both, in 300 words or fewer, and the second repo must stay untouched. `--show` prints the whole text.
 
 ## run: does it help?
 
