@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Shows what Claude Code really receives after a vibe install. Free: no model, no login.
+
+Usage: eval/probe [--vibe PATH] [--show]
+Exit 0: every shipped skill arrives. 1: one does not. 2: the setup is broken.
+"""
+import argparse
+import sys
+
+sys.dont_write_bytecode = True
+import harness  # noqa: E402
+
+
+def probe(label, install, vibe, show):
+    case = {"name": "probe", "repo": "invoicer", "install": install, "prompt": "Fix the typo in the README."}
+    box = harness.Sandbox(harness.CACHE / "probe" / install, case, vibe)
+    text = box.received("sonnet", box.home)
+    if show:
+        print(text)
+    skills = box.skills(text)
+    bad = [name for name, seen in skills.items() if not seen]
+    ok = bool(skills) and not bad
+    print(f"{'PASS' if ok else 'FAIL'}  {label}: {len(skills) - len(bad)} of {len(skills)} shipped skills listed with "
+          f"their description{'; missing: ' + ', '.join(bad) if bad else ''}")
+    print(f"info  {label}: {box.canary(text)} words of vibe instructions received"
+          + (" (not required yet, #269)" if install == "global" else ""))
+    return ok
+
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument("--vibe", help="the vibe binary, or its directory (default: target/debug)")
+parser.add_argument("--show", action="store_true", help="also print the text the agent receives")
+args = parser.parse_args()
+try:
+    vibe = harness.find_vibe(args.vibe)
+    print(f"{harness.version(vibe)}, claude {harness.version('claude')}")
+    results = [probe("adopted repo", "repo", vibe, args.show), probe("guest repo", "global", vibe, args.show)]
+except harness.SetupError as error:
+    harness.fail(error)
+sys.exit(0 if all(results) else 1)

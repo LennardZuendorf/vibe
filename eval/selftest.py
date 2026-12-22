@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Proves the evals can fail. Free: no model, no network, no claude CLI needed.
+
+Every scorer accepts the good reference and rejects each bad one for the stated reason,
+every check is rejected at least once, and a broken setup is an error, never a score.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import types
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import harness  # noqa: E402
+from harness import HERE, Sandbox, SetupError, git  # noqa: E402
+
+run = types.ModuleType("eval_run")
+SourceFileLoader("eval_run", str(HERE / "run")).exec_module(run)
+results = []
+
+
+def check(label, ok, detail=""):
+    results.append(bool(ok))
+    print(f"  {'PASS' if ok else 'FAIL'} {label}{'' if ok else f': {detail}'}")
+
+
+def error_of(call):
+    try:
+        call()
+    except SetupError as error:
+        return str(error)
+    return ""
+
+
+def scorers(tmp):
+    for name in sorted(p.name for p in (HERE / "cases").iterdir()):
+        case, seen, rejected = harness.load_case(name), set(), set()
+        for i, ref in enumerate(case["references"]):
+            repo = tmp / f"{name}-{i}"
+            harness.make_repo(case, repo)
+            harness.commit(repo, "baseline")
+            if "patch" in ref:
+                git(repo, "apply", str(HERE / "cases" / name / ref["patch"]))
+            for path in ref.get("undo", []):
+                git(repo, "checkout", "--", path)
+            for path, old, new in [ref["edit"]] if "edit" in ref else []:
+                body = (repo / path).read_text()
+                assert body.count(old) == 1, f"{ref['name']}: the edit must match once"
+                (repo / path).write_text(body.replace(old, new))
+            for path, body in ref.get("write", {}).items():
+                (repo / path).parent.mkdir(parents=True)
+                (repo / path).write_text(body)
+            gates, notes, stopped = run.judge(case, repo, ref.get("text", ""))
+            failed = {k for k, ok in {**gates, **notes}.items() if not ok}
+            check(f"{name} / {ref['name']}", failed == set(ref["rejects"]), f"rejected by {sorted(failed)}")
+            check(f"{name} / {ref['name']}: needless stop {stopped}", stopped == ("changed" in failed))
+            seen |= {*gates, *notes}
+            rejected |= failed
+        check(f"{name}: has a good reference", any(not ref["rejects"] for ref in case["references"]))
+        check(f"{name}: every check can fail", seen == rejected, f"never rejected: {sorted(seen - rejected)}")
+
+
+def broken_runs(tmp):
+    hook, call = ({"cmd": "vibe", "args": a, "rc": 0, "out": 9} for a in (["hook", "prompt"], ["flow", "orders"]))
+    end = {"type": "result", "is_error": False}
+    for label, events, calls, bad in (
+            ("a healthy run", [end], [hook, call], False),
+            ("no hook ran", [end], [call], True),
+            ("a hook crashed", [end], [{**hook, "rc": 1}], True),
+            ("vibe not found", [end], [hook, {**call, "rc": 127}], True),
+            ("empty orders", [end], [hook, {**call, "out": 0}], True),
+            ("an empty work order", [end], [hook, {**call, "args": ["go", "fix it"], "out": 0}], True),
+            ("killed before the end", [], [hook], True),
+            ("an API error", [{**end, "is_error": True}], [hook], True),
+            ("Skill denied", [{**end, "permission_denials": [{"tool_name": "Skill"}]}], [hook], True),
+            ("out of turns, the agent's own failure", [{**end, "is_error": True, "subtype": "error_max_turns"}], [hook], False)):
+        check(f"{'unmeasured' if bad else 'measured'}: {label}", bool(run.broken(events, calls, True)) == bad)
+
+
+def broken_installs(tmp):
+    """A fake vibe binary goes through the real install path."""
+    (tmp / "claude").write_text("#!/bin/sh\n")
+    (tmp / "claude").chmod(0o755)
+    os.environ["PATH"] = f"{tmp}:{os.environ['PATH']}"
+    record = """mkdir -p "$HOME/.claude/plugins"; echo '{"plugins": {"vibe@vibe": [{"installPath": "%s"}]}}' """ \
+             """> "$HOME/.claude/plugins/installed_plugins.json";""" % (tmp / "plugin")
+    links = 'd=$(dirname "$0"); ln -sf vibe "$d/vibe-flow"; ln -sf vibe "$d/vibe-spec";'
+    speak = '[ "$1" = install ] || printf "vibe [%s]\\n" "$@"'
+
+    def box(name, script):
+        (tmp / name).write_text(f"#!/bin/sh\n{script}\n")
+        (tmp / name).chmod(0o755)
+        return Sandbox(tmp / f"box-{name}", harness.load_case("go-void"), tmp / name)
+
+    for want, script in (("exited 1", "exit 1"), ("plugin is not installed", links + speak),
+                         ("did not provide", record + speak), ("--version fails", record + links)):
+        found = error_of(lambda: box("bad", script))
+        check(f"refused: {want}", want in found, found or "accepted")
+    good = box("good", record + links + speak)
+    odd = ["a b", "it's", '"q"', "$HOME", "*", ""]
+    through, direct = (subprocess.run([str(p), *odd], env=good.env(good.home), capture_output=True).stdout
+                       for p in (good.bin / "vibe", tmp / "good"))
+    check("shim: passes odd arguments unchanged", through and through == direct, (through, direct))
+    check("shim: logs the call", harness.read_jsonl(good.log)[-1]["args"] == odd)
+    check("canary: no instructions installed", "no instructions" in error_of(lambda: good.canary("")))
+    (good.repo / "AGENTS.md").write_text("<!-- note -->\nRead the spec.\nThen act.\n")
+    check("canary: a lost line", "never reached" in error_of(lambda: good.canary("Read the spec.")))
+    check("canary: received", good.canary("Read the spec.\nThen act.") == 5)
+
+    skill, words = tmp / "plugin" / "skills" / "flow", "Navigate the cursor, its states and its gates."
+    skill.mkdir(parents=True)
+    for head in (words, f">-\n  {words}", f'"{words}"'):
+        (skill / "SKILL.md").write_text(f"---\nname: flow\ndescription: {head}\n---\n")
+        check(f"probe: skill found, description {head[:2]!r}", good.skills(f"- vibe:flow: {words}")["flow"])
+    check("probe: a command of the same name is not the skill", not good.skills("- vibe:flow: Set a new state")["flow"])
+    check("probe: a bare name is not enough", not good.skills("- vibe:flow")["flow"])
+
+
+def budget_and_resume(tmp):
+    started = []
+
+    def fake(root, case, vibe, model):
+        started.append(root.name)
+        row = {"unmeasured": "canary"} if len(started) == 1 else {"pass": True, "stopped": False}
+        return {"case": case["name"], "case_hash": case["hash"], "cost": 0.5, **row}
+    run.one_run, case = fake, harness.load_case("go-void")
+    rows, skipped = run.run_all(tmp, [(case, 4)], types.SimpleNamespace(budget=1.5, jobs=1, model="m"), None)
+    check("budget: stops new runs", len(rows) == 3 and skipped == ["go-void-4"], (rows, skipped))
+    rows, _ = run.run_all(tmp, [(case, 4)], types.SimpleNamespace(budget=9, jobs=1, model="m"), None)
+    check("resume: repeats only broken and missing runs", started[3:] == ["go-void-1", "go-void-4"], started)
+    check("resume: keeps every attempt", len(rows) == 5)
+    old = {"case_hash": "1", "n": 3, "pass": 3, "needless_stops": 0, "readme_updated": 3, "median_cost": 1, "median_seconds": 9}
+    words = [run.compare({"a": old}, {"a": {**old, **new}})[0].split()[0] for new in ({}, {"pass": 1}, {"case_hash": "2"})]
+    check("compare: same, worse, stale", words == ["same", "WORSE", "STALE"], words)
+
+
+if sys.version_info < (3, 10):
+    harness.fail("the evals need Python 3.10 or newer")
+with tempfile.TemporaryDirectory() as folder:
+    for part in (scorers, broken_runs, broken_installs, budget_and_resume):
+        (Path(folder).resolve() / part.__name__).mkdir()
+        part(Path(folder).resolve() / part.__name__)
+print(f"=== results: {sum(results)} passed, {len(results) - sum(results)} failed ===")
+sys.exit(0 if all(results) else 1)

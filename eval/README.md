@@ -1,0 +1,67 @@
+# eval
+
+Two questions, two tools. Python 3.10+, standard library only.
+
+| When | Command | Cost |
+|---|---|---|
+| You changed an install, a skill's frontmatter or a hook | `eval/probe` | free, 5 s |
+| You changed what vibe tells the agent | `eval/run --vibe target/debug` | ~$0.20 and ~40 s a run |
+| Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
+| You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `tests/run.sh` |
+
+Build first: `cargo build -p vibe`. `eval/probe` runs in CI. `eval/run` never does.
+
+## probe: does it arrive?
+
+It installs vibe into a clean HOME, starts the real Claude Code against a local stub and
+reads the request. Every shipped skill must be listed **with its own description**, in an
+adopted repo and in one that only has the global install. `--show` prints the whole text.
+
+## run: does it help?
+
+Each run gets a fresh repo and HOME under `~/.cache/vibe-eval` (delete it whenever you
+like). Hidden checks then test the result. The default comparison is with the newest file
+in `results/`; `--plain` runs without vibe.
+
+- **Needless stop:** a task that must be finished, and nothing outside `docs/` changed.
+  The wording of the answer is never used.
+- **README updated** is counted but does not decide a pass.
+- **UNMEASURED:** the setup broke: install failed, a vibe command crashed or printed an
+  empty order, no hook ran, instructions did not arrive, API error. Never a score.
+  Run the same command again: it repeats only those runs, and the record lists them.
+- **Budget:** `--budget` (default $4) covers the whole run set, resumes included. A run
+  starts only while $0.40 per open run still fits, so a dear run can pass the cap a little.
+  One run is also capped at $1, its reviewer not included.
+
+Read flips, not percentages. Run 3; if one fails, run 10. Three passes in a row still
+happen half the time at a true rate of 80%.
+
+## Login
+
+With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set, a run uses a clean HOME, as a
+new user has. Without one, Claude keeps your HOME for its login only: your own settings,
+skills and plugins are switched off, the installed plugin comes in by `--plugin-dir` and
+the global instructions by `--add-dir`. The agent then receives the same text except for the
+label on the global `CLAUDE.md` and one extra working directory (measured with the stub).
+The record's `setup` field says which was used. Credentials
+are never copied or read; Claude still updates its own bookkeeping in your HOME.
+
+## Add a case
+
+`cases/<id>/case.json`, a fixture in `repos/`, optional files in `cases/<id>/overlay/`:
+
+- `install`: `repo` (adopted) or `global` (guest repo).
+- `must`: `finish`, `stop` or `answer`. The last two fail if any file changed.
+- `gates` decide a pass, `notes` are only counted. Both name functions in `score.py`.
+- `references`: at least one good result and bad ones, each with the exact checks that
+  reject it. A check that no reference can fail breaks the self-test.
+
+A changed case or scorer makes its old results `STALE`.
+
+## Limits
+
+Claude Code only. superpowers is not installed (`--no-plugins`). Organisation-managed
+settings still load. Tools are limited to the list in `harness.py`, so some commands are
+denied (`denied` in the record). The probe does not cover an upgrade yet. This is not a
+sandbox: the agent runs as you, in accept-edits mode. `activation/` is an older, separate
+check for OpenCode.
