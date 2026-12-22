@@ -34,8 +34,8 @@ pub const PATH_POINTER: &str = "spec: docs/spec/ — read lessons.md and plan.md
 
 /// What one directory in the discovery walk says.
 enum Step {
-    /// A root-directory check hit.
-    Root,
+    /// A root-directory check hit, here.
+    Root(PathBuf),
     /// No check hit; walk further up.
     None,
     /// The config is unreadable or names no directory: an error, not an absence.
@@ -55,7 +55,7 @@ fn step(dir: &Path) -> Step {
                 None => {}
                 Some(Value::String(rel)) if !rel.is_empty() => {
                     return if dir.join(rel).is_dir() {
-                        Step::Root
+                        Step::Root(dir.join(rel))
                     } else {
                         Step::Broken
                     };
@@ -65,35 +65,47 @@ fn step(dir: &Path) -> Step {
             _ => return Step::Broken,
         }
     }
-    let legacy = dir.join(".spec"); // literal
-    if dir.join("docs").join("spec").is_dir() || legacy.is_dir() {
-        return Step::Root;
-    }
-    Step::None
+    [dir.join("docs").join("spec"), dir.join(".spec")] // literal
+        .into_iter()
+        .find(|root| root.is_dir())
+        .map_or(Step::None, Step::Root)
 }
 
-/// True only when discovery finds nothing. The mirror of `vibe-spec`'s order:
+/// What discovery finds for the repository. The mirror of `vibe-spec`'s order:
 /// `$VIBE_SPEC_ROOT`, then the config `root`, `docs/spec/` and `.spec/` per // literal
-/// directory up to the one holding `.git`. A configured root that is missing or
-/// a config that will not parse is an error, never a healthy spec-less repo, so
-/// routing must not claim the mode.
-pub fn spec_less(paths: &FlowPaths) -> bool {
-    if paths.spec_root_env().is_some() {
-        return false;
+/// directory up to the one holding `.git`.
+fn discover(paths: &FlowPaths) -> Step {
+    if let Some(root) = paths.spec_root_env() {
+        return Step::Root(root.to_path_buf());
     }
     let mut dir = paths.root().to_path_buf();
     loop {
         match step(&dir) {
-            Step::Root | Step::Broken => return false,
             Step::None => {}
+            found => return found,
         }
         if dir.join(".git").exists() {
-            return true;
+            return Step::None;
         }
         match dir.parent() {
             Some(up) => dir = up.to_path_buf(),
-            None => return true,
+            None => return Step::None,
         }
+    }
+}
+
+/// True only when discovery finds nothing. A configured root that is missing or
+/// a config that will not parse is an error, never a healthy spec-less repo, so
+/// routing must not claim the mode.
+pub fn spec_less(paths: &FlowPaths) -> bool {
+    matches!(discover(paths), Step::None)
+}
+
+/// The spec root, when discovery finds one.
+pub fn spec_root(paths: &FlowPaths) -> Option<PathBuf> {
+    match discover(paths) {
+        Step::Root(root) => Some(root),
+        Step::None | Step::Broken => None,
     }
 }
 

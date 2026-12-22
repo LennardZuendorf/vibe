@@ -1,5 +1,5 @@
 {
-  "$comment": "Single source of external skill/subagent dependencies the vibe flow assumes. Consumed by doctor.sh (presence + degrade report) and rendered into the docs dependency table. Keep required_by coarse (family globs), not per-phase, to avoid drift.",
+  "$comment": "Single source of external skill/subagent dependencies the vibe flow assumes. Consumed by `vibe flow doctor` (presence + degrade report) and rendered into the docs dependency table. Keep required_by coarse (family globs), not per-phase, to avoid drift.",
   "deps": [
     {
       "name": "superpowers",

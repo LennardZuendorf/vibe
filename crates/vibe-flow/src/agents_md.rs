@@ -288,11 +288,17 @@ fn write(paths: &FlowPaths, target: &PathBuf, body: &str) -> Outcome {
         stdout.push_str(&fragment);
         return Outcome::new(0, stdout, String::new());
     }
-    if let Err(err) = vibe_core::fs::write_atomic(target, next.as_bytes()) {
+    // `commit` puts the file's mode back; `write_atomic` alone leaves 0600.
+    if let Err(err) = vibe_core::fs::commit(&[vibe_core::fs::Write {
+        path: target.clone(),
+        show: target.display().to_string(),
+        original: (!existing.is_empty()).then(|| existing.clone().into_bytes()),
+        bytes: next.into_bytes(),
+    }]) {
         return Outcome::new(
             1,
             String::new(),
-            format!("render: ERROR — cannot write {}: {err}\n", target.display()),
+            format!("render: ERROR — cannot write {err}\n"),
         );
     }
     let fragment = write_fragment(paths, body);
@@ -373,10 +379,17 @@ mod tests {
             "<!-- vibe:rules -->\nhand-owned rules\n<!-- /vibe:rules -->\n\n",
             "<!-- vibe:instructions:start -->\ninstructions\n<!-- vibe:instructions:end -->\n",
         );
-        fs::write(root.join("AGENTS.md"), original).expect("agents");
+        let file = root.join("AGENTS.md");
+        fs::write(&file, original).expect("agents");
+        #[cfg(unix)]
+        fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .expect("mode");
+        let mode = || fs::metadata(&file).expect("meta").permissions();
+        let before = mode();
 
         let first = run(&paths, Mode::Write);
         assert_eq!(first.code, 0);
+        assert_eq!(mode(), before, "the file keeps its mode");
         let once = fs::read(root.join("AGENTS.md")).expect("agents");
         assert!(root.join(FRAGMENT).is_file());
 

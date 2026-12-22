@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 use crate::cmd::{self, Outcome};
 use crate::hook;
 use crate::paths::{Env, FlowPaths};
-use crate::{agents_md, doctor, doctrine, emit, init, orders};
+use crate::{active_rules, agents_md, doctor, doctrine, emit, init, orders};
 
 const VIBE_DIR_FLAG: &str = "--vibe-dir";
 
@@ -90,6 +90,15 @@ enum RenderCommand {
         #[arg(long)]
         write: bool,
         /// Exit 1 when the block is missing or drifted (CI).
+        #[arg(long)]
+        check: bool,
+    },
+    /// The active-rules digest of `lessons.md` for AGENTS.md: the top five, pinned first.
+    ActiveRules {
+        /// Write the digest between the `vibe:active-rules` markers of AGENTS.md.
+        #[arg(long)]
+        write: bool,
+        /// Exit 1 when AGENTS.md does not hold the current digest (CI).
         #[arg(long)]
         check: bool,
     },
@@ -249,25 +258,28 @@ fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
         Command::Doctor => doctor::run(paths, &doctor::Options::default()),
         Command::Emit => emit::run(paths),
         Command::Init => init::run(paths),
-        Command::Render { command } => match command {
-            RenderCommand::AgentsMd { write, check } => {
-                if write && check {
+        Command::Render { command } => {
+            let (write, check, run): (bool, bool, fn(&FlowPaths, agents_md::Mode) -> Outcome) =
+                match command {
+                    RenderCommand::AgentsMd { write, check } => (write, check, agents_md::run),
+                    RenderCommand::ActiveRules { write, check } => {
+                        (write, check, active_rules::run)
+                    }
+                };
+            let mode = match (write, check) {
+                (true, true) => {
                     return Outcome::new(
                         1,
                         String::new(),
                         "render: ERROR — pass either --write or --check, not both\n".to_string(),
                     );
                 }
-                let mode = if write {
-                    agents_md::Mode::Write
-                } else if check {
-                    agents_md::Mode::Check
-                } else {
-                    agents_md::Mode::Print
-                };
-                agents_md::run(paths, mode)
-            }
-        },
+                (true, false) => agents_md::Mode::Write,
+                (false, true) => agents_md::Mode::Check,
+                (false, false) => agents_md::Mode::Print,
+            };
+            run(paths, mode)
+        }
     }
 }
 

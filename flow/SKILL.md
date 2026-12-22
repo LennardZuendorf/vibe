@@ -71,7 +71,7 @@ Each arc has an entry condition and an exit verdict, and each uses the machine a
 
 ## setup
 
-Audit repo files, harness data, the managed instructions block, and adapters; report missing and present items and preflight plugins. Apply only requested setup, merge without clobbering, and regenerate active rules. Create a spec root only when the user asked. Otherwise record spec-less mode in `.vibe/spec.json` (`"specMode": "spec-less"`) and continue; never create a spec root unasked.
+Audit repo files, harness data, the managed instructions block, and adapters; report missing and present items and preflight plugins. Apply only requested setup, merge without clobbering, and regenerate the active rules with `vibe flow render active-rules --write`. Create a spec root only when the user asked. Otherwise record spec-less mode in `.vibe/spec.json` (`"specMode": "spec-less"`) and continue; never create a spec root unasked.
 
 A Claude Code on the web session starts in a fresh container, so the environment's setup script installs vibe at user scope (`vibe install --claude-cloud`) and writes nothing into the repo. Commit the `AGENTS.md` vibe block from a local checkout first (`vibe install --claude --local`); write no hooks or settings into the repo. Point at the README's "Claude Code on the web" recipe for the script. Other cloud agents are not supported yet.
 
@@ -93,7 +93,7 @@ Run the real checks, then review the change with `vibe-flow review --record`: it
 
 ## compound
 
-Append a tagged durable lesson, promote durable facts, regenerate active rules, and delegate branch finishing last because it merges.
+Append a tagged durable lesson, promote durable facts, regenerate the active rules with `vibe flow render active-rules --write`, and delegate branch finishing last because it merges.
 
 <!-- vibe:doctrine -->
 vibe flow — working model. The sessions are ephemeral. Read `plan.md`, active design and plan; `lessons.md` via `vibe-spec lessons-for`. No `.vibe/run/flow/state.json` means idle.
@@ -117,7 +117,7 @@ skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md bloc
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:setup.apply -->
-skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe-flow state set idle
+skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · `vibe flow render active-rules --write` · accept: items present, no clobbered file · done → vibe-flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.brainstorm -->
@@ -145,7 +145,7 @@ skill=vibe · delegate verification-before-completion · vibe-flow review --reco
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
-skill=vibe · append tagged lesson · promote declared shape changes only · tensions resolved or carried to PR · vibe-spec promote <feature> --done · regen rules · finishing-a-development-branch (opus) last · accept: lesson, branch done · done → vibe-flow state set idle
+skill=vibe · append tagged lesson · promote declared shape changes only · tensions resolved or carried to PR · vibe-spec promote <feature> --done · `vibe flow render active-rules --write` · finishing-a-development-branch (opus) last · accept: lesson, branch done · done → vibe-flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->

@@ -4,6 +4,7 @@
 //! Layout resolution lives in one place ([`paths::FlowPaths`]); every other
 //! module is pure or takes its paths as an argument.
 
+pub mod active_rules;
 pub mod agents_md;
 pub mod blocks;
 pub mod candidate;
