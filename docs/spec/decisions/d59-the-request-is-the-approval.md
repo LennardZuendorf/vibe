@@ -28,5 +28,6 @@ Replaces D17. Amends [D27](d27-the-writer-is-the-gate.md): the writer still refu
 illegal edges, and still wants `--confirm` for planned features and strategy. The
 strategy gate of [D56](d56-the-spec-is-context.md) stays as it is.
 
-**Status:** planned. The shipped template, the state machine and this repository's
-`AGENTS.md` still carry the old gates, and they apply until they are changed.
+**Status:** in force for direct requests. One `vibe:request` block in the `quick` skill
+holds the rule, and both shipped templates carry its bytes. Direct work without a cursor
+is planned for M2.

@@ -12,8 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A new strategy for 1.0** (D58 to D63). Your request is the approval, the agent gets one work order,
   a repository that has not adopted vibe is left untouched, and one task on autopilot is 1.0. This is a
-  direction, not a release: none of it is built yet, and the current gates still apply until each
-  milestone changes them. The guided task-to-PR workflow is to be removed in a 0.9.x release.
+  direction, not a release: each milestone builds its part. The guided task-to-PR workflow is to be removed in a 0.9.x release.
+
+- **A direct request is its own approval** (#262). The agent finishes it with its tests, docs, help
+  text and callers, however many files that takes. It stops when data would be lost or a step cannot be
+  undone, when two readings differ in result, when a recorded decision conflicts, or when it needs a
+  contract change nobody asked for. Planned features and strategy keep their gates.
+
+### Added
+
+- **`eval/run` and `eval/probe`** (#259, #260). One runs real tasks with a real agent and compares them with
+  the recorded 0.9.0 baseline. The other shows, for free, what Claude Code receives after an install.
+
+### Fixed
+
+- **Claude Code sees vibe's skills again** (#261). Invalid YAML dropped all eight after a release install.
+  The `allowed-tools` lists are gone, and `/flow` works after a release install.
+- **Feature review reads the requirements** (#263). It called a `vibe-spec` command that no longer exists,
+  so every review of a named feature ended as `human_needed`.
+- **Flow state no longer locks a repository** (#264). A failed `state upgrade` leaves nothing behind, and
+  `state set idle` always gets out. A task member worktree names the active cursor of its workspace, a
+  repository without specs is not told to read them, and `render agents-md` knows the current layout.
 
 ### Removed
 
