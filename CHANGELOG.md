@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   undone, when two readings differ in result, when a recorded decision conflicts, or when it needs a
   contract change nobody asked for. Planned features and strategy keep their gates.
 
+- **Lessons are read by tag** (#267). Session start names `vibe-spec lessons-for <tag>` instead of the whole
+  file. Without a matching tag the command lists the tags. This repository's own lessons file went
+  from 19.8k to 4.2k words.
+- **The test suite passes in a cloud session** (#268), also as root and with injected git config.
+  `tests/run.sh` runs up to four suites side by side (`VIBE_SUITE_JOBS`).
+
 ### Added
 
 - **`eval/run` and `eval/probe`** (#259, #260). One runs real tasks with a real agent and compares them with
