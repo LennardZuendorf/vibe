@@ -467,7 +467,16 @@ pub(crate) fn attach(
             return Err("release run differs from the Task attachment".into());
         }
         if reg.guided.is_none() {
-            return Err("attach a matching terminal Flow run before releasing the Task".into());
+            // A registration that never bound a run holds no run, no delivery effect
+            // and no approval — `task pr` refuses without an attached run — so
+            // releasing it is the inverse of `task register`. It has to work while
+            // guided activation is strategy-closed: otherwise a registration made by
+            // mistake keeps the checkout's branch reserved against every later task,
+            // with no command that gives it back.
+            if expected_run.is_some() {
+                return Err("no guided Flow run is attached to this Task".into());
+            }
+            return unregister(&paths, &entry, &reg);
         }
         guided::release(&flow, Some(&reg.reservation), None, reconciled)?;
     }
@@ -512,6 +521,24 @@ pub(crate) fn attach(
             Ok(status)
         })
     })
+}
+
+/// Remove a registration that never bound a Flow run: the reservation, the
+/// checkout claim it holds and the empty workspace row go together, because an
+/// unbound Task has no run history worth keeping. A bound Task keeps its rows so
+/// `task status` can still name the run that ended.
+fn unregister(paths: &Paths, entry: &Entry, reg: &Registration) -> Result<Value, String> {
+    registry::update_view(paths, |view| {
+        if view.legacy.find(&entry.id) != Some(entry)
+            || view.registrations.get(&entry.id) != Some(reg)
+        {
+            return Err("Task reservation changed before release".into());
+        }
+        view.legacy.workspaces.retain(|row| row.id != entry.id);
+        view.registrations.remove(&entry.id);
+        Ok(())
+    })?;
+    Ok(json!({"status": "unregistered", "task_id": entry.id}))
 }
 
 pub(crate) fn complete(
