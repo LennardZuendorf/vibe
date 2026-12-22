@@ -18,8 +18,7 @@ use super::spawn::{SpawnRequest, spawn};
 use super::store::{Prior, PriorState};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vibe_core::dirs::Env as VibeEnv;
@@ -438,18 +437,28 @@ pub(crate) fn tier<'a>(sh: &Shared, name: &'a str) -> Option<&'a str> {
 
 // ----------------------------------------------------------- requirements
 
-fn relative_inside(root: &Path, rel: &str) -> Option<PathBuf> {
-    let p = Path::new(rel);
-    if p.is_absolute() || p.components().any(|c| !matches!(c, Component::Normal(_))) {
-        return None;
+/// One `vibe-spec <args>` call at `root`, answering with its JSON.
+fn ask_spec(root: &Path, args: &[&str], vars: &[(String, String)]) -> Result<Value, String> {
+    let answer = spawn(&SpawnRequest {
+        program: "vibe-spec".into(),
+        args: args.iter().map(|a| (*a).into()).collect(),
+        cwd: root.to_path_buf(),
+        deadline: SPEC_DEADLINE,
+        parent_env: vars.to_vec(),
+        auth_env: Vec::new(),
+        stdin_text: None,
+    })
+    .map_err(|e| format!("vibe-spec did not answer: {e}"))?;
+    if !answer.success() {
+        return Err(tail(&answer.stderr, STDERR_CHARS).to_string());
     }
-    let full = fs::canonicalize(root.join(p)).ok()?;
-    let top = fs::canonicalize(root).ok()?;
-    full.starts_with(&top).then_some(full)
+    serde_json::from_str(answer.stdout.trim()).map_err(|_| "vibe-spec printed no JSON".into())
 }
 
-/// Resolve the feature's requirement documents through `vibe-spec feature <f>
-/// --json` and read them. `vibe-flow` never links `vibe-spec`.
+/// Resolve the feature's requirement documents through `vibe-spec feature status`
+/// and read each through `feature read`. The paths are logical, so only the spec
+/// tool turns one into a file (and keeps it inside its store). `vibe-flow` never
+/// links `vibe-spec`.
 pub fn resolve_requirements(
     root: &Path,
     feature: Option<&str>,
@@ -462,26 +471,14 @@ pub fn resolve_requirements(
     if !id_ok(feature) || feature.starts_with('-') {
         return missing("the feature name is not usable");
     }
-    let answer = match spawn(&SpawnRequest {
-        program: "vibe-spec".into(),
-        args: vec!["feature".into(), feature.into(), "--json".into()],
-        cwd: root.to_path_buf(),
-        deadline: SPEC_DEADLINE,
-        parent_env: vars.to_vec(),
-        auth_env: Vec::new(),
-        stdin_text: None,
-    }) {
-        Ok(a) => a,
-        Err(e) => return Requirements::Missing(format!("vibe-spec did not answer: {e}")),
+    let refused = |why: String| {
+        Requirements::Missing(format!(
+            "vibe-spec found no requirements for {feature}: {why}"
+        ))
     };
-    if !answer.success() {
-        return Requirements::Missing(format!(
-            "vibe-spec found no requirements for {feature}: {}",
-            tail(&answer.stderr, STDERR_CHARS)
-        ));
-    }
-    let Ok(doc) = serde_json::from_str::<Value>(answer.stdout.trim()) else {
-        return missing("vibe-spec printed no JSON");
+    let doc = match ask_spec(root, &["feature", "status", feature, "--json"], vars) {
+        Ok(doc) => doc,
+        Err(why) => return refused(why),
     };
     let docs = doc["docs"]
         .as_array()
@@ -493,11 +490,13 @@ pub fn resolve_requirements(
         let (Some(kind), Some(rel)) = (d["kind"].as_str(), d["path"].as_str()) else {
             continue;
         };
-        let Some(path) = relative_inside(root, rel) else {
-            continue;
+        let read = ["feature", "read", feature, rel, "--json"];
+        let answer = match ask_spec(root, &read, vars) {
+            Ok(answer) => answer,
+            Err(why) => return refused(why),
         };
-        let Ok(body) = fs::read_to_string(&path) else {
-            continue;
+        let Some(body) = answer["content"].as_str() else {
+            return refused(format!("no content for {rel}"));
         };
         let keep = lines_left.min(FILE_LINE_CAP);
         let kept: Vec<&str> = body.lines().take(keep).collect();
