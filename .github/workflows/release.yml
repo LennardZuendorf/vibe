@@ -78,12 +78,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS: both Apple targets build on the arm64 runner. x86_64-apple-darwin is a plain
-          # rustc cross build (Apple's clang handles both architectures), no cross tooling.
+          # macOS: aarch64 builds on the arm64 runner; x86_64 on the intel one.
+          #
+          # x86_64-apple-darwin used to cross-build on `macos-latest` (arm64) and smoke under
+          # Rosetta. Both Apple legs then competed for the same arm64 pool, and `macos-latest`
+          # capacity made a release need a lottery win: v0.9.0's release run was cancelled on
+          # this leg twice before it built. `macos-15-intel` is the label the tap's own verify
+          # already runs its intel legs on, so the machine exists; building there is native, and
+          # the smoke step runs the binary directly instead of asking Rosetta for it.
           - triple: aarch64-apple-darwin
             runner: macos-latest
           - triple: x86_64-apple-darwin
-            runner: macos-latest
+            runner: macos-15-intel
           # Linux: musl is built natively on a runner of the same architecture with the distro's
           # musl-tools, so no `cross`/Docker is needed. ubuntu-24.04-arm is GitHub's free arm64
           # runner for public repositories.
@@ -123,19 +129,15 @@ jobs:
       - name: Package
         run: sh scripts/package-release.sh "$VERSION" "$TRIPLE" "target/$TRIPLE/release/vibe" dist
 
-      # Smoke: run the packaged binary on the runner that built it. x86_64-apple-darwin is
-      # built on an arm64 runner, so it runs under Rosetta when the runner has it.
+      # Smoke: run the packaged binary on the runner that built it — natively, on both Apple legs,
+      # now that x86_64-apple-darwin is built on an intel runner. No Rosetta, no skip path: the
+      # old branch could warn and exit 0, i.e. claim a smoke it had not run.
       - name: Smoke (packaged binary runs)
         run: |
           set -eu
           mkdir smoke
           tar -xzf "dist/vibe-$VERSION-$TRIPLE.tar.gz" -C smoke
-          run=
-          if [ "$TRIPLE" = x86_64-apple-darwin ]; then
-            if arch -x86_64 /usr/bin/true 2>/dev/null; then run='arch -x86_64'
-            else echo "::warning::no Rosetta on this runner; $TRIPLE is packaged but not executed"; exit 0; fi
-          fi
-          out=$($run ./smoke/vibe --version)
+          out=$(./smoke/vibe --version)
           echo "$out"
           # `--version` carries a build revision since #210 ("vibe 0.6.0 (revision abc)"); this
           # gate only runs at publish time, so it must keep accepting the suffix.
