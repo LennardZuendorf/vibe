@@ -28,7 +28,8 @@ repositories to `task`.
 
 ## The order
 
-1. Triage. Run `vibe flow state set quick.triage`. Read `lessons.md` when a spec root exists.
+1. Triage. Run `vibe flow state set quick.triage`. With a spec root, run
+   `vibe-spec lessons-for <area>`; no tag lists the tags.
    Diagnose a defect with `superpowers:systematic-debugging` (opus): find the root cause, not
    the symptom. For anything else, name the change and the check that proves it.
 2. Fix. Run `vibe flow state set quick.fix`, then use `superpowers:test-driven-development`

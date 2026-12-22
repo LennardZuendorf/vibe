@@ -228,7 +228,7 @@ artifacts use the selected artifact root in either mode.
 ```
 <root>/
 ├── product.md, tech.md, design.md, plan.md   ← hubs: short, link only
-├── lessons.md                                 ← tagged lessons, append-only
+├── lessons.md                                 ← tagged lessons, read by tag
 ├── areas/ flows/ concepts/ platform/ tech/    ← typed notes the hubs link to
 │   decisions/ questions/ parts/<part>/
 └── features/<feature>/   fallback feature layer only; see below

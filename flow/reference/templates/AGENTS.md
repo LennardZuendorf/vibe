@@ -11,7 +11,7 @@ Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->
 Read the specs before writing code. Features conform to the spec; only strategy changes its rules. A flow-only install has no spec tree.
 ## Session start
-1. Read the spec root's `lessons.md` and `plan.md` when present.
+1. Read the spec root's `plan.md` when present. For lessons, run `vibe-spec lessons-for <tag>...` for the area you touch; without a tag it lists the tags. Do not read `lessons.md` whole.
 2. Load `docs/superpowers/specs/*-<name>-design.md` and `docs/superpowers/plans/*-<name>.md`; fallback: `docs/spec/features/<name>/{product,tech,plan}.md`.
 3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor.
 ## Working model

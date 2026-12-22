@@ -29,7 +29,7 @@ impl Format {
     }
 }
 
-const USAGE: &str = "Usage: vibe-spec lessons-for <tag> [<tag>...] [--format markdown|inject|json] [--tag <tag>] [--json]\n\nPrint the lessons whose Tags line matches a tag. --json prints Spec JSON v1.\n";
+const USAGE: &str = "Usage: vibe-spec lessons-for <tag> [<tag>...] [--format markdown|inject|json] [--tag <tag>] [--json]\n\nPrint the lessons whose Tags line matches a tag. No match lists the tags on stderr. --json prints Spec JSON v1.\n";
 
 /// Runs the command.
 pub fn run(
@@ -109,19 +109,21 @@ pub fn run(
         diag!(cx, "vibe-spec lessons-for: {show}/lessons.md not found");
         return (exit::OK, Vec::new());
     }
+    let text = std::fs::read(&file).unwrap_or_default();
     if tags.is_empty() {
         diag!(
             cx,
             "usage: vibe-spec lessons-for <tag> [<tag>...] [--format markdown|inject|json]"
         );
+        name_tags(cx, found, &text);
         return (exit::USAGE, Vec::new());
     }
-    let text = std::fs::read(&file).unwrap_or_default();
     let matched: Vec<Vec<u8>> = blocks(&text)
         .into_iter()
         .filter(|b| matches(b, &tags))
         .collect();
     if matched.is_empty() {
+        name_tags(cx, found, &text);
         return (exit::OK, Vec::new());
     }
     let mut out = Vec::new();
@@ -150,6 +152,17 @@ pub fn run(
         }
     }
     (exit::OK, out)
+}
+
+/// Names the file's tags on stderr, so a caller can pick one without reading the file.
+fn name_tags(cx: &crate::api::Execution<'_>, found: &Result<Root, Miss>, text: &[u8]) {
+    let tags: std::collections::BTreeSet<String> =
+        blocks(text).iter().flat_map(|b| tags_of(b)).collect();
+    if !tags.is_empty() {
+        let show = found.as_ref().map(Root::display).unwrap_or_default();
+        let tags = tags.into_iter().collect::<Vec<_>>().join(", ");
+        diag!(cx, "lessons-for: tags in {show}/lessons.md: {tags}");
+    }
 }
 
 /// `^###[[:space:]]`.

@@ -189,3 +189,26 @@ fn tags_ignore_case_spaces_and_crlf() {
     let all = spec(&p, &["lessons-for", ""], &[]);
     assert!(all.text().contains("### Mixed"), "{}", all.text());
 }
+
+#[test]
+fn a_call_without_a_matching_tag_names_the_tags_on_stderr() {
+    // #267: a session picks its tags from this line instead of reading the file.
+    let p = project("lessons-tags");
+    write(&p, ".spec/lessons.md", LESSONS);
+    let line = "lessons-for: tags in .spec/lessons.md: bash, quoting, spec\n";
+    let bare = spec(&p, &["lessons-for"], &[]);
+    assert_eq!(bare.code, 2, "{}", bare.stderr);
+    let miss = spec(&p, &["lessons-for", "nomatch"], &[]);
+    assert_eq!(miss.code, 0, "{}", miss.stderr);
+    for out in [&bare, &miss] {
+        assert!(out.stdout.is_empty(), "{}", out.text());
+        assert!(out.stderr.ends_with(line), "{}", out.stderr);
+    }
+    // Controls: a hit stays silent, and a file without lessons names no tags.
+    let hit = spec(&p, &["lessons-for", "bash"], &[]);
+    assert!(hit.stderr.is_empty(), "{}", hit.stderr);
+    write(&p, ".spec/lessons.md", "# Lessons\n\n_No lessons yet._\n");
+    let empty = spec(&p, &["lessons-for", "bash"], &[]);
+    assert_eq!(empty.code, 0, "{}", empty.stderr);
+    assert!(empty.stderr.is_empty(), "{}", empty.stderr);
+}

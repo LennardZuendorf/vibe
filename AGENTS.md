@@ -33,7 +33,7 @@ Know what exists before you read or create files.
 
 | Path | Status |
 |---|---|
-| `docs/spec/` | **Live** — primary source of truth; read every session |
+| `docs/spec/` | **Live** — primary source of truth; read `plan.md` and the notes for your area |
 | `.agents/skills/spec/` | **Live** — spec skill; validation runs `vibe-spec` (`crates/vibe-spec/`) |
 | `AGENTS.md` / `CLAUDE.md` | **Live** — this guide; `CLAUDE.md` → `AGENTS.md` |
 | `.agents/flow/state-machine.json` | **Present** — static flow definition (data to edit when building flow) |
@@ -143,7 +143,7 @@ docs(agents): rewrite instruction set
 ## Spec layout
 
 Hubs: `docs/spec/{product,tech,design,plan}.md`; each lists its notes in `children:`.
-`docs/spec/lessons.md` is the append-only lessons file.
+`docs/spec/lessons.md` holds tagged lessons; read them with `vibe-spec lessons-for <tag>`.
 Kind folders hold the notes: `areas/`, `concepts/`, `decisions/`, `parts/`,
 `platform/`, `questions/`, `tech/`.
 Fallback features: `docs/spec/features/<feature>/{product,tech}.md` required;
@@ -160,7 +160,7 @@ Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->
 Read the specs before writing code. Features conform to the spec; only strategy changes its rules. A flow-only install has no spec tree.
 ## Session start
-1. Read the spec root's `lessons.md` and `plan.md` when present.
+1. Read the spec root's `plan.md` when present. For lessons, run `vibe-spec lessons-for <tag>...` for the area you touch; without a tag it lists the tags. Do not read `lessons.md` whole.
 2. Load `docs/superpowers/specs/*-<name>-design.md` and `docs/superpowers/plans/*-<name>.md`; fallback: `docs/spec/features/<name>/{product,tech,plan}.md`.
 3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor.
 ## Working model
@@ -198,11 +198,11 @@ confirmations, code, paths and commands full and byte-exact.
 
 ### Active Rules
 
-- 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — When a guard is evaded, do not add a pattern for the evasion — that buys exactly one round. Close the *capability*: state the invariant as "no module may obtain X by any means unless allowlisted", then find the mechanical property that makes it true regardless of syntax. Match against the whole comment-stripped file, never per line. Close the scanned set under whatever relation the attacker can traverse (here, module resolution — which covers static `import`, `import()`, `require`, and `createRequire` without naming any of them). Pin exemptions by exact line *and occurrence count*, never by file. And require the implementer to produce the list of evasions it tried against its **own** fix, including the ones that failed — the round that finally held was the first to produce that artifact.
-- 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — When replacing an implementation, copy its predecessor into the test tree as a frozen oracle **before** the first line of the replacement is written, and make differential comparison part of the suite. Prioritise by blast radius: anything that can block, delete, or halt gets its oracle frozen first. Where an oracle disagrees with *itself* across its own code paths, follow the fail-safe branch and pin the divergence with a control — losing one turn of enforcement is recoverable, wedging a session is not.
-- **Pin a designed divergence per cell, never by skipping it** — When a differential must tolerate a designed divergence, state the expected value of each divergent cell on both sides (engine warn, bash allow) and keep every other cell compared. Never skip a cell, and never assert a string the pre-change output already carries.
-- **Brace shell variables before refspec colons** — Brace interpolated variable names before a refspec colon, and quote the complete refspec.
-- **Isolate baseline and candidate Cargo targets** — Give baseline and candidate source trees distinct `CARGO_TARGET_DIR` paths. Run candidate verification again in its own target after a baseline comparison.
+- 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — When a guard is evaded, do not add a pattern for the evasion. State the invariant as "no module may obtain X by any means unless allowlisted" and enforce a mechanical property that holds for any syntax. Match the whole comment-stripped file, pin exemptions by exact line and count, and list the evasions you tried against your own fix.
+- 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
+- **Let the receiver publish across repositories** — Senders only notify, and fail when that fails. The receiver rebuilds from the latest releases and handles untrusted input without a token.
+- **Split a CI job by measured time** — Read the step times from the job log before you cut. A shard must reject an unknown suite name and say that it is a subset.
+- **A check that examines nothing must fail loudly** — Make every check assert a floor on what it examined. After you plant a mutant, confirm it landed (`git diff --numstat`). To test a loader, put a canary line in the content.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->
