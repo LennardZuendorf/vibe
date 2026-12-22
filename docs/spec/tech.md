@@ -1,7 +1,7 @@
 ---
 type: hub
 scope: technical
-children: [concepts/architecture-overview.md, concepts/cross-tool-contracts.md, concepts/engine-module-boundaries.md, concepts/risks-and-mitigations.md, platform/layers.md, platform/file-layout.md, platform/adapter-contract.md, tech/contracts.md, tech/rust.md, tech/spec.md, tech/cli.md, tech/evals.md, tech/flow-review.md, tech/milestone-spec-feature-contract.md, tech/milestone-flow-runner-contract.md]
+children: [concepts/architecture-overview.md, concepts/cross-tool-contracts.md, concepts/engine-module-boundaries.md, concepts/risks-and-mitigations.md, platform/layers.md, platform/file-layout.md, platform/adapter-contract.md, tech/contracts.md, tech/rust.md, tech/spec.md, tech/cli.md, tech/evals.md, tech/flow-review.md, tech/milestone-spec-feature-contract.md]
 updated: 2026-12-22
 ---
 
@@ -46,7 +46,6 @@ order lives in the [product milestones](concepts/product-milestones.md).
 - [Spec Framework Contract](parts/spec/concepts/spec-framework-contract.md)
 - [Vibe Flow Contract](parts/flow/concepts/flow-contract.md)
 - [Spec feature backend contract](tech/milestone-spec-feature-contract.md)
-- [Guided runner contract](tech/milestone-flow-runner-contract.md) — describes guided code until M1 removes it
 
 ## Branch Documents
 

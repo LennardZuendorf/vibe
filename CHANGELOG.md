@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A new strategy for 1.0** (D58 to D63). Your request is the approval, the agent gets one work order,
   a repository that has not adopted vibe is left untouched, and one task on autopilot is 1.0. This is a
-  direction, not a release: each milestone builds its part. The guided task-to-PR workflow is to be removed in a 0.9.x release.
+  direction, not a release: each milestone builds its part.
 
 - **A direct request is its own approval** (#262). The agent finishes it with its tests, docs, help
   text and callers, however many files that takes. It stops when data would be lost or a step cannot be
@@ -30,12 +30,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The `allowed-tools` lists are gone, and `/flow` works after a release install.
 - **Feature review reads the requirements** (#263). It called a `vibe-spec` command that no longer exists,
   so every review of a named feature ended as `human_needed`.
-- **Flow state no longer locks a repository** (#264). A failed `state upgrade` leaves nothing behind, and
-  `state set idle` always gets out. A task member worktree names the active cursor of its workspace, a
-  repository without specs is not told to read them, and `render agents-md` knows the current layout.
+- **Flow state no longer locks a repository** (#264). `state set idle` always gets out, and a damaged
+  cursor reads as idle in the write guard, as in the other hooks. The Stop hook still reports it once.
+  A task member worktree names the active cursor of its workspace, a repository without specs is not
+  told to read them, and `render agents-md` knows the current layout.
 
 ### Removed
 
+- **The guided task-to-PR workflow and the v2 Flow runtime.** (#266) No guided run could finish: its
+  two activation checks always refused. Autopilot (D62) replaces it. These commands are gone:
+  `vibe task register|flow|unit|pr`, `vibe flow state guided|upgrade|transition|task-result|recover|candidate`,
+  `vibe flow dispatch --guided` and `vibe spec feature preview|create`. `vibe task list|status --json`
+  no longer carries `ownership`, `recipe`, `outcome`, `registration`, `spec`, `guided`, `review`,
+  `candidate`, `pr`, `pending_effect` or `next_action`, and `contracts/flow-runtime.schema.json` is
+  deleted. Task workspaces are unchanged.
+  What 0.9.0 left behind stops nothing. Records in `.vibe/run/flow/runs/` are ignored. On a v2 cursor
+  the hooks let the agent work and every command names the way out: `vibe flow state set idle` moves
+  the cursor and the records to `retired-<time>/`. A `task register` reservation is ignored, reported
+  on stderr and dropped at the next registry write; its checkout is not touched.
 - **`docs/roadmap/` and the finished or never-built spec notes.** The five milestones in
   `docs/spec/concepts/product-milestones.md` replace them. Retired decisions are listed in
   `docs/spec/decisions/README.md`.

@@ -131,26 +131,6 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
 
-### Register and resume an existing checkout
-
-Registration reserves the checkout, and `vibe task flow <task-id> release` gives it back: a registration that never attached a run is removed outright, because it holds no run and no delivery effect; a bound one needs a matching terminal run and its reconciled effects. So a registration made by mistake costs one command, not the checkout, and guided activation stays strategy-gated either way.
-
-```bash
-vibe task register login-fix --checkout "$CODE" --base main --feature login-fix --project "$PROJECT"
-vibe task list --json
-vibe task status login-fix --json
-```
-
-Registration pins the selected branch, checkout and global-first Spec project. It defaults to a local outcome. Status can be read from outside Git and reports the pinned `flow_root`, scoped Spec, Flow unit progress, Review freshness, last observed PR and pending delivery effects when available. To resume, invoke the installed Task skill with the task ID. It reads Task status and pinned Flow status and orders, then explicitly calls `vibe task pr <task-id> reconcile` if an effect needs observation.
-
-Use standalone Flow for a single-checkout Feature today. The guided Feature commands are packaged. The strategy decision on guided work is made: [D62](docs/spec/decisions/d62-autopilot-on-a-leash.md) replaces it with autopilot, planned for 1.0, and guided leaves the code in a 0.9.x release. Production ship and compound remain blocked for guided runs. The integration test exercises the installed payload and hooks with scratch Git and fixture peers. The live Claude Code and GitHub guided draft pilot remains unverified.
-
-### Proposed Task workflows
-
-Task coordinates the proposed guided recipes. Spec owns requirements and artifacts. Review owns the independent verdict. Flow owns the cursor, worker attempts and gates. The managed `AGENTS.md` and host hooks provide current Instruct delivery.
-
-Quick and Strategy use their standalone Flow routes. Task recipes for Quick and Strategy, checkout rebind and read-only Task MCP are follow-ons. [CLI reference](docs/cli.md#register-an-existing-checkout) · [Task-to-PR design](docs/superpowers/specs/2026-12-14-task-to-pr-design.md)
-
 Solid arrows show Flow transitions. Dotted arrows show Task coordination.
 
 #### Feature
@@ -209,7 +189,7 @@ flowchart TD
 | quick | A direct request, done and checked with no plan gate | shipped |
 | flow | Phases, gates, per-turn orders and write policy enforced by hooks | shipped |
 | config | One store of instructions, MCP servers and skills, projected into every host | shipped |
-| task | Owned workspaces, existing-checkout registration and read-only status | shipped |
+| task | Owned workspaces and read-only status | shipped |
 | steering | Budgeted instruction tiers: the right rule, at the right turn | [ PLANNED ] |
 
 Eight skills ship with the binary — `vibe` at the root, then `vibe:spec`, `vibe:flow`, `vibe:strategy`, `vibe:quick`, `vibe:review`, `vibe:task` and `vibe:config`.

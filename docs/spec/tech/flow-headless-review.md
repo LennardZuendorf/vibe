@@ -4,7 +4,7 @@ applies: ["crates/vibe-flow/**", "crates/vibe/**", ".vibe/run/flow/**"]
 updated: 2026-12-22
 ---
 # Headless independent review
-Design for requirement 8, [independent review](../concepts/requirements.md), in the [runner contract](milestone-flow-runner-contract.md), decided in [D51](../decisions/d51-the-task-is-the-work-unit.md). It reuses the [trusted verification receipt](flow-trusted-verification.md) and adds no second mint path. Nothing here exists yet.
+Design for requirement 8, [independent review](../concepts/requirements.md), decided in [D51](../decisions/d51-the-task-is-the-work-unit.md). It reuses the [trusted verification receipt](flow-trusted-verification.md) and adds no second mint path. Nothing here exists yet.
 ## Review is a check
 The Flow writer spawns the reviewer itself, as one entry in the approved scope's check list marked `kind: review`. The receipt already records each check's argv, cwd, exit code and output digest as observed, and re-derives `candidate.worktree` before the first check and after the last. A reviewer that mutates the tree therefore invalidates its own receipt, on every host, with no host sandbox needed.
 A receipt whose review check ran as a writer-spawned process distinct from the implementing session is `review.independent = true`. Any other receipt keeps `independent = false` and fails `verification_not_independent` at a scope that requires it.
@@ -24,4 +24,4 @@ For a task with several repo members, `vibe task review <name>` reviews each mem
 - Independent means a separate, fresh process the writer spawns. A different host is the default recommendation, not a rule.
 - The findings schema is versioned with the receipt schema.
 
-[Runner contract](milestone-flow-runner-contract.md) · [Trusted verification](flow-trusted-verification.md)
+[Trusted verification](flow-trusted-verification.md)

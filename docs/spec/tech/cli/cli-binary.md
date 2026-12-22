@@ -52,5 +52,3 @@ hooks ([adapter contract](../../platform/adapter-contract.md)).
 `vibe task start|list|status|remove|archive` and `vibe flow ...` (a raw
 passthrough to `vibe_flow::cli::run`, beside `vibe spec ...`) are implemented:
 see [task workspaces](cli-worktree.md) and [Projects and MCP](../spec/spec-projects-mcp.md).
-`vibe task register|flow|unit|pr` belong to the guided workflow, which M1
-removes ([D62](../../decisions/d62-autopilot-on-a-leash.md)).

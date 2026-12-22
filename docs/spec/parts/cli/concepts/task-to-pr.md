@@ -33,7 +33,6 @@ The worker holds no push credentials, so vibe is the one that pushes. A permissi
 
 - `vibe task start|list|status|remove|archive` ([D54](../../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)). `start` prints the next step and does not launch the host.
 - Independent review.
-- The guided workflow (`vibe task pr`), which D62 replaces. It leaves the code in M1 and is not a base for autopilot.
 
 ## First host
 

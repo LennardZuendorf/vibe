@@ -16,16 +16,13 @@ transitions with explicit confirmation, and the local ledger. F8 adds
 payload, provider manifest and managed block.
 `policy check` refuses with exit 1; `decide` preserves exit 2.
 
-## Adopted v2 runs
+## Leftovers of the v2 runtime
 
-[#96](https://github.com/LennardZuendorf/vibe/pull/96) adds explicit
-`state upgrade`, `candidate`, `task-result`, `recover` and `transition`.
-Adopted state is revision-checked and authoritative. Legacy writers cannot
-downgrade it, except `state set idle`, which moves the records to
-`retired-<time>/`. Damaged adopted state blocks instead of falling back. Candidate
-digests and untrusted task records identify inputs. Verify and ship fail closed without a trusted evidence collector. Scoped
-product-write authority remains unavailable. [#101](https://github.com/LennardZuendorf/vibe/issues/101)
-tracks the remaining design.
+The guided workflow and the versioned v2 cursor are removed
+([D62](../../decisions/d62-autopilot-on-a-leash.md)). A repository can still
+hold their files. Records under `.vibe/run/flow/runs/` are ignored. A cursor
+with a `v` field is refused by every reader with one line; Guard and Stop pass.
+`state set idle` moves both to `retired-<time>/` and deletes nothing.
 
 ## Repo-local layout
 
@@ -50,7 +47,7 @@ never built and are not planned. The writer-gate and ledger target decisions rem
 [D27](../../decisions/d27-the-writer-is-the-gate.md) and
 [D28](../../decisions/d28-ledger-advisory-signals.md).
 `.planning/` is read-only context and never authoritative state.
-Legacy receipts use freshness. Adopted v2 runs use the fail-closed path above.
+Receipts use freshness.
 A project can select a
 linear machine subset through `.vibe/flow.json` `{"machine":"<path>"}`,
 falling back to its own machine. That is a target, not current runtime.
