@@ -82,6 +82,7 @@ fn without_vibe_spec_on_path_the_edge_is_the_path_pointer_and_no_lessons() {
     // not on this PATH.
     fs::create_dir_all(root.join("spec")).unwrap();
     fs::write(root.join("spec/lessons.md"), "# lessons\n").unwrap();
+    fs::write(root.join(".vibe/spec.json"), "{\"root\":\"spec\"}\n").unwrap();
     let empty_path = scratch("empty-path");
 
     let payload = emit(&root, &empty_path);
@@ -98,6 +99,17 @@ fn without_vibe_spec_on_path_the_edge_is_the_path_pointer_and_no_lessons() {
         !edge.contains("lessons ("),
         "no peer answered, so no lessons may be cited: {edge}"
     );
+}
+
+#[test] // #264
+fn without_a_spec_root_the_edge_says_nothing_about_specs() {
+    let root = install("no-root");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    let empty_path = scratch("empty-path");
+    let payload = emit(&root, &empty_path);
+    let edge = payload["edge"].as_str().expect("edge is a string");
+    assert!(!edge.contains("spec: "), "{edge}");
+    assert!(!edge.contains("vibe-spec"), "{edge}");
 }
 
 #[test]

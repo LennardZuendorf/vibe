@@ -96,6 +96,11 @@ pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
             );
         }
     };
+    if guided.is_none()
+        && let Some(note) = crate::cursor::task_member_note(paths)
+    {
+        return Outcome::new(0, line(&note), String::new());
+    }
     if guided.is_none() && !has_flow(paths) {
         if let Some(orders) = crate::orders::guided_idle(paths) {
             return Outcome::new(0, line(&orders), String::new());
@@ -218,7 +223,7 @@ fn edge_text(paths: &FlowPaths, state: &str, feature: &str, machine: Option<&Mac
     {
         lines.push(summary.trim().to_string());
     }
-    lines.extend(crate::orders::enrichment(paths.root(), state));
+    lines.extend(crate::orders::enrichment(paths, state));
     line(&lines.join("\n"))
 }
 

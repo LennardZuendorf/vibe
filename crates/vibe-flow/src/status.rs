@@ -307,6 +307,9 @@ pub fn run(paths: &FlowPaths) -> Outcome {
             );
         }
     }
+    if let Some(note) = crate::cursor::task_member_note(paths) {
+        return Outcome::new(0, format!("{note}\n"), String::new());
+    }
     let stdout = match facts(paths) {
         Err(reason) => format!("state: invalid\nreason: {reason}\n"),
         Ok(facts) => {

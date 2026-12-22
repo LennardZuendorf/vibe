@@ -344,11 +344,18 @@ fn jq_alt_raw(value: &Value) -> String {
 /// The spec lines appended to the payload's edge.
 ///
 /// A reachable `vibe-spec` gives the root and the lessons tagged for this state.
-/// Anything else — absent binary, non-zero exit, unreadable JSON — degrades to
-/// [`PATH_POINTER`] alone, so the edge still tells the agent where to look.
-pub fn enrichment(root: &Path, state: &str) -> Vec<String> {
+/// A repo with no spec root gets no lines. Anything else — absent binary,
+/// unreadable JSON — degrades to [`PATH_POINTER`] alone, so the edge still tells
+/// the agent where to look.
+pub fn enrichment(paths: &FlowPaths, state: &str) -> Vec<String> {
+    let root = paths.root();
     let Some(raw_root) = probe(root, &["root", "--json"]) else {
-        return vec![PATH_POINTER.to_string()];
+        // No spec root at all: say nothing about specs.
+        return if spec_less(paths) {
+            Vec::new()
+        } else {
+            vec![PATH_POINTER.to_string()]
+        };
     };
     let Ok(answer) = serde_json::from_str::<Value>(&raw_root) else {
         return vec![PATH_POINTER.to_string()];
@@ -605,22 +612,24 @@ mod tests {
     }
 
     #[test]
-    fn without_a_spec_peer_the_enrichment_is_the_path_pointer_only() {
-        let (root, _) = installed("probe-absent");
-        // The ambient PATH may or may not carry vibe-spec; the scratch root has
-        // no spec tree, so a present binary exits 3 and the pointer is still
-        // the answer. Pin the contract, not the machine's install state.
-        let lines = enrichment(&root, "feature.impl");
+    fn a_repo_without_a_spec_root_gets_no_spec_lines() {
+        let (root, paths) = installed("probe-no-root");
+        fs::create_dir_all(root.join(".git")).expect("boundary");
+        fs::remove_dir_all(root.join("docs")).expect("no root");
+        assert_eq!(enrichment(&paths, "feature.impl"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_unanswered_probe_with_a_spec_root_keeps_the_path_pointer() {
+        let (root, paths) = installed("probe-absent");
+        fs::create_dir_all(root.join("docs/spec")).expect("root");
+        // The ambient PATH may or may not carry vibe-spec. Pin the contract,
+        // not the machine's install state.
+        let lines = enrichment(&paths, "feature.impl");
         assert!(
             lines == vec![PATH_POINTER.to_string()] || lines[0].starts_with("spec: "),
             "{lines:?}"
         );
-        if lines == vec![PATH_POINTER.to_string()] {
-            assert!(
-                !lines.iter().any(|line| line.contains("lessons (")),
-                "{lines:?}"
-            );
-        }
     }
 
     #[test]

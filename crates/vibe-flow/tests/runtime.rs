@@ -529,3 +529,62 @@ fn dependent_task_can_publish_its_own_changes_without_rewriting_accepted_depende
         result["candidate_digest"]
     );
 }
+
+const LS: &[u8] = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}";
+fn paths(p: &Path) -> vibe_flow::paths::FlowPaths {
+    vibe_flow::paths::FlowPaths::resolve(Some(p), None, p, &Empty)
+}
+
+#[test] // #264: a normal install has no repo machine, so the upgrade fails; nothing may stay.
+fn failed_upgrade_leaves_no_records() {
+    let p = vibe_core::testscratch::scratch("vibe-flow", "upgrade-no-machine");
+    let r = run(&p, &["state", "upgrade", "run-1", "plan-a", "scope-a"]);
+    assert_ne!(r.0, 0);
+    assert!(r.2.contains("state-machine.json"), "{r:?}");
+    assert!(!p.join(".vibe/run/flow/runs").exists());
+    assert!(!p.join(".vibe/run/flow/state.json").exists());
+    assert_eq!(vibe_flow::hook::guard(&paths(&p), LS).code, 0);
+}
+
+#[test] // #264: `set idle` is the way out of records an earlier failed upgrade left behind.
+fn set_idle_recovers_from_stranded_records() {
+    let p = root();
+    let run_dir = p.join(".vibe/run/flow/runs/run-1");
+    fs::create_dir_all(&run_dir).unwrap();
+    fs::write(run_dir.join("legacy.json"), "{}").unwrap();
+    assert_eq!(vibe_flow::hook::guard(&paths(&p), LS).code, 2);
+    let r = run(&p, &["state", "set", "idle"]);
+    assert_eq!(r.0, 0, "{r:?}");
+    assert_eq!(vibe_flow::hook::guard(&paths(&p), LS).code, 0);
+    let r = run(&p, &["state", "set", "quick.triage"]);
+    assert_eq!(r.0, 0, "{r:?}");
+}
+
+#[test] // #264: idle aborts an adopted run too, and keeps its records.
+fn set_idle_retires_an_adopted_runtime() {
+    for damaged in [None, Some("broken")] {
+        let p = root();
+        upgrade(&p);
+        let cursor = p.join(".vibe/run/flow/state.json");
+        if let Some(bytes) = damaged {
+            fs::write(&cursor, bytes).unwrap();
+        }
+        let before = fs::read(&cursor).unwrap();
+        let r = run(&p, &["state", "set", "idle"]);
+        assert_eq!(r.0, 0, "{r:?}");
+        let now: Value = serde_json::from_slice(&fs::read(&cursor).unwrap()).unwrap();
+        assert_eq!((now["phase"].as_str(), now.get("v")), (Some("idle"), None));
+        let retired = fs::read_dir(p.join(".vibe/run/flow"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|d| {
+                d.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("retired-")
+            })
+            .expect("retired records");
+        assert_eq!(fs::read(retired.join("cursor.json")).unwrap(), before);
+        assert!(retired.join("runs/run-1/legacy.json").is_file());
+    }
+}

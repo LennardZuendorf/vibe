@@ -120,7 +120,7 @@ pub fn legacy_write_allowed(paths: &FlowPaths) -> Result<(), String> {
 
 fn compatible_unversioned(paths: &FlowPaths) -> Result<(), String> {
     if adoption_records_present(paths)? {
-        return Err("adopted runtime records exist; legacy writer refused; use explicit recovery for damaged state".into());
+        return Err("adopted runtime records exist; legacy writer refused; use explicit recovery for damaged state, or `vibe flow state set idle` to abort".into());
     }
     if crate::cursor::regular_file_absent(&paths.cursor_path())? {
         return Ok(());
@@ -239,6 +239,8 @@ pub fn upgrade(paths: &FlowPaths, run: &str, plan: &str, scope: &str) -> Result<
         phase = "design".into();
     }
     let current = json!({"v":2,"run_id":run,"revision":0,"flow":flow,"phase":phase,"feature":old.feature,"updated":crate::cursor::now_utc_seconds(),"plan_digest":plan,"scope_digest":scope,"task_state":{},"evidence_refs":[]});
+    // Every check `publish` makes, before the first record: a failed upgrade leaves nothing.
+    validate_current(paths, &current)?;
     let preserved = paths
         .cursor_path()
         .parent()
@@ -312,6 +314,49 @@ pub(crate) fn legacy_lock(paths: &FlowPaths) -> Result<RuntimeLock, String> {
     let held = locked(paths)?;
     legacy_write_allowed(paths)?;
     Ok(held)
+}
+/// The lock for `state set idle`. Idle is the abort, so adopted records never refuse it.
+pub(crate) fn abort_lock(paths: &FlowPaths) -> Result<RuntimeLock, String> {
+    let held = locked(paths)?;
+    crate::guided::refuse_existing(paths)?;
+    Ok(held)
+}
+/// Move adopted records (and the v2 or damaged cursor) aside so the v1 writers work
+/// again. Nothing is deleted. Returns the folder, or `None` when nothing was adopted.
+pub(crate) fn retire_adoption(
+    paths: &FlowPaths,
+    _held: &RuntimeLock,
+) -> Result<Option<PathBuf>, String> {
+    let adopted = adoption_records_present(paths)?;
+    let cursor = paths.cursor_path();
+    let bytes = if crate::cursor::regular_file_absent(&cursor)? {
+        None
+    } else {
+        Some(fs::read(&cursor).map_err(|e| e.to_string())?)
+    };
+    let versioned = bytes
+        .as_ref()
+        .is_some_and(|b| serde_json::from_slice::<Value>(b).is_ok_and(|v| v.get("v").is_some()));
+    if !adopted && !versioned {
+        return Ok(None);
+    }
+    let dir = cursor.parent().ok_or("runtime directory missing")?;
+    let stamp = crate::cursor::now_utc_seconds().replace(':', "");
+    let mut retired = dir.join(format!("retired-{stamp}"));
+    let mut n = 1;
+    while fs::symlink_metadata(&retired).is_ok() {
+        n += 1;
+        retired = dir.join(format!("retired-{stamp}-{n}"));
+    }
+    confined(paths, &retired)?;
+    fs::create_dir_all(&retired).map_err(|e| e.to_string())?;
+    if let Some(bytes) = bytes {
+        immutable(paths, &retired.join("cursor.json"), &bytes)?;
+    }
+    if adopted {
+        fs::rename(dir.join("runs"), retired.join("runs")).map_err(|e| e.to_string())?;
+    }
+    Ok(Some(retired))
 }
 /// Distinguish absent/v1 from upgraded/invalid current state for hook dispatch.
 pub(crate) fn hook_cursor(paths: &FlowPaths) -> Result<Option<Value>, String> {

@@ -88,6 +88,37 @@ pub(crate) fn read_unbound_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
     Ok(idle())
 }
 
+/// In a task workspace's member worktree, where the active cursor is (D54 "Flow
+/// root": the workspace root holds the only one). The member keeps its isolated,
+/// empty `.vibe/run/` and resolves nothing from the root; it only says where to look.
+/// `None` anywhere else, and in a member that has a cursor of its own.
+pub(crate) fn task_member_note(paths: &FlowPaths) -> Option<String> {
+    let root = paths.root();
+    let own = [
+        paths.cursor_path(),
+        paths.legacy_cursor_path(),
+        root.join(".agents/flow/state.json"),
+    ];
+    if !root.join(".git").is_file()
+        || !root.join(".vibe/run").is_dir()
+        || own.iter().any(|path| path.exists())
+    {
+        return None;
+    }
+    let workspace = root.parent()?;
+    if workspace.join(".git").exists() || !workspace.join(".vibe/spec.json").is_file() {
+        return None;
+    }
+    let path = workspace.join(".vibe/run/flow/state.json");
+    let cursor = parse(&path, &std::fs::read(&path).ok()?).ok()?;
+    let feature = cursor.feature.as_str().unwrap_or("none");
+    let at = workspace.display();
+    Some(format!(
+        "flow: member worktree of the task workspace at {at} · active cursor there: state={} · feature={feature} · run flow commands as `vibe flow --root {at} <command>`",
+        cursor.state
+    ))
+}
+
 // Metadata-only regular-file classification shared by cursor and receipt selection.
 // A missing child proves absence only after every existing parent is a directory.
 // Following each existing link separately catches dangling and looping ancestors.

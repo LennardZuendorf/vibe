@@ -21,9 +21,9 @@ payload, provider manifest and managed block.
 [#96](https://github.com/LennardZuendorf/vibe/pull/96) adds explicit
 `state upgrade`, `candidate`, `task-result`, `recover` and `transition`.
 Adopted state is revision-checked and authoritative. Legacy writers cannot
-downgrade it. Damaged adopted state blocks instead of falling back. Candidate
-digests and task records identify inputs, and task records are untrusted.
-Verify and ship fail closed without a trusted evidence collector. Scoped
+downgrade it, except `state set idle`, which moves the records to
+`retired-<time>/`. Damaged adopted state blocks instead of falling back. Candidate
+digests and untrusted task records identify inputs. Verify and ship fail closed without a trusted evidence collector. Scoped
 product-write authority remains unavailable. [#101](https://github.com/LennardZuendorf/vibe/issues/101)
 tracks the remaining design.
 

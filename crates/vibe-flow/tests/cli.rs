@@ -640,3 +640,57 @@ mod conductor {
         assert!(stdout.contains("evidence: gaps_found\n"), "{stdout}");
     }
 }
+
+/// A task workspace as `vibe task start` lays it out: the root holds the cursor, a member
+/// worktree keeps an empty `.vibe/run/` (D54 "Flow root").
+fn task_member() -> (vibe_core::testscratch::Scratch, std::path::PathBuf) {
+    let ws = support::scratch("task-workspace");
+    fs::create_dir_all(ws.join(".vibe/run/flow")).expect("root run dir");
+    fs::write(ws.join(".vibe/spec.json"), "{\"root\":\"spec\"}\n").expect("root config");
+    fs::write(
+        ws.join(".vibe/run/flow/state.json"),
+        "{\"flow\":\"feature\",\"phase\":\"design\",\"feature\":\"demo\"}\n",
+    )
+    .expect("root cursor");
+    let member = ws.join("api");
+    fs::create_dir_all(member.join(".vibe/run")).expect("member run dir");
+    fs::write(member.join(".git"), "gitdir: elsewhere\n").expect("linked worktree");
+    (ws, member)
+}
+
+#[test] // #264: a member worktree says where the active cursor is.
+fn a_task_member_names_the_workspace_cursor() {
+    let (ws, member) = task_member();
+    let here = ws.to_str().expect("utf8");
+    for args in [&["status"][..], &["state", "get"]] {
+        let (code, stdout, stderr) = run(&member, args);
+        assert_eq!(code, 0, "{stderr}");
+        let text = format!("{stdout}{stderr}");
+        assert!(text.contains("feature.design"), "{args:?}: {text}");
+        assert!(text.contains("demo"), "{args:?}: {text}");
+        assert!(text.contains(&format!("vibe flow --root {here}")), "{text}");
+    }
+    let paths =
+        vibe_flow::paths::FlowPaths::resolve(Some(&member), None, &member, &MapEnv::new(&[]));
+    let prompt = vibe_flow::hook::prompt(&paths, b"{}");
+    assert!(
+        prompt.stdout.contains("feature.design"),
+        "{}",
+        prompt.stdout
+    );
+    assert!(prompt.stdout.contains(here), "{}", prompt.stdout);
+    // Isolation stays: the member reads no cursor of its own and nothing is written.
+    assert!(!member.join(".vibe/run/flow").exists());
+}
+
+#[test] // #264: an ordinary repository below a task-like folder is not a member.
+fn a_plain_checkout_is_not_a_task_member() {
+    let (_ws, member) = task_member();
+    fs::remove_file(member.join(".git")).expect("unlink");
+    fs::create_dir(member.join(".git")).expect("primary checkout");
+    let (_, stdout, stderr) = run(&member, &["status"]);
+    assert!(
+        !format!("{stdout}{stderr}").contains("--root"),
+        "{stdout}{stderr}"
+    );
+}
