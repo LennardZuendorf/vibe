@@ -1,0 +1,32 @@
+---
+type: decision
+updated: 2026-12-22
+---
+
+# D59 — The request is the approval
+
+**Decision:** a direct request is done, checked and reported, with no gate in between.
+
+An agent stops for four reasons only:
+
+1. Data would be lost, or the step cannot be undone.
+2. The request has two readings that lead to different results.
+3. The request conflicts with a recorded decision.
+4. The work needs a contract change that nobody asked for.
+
+A plan gate applies only when you ask for a plan, or when spec rules change. The cursor
+serves planned features and strategy. Direct work needs no cursor.
+
+**Why:** gates stopped small, clearly requested work: 3 of 6 trial runs of 0.9.0 ended
+in a question instead of a result. The gate was never proof of approval either, because
+the agent types `--confirm` itself.
+
+**Instead of:** a human gate before implementation and another before shipping, for all
+work of any size.
+
+Replaces D17. Amends [D27](d27-the-writer-is-the-gate.md): the writer still refuses
+illegal edges, and still wants `--confirm` for planned features and strategy. The
+strategy gate of [D56](d56-the-spec-is-context.md) stays as it is.
+
+**Status:** planned. The shipped template, the state machine and this repository's
+`AGENTS.md` still carry the old gates, and they apply until they are changed.

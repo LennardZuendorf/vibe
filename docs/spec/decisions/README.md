@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-12-04
+updated: 2026-12-22
 ---
 
 # Decisions
@@ -54,3 +54,9 @@ Index of the architecture decisions; each decision is its own note in this folde
 - [D55 — Two spec tools with an `op` discriminator, closed by `close`](d55-two-spec-tools-with-ops.md)
 - [D56 — The spec is context; features conform to it](d56-the-spec-is-context.md)
 - [D57 — Claude Code on the web installs through `--claude-cloud`](d57-claude-code-cloud-install.md)
+- [D58 — Installed once, present everywhere](d58-present-everywhere.md)
+- [D59 — The request is the approval](d59-the-request-is-the-approval.md)
+- [D60 — Workflows, not tools](d60-workflows-not-tools.md)
+- [D61 — A guest leaves no trace](d61-a-guest-leaves-no-trace.md)
+- [D62 — Autopilot on a leash](d62-autopilot-on-a-leash.md)
+- [D63 — Behaviour is proven by evals](d63-behaviour-is-proven-by-evals.md)
