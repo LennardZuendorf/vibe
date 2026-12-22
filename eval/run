@@ -167,7 +167,10 @@ def report(args, rows, skipped, chosen, meta):
     if args.record and (lost or skipped or not done):
         raise SetupError("not recorded: some runs are missing or unmeasured; run the same command again")
     if args.record:
-        path = HERE / "results" / f"{meta['date']}-{(meta['vibe'].split() + ['none'])[1]}-{meta['arm']}.json"
+        build = meta["vibe"].split()[-1].strip("()")[:12]  # two builds of one version keep two records
+        path = HERE / "results" / f"{meta['date'][:10]}-{build}-{meta['arm']}.json"
+        if path.exists():
+            raise SetupError(f"not recorded: {path.name} exists; delete it first to replace it")
         path.write_text(json.dumps({**meta, "cost_usd": round(sum(r["cost"] for r in rows), 2), "attempts": len(rows),
                                     "unmeasured": reasons, "cases": summary, "runs": done}, indent=1) + "\n")
         print(f"recorded {path}")
@@ -193,7 +196,7 @@ def main():
         if args.list:
             return print("\n".join(f"{c['name']:<10} must {c['must']}, {n} runs: {c['why']}" for c, n in cases))
         vibe = None if args.plain else harness.find_vibe(args.vibe)
-        meta = {"date": datetime.date.today().isoformat(), "arm": "vibe" if vibe else "plain",
+        meta = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "arm": "vibe" if vibe else "plain",
                 "vibe": harness.version(vibe) if vibe else "none", "claude": harness.version("claude")}
         folder = CACHE / "runs" / (args.name or f"{meta['arm']}-{harness.sha(vibe.read_bytes()) if vibe else 0}-{args.model}")
         folder.mkdir(parents=True, exist_ok=True)
