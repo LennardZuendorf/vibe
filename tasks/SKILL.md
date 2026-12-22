@@ -231,11 +231,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  T["Task · select checkout and bounded request"] -.-> A
-  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|at most three files and no unknowns| B
-  A -->|human confirms escalation with spec root| F["feature.design<br/>brainstorming + Spec → design"]
+  T["Task · select checkout and direct request"] -.-> A
+  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|the request is the approval| B
+  A -->|user asks for a plan| F["feature.design<br/>brainstorming + Spec → design"]
   B["quick.fix<br/>test-driven-development → passing change<br/>receiving-code-review on re-entry"] --> C
   C["quick.verify<br/>verification-before-completion + Review<br/>→ quick receipt and any durable lesson"] -->|findings| B
+  B -->|docs-only| I
   C -->|passed| I["idle"]
   I -.-> S["Task · report local result and evidence"]
 ```

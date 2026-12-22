@@ -37,7 +37,7 @@ The cursor owns sequencing and artifact paths; state orders override delegated s
 
 ## Delegation protocol
 
-Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Run `vibe-flow dispatch` and pass its output as the subagent prompt; subagents receive no per-turn orders.
+Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word, except in `quick`. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Run `vibe-flow dispatch` and pass its output as the subagent prompt; subagents receive no per-turn orders.
 
 ## The machine — infra
 
@@ -85,7 +85,7 @@ Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or r
 
 ## quick
 
-The entry arc for a bounded change is the `quick` skill: it owns the three `quick.*` states, the three-file bound and spec-less work. Load it to start a small fix. This skill keeps the cursor and the orders.
+The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states and the request rule.
 
 ## verify
 
@@ -104,7 +104,7 @@ At non-gated edges, run `vibe-flow state set <next>` yourself. Gates: `feature.p
 
 Output: brief technical English; answer first, one idea per sentence. Keep security and irreversible warnings in full; keep code, paths, commands byte-exact. Check policy with `vibe-flow policy decide`.
 
-You conduct this flow; delegates build. Each state: dispatch its delegate with the state's orders, accept the result against the order's check, then transition. You write the cursor and verdicts only, except in a quick fix within its 3-file bound. Decide what spec, plan or code settle; ask the human only at gates, on scope escalation, before an irreversible step, or after 3 failed dispatches of one state.
+You conduct this flow; delegates build. A direct request is its own approval: do that quick fix yourself. Each state: dispatch its delegate with the state's orders, accept the result against the order's check, then transition; write only the cursor and verdicts. Decide what spec, plan or code settle; ask the human only at gates, by the request rule (`quick` skill), or after 3 failed dispatches of one state.
 <!-- /vibe:doctrine -->
 
 ## Orders (D12)
@@ -149,11 +149,11 @@ skill=vibe · append tagged lesson · promote declared shape changes only · ten
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->
-skill=vibe · read lessons.md if a root exists · defect → superpowers:systematic-debugging (opus, diagnose) | other → self-scope · ≤3 files, no unknowns; else feature.design (needs root): ask first · accept: scope and check named · done → vibe-flow state set quick.fix
+skill=vibe · read lessons.md if a root exists · defect → superpowers:systematic-debugging (opus, diagnose) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe-flow state set quick.fix
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.fix -->
-skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write src/** (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass in <=3 files · re-entry: superpowers:receiving-code-review · done → vibe-flow state set quick.verify
+skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass, docs true · re-entry: receiving-code-review · done → vibe-flow state set quick.verify | docs-only → idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->

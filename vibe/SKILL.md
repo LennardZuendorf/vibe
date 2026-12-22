@@ -55,7 +55,7 @@ finish, and `vibe doctor` is what checks it:
 |---|---|---|
 | Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
 | Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules | `strategy` | the strategy track and the two `strategy.*` states |
-| A quick fix: a small change, a typo, a bounded repair without a spec root | `quick` | the quick track, its three states and the three-file bound |
+| A direct request: a fix, a typo, a small feature, with or without a spec root | `quick` | the quick track, its states and the request rule |
 | Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
 | Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
 | Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |

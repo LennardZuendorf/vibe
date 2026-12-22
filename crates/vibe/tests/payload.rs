@@ -345,7 +345,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
                 "`strategy`",
             ),
             (
-                "A quick fix: a small change, a typo, a bounded repair without a spec root",
+                "A direct request: a fix, a typo, a small feature, with or without a spec root",
                 "`quick`",
             ),
             (

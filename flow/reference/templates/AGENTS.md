@@ -15,16 +15,18 @@ Read the specs before writing code. Features conform to the spec; only strategy 
 2. Load `docs/superpowers/specs/*-<name>-design.md` and `docs/superpowers/plans/*-<name>.md`; fallback: `docs/spec/features/<name>/{product,tech,plan}.md`.
 3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor.
 ## Working model
-`design → plan →[gate] impl → verify →[gate] compound`
-Most transitions auto-advance. These edges are **human gates**: get explicit approval before crossing: plan → impl, and verify → ship. Other edges need no pause.
-Strategy has a third gate: the human approves the direction before brainstorm → spec.
+<!-- vibe:request -->
+A direct request is its own approval: finish it with its tests, docs, help text, callers and requested interface changes, however many files that takes.
+Stop only when data would be lost or a step cannot be undone, even on request; two readings lead to different results and the repo does not settle which; a recorded decision conflicts; or it needs a contract change nobody asked for. Change nothing and ask one question naming the options.
+<!-- /vibe:request -->
+Only planned features, spec rules and work the user wants planned take a gate: `design → plan →[gate] impl → verify →[gate] compound`.
+Get explicit approval before crossing: plan → impl, and verify → ship; in strategy, brainstorm → spec. Other edges auto-advance.
 `/flow <flow.phase> [feature] [confirm]` carries the feature; literal `confirm` crosses a gated edge. Never hand-edit `state.json`. The underlying command is `vibe flow state set <flow.phase> [feature]`.
 `vibe flow state set` refuses a gated edge without `--confirm`, and no hook checks the approval was real; honor the approvals yourself — a literal reply from the user naming the gate (`approve plan`). Silence, another gate, or your own judgement is not approval.
-Before the first write, state the state, the spec or plan reference (or `none`), and `plan approved: yes|no`, then run `vibe flow policy decide <path>`. No write to source, tests or specs without an approved plan, unless the change is at most 3 files, no unknowns, no interface/schema/contract change — past that, stop and ask. No spec root (`vibe-spec root` exits 3): ask first, never create one. Done means the real output of the checks that cover the change, `vibe-spec validate` included where a root exists; no output, no claim.
+In a planned feature, state `plan approved: yes|no` before the first write. No spec root (`vibe-spec root` exits 3) is fine: never create one unasked. Done means the real output of the checks that cover the change, `vibe-spec validate` included where a root exists; no output, no claim.
 ## Precedence and policy
-The cursor owns sequencing and artifact destinations; delegated skills own method. Follow current-state orders from the linked `vibe` skill, resolved by `vibe flow orders`,
-over delegated prose or artifact paths. Scope edits stay in the current state's write surface. Transition only via `vibe flow state set`; `idle` always aborts.
-Restricted paths and states are data in `content/policy.json`, enforced by `vibe flow policy decide` and rendered rule-by-rule below. Absent cursor means idle.
+The cursor owns sequencing and artifact destinations; delegated skills own method. Follow current-state orders from the linked `vibe` skill, resolved by `vibe flow orders`, over delegated prose. Transition only via `vibe flow state set`; `idle` always aborts.
+Restricted paths and states are data in `content/policy.json`, enforced by `vibe flow policy decide` and rendered rule-by-rule below.
 Standing blocks compose the per-turn prompt, session start and `vibe:rules` channels. Configure them in root `vibe.json`; edit blocks/config, never generated regions.
 ## Commands
 ```bash
@@ -35,10 +37,7 @@ vibe flow render agents-md --check
 vibe flow render agents-md --write
 ```
 ## Enforcement is partial — do not trust it blindly
-The guard intercepts only `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`.
-Shell redirection (`>`, `tee`, `sed -i`) bypasses it; a warn-only Bash sniffer backs the convention. No hook enforces either human approval. The Stop receipt
-tooth requires fresh evidence in verify only when platform hooks are wired (e.g. `.claude/settings.json`). No wiring, no tooth.
-Scripts graceful-degrade; `jq` is optional (pure bash keeps cursor bytes identical).
+The guard intercepts only `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`. Shell redirection (`>`, `tee`, `sed -i`) bypasses it; a warn-only Bash sniffer backs the convention. The Stop receipt tooth requires fresh evidence in verify only when platform hooks are wired (e.g. `.claude/settings.json`).
 Other agents may edit concurrently: touch only your own files; prefer warn over hard-fail.
 **Output: brief technical English** — answer first, one idea per sentence, active voice, no filler. Compress receipts/summaries; keep security warnings, irreversible-action
 confirmations, code, paths and commands full and byte-exact.

@@ -113,16 +113,16 @@
       "writes": [],
       "inject": null,
       "next": ["quick.fix", "feature.design", "idle"],
-      "exit": "root cause identified; fix is small and bounded (else escalate to feature)"
+      "exit": "root cause or scope identified, with the check that proves it"
     },
     "quick.fix": {
       "skill": "vibe",
       "delegates": ["superpowers:test-driven-development", "superpowers:receiving-code-review"],
       "reads": ["docs/spec/lessons.md"],
-      "writes": ["src/**", "docs/spec/quick/<slug>.md"],
+      "writes": ["src/**", "tests/**", "docs, help text and callers", "docs/spec/quick/<slug>.md"],
       "inject": null,
       "next": ["quick.verify", "idle"],
-      "exit": "fix implemented with a test that reproduces and resolves the issue"
+      "exit": "change implemented with its tests; docs, help text and callers updated"
     },
     "quick.verify": {
       "skill": "vibe",

@@ -188,11 +188,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  T["Task · select checkout and bounded request"] -.-> A
-  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|at most three files and no unknowns| B
-  A -->|human confirms escalation with spec root| F["feature.design<br/>brainstorming + Spec → design"]
+  T["Task · select checkout and direct request"] -.-> A
+  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|the request is the approval| B
+  A -->|user asks for a plan| F["feature.design<br/>brainstorming + Spec → design"]
   B["quick.fix<br/>test-driven-development → passing change<br/>receiving-code-review on re-entry"] --> C
   C["quick.verify<br/>verification-before-completion + Review<br/>→ quick receipt and any durable lesson"] -->|findings| B
+  B -->|docs-only| I
   C -->|passed| I["idle"]
   I -.-> S["Task · report local result and evidence"]
 ```
@@ -205,7 +206,7 @@ flowchart TD
 |---|---|---|
 | spec | Project memory in `docs/spec/`: hubs, lessons, strict validation, MCP server | shipped |
 | strategy | The rules track: principles, requirements, decisions and milestones, from nothing | shipped |
-| quick | A bounded fix without a spec root, in three files or fewer | shipped |
+| quick | A direct request, done and checked with no plan gate | shipped |
 | flow | Phases, gates, per-turn orders and write policy enforced by hooks | shipped |
 | config | One store of instructions, MCP servers and skills, projected into every host | shipped |
 | task | Owned workspaces, existing-checkout registration and read-only status | shipped |

@@ -27,7 +27,7 @@ const GOLDEN = {
   'feature.verify': ['widget', 'opus', '.vibe/run/flow/evidence/feature-widget.md, evidence: review notes'],
   'feature.compound': ['widget', 'opus', 'docs/spec/lessons.md, docs/spec/tech.md, CLAUDE.md#active-rules, AGENTS.md#active-rules'],
   'quick.triage': [null, 'opus', 'none'],
-  'quick.fix': [null, 'sonnet', 'src/**, docs/spec/quick/<slug>.md'],
+  'quick.fix': [null, 'sonnet', 'src/**, tests/**, docs, help text and callers, docs/spec/quick/<slug>.md'],
   'quick.verify': [null, 'opus', '.vibe/run/flow/evidence/quick.md, docs/spec/lessons.md'],
 };
 
