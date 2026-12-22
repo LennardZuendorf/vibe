@@ -28,7 +28,7 @@ use crate::paths::FlowPaths;
 pub const GENERIC_FALLBACK: &str = "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set";
 
 /// The degrade line when no spec peer answers: a path pointer and nothing else.
-pub const PATH_POINTER: &str = "spec: docs/spec/ — read lessons.md and plan.md there; vibe-spec is unavailable, so no tagged lessons.";
+pub const PATH_POINTER: &str = "spec: docs/spec/ — read plan.md there; vibe-spec is unavailable, so search lessons.md for your area instead of reading it whole.";
 
 /// What one directory in the discovery walk says.
 enum Step {

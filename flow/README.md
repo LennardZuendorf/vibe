@@ -299,7 +299,7 @@ The guard treats that refusal as a block, so a broken `policy.json` never opens 
 
 The shipped rules, in one sentence each:
 
-1. **`.agents/skills/vibe/state.json`** — blocked in every state; the cursor is
+1. **`.vibe/run/flow/state.json`** and its older locations — blocked in every state; the cursor is
    written only through the writer (`vibe flow state set`).
 2. **Lessons under `docs/spec/` and the legacy dot-spec root** — blocked outside the
    flow-end states that carry the conditional lesson step.
@@ -361,11 +361,11 @@ The flow half. Addressed at runtime under `.agents/skills/flow/`.
 - [`spec/README.md`](https://github.com/LennardZuendorf/vibe/blob/main/spec/README.md) — the other half: the spec framework.
 - [SKILL.md](SKILL.md) — the flow skill the agents follow once the root `vibe` routes here.
 
-### Runtime migration compatibility (F5/F6)
+### Projects from before the cursor moved
 
-Rust `state set` writes `.vibe/run/flow/state.json`. Active JS and shell readers
-and writers prefer that cursor once present. A legacy-only project keeps its
-existing `.agents/skills/vibe/state.json` until the Rust writer migrates it.
+Rust `state set` writes `.vibe/run/flow/state.json`. Every reader
+prefers that cursor once present. An older project keeps its
+existing `.agents/skills/vibe/state.json` until the first `state set` moves it.
 Migration leaves the legacy file untouched. Cursor writers refuse symlinks
 whose physical target leaves the project.
 

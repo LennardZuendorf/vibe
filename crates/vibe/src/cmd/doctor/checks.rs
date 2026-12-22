@@ -737,7 +737,7 @@ fn store_checks(c: &Inputs, h: Harness, o: &mut Out) {
             "store-not-projected",
             h,
             format!(
-                "{}: the store block is missing or was edited \u{2014} run `vibe sync`",
+                "{}: the store block is missing or was edited \u{2014} run `vibe config sync`",
                 file.display()
             ),
         );

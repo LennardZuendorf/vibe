@@ -38,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The docs name only what exists** (#41). The README described a flow TUI, an Instruct tool and
+  `vibe-flow migrate`, which were never built, and `vibe doctor` told you to run `vibe sync` instead of
+  `vibe config sync`. A test now checks the paths in `AGENTS.md` and every `vibe` command in the docs.
 - **Messages name commands that exist** (#40). Hooks, policy reasons, orders and the machine said
   `set-state.sh`, `orders.sh` or `regen-active-rules.sh`; they now name the `vibe flow` command.
 - **Claude Code sees vibe's skills again** (#261). Invalid YAML dropped all eight after a release install.

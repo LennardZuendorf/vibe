@@ -45,7 +45,7 @@ finish, and `vibe doctor` is what checks it:
 |---|---|
 | `spec` | the rules: the spec root, decisions, features, milestones, what may be written where |
 | `flow` — the machine | the cursor, the state machine, the hooks that move it between states |
-| config data | `.vibe/spec.json`, `.vibe/flow.json`, `.vibe/instruct.json` — the schema lives in `docs/spec`, not in a skill |
+| config data | `.vibe/spec.json`, `vibe.json` at the root — the schema lives in `docs/spec`, not in a skill |
 
 **Workflows** are sequences with an entry condition and an exit verdict. They use infra; they are not infra.
 

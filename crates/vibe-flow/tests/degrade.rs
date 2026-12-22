@@ -92,7 +92,7 @@ fn without_vibe_spec_on_path_the_edge_is_the_path_pointer_and_no_lessons() {
         "the pointer must survive the degrade: {edge}"
     );
     assert!(
-        edge.contains("vibe-spec is unavailable, so no tagged lessons."),
+        edge.contains("vibe-spec is unavailable, so search lessons.md"),
         "the degrade line must name the reason: {edge}"
     );
     assert!(

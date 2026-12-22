@@ -23,9 +23,8 @@ const TITLE: &str = "# AGENTS.md \u{2014} vibe Engineering Guide";
 /// an explicit `!` re-include below it.
 const IGNORE_COMMENT: &str = "# vibe runtime state (not memory): .vibe/run/ is never committed; anything committable there needs an explicit ! re-include";
 /// The runtime paths this repository's own `.gitignore` carries. Deliberately one directory, and
-/// never `.vibe/` itself: that holds committed config (`.vibe/spec.json`, `.vibe/flow.json`,
-/// `.vibe/instruct.json`, `.vibe/blocks/`, `.vibe/providers/` — see
-/// `docs/spec/platform/file-layout.md`), so a blanket `.vibe/` line would make it uncommittable.
+/// never `.vibe/` itself: that holds committed config (`.vibe/spec.json`, `.vibe/providers/` —
+/// see `docs/spec/platform/file-layout.md`), so a blanket `.vibe/` line would make it uncommittable.
 /// A repository installed before the layout move keeps its four per-file lines; they are harmless
 /// and uninstall still removes exactly what its record lists, so nothing is deleted here.
 const IGNORE_LINES: [&str; 1] = [".vibe/run/"];

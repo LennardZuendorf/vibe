@@ -156,7 +156,7 @@ pub fn projects_global(ctx: &Ctx) -> bool {
     recorded == Some(&ours) || matches!(legacy_file(ctx), Ok(Some(_)))
 }
 
-/// Keeps an installed global plugin current (`vibe sync`, the session hook): it is rewritten
+/// Keeps an installed global plugin current (`vibe config sync`, the session hook): it is rewritten
 /// when the binary moved, and a legacy `vibe-store.js` is migrated. Nothing is created from
 /// scratch here; `vibe install` creates the plugin.
 pub fn project(ctx: &Ctx, _h: Harness) -> Projection {
