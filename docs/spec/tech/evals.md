@@ -8,8 +8,9 @@ updated: 2026-12-22
 
 Parent: [tech](../tech.md). Rule: [D63](../decisions/d63-behaviour-is-proven-by-evals.md).
 
-**Status:** planned for M1. Today `eval/activation`, `spec/tests/evals`, `spec/tests/pressure` and
-`tests/evals` only ask which skill was picked. One runner under `eval/` replaces them.
+**Status:** `eval/run` and `eval/probe` exist, with `go-void`, `go-json` and recorded results in
+`eval/results/`. The older `eval/activation`, `spec/tests/evals`, `spec/tests/pressure` and
+`tests/evals` still only ask which skill was picked; the runner under `eval/` replaces them.
 
 ## Tiers
 
