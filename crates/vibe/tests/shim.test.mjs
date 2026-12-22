@@ -204,6 +204,39 @@ test("shim_honors_the_omp_stop_contract", async () => {
   assert.ok(calls().length >= before);
 });
 
+test("shim_serves_opencode_1x", async () => {
+  mockEnv({ MOCK_OUT_SESSION_START: ctxOut("DOCTRINE"), MOCK_OUT_PROMPT: ctxOut("ORDERS"), MOCK_OUT_POST_TOOL: ctxOut("VALIDATE") });
+  const plugin = await load("opencode");
+  const hooks = await plugin.server({ directory: "/work/proj" });
+
+  const config = { mcp: { remote: { type: "remote", url: "mine" } } };
+  await hooks.config(config);
+  assert.deepEqual(config.mcp.remote, { type: "remote", url: "mine" }, "the user's own server wins");
+  assert.deepEqual(config.mcp.local, { type: "local", command: ["srv", "--x", process.env.HOME], environment: { K: "v" } });
+  const empty = {};
+  await hooks.config(empty);
+  assert.ok(empty.mcp.remote.url.includes("example.test"));
+
+  const parts = [{ type: "text", text: "hello" }, { type: "file", url: "x" }, { type: "text", text: "noise", synthetic: true }];
+  await hooks["chat.message"]({ sessionID: "s1" }, { parts });
+  // The title call and the turn start together; both carry the whole context.
+  const [title, turn] = [{ system: ["T"] }, { system: ["BASE"] }];
+  await Promise.all([title, turn].map((o) => hooks["experimental.chat.system.transform"]({ sessionID: "s1" }, o)));
+  assert.deepEqual(title.system.map((t) => t.trim()), ["T", "STORE-RULES", "DOCTRINE", "ORDERS"]);
+  assert.deepEqual(turn.system.map((t) => t.trim()), ["BASE", "STORE-RULES", "DOCTRINE", "ORDERS"]);
+  assert.deepEqual(calls().map((c) => c.args), ["hook session-start --host opencode", "hook prompt --host opencode"]);
+  assert.equal(calls()[1].payload.prompt, "hello");
+  assert.equal(calls()[1].payload.cwd, "/work/proj");
+
+  await hooks["tool.execute.after"]({ tool: "edit", sessionID: "s1", args: { filePath: "/w/a.rs" } }, { output: "ok" });
+  assert.equal(calls().at(-1).payload.tool_input.file_path, "/w/a.rs");
+  assert.equal(calls().at(-1).payload.tool_response.success, true);
+
+  mockEnv({ MOCK_OUT_PRE_TOOL: block, MOCK_CODE_PRE_TOOL: "2" });
+  await assert.rejects(hooks["tool.execute.before"]({ tool: "write", sessionID: "s1" }, { args: { filePath: "/w/a.md" } }), /guard says no/);
+  assert.equal(calls()[0].payload.tool_input.file_path, "/w/a.md");
+});
+
 test("shim_fails_open_when_binary_missing", async () => {
   mockEnv({});
   const missing = path.join(tmp, "no-such-vibe");
@@ -295,11 +328,11 @@ async function oc(existing = {}) {
   };
 }
 
-test("module_default_export_has_id_and_setup", async () => {
+test("module_default_export_serves_both_plugin_apis", async () => {
   const f = await oc();
   assert.equal(f.plugin.id, "vibe");
   assert.equal(typeof f.plugin.setup, "function");
-  assert.equal(Object.keys(f.plugin).sort().join(","), "id,setup");
+  assert.equal(Object.keys(f.plugin).sort().join(","), "id,server,setup");
 });
 
 test("registers_servers_set_if_absent", async () => {

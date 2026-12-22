@@ -1,4 +1,4 @@
-//! OpenCode: the vibe V2 plugin file (`payload/opencode/vibe.ts`).
+//! OpenCode: the vibe plugin file (`payload/opencode/vibe.ts`), for OpenCode 1.x and the V2 API.
 //!
 //! `opencode plugin add` only takes an npm or git specifier (verified with opencode 2.4.1: a
 //! local directory or `file://` path is refused), so vibe lays the file down itself:

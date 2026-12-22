@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **OpenCode 1.x loads vibe's plugin** (#269). It refused the file ("must default export an object with
+  server()"), so hooks, instructions and MCP servers were missing without a word. One file now serves 1.x and
+  the V2 plugin API.
 - **The docs name only what exists** (#41). The README described a flow TUI, an Instruct tool and
   `vibe-flow migrate`, which were never built, and `vibe doctor` told you to run `vibe sync` instead of
   `vibe config sync`. A test now checks the paths in `AGENTS.md` and every `vibe` command in the docs.
