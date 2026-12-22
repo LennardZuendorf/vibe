@@ -1,19 +1,15 @@
 ---
 type: concept
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Product Principles
 
-1. **A harness-light layer.** Vibe wraps the harness and never replaces it: no model loop, no UI, no second orchestrator.
-2. **Guide one session.** The orchestrator session stays in charge of the work. Vibe supplies state, orders, boundaries and gates.
-3. **Memory is durable, runtime is disposable.** The spec root is the single durable owner. Cursor and receipts are local and rebuildable.
-4. **Files, then verbs, then hooks.** Every capability works from plain files. Typed verbs add precision. Hooks add enforcement only where a host offers them, and nothing correctness-critical hides behind one.
-5. **One writer, real gates.** Workflow state changes through one writer. Human gates are mechanisms, not requests. Advice informs; only the writer refuses.
-6. **Evidence is observed, never claimed.** An agent's report is a claim. Ship readiness rests on what the writer observed about the exact candidate.
-7. **Judgment is independent.** What checks the work is not what produced it.
-8. **The task is the unit of work.** A task is isolated, resumable and able to span repos.
-9. **Compose, don't reimplement.** Planning methods such as Superpowers and OpenSpec own how a design is made. Vibe owns where it is recorded and when.
-10. **Context is the scarce resource.** Say little, at the right moment. Enforce in code, explain in prose, never both. Data beats prose.
-11. **Degrade visibly, never break.** A missing capability becomes one honest line. Doctor says what is active, unsupported or waiting.
-12. **Personal first, shared by files.** Vibe optimizes for one developer across repos and hosts. Personal memory travels; repo memory wins on conflict.
+1. **The host does the work.** vibe has no model loop of its own. Autopilot drives the host's loop. A host is an adapter: it translates files, commands and hooks, and grants no authority.
+2. **The request is the approval.** Stop for data loss, real ambiguity, a recorded decision, or a contract change nobody asked for ([D59](../decisions/d59-the-request-is-the-approval.md)).
+3. **One work order beats many tools.** An agent never has to choose between vibe's parts.
+4. **Files, then commands, then hooks.** Everything works from plain files that any agent can read. Hooks only add convenience. When something is missing, vibe says so in one line and carries on.
+5. **Evidence, not claims.** vibe runs the checks. Something that did not write the change reviews it.
+6. **Context is scarce.** Say little, at the right moment, once. A rule that code enforces is not repeated in prose.
+7. **Leave repositories as you found them.** Their rules decide how code is written. vibe decides how work is run.
+8. **For one person.** A command exists because you type it, or because a skill or a hook does. Otherwise it goes.

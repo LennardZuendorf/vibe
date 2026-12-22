@@ -1,10 +1,10 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/**", "contracts/flow-runtime.schema.json", ".vibe/run/flow/**"]
-updated: 2026-12-04
+updated: 2026-12-22
 ---
 # Trusted verification receipts
-Design record for [#101](https://github.com/LennardZuendorf/vibe/issues/101), serving MS-FLOW-03 in the [runner contract](milestone-flow-runner-contract.md) and gating [#106](https://github.com/LennardZuendorf/vibe/issues/106). A receipt is an **observation, not a claim**: `state task-result` writes `{"source":"agent",…}` (`crates/vibe-flow/src/runtime.rs:314`) and `evidence::production_readiness` always returns `Err` (`evidence.rs:91-96`), so every adopted v2 run stops at verify. This document defines the missing producer, the document it writes, and the one path that consumes it.
+Design record for [#101](https://github.com/LennardZuendorf/vibe/issues/101), serving the [runner contract](milestone-flow-runner-contract.md) and gating [#106](https://github.com/LennardZuendorf/vibe/issues/106). A receipt is an **observation, not a claim**: `state task-result` writes `{"source":"agent",…}` (`crates/vibe-flow/src/runtime.rs:314`) and `evidence::production_readiness` always returns `Err` (`evidence.rs:91-96`), so every adopted v2 run stops at verify. This document defines the missing producer, the document it writes, and the one path that consumes it.
 ## What exists at `9bd377a`
 | Mechanism | Today | Source |
 |---|---|---|

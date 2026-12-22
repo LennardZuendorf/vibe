@@ -6,7 +6,7 @@ code:
   - "crates/vibe/src/cmd/install.rs"
   - "crates/vibe/src/payload.rs"
   - "crates/vibe/build.rs"
-updated: 2026-12-07
+updated: 2026-12-22
 ---
 
 # Installer
@@ -16,7 +16,7 @@ updated: 2026-12-07
 | Piece | What It Owns | Lives In |
 |---|---|---|
 | bootstrapper | Installs the prebuilt `vibe` binary only | `install.sh` |
-| `vibe install`, `uninstall`, `doctor` | Wires, reverses, checks six hosts; the tooling manifest and its one verdict live in `crates/vibe/src/tooling.rs` | `crates/vibe/src/cmd/` |
+| `vibe install`, `uninstall`, `doctor` | Wires, reverses, checks six hosts, three of them [frozen](../decisions/d52-one-product-four-concerns.md); the tooling manifest and its one verdict live in `crates/vibe/src/tooling.rs` | `crates/vibe/src/cmd/` |
 | release | One tag, four tarballs, `SHA256SUMS` | [CI](../tech/rust/rust-distribution-ci.md) |
 
 ## Bootstrapper
@@ -41,7 +41,7 @@ item (`installed`, `present`, `missing`, `not-needed`, `skipped`); a required it
 missing exits 1. `vibe doctor` renders the same `tooling::evaluate` rows, so the verdicts
 cannot disagree. Items: `vibe-spec` / `vibe-flow` links (all hosts, required),
 `superpowers` (plugin hosts, required), `feature-dev` (Claude, required), `bash` / `jq` /
-`git` (on `PATH`, reported with the fix). Detail: [tooling-manifest](../features/tooling-manifest/tech.md).
+`git` (on `PATH`, reported with the fix).
 
 | Host | Plugin path | Hooks |
 |---|---|---|

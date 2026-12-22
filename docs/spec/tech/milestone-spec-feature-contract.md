@@ -1,12 +1,12 @@
 ---
 type: tech
 applies: ["crates/vibe-spec/**", "spec/**"]
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Spec feature backend contract
 
-Design record for [#108](https://github.com/LennardZuendorf/vibe/issues/108); it serves [MS-SPEC-01…03](../concepts/milestone-spec-workflow.md).
+Design record for [#108](https://github.com/LennardZuendorf/vibe/issues/108); it serves requirement 6, [one owner per durable fact](../concepts/requirements.md).
 The shared Spec application layer owns feature discovery and lifecycle queries; Flow consumes that interface and never parses native artifact files.
 A feature has exactly one **backend** and, within it, exactly one **artifact owner**.
 

@@ -1,16 +1,16 @@
 ---
 type: concept
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Non-Goals
 
-- **Not a harness.** Vibe runs no model loop, no second orchestrator and no UI beyond its CLI.
-- **Not a replacement for host delegation.** The session delegates to its host's own subagents. Vibe starts a process only for an independent check.
+- **Not a harness.** vibe has no model loop of its own and no UI beyond its CLI. Autopilot uses the host's loop.
+- **Not a replacement for host delegation.** The session uses its host's own subagents. vibe starts a process only for an independent check, or for an autopilot session you asked for.
 - **Not a tracker.** A task is a working environment, not a backlog item. Backlogs stay in an external tracker.
-- **Not the OpenSpec layout or CLI.** Vibe adopts OpenSpec's requirement and scenario grammar for interchange and keeps its own root, document model and commands.
-- **Not a model-enforced gate.** Signals, including any future model, are advisory. Only the writer and the guard refuse.
-- **Not a second context budget.** Injected text stays inside its trigger-class budget so vibe never crowds out the work it serves.
-- **Not a disk scanner.** Cross-repo visibility reads one registry of known repos, never a filesystem sweep.
-- **Not tied to one host.** Supported hosts share one adapter contract, and committed memory reads plain for any agent or none.
-- **Not a general-purpose framework.** Vibe is one CLI, Markdown memory and file contracts, not a platform for arbitrary agent tooling.
+- **Not a release robot.** 1.0 does not merge, deploy or force-push.
+- **Not a sandbox.** Withheld credentials stop accidents, not a determined process.
+- **Not the OpenSpec layout or CLI.** vibe uses OpenSpec's requirement and scenario grammar for interchange and keeps its own root and document model.
+- **Not a second context budget.** Injected text stays small, so vibe never crowds out the work it serves.
+- **Not a disk scanner.** Repositories become known when you work in them, never by a sweep of the file system.
+- **Not a product for others.** It is not built for teams, a marketplace or arbitrary agent tooling.

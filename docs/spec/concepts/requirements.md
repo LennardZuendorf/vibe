@@ -1,23 +1,19 @@
 ---
 type: concept
-updated: 2026-12-04
+updated: 2026-12-22
 ---
 
 # Requirements
 
-At a project level, vibe must:
+vibe 1.0 must meet these ten. Most are not met yet; the [milestones](product-milestones.md) say when.
 
-1. **One product, one install.** One CLI installs, upgrades and removes everything vibe adds, and touches only what it owns.
-2. **Supported hosts share one contract.** Claude Code, Codex, OpenCode and Droid each get an adapter. Doctor says per host what is active, unsupported or awaiting consent.
-3. **Memory is portable.** The spec and instruction blocks are Markdown, readable by any agent or none.
-4. **One durable owner.** The spec root owns durable facts. Feature artifacts from the chosen planning method are promoted into it, then removed.
-5. **Guide one session.** The orchestrator session receives its current orders, scope and next step. Vibe never runs the work loop.
-6. **The writer is the gate.** Legal edges and the human gates are enforced by the one writer, not by prose.
-7. **Evidence is observed.** Ship readiness rests on checks the writer ran against the exact candidate.
-8. **Review is independent.** A fresh, read-only reviewer examines each candidate. Its findings inform the human.
-9. **Tasks isolate work.** A task is a worktree per repo with one task cursor, bootstrapped config, resume and cleanup.
-10. **Personal memory travels.** Lessons and instruction blocks follow the user across repos and hosts. Repo memory wins on conflict.
-11. **Steering is budgeted.** Guidance is layered, trigger-classed and size-limited, and live state stays out of session start.
-12. **Enforce in code, explain in prose.** Prose may point to a coded rule and never restates it.
-13. **Degrade, never break.** Missing binaries, networks, trees or host capabilities produce a visible line, not a failed session.
-14. **Strictness ratchets.** Every check ships warn-first and becomes an error only after migration.
+1. **One install, one upgrade.** They cover the binary, every supported agent and the house rules. They touch only what vibe owns, and your own configuration survives.
+2. **House rules everywhere.** They reach every supported agent in every repository, in 300 words or fewer.
+3. **One work order per request.** It holds the goal, the repository's rules, the check command, when it is done and when to stop.
+4. **A guest writes nothing.** In a repository that has not adopted vibe, vibe writes nothing of its own.
+5. **Work resumes from files.** An unfinished task continues in a fresh session from files alone.
+6. **One owner per durable fact.** The spec root in adopted repositories, your private store elsewhere.
+7. **vibe runs the checks.** Results are recorded against the exact change. A changed file makes them stale.
+8. **Review is independent and in proportion.** Something that did not write the change reviews it, in a fresh read-only process. Small and docs-only changes need less.
+9. **Autopilot stays on the leash.** It never goes past what the repository allows ([D62](../decisions/d62-autopilot-on-a-leash.md)).
+10. **Behaviour changes are measured.** A change to rules, skills, hooks or work orders is compared with an [eval baseline](../tech/evals.md) before release.

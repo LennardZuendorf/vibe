@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-04
+updated: 2026-12-22
 ---
 
 # The vibe binary
@@ -11,7 +11,7 @@ updated: 2026-12-04
 `crates/vibe`, bin `vibe`, embeds the shared `vibe-spec` and `vibe-flow` libraries.
 These are the only tool-crate edges, enforced by the workspace graph test (`check_graph` allows exactly them; [D54](../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)), and
 concern vocabulary stays out of `vibe-core`. This is the direction of
-[D52](../../decisions/d52-one-product-four-concerns.md); `vibe-instruct` joins when it exists.
+[D52](../../decisions/d52-one-product-four-concerns.md).
 
 ## Implemented source surface
 
@@ -33,8 +33,8 @@ does not change release/installer distribution.
 
 `vibe install` wires six hosts (claude, codex, droid, opencode, hermes, omp) at global
 or local scope, and the hooks run through `vibe hook <event> --host <id>`
-([installer](../../areas/installer.md), D48 amended). Spec, flow and instruct
-retain their own hook ownership (D25).
+([installer](../../areas/installer.md), D48 amended). One plugin carries all
+hooks ([adapter contract](../../platform/adapter-contract.md)).
 
 ## Known guard gaps
 
@@ -47,14 +47,10 @@ retain their own hook ownership (D25).
 - Hermes Stop (`pre_verify`) fires only after edits, and the hook cwd may differ.
 - Hermes and OpenCode show guard warnings only through the relay.
 
-## Task workspaces and the planned surface
+## Task workspaces
 
 `vibe task start|list|status|remove|archive` and `vibe flow ...` (a raw
 passthrough to `vibe_flow::cli::run`, beside `vibe spec ...`) are implemented:
-see [task workspaces](cli-worktree.md) (C2, C3, C6; D54). C1 general dispatch,
-C4 and C5 remain NOT STARTED. Approved spec-projects-mcp is a spec-only C1/F22
-carve-out. See [Projects and MCP](../spec/spec-projects-mcp.md) and
-[global spec space](cli-space.md).
-Independent tool installation and release trains are current behavior that
-[D52](../../decisions/d52-one-product-four-concerns.md) retires; moving the
-installer to the central `vibe` is release/install work.
+see [task workspaces](cli-worktree.md) and [Projects and MCP](../spec/spec-projects-mcp.md).
+`vibe task register|flow|unit|pr` belong to the guided workflow, which M1
+removes ([D62](../../decisions/d62-autopilot-on-a-leash.md)).

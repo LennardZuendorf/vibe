@@ -3,7 +3,7 @@ type: area
 code:
   - "spec"
   - "crates/vibe-spec"
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # The Memory concern (spec)
@@ -17,9 +17,7 @@ Back to [spec](../spec.md).
 | `spec` | The spec tree (`docs/spec/`; deprecated `.spec/` still resolves), templates, validators, OpenSpec interchange, two subagents | `spec/`, `crates/vibe-spec/` | <!-- literal -->
 
 Central `vibe spec`, compatibility `vibe-spec` and local stdio MCP share one
-Rust application layer. Registered project storage and reconciliation are
-implemented, locally verified and independently reviewed on this branch.
-Release distribution and installer delivery remain separate.
+Rust application layer.
 
 ## Storage and access
 
@@ -39,8 +37,7 @@ Release distribution and installer delivery remain separate.
 |---|---|---|---|---|
 | spec | Spec tree, templates, validate/drift/promote/scan/trace, OpenSpec interchange, 2 agents, its own hooks | Cursor, injection, block composition | Nothing | `--json` answers (`root`, `lessons-for`, `plan`, `feature`); its AGENTS.md block |
 
-This surface owns spec identity, storage and reconciliation only. Flow,
-Instruct, general Spaces/config and MCP-server projection remain outside scope.
-See [contract](../concepts/spec-framework-contract.md),
-[technology](../../../tech/spec/spec-projects-mcp.md) and
-[plan](../concepts/spec-feature-sequence.md).
+The spec root owns durable facts in adopted repositories only
+([D61](../../../decisions/d61-a-guest-leaves-no-trace.md)).
+See [contract](../concepts/spec-framework-contract.md) and
+[technology](../../../tech/spec/spec-projects-mcp.md).

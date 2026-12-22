@@ -1,10 +1,12 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/**", "flow/**"]
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Trusted Flow runner contract
+
+[D62](../decisions/d62-autopilot-on-a-leash.md) removes the guided runner. This note stays until M1 deletes its code.
 
 Build on the existing [v2 runtime](rust/rust-flow-runtime.md). The Flow writer
 owns legal edges and gated transitions. The orchestrator session and all UI entry
@@ -44,4 +46,4 @@ collection and scoped actions, in [trusted verification receipts](flow-trusted-v
 chooses the reference host and checkpoint/retry policy. Avoid promising
 universal host confinement. The TUI uses the same writer and outcomes.
 
-[Milestones](../concepts/product-milestones.md) · [Product requirements](../concepts/milestone-autonomous-flow.md)
+[Milestones](../concepts/product-milestones.md)
