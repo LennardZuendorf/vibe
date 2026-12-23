@@ -1,15 +1,16 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # D61 — A guest leaves no trace
 
 **Decision:** in a repository that has not adopted vibe, vibe writes nothing of its own.
 
-- *Where state lives.* Notes about the repository, lessons, decisions and review records
-  live in your own store, keyed by the git remote. A repository without a remote is
-  keyed by its git directory, so its worktrees share one key.
+- *Where state lives.* Notes about the repository, lessons and decisions live in your own
+  store, keyed by the git remote. A repository without a remote is keyed by its git
+  directory, so its worktrees share one key. The cursor and review records belong to one
+  checkout on one machine: they live in the state dir, never in the store.
 - *Whose rules.* The repository's own instructions decide how code is written. vibe
   decides how work is run.
 - *What a guest may write.* The requested change, and nothing else. No `.vibe/`, no spec

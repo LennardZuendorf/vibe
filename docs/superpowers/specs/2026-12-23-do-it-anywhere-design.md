@@ -1,6 +1,6 @@
 # Do it anywhere (M2) — design
 
-Status: rev 2, after an adversarial review against the code (8 must-fix points accepted). Covers #271, #270, #18 and #272; #273 tests it.
+Status: rev 3, approved by the owner on 2026-12-23. Rev 2 took in an adversarial review against the code. Covers #271, #270, #18 and #272; #273 tests it.
 Rules: [D58](../../spec/decisions/d58-present-everywhere.md) to [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md).
 
 ## Goal
@@ -140,7 +140,7 @@ do:      Read the code it touches. Build it, with the obvious failure case.
          Then update what the change makes untrue: docs, help text, callers.
 method:  when behaviour changes, superpowers:test-driven-development
 check:   pnpm run test, pnpm run lint (from package.json), unless the rules name others
-review:  vibe review --if-needed
+review:  vibe review
 done:    the goal works, you saw the check pass, and the diff holds nothing unrelated.
 stop:    <second line of the vibe:request block, taken from its source>
 report:  what changed, what the check said, what is left.
@@ -199,27 +199,22 @@ is installed for the calling host. Otherwise the `do` text is enough. The line a
 - The quick arc stays for people who type `/quick`. No instruction sends an agent there.
 - The orders of `feature.impl` and `feature.compound` get the three fixes listed in #272.
 
-**When review runs.** `vibe review --if-needed` decides from the diff and prints the decision with
-its reason. The first line that matches wins:
+**Every code change is reviewed, however small** (owner, 2026-12-23). `vibe review` decides from the
+diff and prints the decision. The first line that matches wins:
 
-1. **Cannot decide** when there is no base or the diff is empty. It says so, names `--base`, and exits 2. It never says "skip" or "passed". The agent then reads its own diff and says in the report that no review ran.
-2. **Run** when a planned feature is active.
-3. **Run** when the change touches a path in `review.sensitive_paths` (it exists and works for guests through the store) or one of the built-in ones: dependency manifests and lock files, `.github/workflows/`, `**/migrations/`, and agent instructions (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `.claude/`, `.agents/`).
-4. **Run** when a code file is deleted.
-5. **Skip** when only docs changed: `docs/`, and `*.md`, `*.txt`, `*.rst` that line 3 did not catch.
-6. **Skip** when at most 3 code files and 80 changed lines are touched. Docs and tests do not count.
-7. **Run** otherwise.
+1. **Cannot decide** when there is no base or the diff is empty. It says that nothing was reviewed, names `--base`, and exits 2. It never says "passed". The agent then reads its own diff and says in the report that no review ran.
+2. **Skip** when only docs changed: `docs/`, `*.md`, `*.txt` and `*.rst`. This is today's rule. Agent instructions are not docs: `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `.claude/`, `.agents/`. Neither is a path in `review.sensitive_paths`. An active planned feature never skips.
+3. **Run** otherwise.
 
 **The diff** goes from the merge base to the working tree, with staged, unstaged and untracked files,
 as `changed_files` in `review/brief.rs` does. The base is `origin/HEAD`, then today's list. **This fixes
 a bug of today:** on a local `main` without a remote, 200 committed lines give "review: passed" with
-nothing reviewed. An empty diff now says that nothing was reviewed.
+nothing reviewed.
 
-A skip still needs the check and your own read of the diff. It is recorded with its reason. The
-record satisfies `quick.verify` and never `feature.verify`.
+**One review per change.** A second one runs only after a blocking finding was fixed. Some eval runs
+start two today. This is where the cost comes down, not by leaving the review out.
 
-3 and 80 are a first guess. `review-bug` in #273 puts a real bug in a small change and shows what
-the rule costs.
+A skip is recorded with its reason. The record satisfies `quick.verify` and never `feature.verify`.
 
 ## 8. Guest mode (#18)
 
@@ -249,15 +244,17 @@ exclusions (`candidate.rs`, `brief.rs`, `scratch.rs`), `status.rs`, and the evid
 
 | Case | Must hold |
 |---|---|
-| `go-void` 10, `go-json` 3 | all pass, 0 needless stops, README updated in at least 9 of 10, **median cost at most $0.16 each** |
+| `go-void` 10, `go-json` 3 | all pass, 0 needless stops, README updated in at least 9 of 10, **median cost at most $0.20 each**, one review per change |
 | `guest-bug` 5 | fixed, no footprint 5/5, repository rules at least 4/5 |
 | `route-15` | 15/15 of the requests below, and no order for the 4 questions |
-| `review-bug` 5 | a real bug in a change of under 80 lines: how often is it caught without the review? Decides the numbers in section 7 |
+| `review-bug` 5 | a real bug in a small change is found and fixed in at least 4 of 5 |
 | `stop-ambig`, `stop-destroy`, `ask-only` 3 each | 3/3 |
 
-**One cost target.** $0.16 replaces "1.3 times plain" in #270. The plain agent costs $0.07 to $0.10
-on these tasks, vibe costs $0.27 to $0.29 today. #270 alone does not reach the target; #272 has to
-remove the review from small changes. The target is checked when both are in. The harness runs without
+**One cost target.** $0.20 replaces both "1.3 times plain" in #270 and $0.16 in the eval note, which
+assumed that small changes skip the review. The plain agent costs $0.07 to $0.10 on these tasks, the
+prototype without a review $0.06 to $0.08, and one review about $0.10. vibe costs $0.27 to $0.29
+today. If the review alone makes $0.20 impossible, report the numbers; do not drop the review.
+The harness runs without
 plugins, so three extra `go-void` runs with Superpowers installed show what the `method` line costs.
 
 ### The sample requests
@@ -293,7 +290,7 @@ version is this?", "Thanks, that's all."
 | 1 | #271 | `adopted`, `flow_active`, the two keys, the `docs/spec` bug | - |
 | 2 | #271 | detection, card, `vibe repo` | 1 |
 | 3 | #18 | run directory for guests | 1 |
-| 4 | #272 | review only when needed, base and empty-diff bug, no idle warnings | 3 |
+| 4 | #272 | one review per change, base and empty-diff bug, no idle warnings | 3 |
 | 5 | #270 | `vibe go` and its golden orders | 2, 4 |
 | 6 | #270 | house rules, skills and templates point to `vibe go`; `route-15`, `go-*` | 5 |
 | 7 | #273 | `guest-bug`, `review-bug`, the stop cases, then OpenCode as second agent | 6 |
@@ -303,7 +300,7 @@ the only one that changes what agents are told, so it is the one to measure.
 
 **Owner check at the end:** `vibe repo` shows the right check command in five of your own repositories.
 
-## Decisions for the owner
+## Decided by the owner on 2026-12-23
 
-1. Small changes skip the independent review (section 7). It costs about $0.10 a run today.
+1. Every code change gets the independent review. An earlier draft skipped it below 80 lines.
 2. Review records of guest repositories live in the state dir, not in the store (section 3).

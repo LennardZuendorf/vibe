@@ -14,6 +14,6 @@ vibe 1.0 must meet these ten. Most are not met yet; the [milestones](product-mil
 5. **Work resumes from files.** An unfinished task continues in a fresh session from files alone.
 6. **One owner per durable fact.** The spec root in adopted repositories, your private store elsewhere.
 7. **vibe runs the checks.** Results are recorded against the exact change. A changed file makes them stale.
-8. **Review is independent and in proportion.** Something that did not write the change reviews it, in a fresh read-only process. Small and docs-only changes need less.
+8. **Review is independent, and every code change gets one.** Something that did not write the change reviews it, in a fresh read-only process. Size does not matter. Docs-only changes need none.
 9. **Autopilot stays on the leash.** It never goes past what the repository allows ([D62](../decisions/d62-autopilot-on-a-leash.md)).
 10. **Behaviour changes are measured.** A change to rules, skills, hooks or work orders is compared with an [eval baseline](../tech/evals.md) before release.
