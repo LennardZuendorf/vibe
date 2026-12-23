@@ -19,7 +19,7 @@
 
 Coding agents are good at doing work. They are poor at remembering it, at waiting for a decision, and at checking themselves.
 
-Vibe Kit adds those three things to the agent you already use. Your project's decisions live in the repository, planned features stop for your approval, and a fresh agent reviews the result. It is one Rust binary that wires itself into Claude Code, Codex and OpenCode. There is no account and no service to run.
+Vibe Kit adds those three things to the agent you already use. Your project's decisions live in the repository, planned features stop for your approval, and a fresh agent reviews the result. It is one Rust binary that wires itself into Claude Code, Codex, OpenCode, Factory Droid, Hermes and OMP. There is no account and no service to run.
 
 - **Memory that outlasts the session.** Requirements, architecture and lessons are Markdown in `docs/spec/`, checked by a validator and reviewed like code.
 - **Gates that hold.** A planned feature cannot move from plan to code, or from review to done, without an explicit confirm.
@@ -112,7 +112,9 @@ flowchart LR
 | Claude Code | plugin with skills and hooks | `/flow` |
 | Codex | plugin with skills and hooks; trust the hooks once in `/hooks` | `$vibe` |
 | OpenCode | hook plugin, skills and commands | `/flow` |
-| Factory Droid, Hermes, OMP | adapters ship, but get no new work | the `vibe` skill |
+| Factory Droid | plugin with skills and hooks | `/flow` |
+| Hermes | hooks, skills and MCP servers in its `config.yaml`; approve the hooks once | the `vibe` skill |
+| OMP | hook plugin and skills | the `vibe` skill |
 
 Hooks differ per agent, and `vibe doctor` names what yours cannot do. They are guard rails, not a sandbox: file edits to protected paths can be blocked, while shell commands only get a warning. Any other agent that reads `AGENTS.md` gets the rules as text.
 
