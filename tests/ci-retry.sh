@@ -18,9 +18,13 @@
 #   - ONE job that ran and exited non-zero: no rerun at all (the run stays red, as it must);
 #   - a cancelled job with no annotation at all (cancelled by a newer push): no rerun;
 #   - nothing failed or cancelled: no rerun, and the step says so;
+#   - a SECOND capacity miss on a retry is retried again (PR #257: one shot left a PR red on a
+#     leg that never ran), while a real failure anywhere in the attempt history stops every
+#     later retry, and past MAX_ATTEMPTS the refusal is written to the log;
 #   - the annotation check is load-bearing: with it deleted, the "real failure" case above goes
 #     red. That mutation is the whole point — without it this suite would pin a stub, not a rule;
-#   - the trigger is the `ci` workflow on completion, attempt 1 only, with `actions: write`.
+#   - the trigger is the `ci` and `release` workflows on completion, the budget is declared, and
+#     `actions: write` is granted.
 #
 # Usage: bash tests/ci-retry.sh
 # Exit 0 = every case passed; 1 = at least one failed.
@@ -72,7 +76,8 @@ fi
 
 # A stub `gh`: answers the two endpoints the step reads and logs every call in order, so a case can
 # assert what was *asked of the API*, not just the exit code.
-#   $FIXTURE/jobs.tsv      — id<TAB>name<TAB>conclusion
+#   $FIXTURE/jobs.tsv      — id<TAB>name<TAB>conclusion, attempt 1
+#   $FIXTURE/jobs-<n>.tsv  — the same for attempt n when an attempt's history matters
 #   $FIXTURE/ann-<id>      — the annotation messages for that check-run, one per line
 STUB="$WORK/bin"
 mkdir -p "$STUB"
@@ -89,13 +94,17 @@ for a in "$@"; do
 done
 case "$endpoint" in
   */jobs\?per_page=100)
-    if [[ -f "$FIXTURE/jobs.tsv" ]]; then
+    # attempts/<n>/jobs — serve that attempt's fixture when one exists, else the attempt-1 one.
+    n="$(printf '%s' "$endpoint" | sed -E 's#.*/attempts/([0-9]+)/jobs.*#\1#')"
+    fixture="$FIXTURE/jobs.tsv"
+    [[ -f "$FIXTURE/jobs-$n.tsv" ]] && fixture="$FIXTURE/jobs-$n.tsv"
+    if [[ -f "$fixture" ]]; then
       while IFS="$(printf '\t')" read -r id name concl; do
         [[ -z "$id" ]] && continue
         if [[ "$concl" == "failure" || "$concl" == "cancelled" ]]; then
           printf '%s\t%s\n' "$id" "$name"
         fi
-      done <"$FIXTURE/jobs.tsv"
+      done <"$fixture"
     fi
     ;;
   */check-runs/*/annotations)
@@ -110,9 +119,10 @@ exit 0
 STUB_GH
 chmod +x "$STUB/gh"
 
-# Runs the extracted body with the stub in front of PATH and the given fixture. Echoes the log path.
-run_case() { # $1 = case dir
+# Runs the extracted body with the stub in front of PATH and the given fixture. Echoes the rc.
+run_case() { # $1 = case dir, $2 = run_attempt (default 1)
   FIXTURE="$1" PATH="$STUB:$PATH" RUNNER_TEMP="$1" GITHUB_REPOSITORY="o/r" RUN_ID="42" \
+    RUN_ATTEMPT="${2:-1}" MAX_ATTEMPTS="3" \
     bash "$BODY" >"$1/stdout" 2>&1
   echo "$?"
 }
@@ -181,7 +191,50 @@ else
   fail "nothing" "expected a quiet exit; rc=$rc reruns=$(reruns "$c")"
 fi
 
-# --- case 6 (mutation): make the annotation check always pass -> case 2 must go red.
+# --- case 6: a SECOND capacity miss (PR #257) -> retried again, within the bound.
+# Attempt 1 missed capacity, was retried, and attempt 2 missed as well. One shot left the PR
+# red on a leg that never ran a step; the second miss is the same fact as the first.
+c="$(new_case second-miss)"
+printf '11\trust (macos)\tfailure\n' >"$c/jobs-1.tsv"
+printf '12\trust (macos)\tfailure\n' >"$c/jobs-2.tsv"
+printf 'The job was not acquired by Runner of type hosted even after multiple attempts.\n' >"$c/ann-11"
+printf 'The job was not acquired by Runner of type hosted even after multiple attempts.\n' >"$c/ann-12"
+rc="$(run_case "$c" 2)"
+if [[ "$rc" == "0" ]] && [[ "$(reruns "$c")" == "1" ]]; then
+  pass "second-miss" "a retry that also missed capacity is retried again"
+else
+  fail "second-miss" "expected rc 0 and one rerun on attempt 2; rc=$rc reruns=$(reruns "$c")"
+fi
+
+# --- case 7: the HISTORY carries a real failure -> a later capacity miss does not launder it.
+c="$(new_case history-real)"
+printf '11\trust (macos)\tfailure\n' >"$c/jobs-1.tsv"
+printf 'error: could not compile `vibe`\n' >"$c/ann-11"
+printf '12\trust (macos)\tfailure\n' >"$c/jobs-2.tsv"
+printf 'The job was not acquired by Runner of type hosted even after multiple attempts.\n' >"$c/ann-12"
+rc="$(run_case "$c" 2)"
+if [[ "$rc" == "0" ]] && [[ "$(reruns "$c")" == "0" ]] &&
+  has "$(cat "$c/stdout")" "real failure"; then
+  pass "history-real" "a real failure on an earlier attempt stops every later retry"
+else
+  fail "history-real" "expected no rerun and a named refusal; rc=$rc reruns=$(reruns "$c")"
+fi
+
+# --- case 8: out of budget -> red is left red, and the log says why.
+c="$(new_case bound)"
+printf '11\trust (macos)\tfailure\n' >"$c/jobs-1.tsv"
+printf '12\trust (macos)\tfailure\n' >"$c/jobs-2.tsv"
+printf '13\trust (macos)\tfailure\n' >"$c/jobs-3.tsv"
+printf 'The job was not acquired by Runner of type hosted even after multiple attempts.\n' >"$c/ann-13"
+rc="$(run_case "$c" 3)"
+if [[ "$rc" == "0" ]] && [[ "$(reruns "$c")" == "0" ]] &&
+  has "$(cat "$c/stdout")" "leaving the run red for a human"; then
+  pass "bound" "past MAX_ATTEMPTS nothing is retried and the refusal is logged"
+else
+  fail "bound" "expected a logged refusal and no rerun; rc=$rc reruns=$(reruns "$c")"
+fi
+
+# --- case 9 (mutation): make the annotation check always pass -> case 2 must go red.
 # This is what makes the suite a test of the rule rather than of the stub. (Deleting the line
 # outright would leave `then`/`else` dangling and fail to parse, which proves nothing.)
 MUT="$WORK/mutant.sh"
@@ -193,6 +246,7 @@ else
   printf '11\trust (macos)\tfailure\n' >"$c/jobs.tsv"
   printf 'error: could not compile `vibe`\n' >"$c/ann-11"
   FIXTURE="$c" PATH="$STUB:$PATH" RUNNER_TEMP="$c" GITHUB_REPOSITORY="o/r" RUN_ID="42" \
+    RUN_ATTEMPT="1" MAX_ATTEMPTS="3" \
     bash "$MUT" >"$c/stdout" 2>&1
   if [[ "$(reruns "$c")" == "1" ]]; then
     pass "mutation" "with the check neutered a real failure IS retried — so the check is load-bearing"
@@ -204,7 +258,9 @@ fi
 # --- declaration checks: the workflow must be wired to the events it claims.
 decl() { grep -qE "$2" "$WF" && pass "$1" "$3" || fail "$1" "$3"; }
 decl "trigger" '^    workflows: \[ci, release\]$' "retry.yml runs on completion of the ci AND release workflows"
-decl "attempt" "run_attempt == 1" "attempt 1 only, so a retry cannot retry itself"
+decl "bound" "^      MAX_ATTEMPTS: '3'$" "the retry budget is declared"
+decl "no-job-if-attempt" '^    if: github\.event\.workflow_run\.conclusion == .failure.$' \
+  "the attempt budget is judged in the step, where a refusal is logged, not silently skipped"
 decl "perm" '^  actions: write$' "it may re-run a run (actions: write)"
 decl "perm-checks" '^  checks: read$' "it may read annotations (checks: read)"
 
