@@ -1,5 +1,5 @@
 // vibe:opencode-shim v1
-// vibe plugin for OpenCode, V2 plugin API only. `vibe install --opencode` renders the three
+// vibe plugin for OpenCode: `setup` for the V2 plugin API, `server` for the 1.x one. `vibe install --opencode` renders the three
 // constants below (the absolute vibe binary, the version, the host id) and lays the file down as
 // `~/.config/opencode/plugins/vibe.ts` (global) or `<repo>/.opencode/plugins/vibe.ts` (local).
 // It is plain JavaScript that is also valid TypeScript, so Bun loads it without a build step.
@@ -28,6 +28,11 @@
 //                                       the reason to the model.
 //   ctx.tool.hook("execute.after")      `post-tool`; its context is queued into the next model call.
 //   ctx.mcp.transform                   registers the store's MCP servers (as the old store plugin did).
+//
+// OpenCode 1.x loads only a default export with `server()`, which returns its hooks (verified
+// against 1.19.6). `server` runs the same `setup` on a context that maps them:
+//   config -> ctx.mcp.transform; chat.message -> "prompt"; experimental.chat.system.transform ->
+//   "context"; tool.execute.before|after -> "execute.before|after".
 //
 // Known gap: OpenCode has no Stop hook that can force the agent to continue, so no `stop` event
 // is sent and the flow's Stop gate does not run on this host (`vibe doctor` reports it). A
@@ -207,8 +212,48 @@ function registerServers(editor) {
 
 // --- the plugin -------------------------------------------------------------------------------
 
-export default {
+/** The 1.x hooks: `setup` on a context that turns each 1.x call into its V2 event. */
+async function server(input) {
+  const on = {};
+  let transform = () => {};
+  const hook = (name, fn) => (on[name] = fn);
+  plugin.setup({
+    location: { directory: input?.directory },
+    mcp: { transform: (fn) => (transform = fn) },
+    session: { hook },
+    tool: { hook },
+  });
+  return {
+    config: async (config) => {
+      try {
+        const servers = (config.mcp ??= {});
+        transform({
+          get: (name) => servers[name],
+          set: (name, { disabled, ...server }) => {
+            servers[name] = disabled ? { ...server, enabled: false } : server;
+          },
+        });
+      } catch {}
+    },
+    "chat.message": async ({ sessionID }, output) => {
+      const said = (output?.parts ?? []).filter((p) => p?.type === "text" && !p.synthetic);
+      on.prompt({ sessionID, prompt: { text: said.map((p) => p.text).join("\n") } });
+    },
+    "experimental.chat.system.transform": async ({ sessionID }, output) => {
+      const system = [];
+      await on.context({ sessionID, system });
+      if (Array.isArray(output?.system)) output.system.push(...system.map((part) => part.text));
+    },
+    "tool.execute.before": ({ tool, sessionID }, output) =>
+      on["execute.before"]({ tool, sessionID, input: output?.args }),
+    "tool.execute.after": ({ tool, sessionID, args }) =>
+      on["execute.after"]({ tool, sessionID, input: args, status: "completed" }),
+  };
+}
+
+const plugin = {
   id: "vibe",
+  server,
   setup(ctx) {
     const cwd = ctx.location?.directory ?? process.cwd();
     /** Per session: the pending prompt, the contexts to push, and context queued by tool hooks. */
@@ -238,10 +283,11 @@ export default {
         if (state.prompt !== undefined) {
           const prompt = state.prompt;
           state.prompt = undefined;
-          const answered = await run("prompt", { ...base(id, "UserPromptSubmit"), prompt });
-          state.promptContext = answered.context;
+          state.answering = run("prompt", { ...base(id, "UserPromptSubmit"), prompt });
         }
-        const texts = [readStoreFile("AGENTS.md"), started.context, state.promptContext, ...state.queued];
+        // Two model calls may start together (the title and the turn): both wait for the answer.
+        const answered = await state.answering;
+        const texts = [readStoreFile("AGENTS.md"), started.context, answered?.context, ...state.queued];
         state.queued = [];
         // Queued tool context is one-shot; the session and prompt context ride every request.
         for (const text of texts) {
@@ -291,3 +337,5 @@ export default {
     });
   },
 };
+
+export default plugin;

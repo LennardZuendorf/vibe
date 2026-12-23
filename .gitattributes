@@ -1,8 +1,7 @@
-# Byte-exact trees: frozen oracles, contract goldens, the parity corpus.
+# Byte-exact trees: contract goldens and literal transcripts.
 # No end-of-line conversion on any platform.
-oracles/** -text
 contracts/fixtures/** -text
-tests/parity/corpus/** -text
+tests/behaviour/** -text
 
 # Embedded Rust templates must keep their frontmatter delimiters byte-exact.
 crates/vibe-spec/src/templates/** text eol=lf

@@ -4,8 +4,7 @@ description: >-
   Build, fix, refactor, plan or review work in a vibe-managed repository. Use this ALWAYS as the entry point before reading files, planning or changing code. Routes the cursor and selects spec, flow, strategy, quick, review, task or config. Also use for setup, repair and /flow commands; not for explaining unchanged code.
 user-invocable: true
 argument-hint: "[spec|flow|strategy|quick|review|task|config]"
-allowed-tools: Read, Edit, Write, Bash
-compatibility: Required: vibe. Optional: bash, jq.
+compatibility: "Required: vibe. Optional: bash, jq."
 metadata:
   author: lennarddib
   version: "3.0"
@@ -46,7 +45,7 @@ finish, and `vibe doctor` is what checks it:
 |---|---|
 | `spec` | the rules: the spec root, decisions, features, milestones, what may be written where |
 | `flow` — the machine | the cursor, the state machine, the hooks that move it between states |
-| config data | `.vibe/spec.json`, `.vibe/flow.json`, `.vibe/instruct.json` — the schema lives in `docs/spec`, not in a skill |
+| config data | `.vibe/spec.json`, `vibe.json` at the root — the schema lives in `docs/spec`, not in a skill |
 
 **Workflows** are sequences with an entry condition and an exit verdict. They use infra; they are not infra.
 
@@ -56,19 +55,16 @@ finish, and `vibe doctor` is what checks it:
 |---|---|---|
 | Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
 | Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules | `strategy` | the strategy track and the two `strategy.*` states |
-| A quick fix: a small change, a typo, a bounded repair without a spec root | `quick` | the quick track, its three states and the three-file bound |
+| A direct request: a fix, a typo, a small feature, with or without a spec root | `quick` | the quick track, its states and the request rule |
 | Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
 | Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
 | Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
-| End-to-end single-checkout Feature brief or issue when the guided Feature recipe is disabled | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
-| End-to-end single-checkout Feature brief or issue when the guided Feature recipe is enabled | `task` | the guided Feature recipe, with `spec` and `review` inside its workspace |
-| Guided task ID when the guided Feature recipe is enabled | `task` | the guided resume action |
+| End-to-end single-checkout Feature brief or issue | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
 | Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 
-The guided Feature recipe is disabled in this release. Use the standalone Feature route for
-single-repo work and the owned workspace route for existing workspace IDs. Honor an active
-cursor when selecting a route. Outside Git, explicitly invoke the installed Task skill with
-the workspace ID to resume.
+Use the standalone Feature route for single-repo work and the owned workspace route for
+existing workspace IDs. Honor an active cursor when selecting a route.
+Outside Git, explicitly invoke the installed Task skill with the workspace ID to resume.
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.

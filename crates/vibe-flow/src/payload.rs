@@ -202,7 +202,7 @@ fn build(paths: &FlowPaths, seq: u64, events: Vec<Value>) -> Payload {
     let machine = Machine::load_paths(paths).ok();
     let level = level_line(&state, &feature, machine.as_ref());
     let mut edge = crate::orders::orders_text(paths, &state, &feature);
-    let enrichment = crate::orders::enrichment(paths.root(), &state);
+    let enrichment = crate::orders::enrichment(paths, &state);
     if !enrichment.is_empty() {
         edge.push('\n');
         edge.push('\n');
@@ -303,7 +303,7 @@ mod tests {
             .join(src);
         // The committed bytes are the fixture. A Windows checkout hands the
         // same file back with CRLF, and the marker grammar — like the JS
-        // oracle's — matches whole lines, so a CRLF copy would read as "no
+        // original's — matches whole lines, so a CRLF copy would read as "no
         // block at all" and fail the test for a reason the product does not
         // have on a LF tree.
         let text = fs::read_to_string(&source).expect("read");

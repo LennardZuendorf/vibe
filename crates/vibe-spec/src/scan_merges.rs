@@ -57,7 +57,7 @@ pub fn run(
         }
         i += 1;
     }
-    // The oracle's paths are relative to the project ("$SPEC_DIR" = .spec); // literal
+    // The original's paths are relative to the project ("$SPEC_DIR" = .spec); // literal
     // without a root it looks for .spec/ under the cwd, which cannot exist. // literal
     let (dir, display): (PathBuf, String) = match found {
         Ok(root) => (root.dir.clone(), root.display()),

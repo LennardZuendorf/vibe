@@ -26,6 +26,6 @@ pub fn run_flow(cwd: &Path, args: &[&str], env: &Env) -> (u8, Vec<u8>, Vec<u8>) 
         cwd,
         &argv,
         &FlowEnv(env),
-        Some(crate::payload::flow_embedding_with_env(env.clone())),
+        Some(crate::payload::flow_embedding()),
     )
 }

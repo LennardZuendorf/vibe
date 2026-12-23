@@ -40,9 +40,7 @@ fn add_flow_data(repo: &Path) {
     for file in ["state-machine.json", "SKILL.md"] {
         fs::copy(src.join(file), dst.join(file)).unwrap();
     }
-    for dir in ["content", "scripts"] {
-        copy_tree(&src.join(dir), &dst.join(dir));
-    }
+    copy_tree(&src.join("content"), &dst.join("content"));
     commit_all(repo, "add flow data");
 }
 
@@ -795,39 +793,6 @@ fn task_to_pr_owned_five_verbs_keep_legacy_behavior() {
     );
     assert_eq!(resumed.code, 0, "{}", resumed.stderr);
     assert_eq!(fx.registry()["v"], 2);
-    let external = common::ws::Fx::new("owned-upgrade-external");
-    let code = external.registered_unique("other", "other", false, "global-first");
-    let out = fx.vibe(
-        &code,
-        &[
-            "spec",
-            "project",
-            "init",
-            "--mode",
-            "global-first",
-            "--name",
-            "other",
-        ],
-    );
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    let out = fx.vibe(
-        &fx.plain_dir(),
-        &[
-            "task",
-            "register",
-            "external",
-            "--checkout",
-            code.to_str().unwrap(),
-            "--base",
-            "main",
-            "--feature",
-            "alpha",
-            "--project",
-            "other",
-        ],
-    );
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    assert_eq!(fx.registry()["v"], 2);
     for args in [
         &["task", "list", "--json"][..],
         &["task", "status", "old-remove", "--json"],
@@ -840,6 +805,57 @@ fn task_to_pr_owned_five_verbs_keep_legacy_behavior() {
     }
     assert!(!fx.ws("old-remove").exists());
     assert!(!fx.ws("old-archive").exists());
-    assert!(code.is_dir());
-    assert_eq!(fx.registry()["workspaces"].as_array().unwrap().len(), 1);
+    assert!(fx.registry()["workspaces"].as_array().unwrap().is_empty());
+}
+
+// #266: 0.9.0 could reserve an existing checkout with `task register`. Such a row must not
+// stop any verb; it is named once per listing and dropped by the next registry write.
+#[test]
+fn a_leftover_register_row_is_ignored_and_dropped() {
+    let fx = Fx::new("leftover-register");
+    let main = fx.registered("api", "api", true);
+    let out = fx.vibe(&fx.plain_dir(), &["task", "start", "kept", "--repo", "api"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let before = fx.registry();
+    let mut left = before.clone();
+    let dir = |path: &Path| serde_json::json!({"path": path, "device": 1, "inode": 1});
+    left["workspaces"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "login-fix", "root": main, "branch": "main",
+            "created": "2026-12-21T10:00:00Z", "state": "ready", "ownership": "external",
+            "repos": [{"name": "api", "project": "api", "base": "main", "path": main,
+                "spec_mode": "global-first", "main_checkout": main}],
+            "registration": {"v": 1, "reservation": "r1", "recipe": "feature",
+                "feature": "login-fix", "outcome": "draft", "source": null,
+                "checkout": {"directory": dir(&main), "git_dir": dir(&main.join(".git")),
+                    "common": dir(&main.join(".git"))},
+                "base_commit": "a".repeat(40), "base_ref": "refs/heads/main",
+                "guided": {"run_id": "run-1", "released": false}},
+            "delivery": [],
+        }));
+    fs::write(fx.store().join("workspaces.json"), left.to_string()).unwrap();
+    for args in [
+        &["task", "list", "--json"][..],
+        &["task", "status", "kept", "--json"],
+    ] {
+        let out = fx.vibe(&fx.plain_dir(), args);
+        assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+        assert_eq!(out.stderr.lines().count(), 1, "{}", out.stderr);
+        assert!(out.stderr.contains("login-fix"), "{}", out.stderr);
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["workspaces"].as_array().unwrap().len(), 1);
+    }
+    assert_eq!(fx.registry(), left, "reading changes nothing");
+    let out = fx.vibe(&fx.plain_dir(), &["task", "remove", "kept"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(fx.registry()["workspaces"].as_array().unwrap().is_empty());
+    assert!(main.is_dir());
+    // The id is free again.
+    let out = fx.vibe(
+        &fx.plain_dir(),
+        &["task", "start", "login-fix", "--repo", "api"],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
 }

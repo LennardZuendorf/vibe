@@ -491,9 +491,6 @@ fn fetch(paths: &FlowPaths, a: &Args) -> Outcome {
     let wait = Duration::from_secs(a.wait.unwrap_or(0));
     match Store::new(paths).fetch(id, wait) {
         Ok(status) => {
-            if let Err(error) = crate::review::run::check_fetch(paths, id, &status) {
-                return run_error(&RunError::Failed(error));
-            }
             let text = serde_json::to_string_pretty(&status).unwrap_or_default();
             Outcome::new(0, format!("{text}\n"), String::new())
         }

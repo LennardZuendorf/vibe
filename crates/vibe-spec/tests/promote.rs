@@ -1,17 +1,16 @@
 #![cfg(unix)]
 // vibe-spec: literal-file
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! `vibe-spec promote` (F18): the oracle's streams and files for merge
-//! blocks, then requirement deltas (Task 6) and superpowers (Task 7).
+//! `vibe-spec promote` (F18): merge blocks from a subdirectory and on failure,
+//! requirement deltas (Task 6) and superpowers (Task 7). The streams and files of plain merge
+//! blocks are transcripts in `tests/behaviour/spec.txt`.
 mod common;
 
 use std::fs;
 
-use common::{assert_spec_json, git, layered_tree, project, spec, staged_oracle, write};
+use common::{assert_spec_json, git, layered_tree, project, spec, write};
 
 const TECH: &str = "---\ntype: feature-tech\n---\n\n<!-- merge -->\n## Auth\n\nSessions live in signed cookies.\n<!-- /merge -->\n\n<!-- merge -->\nTokens expire after 1 hour.\n<!-- /merge -->\n";
-const PRESENT: &str =
-    "# Tech\n\n## Auth\n\nSessions live in signed cookies.\n\nTokens expire after 1 hour.\n";
 
 fn tree(name: &str, tech: &str, target: &str) -> vibe_core::testscratch::Scratch {
     let p = project(name);
@@ -20,124 +19,6 @@ fn tree(name: &str, tech: &str, target: &str) -> vibe_core::testscratch::Scratch
     p
 }
 
-/// Twin trees: candidate and staged oracle give the same exit code, stdout,
-/// stderr (when `stderr_too`) and resulting target bytes.
-fn same(name: &str, tech: &str, target: &str, args: &[&str], stderr_too: bool) {
-    let a = tree(&format!("{name}-o"), tech, target);
-    let b = tree(&format!("{name}-c"), tech, target);
-    let want = staged_oracle(&a, "promote.sh", args);
-    let got = spec(&b, &[&["promote"], args].concat(), &[]);
-    assert_eq!(
-        (got.code, &got.stdout),
-        (want.code, &want.stdout),
-        "{name} {args:?}"
-    );
-    if stderr_too {
-        assert_eq!(got.stderr, want.stderr, "{name} {args:?}");
-    }
-    assert_eq!(
-        fs::read(b.join(".spec/tech.md")).unwrap(),
-        fs::read(a.join(".spec/tech.md")).unwrap(),
-        "{name} {args:?}"
-    );
-}
-
-#[test]
-fn promote_matches_the_oracle_on_every_stream() {
-    let cases: Vec<(&str, &str, &str, Vec<&str>, bool)> = vec![
-        ("pr-dry", TECH, "# Tech\n", vec!["auth", "--dry-run"], true),
-        ("pr-real", TECH, "# Tech\n", vec!["auth"], true),
-        ("pr-again", TECH, PRESENT, vec!["auth"], true),
-        (
-            "pr-again-dry",
-            TECH,
-            PRESENT,
-            vec!["auth", "--dry-run"],
-            true,
-        ),
-        ("pr-missing", TECH, "x\n", vec!["missing"], true),
-        ("pr-flag-first", TECH, "x\n", vec!["--dry-run"], true),
-        (
-            "pr-target-missing",
-            TECH,
-            "x\n",
-            vec!["auth", "--target", "nope.md"],
-            true,
-        ),
-        (
-            "pr-target",
-            TECH,
-            "x\n",
-            vec!["auth", "--target", ".spec/tech.md", "--dry-run"],
-            true,
-        ),
-        (
-            "pr-nested",
-            "<!-- merge -->\na\n<!-- merge -->\n",
-            "x\n",
-            vec!["auth"],
-            true,
-        ),
-        (
-            "pr-orphan",
-            "<!-- /merge -->\n## bad\n<!-- merge -->\n",
-            "x\n",
-            vec!["auth"],
-            true,
-        ),
-        (
-            "pr-unclosed-eof",
-            "<!-- merge -->\na\n<!-- /merge -->",
-            "x\n",
-            vec!["auth"],
-            true,
-        ),
-        ("pr-none", "no blocks\n", "x\n", vec!["auth"], true),
-        (
-            "pr-empty-block",
-            "<!-- merge -->\n<!-- /merge -->\n",
-            "x\n",
-            vec!["auth"],
-            true,
-        ),
-    ];
-    for (name, tech, target, args, stderr_too) in cases {
-        same(name, tech, target, &args, stderr_too);
-    }
-}
-
-#[test]
-fn promote_matches_the_oracle_on_edge_inputs() {
-    let dup = "<!-- merge -->\nsame\n<!-- /merge -->\n<!-- merge -->\nsame\n<!-- /merge -->\n";
-    same("pr-dup", dup, "# Tech\n", &["auth"], true);
-    same("pr-dup-dry", dup, "# Tech\n", &["auth", "--dry-run"], true);
-    same("pr-sub", TECH, "x\n", &["auth/sub"], true);
-    same("pr-dotdot", TECH, "x\n", &["../features/auth"], true);
-    same("pr-no-eol", TECH, "# Tech", &["auth"], true);
-}
-
-#[test]
-fn a_second_promote_is_idempotent_like_the_oracle() {
-    let a = tree("pr-twice-o", TECH, "# Tech\n");
-    let b = tree("pr-twice-c", TECH, "# Tech\n");
-    for round in 0..2 {
-        let want = staged_oracle(&a, "promote.sh", &["auth"]);
-        let got = spec(&b, &["promote", "auth"], &[]);
-        assert_eq!(
-            (got.code, &got.stdout),
-            (want.code, &want.stdout),
-            "round {round}"
-        );
-        assert_eq!(got.stderr, want.stderr, "round {round}");
-        assert_eq!(
-            fs::read(b.join(".spec/tech.md")).unwrap(),
-            fs::read(a.join(".spec/tech.md")).unwrap(),
-            "round {round}"
-        );
-    }
-}
-
-/// Deliberate divergence: the port discovers the root by walking up.
 #[test]
 fn promote_from_a_subdirectory_uses_the_discovered_root() {
     let p = tree("pr-sub-cwd", TECH, "# Tech\n");
@@ -149,15 +30,6 @@ fn promote_from_a_subdirectory_uses_the_discovered_root() {
 }
 
 #[cfg(unix)]
-fn is_root() -> bool {
-    std::process::Command::new("id")
-        .arg("-u")
-        .output()
-        .map(|o| o.stdout.starts_with(b"0"))
-        .unwrap_or(false)
-}
-
-#[cfg(unix)]
 fn chmod(path: &std::path::Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -165,7 +37,7 @@ fn chmod(path: &std::path::Path, mode: u32) {
 
 #[test]
 fn an_unreadable_target_fails_without_writing() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     for dry in [false, true] {
@@ -193,7 +65,7 @@ fn an_unreadable_target_fails_without_writing() {
 
 #[test]
 fn an_unreadable_feature_tech_fails() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = tree("pr-unread-tech", TECH, "# Tech\n");
@@ -349,7 +221,7 @@ fn deltas_run_without_merge_blocks_and_share_a_target() {
 
 #[test]
 fn unreadable_delta_files_fail_without_writing() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     for (file, shown) in [
@@ -388,7 +260,7 @@ fn unreadable_delta_files_fail_without_writing() {
 
 #[test]
 fn a_failed_delta_write_restores_the_merge_target() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = delta_tree(
@@ -635,7 +507,7 @@ fn done_reports_every_path_it_could_not_delete() {
     write(&p, ".spec/plan.md", "changed\n");
     let plans = p.join("docs/superpowers/plans");
     let specs = p.join("docs/superpowers/specs");
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     chmod(&plans, 0o555);
@@ -673,7 +545,7 @@ fn done_reports_every_path_it_could_not_delete() {
 
 #[test]
 fn an_unreadable_artifact_dir_fails_closed() {
-    if is_root() {
+    if vibe_core::testpriv::delegated() {
         return;
     }
     let p = sp_repo("pr-sp-unread");

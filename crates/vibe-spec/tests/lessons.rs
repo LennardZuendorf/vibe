@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 // vibe-spec: literal-file
-//! `vibe-spec lessons-for`: legacy formats match `lessons-for.sh`; `--json`
-//! answers Spec JSON v1.
+//! `vibe-spec lessons-for`: `--json` answers Spec JSON v1. The other formats
+//! are transcripts in `tests/behaviour/spec.txt`.
 mod common;
 
 use common::{project, spec, write};
@@ -11,29 +11,6 @@ const LESSONS: &str = "# Lessons\n\nIntro text.\n\n\
 ### Quote every expansion\n**Pattern:** Seen once.\n**Rule:** Write \"$var\".\n**Tags:** bash, quoting\n**Date:** 2026-01-02\n\n\
 ### Pinned rule\n**Rule:** Read lessons first.\n**Tags:** spec\n**Date:** someday\n**Pinned-by:** review\n\n\
 ### No rule here\n**Tags:** bash\n";
-
-#[cfg(unix)]
-#[test]
-fn legacy_formats_match_the_oracle() {
-    use common::assert_parity;
-    let p = project("lessons-legacy");
-    write(&p, ".spec/lessons.md", LESSONS);
-    for args in [
-        &["bash"][..],
-        &["BASH", "spec"],
-        &["--format", "inject", "spec"],
-        &["--format=markdown", "quoting"],
-        &["json", "spec"],
-        &["--format", "xml", "bash"],
-        &["nomatch"],
-        &[""],
-    ] {
-        assert_parity(&p, "lessons-for", "lessons-for.sh", args);
-    }
-    let none = project("lessons-none");
-    assert_parity(&none, "lessons-for", "lessons-for.sh", &[]);
-    assert_parity(&none, "lessons-for", "lessons-for.sh", &["bash"]);
-}
 
 #[test]
 fn json_answers_spec_json_v1() {
@@ -188,4 +165,27 @@ fn tags_ignore_case_spaces_and_crlf() {
     // Control: an empty tag still matches every lesson.
     let all = spec(&p, &["lessons-for", ""], &[]);
     assert!(all.text().contains("### Mixed"), "{}", all.text());
+}
+
+#[test]
+fn a_call_without_a_matching_tag_names_the_tags_on_stderr() {
+    // #267: a session picks its tags from this line instead of reading the file.
+    let p = project("lessons-tags");
+    write(&p, ".spec/lessons.md", LESSONS);
+    let line = "lessons-for: tags in .spec/lessons.md: bash, quoting, spec\n";
+    let bare = spec(&p, &["lessons-for"], &[]);
+    assert_eq!(bare.code, 2, "{}", bare.stderr);
+    let miss = spec(&p, &["lessons-for", "nomatch"], &[]);
+    assert_eq!(miss.code, 0, "{}", miss.stderr);
+    for out in [&bare, &miss] {
+        assert!(out.stdout.is_empty(), "{}", out.text());
+        assert!(out.stderr.ends_with(line), "{}", out.stderr);
+    }
+    // Controls: a hit stays silent, and a file without lessons names no tags.
+    let hit = spec(&p, &["lessons-for", "bash"], &[]);
+    assert!(hit.stderr.is_empty(), "{}", hit.stderr);
+    write(&p, ".spec/lessons.md", "# Lessons\n\n_No lessons yet._\n");
+    let empty = spec(&p, &["lessons-for", "bash"], &[]);
+    assert_eq!(empty.code, 0, "{}", empty.stderr);
+    assert!(empty.stderr.is_empty(), "{}", empty.stderr);
 }

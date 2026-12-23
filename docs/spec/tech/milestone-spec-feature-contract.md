@@ -1,12 +1,12 @@
 ---
 type: tech
 applies: ["crates/vibe-spec/**", "spec/**"]
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Spec feature backend contract
 
-Design record for [#108](https://github.com/LennardZuendorf/vibe/issues/108); it serves [MS-SPEC-01…03](../concepts/milestone-spec-workflow.md).
+Design record for [#108](https://github.com/LennardZuendorf/vibe/issues/108); it serves requirement 6, [one owner per durable fact](../concepts/requirements.md).
 The shared Spec application layer owns feature discovery and lifecycle queries; Flow consumes that interface and never parses native artifact files.
 A feature has exactly one **backend** and, within it, exactly one **artifact owner**.
 
@@ -51,10 +51,10 @@ Each is an explicit refusal naming both candidates; none is resolved by preceden
 - Closed since this section was first written at `952ed3d`: `.vibe/spec.json` selects a layer ([#125](https://github.com/LennardZuendorf/vibe/issues/125), #128), and `feature`/`plan` now refuse a name two backends hold and name both candidate roots on a miss ([#126](https://github.com/LennardZuendorf/vibe/issues/126)); both selectors and both entry points — CLI and typed API — share one rule (`query.rs` `Lookup`).
 - No query reads openspec artifacts. A name only `openspec/changes/<f>/` holds is reported as such and exits 1, never as a superpowers miss and never served; reading `tasks.md`, native ids and closeout stay [#107](https://github.com/LennardZuendorf/vibe/issues/107).
 - `export|import --openspec` already carry the five feature files byte for byte (`openspec.rs:20-26`). Import refuses a multi-capability change, requirements edited on the OpenSpec side and an edited `tasks.md`; export refuses duplicate requirements, a MODIFIED block that drops scenarios, and `RENAMED`. But `plan_from_tasks` (`openspec.rs:687`) accepts `- [`/`* [`/`+ [` and renumbers units to `<f>/<i>`, so an OpenSpec-side number does not survive. The interchange half exists; selection, validation and closeout do not.
-- Closed since this section was first written at `952ed3d`: the feature slug is one rule (`text::slug`, `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`) behind `query::valid_name`, `validate::topic_ok` and the schema's `feature-name`, so `auth-` is refused by every reader instead of served by the queries while `validate` errors — the bash oracle (`validate.sh:504`) always had the strict pattern and the port had loosened it. Contract test: `a_trailing_hyphen_is_refused_by_both_queries_and_never_served`.
+- Closed since this section was first written at `952ed3d`: the feature slug is one rule (`text::slug`, `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`) behind `query::valid_name`, `validate::topic_ok` and the schema's `feature-name`, so `auth-` is refused by every reader instead of served by the queries while `validate` errors — the first bash validator always had the strict pattern and the port had loosened it. Contract test: `a_trailing_hyphen_is_refused_by_both_queries_and_never_served`.
 
 ## Open inputs
 
 The durable-root authority is decided in [D49](../decisions/d49-the-spec-root-stays-the-durable-owner.md): `docs/spec/**` stays the owner and native OpenSpec remains a selectable backend. [#107](https://github.com/LennardZuendorf/vibe/issues/107) builds and dogfoods the backend.
 
-[Milestones](../concepts/product-milestones.md) · [Product requirements](../concepts/milestone-spec-workflow.md) · [OpenSpec interchange](spec/spec-openspec.md) · [Project storage](spec/spec-projects-mcp.md) · [Feature tools](spec/spec-feature-tools.md)
+[Milestones](../concepts/product-milestones.md) · [Requirements](../concepts/requirements.md) · [OpenSpec interchange](spec/spec-openspec.md) · [Project storage](spec/spec-projects-mcp.md) · [Feature tools](spec/spec-feature-tools.md)

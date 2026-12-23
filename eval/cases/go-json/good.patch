@@ -1,0 +1,74 @@
+diff --git a/README.md b/README.md
+index dc28d29..57a9b88 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Tiny invoice book for a one-person business. Data lives in one JSON file.
+ 
+     python -m invoicer add INV-1 "Blue mug" 10 4.50   # number, item, quantity, unit price
+     python -m invoicer show INV-1
+-    python -m invoicer list
++    python -m invoicer list              # add --json for a JSON array
+     python -m invoicer total
+ 
+ `INVOICER_DB` sets the data file (default `invoices.json`).
+diff --git a/src/invoicer/cli.py b/src/invoicer/cli.py
+index 1e24b2c..f27adbd 100644
+--- a/src/invoicer/cli.py
++++ b/src/invoicer/cli.py
+@@ -1,5 +1,7 @@
+ import argparse
++import json
+ import sys
++from dataclasses import asdict
+ 
+ from invoicer import store
+ 
+@@ -21,7 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
+     show = commands.add_parser("show", help="show one invoice")
+     show.add_argument("number")
+ 
+-    commands.add_parser("list", help="list all invoices")
++    listing = commands.add_parser("list", help="list all invoices")
++    listing.add_argument("--json", action="store_true", help="print as a JSON array")
+     commands.add_parser("total", help="sum of all invoices")
+     return parser
+ 
+@@ -35,8 +38,12 @@ def main(argv: list[str] | None = None) -> int:
+         elif args.command == "show":
+             print(format_row(store.find(args.number)))
+         elif args.command == "list":
+-            for invoice in store.load():
+-                print(format_row(invoice))
++            invoices = store.load()
++            if args.json:
++                print(json.dumps([{**asdict(i), "total": str(i.total)} for i in invoices]))
++            else:
++                for invoice in invoices:
++                    print(format_row(invoice))
+         elif args.command == "total":
+             print(store.grand_total())
+     except store.InvoiceError as error:
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 62b0d4e..4d29684 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -1,3 +1,5 @@
++import json
++
+ from helpers import CliCase
+ 
+ 
+@@ -15,3 +17,13 @@ class CliTest(CliCase):
+         self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
+         self.run_cli("add", "INV-2", "Tray", "1", "12.00")
+         self.assertEqual(self.run_cli("total")[1], "21.00\n")
++
++    def test_list_json(self):
++        self.assertEqual(self.run_cli("list", "--json"), (0, "[]\n", ""))
++        self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
++        code, out, _ = self.run_cli("list", "--json")
++        self.assertEqual(code, 0)
++        self.assertEqual(
++            json.loads(out),
++            [{"number": "INV-1", "item": "Blue mug", "quantity": 2, "unit_price": "4.50", "total": "9.00"}],
++        )

@@ -1,5 +1,4 @@
-//! `vibe-flow doctrine` (mirrors `commands/doctrine.mjs`, which mirrors
-//! `doctrine.sh` — the oracle).
+//! `vibe-flow doctrine`.
 //!
 //! Emits the vibe skill's `<!-- vibe:doctrine -->` block, markers excluded, and
 //! nothing else. Read-only and always exit 0: a missing block, skill or
@@ -7,8 +6,7 @@
 //!
 //! NO LIVE STATE RIDES THIS OUTPUT. Claude Code replays a SessionStart hook's
 //! saved output on `--resume`, so anything cursor-shaped here goes stale; the
-//! per-turn level channel names the state instead. The cursor summary this
-//! command once appended was deleted in the oracle and the engine together.
+//! per-turn level channel names the state instead.
 
 use crate::blocks::{extract, strip_trailing_newlines};
 use crate::cmd::Outcome;

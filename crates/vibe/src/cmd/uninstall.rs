@@ -13,7 +13,7 @@ use crate::paths::{Harness, Paths};
 use crate::plan::{Note, OwnedEdit, PlanItem, Projection};
 use crate::repoinit;
 use crate::state;
-use crate::store::Store;
+use crate::store::{Store, house};
 
 /// The hosts a global uninstall reverses, and whether that is every host that has records.
 struct Selection {
@@ -271,7 +271,10 @@ fn run(
     }
     let paths = &with_link_dirs(paths, &state);
     let bin = common::vibe_bin().unwrap_or_default();
-    let proj = plan(paths, &state, &bin, &sel);
+    let mut proj = plan(paths, &state, &bin, &sel);
+    if sel.full {
+        proj.merge(house::remove(paths));
+    }
     if !dry_run && holds_refusal(&proj) {
         return Ok(Outcome {
             notes: [notes, proj.notes].concat(),
@@ -364,8 +367,8 @@ fn run(
     Ok(outcome)
 }
 
-/// Runs `vibe uninstall [hosts]`. The plan comes from `state.json` alone; the store directory
-/// is never touched, and neither is the state directory: it keeps its (released) lock file.
+/// Runs `vibe uninstall [hosts]`. The plan comes from `state.json` alone; the store keeps
+/// everything but the house rules, and the state directory stays: it keeps its (released) lock file.
 /// Nothing named means every host; a named host reverses only its own records, and the
 /// shared ones (skills hub, multicall links, marketplaces, `state.json`) go with the last
 /// host. A failed or refused target keeps `state.json` and the created directories, so a

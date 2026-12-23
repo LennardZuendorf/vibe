@@ -1,0 +1,937 @@
+# Expected behaviour of `vibe-flow`, as literal transcripts. Read by tests/behaviour/mod.rs,
+# which documents the format. Edit the expected lines by hand when a change is wanted.
+# vibe-spec: literal-file
+
+=== cursors/absent
+$ ["state", "get"]
+exit 0
+>{
+>  "flow": "idle",
+>  "phase": "idle",
+>  "feature": null,
+>  "updated": null,
+>  "state": "idle"
+>}
+
+=== cursors/corrupt-array
+@file .agents/skills/vibe/state.json
+|[]
+$ ["state", "get"]
+exit 1
+!vibe state: ERROR: cursor at {root}/.agents/skills/vibe/state.json is malformed: top-level JSON value is not an object
+
+=== cursors/corrupt-not-json
+@file .agents/skills/vibe/state.json
+|{ nope
+$ ["state", "get"]
+exit 1
+!vibe state: ERROR: cursor at {root}/.agents/skills/vibe/state.json is malformed: key must be a string at line 1 column 3
+
+=== cursors/corrupt-number
+@file .agents/skills/vibe/state.json
+|7
+$ ["state", "get"]
+exit 1
+!vibe state: ERROR: cursor at {root}/.agents/skills/vibe/state.json is malformed: top-level JSON value is not an object
+
+=== cursors/feature.verify
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["state", "get"]
+exit 0
+>{
+>  "flow": "feature",
+>  "phase": "verify",
+>  "feature": "auth",
+>  "updated": "{now}",
+>  "state": "feature.verify"
+>}
+
+=== cursors/idle
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["state", "get"]
+exit 0
+>{
+>  "flow": "idle",
+>  "phase": "idle",
+>  "feature": null,
+>  "updated": "{now}",
+>  "state": "idle"
+>}
+
+=== cursors/missing-keys
+@file .agents/skills/vibe/state.json
+|{"flow":"quick"}
+$ ["state", "get"]
+exit 0
+>{
+>  "flow": "quick",
+>  "phase": "idle",
+>  "feature": null,
+>  "updated": null,
+>  "state": "quick.idle"
+>}
+
+=== cursors/non-string-feature
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":123,"updated":"2026-01-01T00:00:00Z"}
+$ ["state", "get"]
+exit 0
+>{
+>  "flow": "feature",
+>  "phase": "impl",
+>  "feature": 123,
+>  "updated": "{now}",
+>  "state": "feature.impl"
+>}
+
+=== cursors/null-feature
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["state", "get"]
+exit 0
+>{
+>  "flow": "feature",
+>  "phase": "impl",
+>  "feature": null,
+>  "updated": "{now}",
+>  "state": "feature.impl"
+>}
+
+=== errors/machine-absent
+$ ["state", "set", "idle"]
+exit 1
+!vibe state: ERROR: cannot read state machine: cannot read {root}/.agents/skills/vibe/state-machine.json: No such file or directory (os error 2)
+
+=== errors/no-target
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+$ ["state", "set"]
+exit 1
+!vibe state: ERROR: no target state given. Usage: vibe state set <flow.phase> [feature]
+
+=== errors/unknown-target
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+$ ["state", "set", "nope"]
+exit 1
+!vibe state: ERROR: 'nope' is not a known state.
+!vibe state: Known states: feature.compound, feature.design, feature.impl, feature.plan, feature.verify, idle, quick.fix, quick.triage, quick.verify, setup.apply, setup.detect, strategy.brainstorm, strategy.spec
+
+=== orders/block-missing-closer-falls-to-inject
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders", "feature.verify"]
+exit 0
+>state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set
+
+=== orders/block-with-feature
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders"]
+exit 0
+>skill=vibe · impl orders for auth
+>second line
+
+=== orders/block-without-feature
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["orders"]
+exit 0
+>skill=vibe · impl orders for <feature>
+>second line
+
+=== orders/corrupt-cursor-degrades-to-idle
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{ nope
+$ ["orders"]
+exit 0
+>state=idle · inline inject
+
+=== orders/corrupt-machine
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{ nope
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders"]
+exit 0
+>state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set
+
+=== orders/explicit-state-wins-over-the-cursor
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders", "quick.fix"]
+exit 0
+>skill=vibe · fix orders
+
+=== orders/missing-machine
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders"]
+exit 0
+>state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set
+
+=== orders/missing-skill-file-falls-to-inject
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders"]
+exit 0
+>state=feature.impl · inline inject
+
+=== orders/numeric-feature
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":123,"updated":"2026-01-01T00:00:00Z"}
+$ ["orders"]
+exit 0
+>skill=vibe · impl orders for 123
+>second line
+
+=== orders/unknown-state-is-the-generic-line
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|<!-- vibe:doctrine -->
+|doctrine line one
+|doctrine line two
+|<!-- /vibe:doctrine -->
+|
+|<!-- vibe:orders:feature.impl -->
+|skill=vibe · impl orders for <feature>
+|second line
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:quick.fix -->
+|skill=vibe · fix orders
+|<!-- /vibe:orders -->
+|
+|<!-- vibe:orders:feature.verify -->
+|leaked tail?
+@file .agents/skills/vibe/state-machine.json
+|{
+|  "v": 1,
+|  "states": {
+|    "idle": { "inject": "state=idle · inline inject" },
+|    "feature.impl": { "skill": "vibe", "inject": "state=feature.impl · inline inject" },
+|    "quick.fix": { "skill": "vibe" }
+|  }
+|}
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["orders", "nope"]
+exit 0
+>state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set
+
+=== doctrine/block
+@file .agents/skills/vibe/SKILL.md
+|# vibe skill
+|
+|before
+|<!-- vibe:doctrine -->
+|the working model
+|two lines
+|<!-- /vibe:doctrine -->
+|after
+$ ["doctrine"]
+exit 0
+>the working model
+>two lines
+
+=== doctrine/empty-block
+@file .agents/skills/vibe/SKILL.md
+|<!-- vibe:doctrine -->
+|<!-- /vibe:doctrine -->
+$ ["doctrine"]
+exit 0
+
+=== doctrine/missing-skill
+$ ["doctrine"]
+exit 0
+
+=== doctrine/no-block
+@file .agents/skills/vibe/SKILL.md
+|no block here
+$ ["doctrine"]
+exit 0
+
+=== doctrine/unclosed-block
+@file .agents/skills/vibe/SKILL.md
+|<!-- vibe:doctrine -->
+|leak?
+$ ["doctrine"]
+exit 0
+
+=== hooks-guard/allow-lessons-compound
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"compound","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Write","tool_input":{"file_path":"docs/spec/lessons.md"}}\
+exit 0
+
+=== hooks-guard/bash-read-control
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Bash","tool_input":{"command":"grep -n lessons docs/spec/lessons.md"}}\
+exit 0
+
+=== hooks-guard/bash-set-state
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Bash","tool_input":{"command":"echo x > .agents/skills/vibe/state.json && bash .agents/skills/vibe/scripts/set-state.sh idle"}}\
+exit 0
+
+=== hooks-guard/bash-state-json
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Bash","tool_input":{"command":"echo x > .agents/skills/vibe/state.json"}}\
+exit 0
+!vibe-guard: warn — a bash command looks like it writes .agents/skills/vibe/state.json (use vibe flow state set) (a guarded path); prefer the flow's write surface over a raw shell redirect. (warn-only)
++ .agents/skills/vibe/warnings.log
+|guard: bash command appears to write .agents/skills/vibe/state.json (use vibe flow state set) (bypasses the file-tool guard) (warn-only)
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: bash command appears to write .agents/skills/vibe/state.json (use vibe flow state set) (warn-only)"}]
+|}
+
+=== hooks-guard/bash-write-lessons
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Bash","tool_input":{"command":"echo hi >> docs/spec/lessons.md"}}\
+exit 0
+!vibe-guard: warn — a bash command looks like it writes docs/spec/lessons.md (a guarded path); prefer the flow's write surface over a raw shell redirect. (warn-only)
++ .agents/skills/vibe/warnings.log
+|guard: bash command appears to write docs/spec/lessons.md (bypasses the file-tool guard) (warn-only)
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: bash command appears to write docs/spec/lessons.md (warn-only)"}]
+|}
+
+=== hooks-guard/block-cursor
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Write","tool_input":{"file_path":".agents/skills/vibe/state.json"}}\
+exit 2
+!vibe-guard: BLOCKED — state.json is written only via vibe flow state set, never by direct edit
+!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked .agents/skills/vibe/state.json — state.json is written only via vibe flow state set, never by direct edit"}]
+|}
+
+=== hooks-guard/block-lessons
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Write","tool_input":{"file_path":"docs/spec/lessons.md"}}\
+exit 2
+!vibe-guard: BLOCKED — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)
+!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/lessons.md — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)"}]
+|}
+
+=== hooks-guard/block-root-spec
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Write","tool_input":{"file_path":"docs/spec/tech.md"}}\
+exit 2
+!vibe-guard: BLOCKED — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)
+!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/tech.md — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)"}]
+|}
+
+=== hooks-guard/empty-stdin
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+exit 0
+
+=== hooks-guard/malformed-json
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{ nope\
+exit 0
+
+=== hooks-guard/notebook-path
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"docs/spec/plan.md"}}\
+exit 2
+!vibe-guard: BLOCKED — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)
+!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/plan.md — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)"}]
+|}
+
+=== hooks-guard/warn-features-frozen
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"impl","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "pre-tool-use-guard"]
+<{"tool_name":"Write","tool_input":{"file_path":"docs/spec/features/auth/tech.md"}}\
+exit 0
+!vibe-guard: warn — docs/spec/features edits are frozen during impl/fix — route back to feature.design/plan to change scope (current: feature.impl)
++ .agents/skills/vibe/warnings.log
+|guard: docs/spec/features edits are frozen during impl/fix — route back to feature.design/plan to change scope (current: feature.impl)
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.impl · auth · next: feature.verify, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"guard: docs/spec/features edits are frozen during impl/fix — route back to feature.design/plan to change scope (current: feature.impl)"}]
+|}
+
+=== hooks-stop/idle
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"idle","phase":"idle","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 0
+
+=== hooks-stop/quick-verify-missing-receipt
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"quick","phase":"verify","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 2
+!vibe-gate: BLOCKED — quick.verify needs an evidence receipt before 'done'.
+!  expected: {root}/.agents/skills/vibe/evidence/quick.md
+!  it must record the commands you ran and their observed output (per unit ID for a feature).
+!  not verifying? abort with: vibe flow state set idle
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: quick.verify · next: quick.fix, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: blocked — quick.verify needs an evidence receipt before 'done'."}]
+|}
+
+=== hooks-stop/review-bound-gaps-found
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|---
+|verdict: gaps_found
+|run: rev-0123456789ab-1
+|candidate: git-object:0123456789abcdef0123456789abcdef01234567
+|---
+|
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+@file .vibe/run/flow/reviews/rev-0123456789ab-1/verdict.json
+|{"verdict":"gaps_found","candidate":"git-object:0123456789abcdef0123456789abcdef01234567"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 2
+!vibe-gate: BLOCKED — the review verdict is gaps_found, not passed.
+!  receipt: {root}/.agents/skills/vibe/evidence/feature-auth.md
+!  run: rev-0123456789ab-1
+!  route the findings back with vibe flow state set feature.impl and fix them, or re-run the review with: vibe-flow review --record
+!  not verifying? abort with: vibe flow state set idle
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · auth · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: blocked — the review verdict is gaps_found, not passed."}]
+|}
+
+=== hooks-stop/review-bound-passed
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|---
+|verdict: passed
+|run: rev-0123456789ab-1
+|candidate: git-object:0123456789abcdef0123456789abcdef01234567
+|---
+|
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+@file .vibe/run/flow/reviews/rev-0123456789ab-1/verdict.json
+|{"verdict":"passed","candidate":"git-object:0123456789abcdef0123456789abcdef01234567"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 0
+
+=== hooks-stop/review-forged-missing-run
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|---
+|verdict: passed
+|run: rev-0123456789ab-1
+|candidate: git-object:0123456789abcdef0123456789abcdef01234567
+|---
+|
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 2
+!vibe-gate: BLOCKED — the evidence receipt is bound to a review run that does not exist.
+!  receipt: {root}/.agents/skills/vibe/evidence/feature-auth.md
+!  run: rev-0123456789ab-1
+!  missing: {root}/.vibe/run/flow/reviews/rev-0123456789ab-1/verdict.json
+!  re-run the review with: vibe-flow review --record
+!  not verifying? abort with: vibe flow state set idle
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · auth · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: blocked — the evidence receipt is bound to a review run that does not exist."}]
+|}
+
+=== hooks-stop/review-mismatched-candidate
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|---
+|verdict: passed
+|run: rev-0123456789ab-1
+|candidate: git-object:0123456789abcdef0123456789abcdef01234567
+|---
+|
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+@file .vibe/run/flow/reviews/rev-0123456789ab-1/verdict.json
+|{"verdict":"passed","candidate":"git-object:1123456789abcdef0123456789abcdef01234567"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 2
+!vibe-gate: BLOCKED — the evidence receipt does not match its review run.
+!  receipt: {root}/.agents/skills/vibe/evidence/feature-auth.md
+!  run: rev-0123456789ab-1
+!  candidate: receipt 'git-object:0123456789abcdef0123456789abcdef01234567' | run 'git-object:1123456789abcdef0123456789abcdef01234567'
+!  re-run the review with: vibe-flow review --record
+!  not verifying? abort with: vibe flow state set idle
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · auth · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: blocked — the evidence receipt does not match its review run."}]
+|}
+
+=== hooks-stop/review-unbound
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|---
+|verdict: gaps_found
+|---
+|
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 0
+
+=== hooks-stop/review-unreadable-verdict
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|---
+|verdict: passed
+|run: rev-0123456789ab-1
+|candidate: git-object:0123456789abcdef0123456789abcdef01234567
+|---
+|
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+@file .vibe/run/flow/reviews/rev-0123456789ab-1/verdict.json/keep
+$ ["hook", "stop-gate"]
+<{}\
+exit 0
+!vibe-gate: review run rev-0123456789ab-1: verdict.json could not be read — applying the receipt rule only. (warn-only)
++ .agents/skills/vibe/warnings.log
+|gate: review run rev-0123456789ab-1: verdict.json could not be read — applying the receipt rule only. (warn-only)
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · auth · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: review run rev-0123456789ab-1: verdict.json could not be read — applying the receipt rule only. (warn-only)"}]
+|}
+
+=== hooks-stop/stop-active
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{"stop_hook_active":true}\
+exit 0
+
+=== hooks-stop/verify-missing-receipt
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 2
+!vibe-gate: BLOCKED — feature.verify needs an evidence receipt before 'done'.
+!  expected: {root}/.agents/skills/vibe/evidence/feature-auth.md
+!  it must record the commands you ran and their observed output (per unit ID for a feature).
+!  not verifying? abort with: vibe flow state set idle
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · auth · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: blocked — feature.verify needs an evidence receipt before 'done'."}]
+|}
+
+=== hooks-stop/verify-no-feature
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":null,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 0
+!vibe-gate: in feature.verify but the cursor names no feature — cannot resolve the evidence receipt; skipping the gate. (warn-only)
++ .agents/skills/vibe/warnings.log
+|gate: in feature.verify but the cursor names no feature — cannot resolve the evidence receipt; skipping the gate. (warn-only)
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: in feature.verify but the cursor names no feature — cannot resolve the evidence receipt; skipping the gate. (warn-only)"}]
+|}
+
+=== hooks-stop/verify-no-git
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@file .agents/skills/vibe/evidence/feature-auth.md
+|commands and output
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":"auth","updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 0
+
+=== hooks-stop/verify-numeric-feature
+@copy flow/content/policy.json .agents/skills/vibe/content/policy.json
+@copy flow/state-machine.json .agents/skills/vibe/state-machine.json
+@file .agents/skills/vibe/state.json
+|{"flow":"feature","phase":"verify","feature":123,"updated":"2026-01-01T00:00:00Z"}
+$ ["hook", "stop-gate"]
+<{}\
+exit 2
+!vibe-gate: BLOCKED — feature.verify needs an evidence receipt before 'done'.
+!  expected: {root}/.agents/skills/vibe/evidence/feature-123.md
+!  it must record the commands you ran and their observed output (per unit ID for a feature).
+!  not verifying? abort with: vibe flow state set idle
++ .vibe/run/inject/flow.json
+|{
+|  "v": 1,
+|  "provider": "flow",
+|  "seq": 0,
+|  "level": "flow: feature.verify · 123 · next: feature.compound (gate), feature.impl, feature.plan, idle",
+|  "edge": "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set",
+|  "session": [],
+|  "events": [{"id":"e0-1","ts":"{now}","text":"gate: blocked — feature.verify needs an evidence receipt before 'done'."}]
+|}

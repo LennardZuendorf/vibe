@@ -1,6 +1,7 @@
 ---
 description: Transition the vibe flow state machine to a new state
 argument-hint: <flow.phase> [feature] [confirm]
+disable-model-invocation: true
 ---
 
 You have been asked to transition the vibe flow: $ARGUMENTS

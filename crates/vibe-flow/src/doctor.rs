@@ -1,16 +1,13 @@
-//! `vibe-flow doctor` (mirrors `commands/doctor.mjs`, which mirrors
-//! `doctor.sh` — the oracle).
+//! `vibe-flow doctor`.
 //!
 //! Warn-only, read-only, ALWAYS exit 0 — including on missing files, broken
 //! symlinks and unreadable JSON. A broken install must still be able to report
 //! on itself.
 //!
-//! Two oracle behaviours are reproduced on purpose, not "improved":
 //! - the `tool.jq` check really runs `jq --version`, and jq's *absence* gates
-//!   the machine, deps and cursor-validation checks onto their documented,
-//!   sometimes more lenient, no-jq shortcuts;
+//!   the machine and deps checks onto their lenient, no-jq shortcuts;
 //! - a same-named regular file where a directory is expected reports
-//!   "is absent", exactly like bash `-d`.
+//!   "is absent".
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,13 +15,16 @@ use std::process::{Command, Stdio};
 use crate::cmd::Outcome;
 use crate::machine::Machine;
 
-/// The four Claude adapter hook scripts the check knows by name.
+/// The hook scripts an old vendored install put in `.claude/hooks`.
 const HOOK_SCRIPTS: [&str; 4] = [
     "session-start-doctrine.sh",
     "user-prompt-submit-inject.sh",
     "pre-tool-use-guard.sh",
     "stop-gate.sh",
 ];
+
+/// The `vibe hook` events a `.claude/settings.json` of a repository wires.
+const HOOK_EVENTS: [&str; 5] = ["session-start", "prompt", "pre-tool", "post-tool", "stop"];
 
 /// Injectable environment for tests; production reads the process.
 #[derive(Debug, Clone, Default)]
@@ -33,8 +33,6 @@ pub struct Options {
     pub home: Option<String>,
     /// Override the `jq --version` probe: `(present, version)`.
     pub jq: Option<(bool, String)>,
-    /// Override the `node --version` probe: `(present, version)`.
-    pub node: Option<(bool, String)>,
 }
 
 fn ok(id: &str, message: &str) -> String {
@@ -51,18 +49,6 @@ fn is_regular_file(path: &Path) -> bool {
 
 fn is_directory(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable(path: &Path) -> bool {
-    is_regular_file(path)
 }
 
 fn is_symlink(path: &Path) -> bool {
@@ -113,43 +99,9 @@ fn check_tool_jq(jq: &(bool, String)) -> String {
     } else {
         warn(
             "tool.jq",
-            "jq not installed (recommended, not required) — set-state writes the cursor via printf, the guard extracts paths via sed, state reads degrade to idle; cursor + manifest checks unverified",
+            "jq not installed (recommended, not required) — machine + manifest checks unverified",
         )
     }
-}
-
-fn node_major(version: &str) -> Option<u32> {
-    let digits: String = version
-        .trim_start_matches('v')
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    let rest = version.trim_start_matches('v').get(digits.len()..)?;
-    if !rest.starts_with('.') || digits.is_empty() {
-        return None;
-    }
-    digits.parse().ok()
-}
-
-fn check_tool_node(node: &(bool, String)) -> String {
-    if node.0 {
-        if let Some(major) = node_major(&node.1)
-            && major < 18
-        {
-            return warn(
-                "tool.node",
-                &format!(
-                    "node {} is older than the engine's minimum (18) — the hooks may fail and fall back to flow/hooks-fallback (guard + Stop gate) or no-op (inject + doctrine)",
-                    node.1
-                ),
-            );
-        }
-        return ok("tool.node", &format!("node present ({})", node.1));
-    }
-    warn(
-        "tool.node",
-        "node not installed — the four .claude/hooks are the flow's enforcement, and without node they fall back to flow/hooks-fallback (guard + Stop gate) or no-op (inject + doctrine)",
-    )
 }
 
 fn check_machine(vibe_dir: &Path, jq_present: bool) -> String {
@@ -195,27 +147,7 @@ fn check_embedded(paths: &crate::paths::FlowPaths) -> String {
         Ok(_) => ok("machine", "state-machine.json embedded"),
         Err(_) => warn("machine", "the embedded state-machine.json is not valid"),
     });
-    let has_cursor = paths.cursor_path().exists()
-        || paths.legacy_cursor_path().exists()
-        || paths.root().join(".agents/flow/state.json").exists();
-    lines.push_str(&if !has_cursor {
-        ok("cursor", "no flow cursor (idle) — normal when not mid-flow")
-    } else {
-        match crate::cursor::read_cursor(paths) {
-            Ok(cursor) => ok(
-                "cursor",
-                &format!(
-                    "flow cursor valid ({} feature={})",
-                    cursor.state,
-                    jq_feature_or_none(&cursor.feature)
-                ),
-            ),
-            Err(reason) => warn(
-                "cursor",
-                &format!("flow cursor present but invalid — {reason}; `vibe flow state set idle` resets it"),
-            ),
-        }
-    });
+    lines.push_str(&check_cursor(paths));
     lines
 }
 
@@ -229,59 +161,29 @@ fn jq_feature_or_none(feature: &serde_json::Value) -> String {
     }
 }
 
-fn check_cursor(vibe_dir: &Path, jq_present: bool) -> String {
-    let state_path = vibe_dir.join("state.json");
-    if !is_regular_file(&state_path) {
+fn check_cursor(paths: &crate::paths::FlowPaths) -> String {
+    let has_cursor = paths.cursor_path().exists()
+        || paths.legacy_cursor_path().exists()
+        || paths.root().join(".agents/flow/state.json").exists();
+    if !has_cursor {
         return ok("cursor", "no flow cursor (idle) — normal when not mid-flow");
     }
-    if !jq_present {
-        return ok(
+    match crate::cursor::read_cursor(paths) {
+        Ok(cursor) => ok(
             "cursor",
-            "flow cursor present (unverified — jq missing; validate-state.sh needs jq)",
-        );
-    }
-    let validate = vibe_dir.join("scripts").join("validate-state.sh");
-    let valid = is_executable(&validate)
-        && Command::new("bash")
-            .arg(&validate)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-    if !valid {
-        return warn(
+            &format!(
+                "flow cursor valid ({} feature={})",
+                cursor.state,
+                jq_feature_or_none(&cursor.feature)
+            ),
+        ),
+        Err(reason) => warn(
             "cursor",
-            "flow cursor present but invalid — run validate-state.sh (or reseed from state.example.json)",
-        );
+            &format!(
+                "flow cursor present but invalid — {reason}; `vibe flow state set idle` resets it"
+            ),
+        ),
     }
-    let summary = match std::fs::read(&state_path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-    {
-        Some(raw) if raw.is_object() => {
-            let field = |key: &str| {
-                raw.get(key)
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or("idle")
-                    .to_string()
-            };
-            let (flow, phase) = (field("flow"), field("phase"));
-            let key = if flow == phase {
-                flow
-            } else {
-                format!("{flow}.{phase}")
-            };
-            let feature = raw
-                .get("feature")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null);
-            format!("{key} feature={}", jq_feature_or_none(&feature))
-        }
-        _ => "present".to_string(),
-    };
-    ok("cursor", &format!("flow cursor valid ({summary})"))
 }
 
 struct Adapter {
@@ -290,7 +192,19 @@ struct Adapter {
     settings_text: String,
 }
 
+fn wires(settings: &str, event: &str) -> bool {
+    settings.contains(&format!("hook {event} --host claude"))
+}
+
 fn check_adapter(root: &Path) -> Adapter {
+    let settings_path = root.join(".claude").join("settings.json");
+    let settings = std::fs::read_to_string(&settings_path).unwrap_or_default();
+    let has_scripts = HOOK_SCRIPTS
+        .iter()
+        .any(|script| is_regular_file(&root.join(".claude").join("hooks").join(script)));
+    if !has_scripts {
+        return check_binary_adapter(settings_path.exists(), settings);
+    }
     let mut lines = String::new();
     let mut all_present = true;
     for script in HOOK_SCRIPTS {
@@ -303,7 +217,7 @@ fn check_adapter(root: &Path) -> Adapter {
         } else {
             lines.push_str(&warn(
                 &format!("adapter.script.{script}"),
-                &format!(".claude/hooks/{script} missing — re-run install.sh"),
+                &format!(".claude/hooks/{script} missing — run vibe install"),
             ));
             all_present = false;
         }
@@ -333,7 +247,7 @@ fn check_adapter(root: &Path) -> Adapter {
             lines.push_str(&warn(
                 "adapter.activation",
                 &format!(
-                    "hooks present but NOT wired in .claude/settings.json (issue #12 gap: {}) — re-run install.sh",
+                    "hooks present but NOT wired in .claude/settings.json (issue #12 gap: {}) — run vibe install",
                     unwired.join(" ")
                 ),
             ));
@@ -341,12 +255,12 @@ fn check_adapter(root: &Path) -> Adapter {
     } else if all_present {
         lines.push_str(&warn(
             "adapter.activation",
-            ".claude/settings.json absent — hooks not activated (issue #12 gap) — re-run install.sh",
+            ".claude/settings.json absent — hooks not activated (issue #12 gap) — run vibe install",
         ));
     } else {
         lines.push_str(&warn(
             "adapter.activation",
-            ".claude/settings.json absent and hook scripts missing — re-run install.sh",
+            ".claude/settings.json absent and hook scripts missing — run vibe install",
         ));
     }
     lines.push_str(&check_delegate_returned(
@@ -361,6 +275,50 @@ fn check_adapter(root: &Path) -> Adapter {
     }
 }
 
+/// The hooks of a repository without old hook scripts: `vibe hook <event>` in its own
+/// settings, else the installed plugin's.
+fn check_binary_adapter(settings_present: bool, settings_text: String) -> Adapter {
+    let missing: Vec<&str> = HOOK_EVENTS
+        .into_iter()
+        .filter(|event| !wires(&settings_text, event))
+        .collect();
+    let mut lines = if missing.is_empty() {
+        ok(
+            "adapter.activation",
+            "all 5 vibe hook events wired in .claude/settings.json",
+        )
+    } else if missing.len() == HOOK_EVENTS.len() {
+        "info adapter.activation no hooks in .claude/settings.json; run vibe doctor --claude to check the installed plugin\n".to_string()
+    } else {
+        warn(
+            "adapter.activation",
+            &format!(
+                ".claude/settings.json does not wire: {} — run vibe install",
+                missing.join(" ")
+            ),
+        )
+    };
+    if wires(&settings_text, "post-tool") {
+        lines.push_str(&ok(
+            "adapter.delegate-returned",
+            "PostToolUse Agent|Task wired in .claude/settings.json",
+        ));
+    }
+    lines.push_str(&hosts_without_delegate_hook());
+    Adapter {
+        lines,
+        settings_present,
+        settings_text,
+    }
+}
+
+fn hosts_without_delegate_hook() -> String {
+    HOSTS_WITHOUT_DELEGATE_HOOK
+        .iter()
+        .map(|host| format!("info adapter.delegate-returned.{host} skipped (no equivalent hook)\n"))
+        .collect()
+}
+
 /// The delegate-returned hook is wired as PostToolUse (Agent|Task) on Claude
 /// only; hosts without an equivalent hook get an informational line.
 const DELEGATE_HOOK: &str = "delegate-returned.sh";
@@ -372,7 +330,7 @@ fn check_delegate_returned(root: &Path, settings_present: bool, settings_text: &
     if !is_regular_file(&script) {
         lines.push_str(&warn(
             "adapter.delegate-returned",
-            &format!(".claude/hooks/{DELEGATE_HOOK} missing — re-run install.sh"),
+            &format!(".claude/hooks/{DELEGATE_HOOK} missing — run vibe install"),
         ));
     } else if settings_present && settings_text.contains(DELEGATE_HOOK) {
         lines.push_str(&ok(
@@ -382,14 +340,10 @@ fn check_delegate_returned(root: &Path, settings_present: bool, settings_text: &
     } else {
         lines.push_str(&warn(
             "adapter.delegate-returned",
-            "hook present but NOT wired in .claude/settings.json (PostToolUse Agent|Task) — re-run install.sh",
+            "hook present but NOT wired in .claude/settings.json (PostToolUse Agent|Task) — run vibe install",
         ));
     }
-    for host in HOSTS_WITHOUT_DELEGATE_HOOK {
-        lines.push_str(&format!(
-            "info adapter.delegate-returned.{host} skipped (no equivalent hook)\n"
-        ));
-    }
+    lines.push_str(&hosts_without_delegate_hook());
     lines
 }
 
@@ -475,8 +429,9 @@ fn check_instruction_coverage(vibe_dir: &Path, adapter: &Adapter, home: &str) ->
     let doctrine_block = std::fs::read_to_string(&skill_md)
         .map(|text| text.contains("<!-- vibe:doctrine -->"))
         .unwrap_or(false);
-    let session_start_wired =
-        adapter.settings_present && adapter.settings_text.contains("session-start-doctrine.sh");
+    let session_start_wired = adapter.settings_present
+        && (adapter.settings_text.contains("session-start-doctrine.sh")
+            || wires(&adapter.settings_text, "session-start"));
     let plugins = PathBuf::from(format!("{home}/.claude/plugins"));
     let plugin_installed = is_directory(&plugins) && find_plugin_json(&plugins, 6);
     if doctrine_block || session_start_wired || plugin_installed {
@@ -578,8 +533,7 @@ fn root_for_report(paths: &crate::paths::FlowPaths) -> PathBuf {
 }
 
 /// Why the flow of a repository that has a cursor would do nothing, or `None` when its data
-/// resolves: the state machine loads, the write policy loads with rules, and the guard and the
-/// Stop gate are enabled. A repository without a cursor has no flow to check.
+/// resolves: the state machine loads and the write policy loads with rules. A repository without a cursor has no flow to check.
 pub fn data_problem(paths: &crate::paths::FlowPaths) -> Option<String> {
     if !paths.repo_has_flow() {
         return None;
@@ -594,12 +548,6 @@ pub fn data_problem(paths: &crate::paths::FlowPaths) -> Option<String> {
     if policy.policy.rules.is_empty() {
         return Some("the write policy has no rules".to_string());
     }
-    if !paths.flow_enabled() {
-        return Some(format!(
-            "the guard and the Stop gate are off: {} has no scripts/detect-context.sh",
-            paths.data_dir().display()
-        ));
-    }
     None
 }
 
@@ -612,30 +560,24 @@ pub fn run(paths: &crate::paths::FlowPaths, options: &Options) -> Outcome {
             .unwrap_or_default()
     });
     let jq = options.jq.clone().unwrap_or_else(|| tool_version("jq"));
-    let node = options.node.clone().unwrap_or_else(|| tool_version("node"));
     let vibe_dir = paths.data_dir();
     let skills_dir = crate::orders::skills_dir(paths);
     let root = root_for_report(paths);
 
     let mut stdout = format!("# vibe doctor — {}\n", root.display());
     stdout.push_str(&check_tool_jq(&jq));
+    stdout.push_str("info tool.node the hooks do not require Node\n");
     if paths.uses_embedded() {
-        stdout.push_str("info tool.node bundled hooks do not require Node\n");
         stdout.push_str(&check_embedded(paths));
         stdout.push_str("info adapter.activation bundled hooks; run vibe doctor --claude to check the installed plugin\n");
         stdout.push_str("info adapter.delegate-returned bundled Claude PostToolUse Agent|Task uses vibe hook post-tool --host claude\n");
-        for host in HOSTS_WITHOUT_DELEGATE_HOOK {
-            stdout.push_str(&format!(
-                "info adapter.delegate-returned.{host} skipped (no equivalent hook)\n"
-            ));
-        }
+        stdout.push_str(&hosts_without_delegate_hook());
         return Outcome::new(0, stdout, String::new());
     }
-    stdout.push_str(&check_tool_node(&node));
     stdout.push_str(&check_link_or_dir("core.spec", &skills_dir.join("spec")));
     stdout.push_str(&check_link_or_dir("core.vibe", vibe_dir));
     stdout.push_str(&check_machine(vibe_dir, jq.0));
-    stdout.push_str(&check_cursor(vibe_dir, jq.0));
+    stdout.push_str(&check_cursor(paths));
     let adapter = check_adapter(&root);
     stdout.push_str(&adapter.lines);
     stdout.push_str(&check_instruction_coverage(vibe_dir, &adapter, &home));
@@ -671,26 +613,21 @@ mod tests {
             .join("../../")
             .join(src);
         // The committed bytes are the fixture. A Windows checkout hands the
-        // same file back with CRLF, and both the marker grammar and a bash
-        // script copied for the cursor check read differently under it, so
-        // normalise to the bytes git actually stores. The permission bits are
-        // carried over because `validate-state.sh` must stay executable.
+        // same file back with CRLF, and the marker grammar reads differently
+        // under it, so normalise to the bytes git actually stores.
         let text = fs::read_to_string(&source).expect("read");
-        let permissions = fs::metadata(&source).expect("meta").permissions();
         fs::write(dest, text.replace("\r\n", "\n")).expect("copy");
-        fs::set_permissions(dest, permissions).expect("perms");
     }
 
     fn options() -> Options {
         Options {
             home: Some(scratch("home").display().to_string()),
             jq: Some((true, "jq-1.7".to_string())),
-            node: Some((true, "v24.0.0".to_string())),
         }
     }
 
     #[test]
-    fn a_complete_install_reports_ok_lines_in_the_oracles_order() {
+    fn a_complete_old_install_reports_ok_lines_in_order() {
         let root = scratch("ok");
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
         copy(
@@ -700,10 +637,6 @@ mod tests {
         copy(
             "flow/content/policy.json",
             &root.join(".agents/skills/vibe/content/policy.json"),
-        );
-        copy(
-            "flow/scripts/validate-state.sh",
-            &root.join(".agents/skills/vibe/scripts/validate-state.sh"),
         );
         copy(
             "flow/reference/deps.json",
@@ -765,22 +698,46 @@ mod tests {
             out.stdout
                 .contains("ok   machine state-machine.json present")
         );
-        // `validate-state.sh` is a POSIX shell script run through `bash`; a
-        // host that cannot prove the cursor (no shell, or the script's jq is
-        // absent) gets the unprovable verdict, exactly as the oracle's
-        // spawnSync does. Only these two answers are legal — anything else is
-        // a regression.
-        let cursor_line = out
-            .stdout
-            .lines()
-            .find(|line| line.starts_with("ok   cursor ") || line.starts_with("warn cursor "))
-            .unwrap_or_default();
         assert!(
-            cursor_line == "ok   cursor flow cursor valid (idle feature=none)"
-                || cursor_line
-                    == "warn cursor flow cursor present but invalid — run validate-state.sh (or reseed from state.example.json)",
-            "{:?}",
             out.stdout
+                .contains("ok   cursor flow cursor valid (idle feature=none)"),
+            "{}",
+            out.stdout
+        );
+    }
+
+    #[test]
+    fn a_repo_that_wires_the_binary_is_fully_wired() {
+        let root = scratch("binary-hooks");
+        fs::create_dir_all(root.join(".claude")).expect("claude");
+        let wire = |events: &[&str]| {
+            let text: String = events
+                .iter()
+                .map(|event| format!("vibe hook {event} --host claude;"))
+                .collect();
+            fs::write(root.join(".claude/settings.json"), text).expect("settings");
+            let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+            run(&paths, &options()).stdout
+        };
+        let all = wire(&super::HOOK_EVENTS);
+        for line in [
+            "ok   adapter.activation all 5 vibe hook events wired in .claude/settings.json\n",
+            "ok   adapter.delegate-returned PostToolUse Agent|Task wired in .claude/settings.json\n",
+            "ok   instruction.coverage doctrine reaches the agent via: SessionStart hook\n",
+        ] {
+            assert!(all.contains(line), "{line}\n{all}");
+        }
+        let some = wire(&["session-start", "prompt", "stop"]);
+        assert!(
+            some.contains(
+                "warn adapter.activation .claude/settings.json does not wire: pre-tool post-tool — run vibe install\n"
+            ),
+            "{some}"
+        );
+        let none = wire(&[]);
+        assert!(
+            none.contains("info adapter.activation no hooks in"),
+            "{none}"
         );
     }
 
@@ -789,6 +746,7 @@ mod tests {
         let root = scratch("delegate");
         let hooks = root.join(".claude/hooks");
         fs::create_dir_all(&hooks).expect("hooks");
+        fs::write(hooks.join("stop-gate.sh"), "#!/bin/sh\n").expect("old install");
         let line = |root: &Path| {
             let paths = FlowPaths::resolve(Some(root), None, root, &NoEnv);
             let out = run(&paths, &options());
@@ -807,14 +765,14 @@ mod tests {
         let absent = line(&root);
         assert_eq!(
             absent[0],
-            "warn adapter.delegate-returned .claude/hooks/delegate-returned.sh missing — re-run install.sh"
+            "warn adapter.delegate-returned .claude/hooks/delegate-returned.sh missing — run vibe install"
         );
         assert_eq!(&absent[1..], skipped);
         fs::write(hooks.join("delegate-returned.sh"), "#!/bin/sh\n").expect("script");
         let unwired = line(&root);
         assert_eq!(
             unwired[0],
-            "warn adapter.delegate-returned hook present but NOT wired in .claude/settings.json (PostToolUse Agent|Task) — re-run install.sh"
+            "warn adapter.delegate-returned hook present but NOT wired in .claude/settings.json (PostToolUse Agent|Task) — run vibe install"
         );
         fs::write(
             root.join(".claude/settings.json"),
@@ -859,6 +817,57 @@ mod tests {
     }
 
     #[test]
+    fn dependencies_are_found_where_the_host_installs_them() {
+        let root = scratch("deps");
+        let data = root.join(".agents/skills/vibe");
+        fs::create_dir_all(data.join("reference")).expect("reference");
+        fs::write(
+            data.join("reference/deps.json"),
+            r#"{"deps":[
+                {"name":"a-skill","kind":"skill","degrade":"do it inline"},
+                {"name":"deep","kind":"plugin","degrade":"skip it"},
+                {"name":"too-deep","kind":"plugin","degrade":"skip it"},
+                {"kind":"nameless"}]}"#,
+        )
+        .expect("deps");
+        let home = scratch("deps-home");
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+        let report = || {
+            let mut opts = options();
+            opts.home = Some(home.display().to_string());
+            let out = run(&paths, &opts).stdout;
+            let lines = out.lines();
+            let wanted = |l: &&str| l.contains(" dep.") || l.contains(" instruction.coverage ");
+            lines.filter(wanted).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let before = report();
+        assert!(
+            before[0].starts_with("warn instruction.coverage "),
+            "{before:?}"
+        );
+        assert_eq!(
+            &before[1..],
+            [
+                "warn dep.a-skill skill 'a-skill' not found — degrade: do it inline",
+                "warn dep.deep plugin 'deep' not found — degrade: skip it",
+                "warn dep.too-deep plugin 'too-deep' not found — degrade: skip it",
+            ]
+        );
+        let claude = home.join(".claude");
+        fs::create_dir_all(claude.join("skills/a-skill")).expect("skill");
+        fs::create_dir_all(claude.join("plugins/1/2/3/4/DEEP")).expect("plugin");
+        fs::create_dir_all(claude.join("plugins/1/2/3/4/5/too-deep")).expect("plugin");
+        assert_eq!(
+            &report()[1..],
+            [
+                "ok   dep.a-skill skill 'a-skill' present on disk",
+                "ok   dep.deep plugin 'deep' present on disk",
+                "warn dep.too-deep plugin 'too-deep' not found — degrade: skip it",
+            ]
+        );
+    }
+
+    #[test]
     fn a_corrupt_machine_is_reported_as_invalid_json() {
         let root = scratch("bad-machine");
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
@@ -878,7 +887,7 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_jq_uses_the_oracles_lenient_branches() {
+    fn an_absent_jq_skips_the_manifest_check() {
         let root = scratch("no-jq");
         copy(
             "flow/state-machine.json",
@@ -895,11 +904,10 @@ mod tests {
         opts.jq = Some((false, String::new()));
         let out = run(&paths, &opts);
         assert!(out.stdout.contains("warn tool.jq "));
-        // Without jq the oracle skips validation entirely and calls the cursor
-        // present-but-unverified rather than invalid.
+        // The cursor is read in process, so it is judged with or without jq.
         assert!(
             out.stdout
-                .contains("ok   cursor flow cursor present (unverified — jq missing; validate-state.sh needs jq)"),
+                .contains("warn cursor flow cursor present but invalid — "),
             "{}",
             out.stdout
         );
@@ -942,20 +950,5 @@ mod tests {
                 out.stdout
             );
         }
-    }
-
-    #[test]
-    fn an_old_node_is_warned_about() {
-        let root = scratch("old-node");
-        let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
-        let mut opts = options();
-        opts.node = Some((true, "v16.20.0".to_string()));
-        let out = run(&paths, &opts);
-        assert!(
-            out.stdout
-                .contains("warn tool.node node v16.20.0 is older than the engine's minimum (18)"),
-            "{}",
-            out.stdout
-        );
     }
 }

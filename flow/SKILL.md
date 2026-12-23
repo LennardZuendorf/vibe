@@ -4,8 +4,7 @@ description: >-
   Navigate the vibe flow, its cursor, states, gates and per-turn orders. Use this ALWAYS for /flow, a flow state, what to do next, or advancing or aborting work mid-flight. Covers setup, feature, verify and compound; the strategy and quick entry arcs have their own skills.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
-allowed-tools: Read, Edit, Write, Bash
-compatibility: Required: vibe. Optional: bash, jq.
+compatibility: "Required: vibe. Optional: bash, jq."
 metadata:
   author: lennarddib
   version: "3.0"
@@ -38,7 +37,7 @@ The cursor owns sequencing and artifact paths; state orders override delegated s
 
 ## Delegation protocol
 
-Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Run `vibe-flow dispatch` and pass its output as the subagent prompt; subagents receive no per-turn orders.
+Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word, except in `quick`. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Run `vibe-flow dispatch` and pass its output as the subagent prompt; subagents receive no per-turn orders.
 
 ## The machine — infra
 
@@ -72,7 +71,7 @@ Each arc has an entry condition and an exit verdict, and each uses the machine a
 
 ## setup
 
-Audit repo files, harness data, the managed instructions block, and adapters; report missing and present items and preflight plugins. Apply only requested setup, merge without clobbering, and regenerate active rules. Create a spec root only when the user asked. Otherwise record spec-less mode in `.vibe/spec.json` (`"specMode": "spec-less"`) and continue; never create a spec root unasked.
+Audit repo files, harness data, the managed instructions block, and adapters; report missing and present items and preflight plugins. Apply only requested setup, merge without clobbering, and regenerate the active rules with `vibe flow render active-rules --write`. Create a spec root only when the user asked. Otherwise record spec-less mode in `.vibe/spec.json` (`"specMode": "spec-less"`) and continue; never create a spec root unasked.
 
 A Claude Code on the web session starts in a fresh container, so the environment's setup script installs vibe at user scope (`vibe install --claude-cloud`) and writes nothing into the repo. Commit the `AGENTS.md` vibe block from a local checkout first (`vibe install --claude --local`); write no hooks or settings into the repo. Point at the README's "Claude Code on the web" recipe for the script. Other cloud agents are not supported yet.
 
@@ -82,11 +81,11 @@ The entry arc from nothing is the `strategy` skill: it owns the rules track and 
 
 ## feature
 
-Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. For a named feature, read lessons and the root hubs, then create the design through `superpowers:brainstorming`. The design's `## Context` names what it serves and the rules that constrain it, or `none`. A feature conforms to the spec and never edits its rules; a conflict becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy; use `code-explorer` for trace and `code-architect` for needed sketches. Create the plan through `superpowers:writing-plans`. Plans link with `Spec:` to the design and define verification for each task. Executors are `superpowers:executing-plans` or `superpowers:subagent-driven-development`; implement with TDD and use `superpowers:receiving-code-review` on review re-entry. Verify each plan task, use `superpowers:systematic-debugging` for failed checks, record evidence, and route findings to implementation or planning. Verify review (`superpowers:requesting-code-review`) checks the change against the rules the Context cites. On completion, promote only the shape changes the design declared, resolve or carry tension notes to the PR, remove the artifacts with `vibe-spec promote <feature> --done`, regenerate active rules, and finish the branch last with `superpowers:finishing-a-development-branch`.
+Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. For a named feature, read the matching lessons and the root hubs, then create the design through `superpowers:brainstorming`. The design's `## Context` names what it serves and the rules that constrain it, or `none`. A feature conforms to the spec and never edits its rules; a conflict becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy; use `code-explorer` for trace and `code-architect` for needed sketches. Create the plan through `superpowers:writing-plans`. Plans link with `Spec:` to the design and define verification for each task. Executors are `superpowers:executing-plans` or `superpowers:subagent-driven-development`; implement with TDD and use `superpowers:receiving-code-review` on review re-entry. Verify each plan task, use `superpowers:systematic-debugging` for failed checks, record evidence, and route findings to implementation or planning. Verify review (`superpowers:requesting-code-review`) checks the change against the rules the Context cites. On completion, promote only the shape changes the design declared, resolve or carry tension notes to the PR, remove the artifacts with `vibe-spec promote <feature> --done`, regenerate active rules, and finish the branch last with `superpowers:finishing-a-development-branch`.
 
 ## quick
 
-The entry arc for a bounded change is the `quick` skill: it owns the three `quick.*` states, the three-file bound and spec-less work. Load it to start a small fix. This skill keeps the cursor and the orders.
+The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states and the request rule.
 
 ## verify
 
@@ -94,18 +93,18 @@ Run the real checks, then review the change with `vibe-flow review --record`: it
 
 ## compound
 
-Append a tagged durable lesson, promote durable facts, regenerate active rules, and delegate branch finishing last because it merges.
+Append a tagged durable lesson, promote durable facts, regenerate the active rules with `vibe flow render active-rules --write`, and delegate branch finishing last because it merges.
 
 <!-- vibe:doctrine -->
-vibe flow — working model. The sessions are ephemeral. Read `lessons.md` and `plan.md`, then active design and plan. Missing `.vibe/run/flow/state.json` means idle.
+vibe flow — working model. The sessions are ephemeral. Read `plan.md`, active design and plan; `lessons.md` via `vibe-spec lessons-for`. No `.vibe/run/flow/state.json` means idle.
 
 Orders own sequencing and paths; delegates own method. Never edit `.vibe/run/flow/state.json` by hand; use `vibe-flow state set`.
 
 At non-gated edges, run `vibe-flow state set <next>` yourself. Gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` need approval and `--confirm`.
 
-Output: brief technical English; answer first, one idea per sentence. Keep security and irreversible warnings in full; keep code, paths, commands byte-exact. Check policy with `vibe-flow policy decide`.
+Output: brief technical English; answer first, one idea per sentence. Keep security and irreversible warnings in full; code, paths, commands byte-exact. Policy: `vibe-flow policy decide`.
 
-You conduct this flow; delegates build. Each state: dispatch its delegate with the state's orders, accept the result against the order's check, then transition. You write the cursor and verdicts only, except in a quick fix within its 3-file bound. Decide what spec, plan or code settle; ask the human only at gates, on scope escalation, before an irreversible step, or after 3 failed dispatches of one state.
+You conduct this flow; delegates build. A direct request is its own approval: do that quick fix yourself. Each state: dispatch its delegate with the state's orders, accept the result against the order's check, then transition; write only the cursor and verdicts. Decide what spec, plan or code settle; ask the human only at gates, by the request rule (`quick` skill), or after 3 failed dispatches of one state.
 <!-- /vibe:doctrine -->
 
 ## Orders (D12)
@@ -150,11 +149,11 @@ skill=vibe · append tagged lesson · promote declared shape changes only · ten
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->
-skill=vibe · read lessons.md if a root exists · defect → superpowers:systematic-debugging (opus, diagnose) | other → self-scope · ≤3 files, no unknowns; else feature.design (needs root): ask first · accept: scope and check named · done → vibe-flow state set quick.fix
+skill=vibe · read lessons.md by tag if a root exists · defect → superpowers:systematic-debugging (opus, diagnose) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe-flow state set quick.fix
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.fix -->
-skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write src/** (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass in <=3 files · re-entry: superpowers:receiving-code-review · done → vibe-flow state set quick.verify
+skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass, docs true · re-entry: receiving-code-review · done → vibe-flow state set quick.verify | docs-only → idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->

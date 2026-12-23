@@ -14,10 +14,6 @@ agent" session into a disciplined arc: it routes each phase
 "orders" so the agent always knows the one job for the current state, and guards
 its own write invariants with hooks. The runtime is the `vibe` Rust binary
 (`vibe flow …`, `vibe hook …`); the skills are Markdown and JSON embedded in it.
-The Node engine ([engine/](engine)) and the bash tiers ([bin/](bin),
-[hooks-fallback/](hooks-fallback), [scripts/](scripts)) that preceded it remain in the
-source tree only as the live twins of the frozen oracles (`oracles/check.sh` pins
-them); nothing that ships calls them.
 
 It is one of two halves. The other is [the spec framework](https://github.com/LennardZuendorf/vibe/blob/main/spec/README.md),
 which the flow drives for its authoring phases; the [root README](https://github.com/LennardZuendorf/vibe#readme)
@@ -144,8 +140,7 @@ vibe flow state set feature.design my-feature
 
 The `/flow` command is a thin wrapper over the binary: it maps the `confirm`
 token to `--confirm` and runs `vibe-flow state set`, which refuses a target that
-is not in `next` and a gated edge without approval. (The legacy `scripts/set-state.sh`
-still delegates to the same binary when it is on `PATH`.)
+is not in `next` and a gated edge without approval.
 
 ## Per-turn orders
 
@@ -162,8 +157,8 @@ working-tree activity contradicts the cursor (git-derived), leaving the orders
 block byte-stable on every no-drift turn. Resolve orders manually with:
 
 ```bash
-bash .agents/skills/flow/scripts/orders.sh            # current state
-bash .agents/skills/flow/scripts/orders.sh feature.impl  # an explicit state
+vibe flow orders               # current state
+vibe flow orders feature.impl  # an explicit state
 ```
 
 Only `idle` keeps an inline inject, as the skill-less fallback.
@@ -197,17 +192,13 @@ injected on *this* turn. Three classes, and a channel that declares none is
 | `session-start` | `level` | summary, ≤15 lines | — (no live state: this output replays stale after `--resume`) |
 | `agents-md` | — | prose body, ≤80 lines | `flow.invariants` (write policy, rendered from `content/policy.json`), `delegation.subagents` (model tiers), `delegation.workflows` (dynamic workflows) |
 
-**One hard rule the hook enforces.** The inject hook stops emitting the per-turn
-orders separately only when an edge-classed channel actually *delivers* them —
-it decides that from the composed text, at inject time. So an edge-classed
-channel that composes any block **MUST** carry `{{orders}}` in one of them, or
-the turn silently loses its imperative. `render --check` states the same rule at
-config time, where you can still act on it, and **errors** (exit 1) when a
-channel breaks it. An edge channel with no blocks claims nothing and is exempt.
+The flow composes `user-prompt.level` and `user-prompt.edge` itself; a project
+configures the other channels.
 
 ```bash
-vibe flow render agents-md --check  # exit 1 when the AGENTS.md vibe:rules block is missing or drifted
-vibe flow render agents-md --write  # sync the AGENTS.md vibe:rules block
+vibe flow render agents-md --check  # exit 1 when the AGENTS.md write invariants are missing or drifted
+vibe flow render agents-md --write  # sync its write invariants
+vibe flow render active-rules --write  # sync the pinned lessons
 ```
 
 ```jsonc
@@ -221,49 +212,37 @@ vibe flow render agents-md --write  # sync the AGENTS.md vibe:rules block
   "blocks": {
     "team.review": {
       "title": "Review rules",
-      "summary": "review: name the failing case before proposing a fix",
-      "body": "Longer prose for document channels…"      // or "file": ".vibe/blocks/review.md"
+      "summary": "review: name the failing case before proposing a fix"
     }
   },
   "placeholders": { "team": "platform" }
 }
 ```
 
-A block is a markdown file with frontmatter (`id`, `title`, `channels`), a
-`<!-- vibe:summary -->` block for prompt channels, and prose below it for document
-channels — one author point, two verbosities. Text may interpolate `{{state}}`,
-`{{flow}}`, `{{phase}}`, `{{feature}}`, `{{next}}`, `{{transition}}` (`{{next}}`'s
-imperative twin — the commands that cross those edges), `{{writes}}`, `{{reads}}`,
-`{{delegates}}`, `{{exit}}`, `{{orders}}`, `{{doctrine}}`, `{{invariants}}` (the
-write policy, rendered from `content/policy.json`), `{{lessons:TAG}}`, and any name
-under `placeholders`. An unknown placeholder stays literal and `--check` reports it.
+Text may interpolate `{{state}}`, `{{flow}}`, `{{phase}}`, `{{feature}}`, `{{next}}`,
+`{{transition}}` (the commands that cross those edges) and any name under
+`placeholders`. An unknown placeholder stays literal.
 
-Degrade: no content tree, a malformed `vibe.json`, or no `node` means less
-injected text — never a failed hook. `--check` is the only place those errors
-become a non-zero exit. Edge detection fails **open**: an absent, unreadable,
+Degrade: a malformed `vibe.json` means less injected text — never a failed hook. Edge detection fails **open**: an absent, unreadable,
 empty or corrupt `.vibe/run/last-inject` reads as "the cursor moved", so the worst
 case is one extra turn of the full orders. `install.sh` gitignores `.vibe/run/`,
 which holds the cursor, the receipts, the warnings log and that marker.
 
-The `agents-md` channel is the one that must survive a **node-less** target,
-because on a hookless host `AGENTS.md` is the only carrier there is. So
-[the instructions template](reference/templates/AGENTS.md) ships a
-**pre-rendered copy** of the block and `merge-agents.sh` seeds it when a target
-has none — byte-identical to what `render agents-md` composes (a test fails if
-the two ever drift), so an install *with* node re-renders it to `no change` and
-a project's own customization, once rendered, is never overwritten by a merge.
+On a host without hooks `AGENTS.md` is the only carrier. So
+[the instructions template](reference/templates/AGENTS.md) ships the rules block
+already rendered; tests hold it against the policy and the blocks it comes from.
 
 ## The hooks
 
-Thin shells over `scripts/`; the allow/warn/block policy lives once in
-`detect-context.sh`. Each degrades warn-first and exits 0 on any missing keystone.
+`vibe hook <event> --host <id>` answers each event; the allow/warn/block policy is
+data, below. Each degrades warn-first and exits 0 when something it needs is missing.
 
 | Hook | Event | Does |
 |---|---|---|
-| `session-start-doctrine.sh` | `SessionStart` (all sources, incl. `compact` re-inject) | emits the working-model doctrine each session, single-sourced from the `<!-- vibe:doctrine -->` block via `doctrine.sh`; wired with no matcher (all sources). Carries **no live state** — this output replays verbatim after `--resume`, so a cursor line printed here is stale by construction |
-| `user-prompt-submit-inject.sh` | `UserPromptSubmit` | injects the trigger-classed channels: the two-line level payload every turn, the full orders on the turn after the cursor moves, event text only when an event occurred |
-| `pre-tool-use-guard.sh` | `PreToolUse` (Edit/Write/MultiEdit/NotebookEdit/Bash) | hard-blocks the blocking write invariants on **file-tool** calls; on `Bash` it only **warns** when a command looks like it writes a guarded path (see caveats below) |
-| `stop-gate.sh` | `Stop` | warn-first exit checks; blocks in `*.verify` without a fresh evidence receipt — with or without `jq` |
+| session start | `SessionStart` (all sources, incl. `compact` re-inject) | emits the working-model doctrine each session, single-sourced from the `<!-- vibe:doctrine -->` block; wired with no matcher (all sources). Carries **no live state** — this output replays verbatim after `--resume`, so a cursor line printed here is stale by construction |
+| prompt | `UserPromptSubmit` | injects the trigger-classed channels: the two-line level payload every turn, the full orders on the turn after the cursor moves, event text only when an event occurred |
+| guard | `PreToolUse` (Edit/Write/MultiEdit/NotebookEdit/Bash) | hard-blocks the blocking write invariants on **file-tool** calls; on `Bash` it only **warns** when a command looks like it writes a guarded path (see caveats below) |
+| stop gate | `Stop` | warn-first exit checks; blocks in `*.verify` without a fresh evidence receipt |
 
 Orders arrive once, on the turn after the cursor moves. If they are lost (a
 compaction, a missed turn), `vibe flow orders` recovers them.
@@ -271,10 +250,7 @@ compaction, a missed turn), `vibe flow orders` recovers them.
 Wired by `vibe install`: the plugin (Claude, Codex, Droid), the shim (OpenCode, OMP) or the config (Hermes) runs `"<absolute vibe path>" hook <event> --host <id>`. Where a host lacks an event, `vibe doctor` names the gap.
 
 The `SessionStart` hook single-sources the doctrine from the
-`<!-- vibe:doctrine -->` block in [SKILL.md](SKILL.md) — the one surface that
-still states the write rules by hand, and a discriminating parity test fails if
-it disagrees with what `decide` enforces. (The `AGENTS.md` side stopped being
-hand-authored: its rules block is rendered from `content/policy.json`.) So on
+`<!-- vibe:doctrine -->` block in [SKILL.md](SKILL.md). So on
 **Claude Code** the `AGENTS.md` managed block becomes a redundant adapter rather
 than the only carrier. Scope this honestly: the hook ships two ways — through the
 plugin that `vibe install --local` registers for a project, and through the
@@ -288,8 +264,7 @@ carrier there.
 The write policy is **data**, not code and not prose:
 [`content/policy.json`](content/policy.json) holds one rule per guarded path;
 each rule's arms say allow, warn or block per state. Both halves of the harness read that one
-file: [scripts/detect-context.sh](scripts/detect-context.sh) `decide` (which the
-`PreToolUse` guard translates into its allow/warn/block verdict) and the
+file: `vibe flow policy decide` (the same call the `PreToolUse` guard makes) and the
 `{{invariants}}` placeholder that renders the rules as prose into `AGENTS.md`.
 Neither restates the other, so the shipped text cannot drift from the enforcer.
 
@@ -320,15 +295,12 @@ for **every answered verdict** — the verdict is never the exit code; translati
 it is the caller's job. It exits **2** only when the policy could not be loaded
 as a usable rule set (malformed file, unknown version, zero rules), because a
 policy that degraded to "no rules" would answer `allow` for every path on earth.
-That refusal is what lets `detect-context.sh` fall back to its own bash branch,
-which carries the same rules hardcoded and cannot be corrupted by a data file —
-so the guard keeps its teeth with a broken `policy.json`, and with no `node` at
-all.
+The guard treats that refusal as a block, so a broken `policy.json` never opens it.
 
 The shipped rules, in one sentence each:
 
-1. **`.agents/skills/vibe/state.json`** — blocked in every state; the cursor is
-   written only through the writer (`vibe-flow state set`, or `set-state.sh`).
+1. **`.vibe/run/flow/state.json`** and its older locations — blocked in every state; the cursor is
+   written only through the writer (`vibe flow state set`).
 2. **Lessons under `docs/spec/` and the legacy dot-spec root** — blocked outside the
    flow-end states that carry the conditional lesson step.
 3. **Root specs under `docs/spec/` and the legacy dot-spec root** — blocked outside the
@@ -341,51 +313,23 @@ The shipped rules, in one sentence each:
 The *authoritative* state lists are in the file, and `policy render` prints them;
 this README deliberately does not copy them.
 
-```bash
-bash .agents/skills/flow/scripts/detect-context.sh decide docs/spec/product.md
-```
-
-**What the teeth actually reach — three honest caveats:**
+**What the teeth actually reach — two honest caveats:**
 
 1. **File tools only, plus a Bash warn.** The hard blocks intercept
    `Edit` / `Write` / `MultiEdit` / `NotebookEdit`. A raw shell write (`echo >> docs/spec/lessons.md`,
    `sed -i`, `tee`, `mv`/`cp`/`rm`) does **not** hit that path, so the guard also
    runs a warn-only Bash **sniffer**: it text-scans the command for a write-shaped
    op aimed at a guarded path and nudges. It never blocks (false positives are
-   certain), a pure read like `grep docs/spec/lessons.md` never warns, and a command
-   driving `set-state.sh` is never warned about `state.json`.
+   certain), a pure read like `grep docs/spec/lessons.md` never warns, and a
+   `state set` command is never warned about `state.json`.
 2. **The writer is the gate.** `state set` refuses an unknown target, a target
    outside `next`, and a gated edge without `--confirm`, and appends one ledger
-   line per accepted write. `set-state.sh` delegates to that binary when it is on
-   `PATH`; only an install without the Rust build keeps the plain writer, and it
-   says on stderr that the gate was not enforced.
-3. **The receipt tooth is `jq`-optional.** In a `*.verify` state the `Stop` gate
-   blocks on a missing / stale evidence receipt **with or without `jq`** — jq-less,
-   it reads the flat cursor via sed and the block is byte-identical. Absent `jq`
-   only costs the machine-derived warn nudges, never the block.
-
-## Scripts
-
-All under `.agents/skills/flow/scripts/` at runtime.
-
-| Script | Role |
-|---|---|
-| [runtime-state.sh](scripts/runtime-state.sh) | shared migrated-cursor selection and physical write checks |
-| [set-state.sh](scripts/set-state.sh) | the only sanctioned cursor entry point (delegates to `vibe-flow state set`, which enforces the graph edge and the gates; plain writer only where the binary is absent) |
-| [validate-state.sh](scripts/validate-state.sh) | check the cursor is a legal state in the machine |
-| [detect-context.sh](scripts/detect-context.sh) | write policy (allow/warn/block) + state snapshot |
-| [orders.sh](scripts/orders.sh) | resolve the D12 per-turn orders from the linked skill |
-| [check-skills.sh](scripts/check-skills.sh) | delegate presence + degrade report per state |
-| [regen-active-rules.sh](scripts/regen-active-rules.sh) | render `lessons.md` → the `AGENTS.md` active-rules digest |
-| [doctor.sh](scripts/doctor.sh) | warn-only install health report (always exits 0) |
-| [merge-agents.sh](scripts/merge-agents.sh) | `AGENTS.md` marker merge / unmerge + adapter symlinks |
-| [merge-settings.sh](scripts/merge-settings.sh) | wires the hooks into `.claude/settings.json` |
-| [doctrine.sh](scripts/doctrine.sh) | print the working-model doctrine (the `SessionStart` hook's source) |
+   line per accepted write.
 
 ## Dependencies & degrade
 
 The flow *delegates* to external skills and subagents, declared once in
-[reference/deps.json](reference/deps.json) and reported by `doctor.sh`. **Every
+[reference/deps.json](reference/deps.json) and reported by `vibe flow doctor`. **Every
 dependency degrades gracefully — a missing one warns, never hard-fails.**
 
 | Dependency | Kind | If absent |
@@ -406,9 +350,7 @@ The flow half. Addressed at runtime under `.agents/skills/flow/`.
 | [content/policy.json](content/policy.json) | the write invariants as data — read by `decide` and by `{{invariants}}` |
 | [content/vibe.default.json](content/vibe.default.json) | shipped channel + block defaults (a project's `vibe.json` merges over it) |
 | [content/blocks/](content/blocks) | shipped content blocks (flow level/edge/invariants, style, delegation) |
-| [engine/](engine) | legacy Node engine, kept as the live twin of the frozen JS oracles (`oracles/check.sh`); not shipped — the `vibe` binary serves `vibe flow …` |
 | `.vibe/run/last-inject` *(project root)* | edge-detection marker — gitignored runtime state, like the cursor |
-| [scripts/](scripts/) | the scripts above |
 | [reference/deps.json](reference/deps.json) | dependency manifest (the table above) |
 | [reference/adapters.json](reference/adapters.json) | adapter definitions consumed by setup / merge |
 | [reference/templates/AGENTS.md](reference/templates/AGENTS.md) | the merged instructions block template |
@@ -419,11 +361,11 @@ The flow half. Addressed at runtime under `.agents/skills/flow/`.
 - [`spec/README.md`](https://github.com/LennardZuendorf/vibe/blob/main/spec/README.md) — the other half: the spec framework.
 - [SKILL.md](SKILL.md) — the flow skill the agents follow once the root `vibe` routes here.
 
-### Runtime migration compatibility (F5/F6)
+### Projects from before the cursor moved
 
-Rust `state set` writes `.vibe/run/flow/state.json`. Active JS and shell readers
-and writers prefer that cursor once present. A legacy-only project keeps its
-existing `.agents/skills/vibe/state.json` until the Rust writer migrates it.
+Rust `state set` writes `.vibe/run/flow/state.json`. Every reader
+prefers that cursor once present. An older project keeps its
+existing `.agents/skills/vibe/state.json` until the first `state set` moves it.
 Migration leaves the legacy file untouched. Cursor writers refuse symlinks
 whose physical target leaves the project.
 

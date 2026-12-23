@@ -1,14 +1,23 @@
 ---
 type: concept
-updated: 2026-12-04
+updated: 2026-12-22
 ---
 
 # Story
 
-Agent harnesses are good at doing work and poor at remembering, sequencing and checking themselves. A developer who works across repos and across harnesses rebuilds context, conventions and approvals every session, and trusts an agent's report because nothing else is on offer.
+**The promise:** you brief a colleague. It knows how you work, in any repository, with any agent you use. It finishes the job, proves it, and picks up tomorrow where it stopped today.
 
-Vibe is the layer that fixes this without becoming another harness. It keeps durable memory, project and personal, in plain files any agent can read. It steers the session you already use with shared configuration and small, timely guidance. It runs a workflow with human gates at plan approval, ship and strategy direction, where the agent's claims are checked by evidence the writer observed and by a reviewer that did not write the code. It gives each piece of work an isolated, resumable task, across repos when the change spans them.
+Agents are good at doing work. They are poor at remembering, at checking themselves and at knowing your habits. So you repeat the same context in every session, and you trust a report because nothing else is on offer.
 
-One orchestrator session does the work. Vibe tells it where the work stands, what comes next and what needs a human, and it refuses to move on without one. Lessons from each task flow back into memory, so the next task starts better than the last.
+vibe is the layer that fixes this without becoming another agent.
 
-The product is built for one developer first and stays forkable. It is a CLI and a set of files, with no interface to learn beyond the harness you already know.
+## The four wants
+
+1. **Installed once, present everywhere.** One short page of house rules reaches every agent.
+2. **Workflows, not tools.** The agent asks for one work order and follows it.
+3. **Any repository.** No vibe setup, no specs and no trace needed.
+4. **Autopilot.** Brief it, leave, come back to checked work.
+
+## Where it stands
+
+vibe 0.9.0 has the memory, the independent review, the task worktrees and the installer. It does not yet have the four wants. The [milestones](product-milestones.md) build them, and 1.0 is the fourth.

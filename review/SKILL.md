@@ -2,7 +2,7 @@
 name: review
 description: >-
   Review or verify a change and identify merge blockers. Use this ALWAYS for vibe review and verify work. Findings in a blocking tier require independent confirmation. Use spec or flow to implement a fix; passing tests alone are not a verdict.
-compatibility: Required: none. Optional: none.
+compatibility: "Required: none. Optional: none."
 ---
 
 # review

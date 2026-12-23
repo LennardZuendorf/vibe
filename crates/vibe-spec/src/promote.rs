@@ -72,7 +72,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-/// The merge blocks of a feature tech doc, read the oracle's way.
+/// The merge blocks of a feature tech doc, read the original's way.
 fn merge_blocks(text: &[u8], show: &str) -> Result<Vec<Vec<u8>>, String> {
     let mut blocks = Vec::new();
     let mut open: Option<Vec<u8>> = None;
@@ -111,7 +111,7 @@ struct MergePlan {
     skipped: usize,
 }
 
-/// The oracle's idempotency: a block already in the target (or empty) is
+/// The original's idempotency: a block already in the target (or empty) is
 /// skipped; each new one is appended after a newline.
 fn merge_plan(target: &[u8], blocks: &[Vec<u8>]) -> MergePlan {
     let mut content = target.to_vec();
@@ -139,7 +139,7 @@ fn fail(cx: &crate::api::Execution<'_>, msg: &str) -> (u8, Vec<u8>) {
     (exit::FINDINGS, Vec::new())
 }
 
-/// Reads a file the oracle would read. `NotFound` keeps the oracle's empty
+/// Reads a file the original would read. `NotFound` keeps the original's empty
 /// content; any other error refuses (exit 1) so nothing is truncated.
 fn read_or_fail(
     cx: &crate::api::Execution<'_>,
@@ -468,7 +468,7 @@ fn run_inner(
             return (exit::USAGE, Vec::new());
         }
     };
-    // The oracle's paths are cwd-relative under `.spec/`; the port uses the // literal
+    // The original's paths are cwd-relative under `.spec/`; the port uses the // literal
     // discovered root (a walk up from the cwd, shared by every subcommand: a
     // deliberate divergence) and prints it relative to the project.
     let (dir, display): (PathBuf, String) = match found {

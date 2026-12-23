@@ -1,21 +1,39 @@
 ---
 type: platform
-updated: 2026-10-28
+updated: 2026-12-22
 ---
 
 # Adapter Contract
 
-| Platform | spec | flow | instruct |
-|---|---|---|---|
-| Claude Code | `SessionStart` router, `PreToolUse` guard (blocking tooth), `Stop` (`validate --changed`), `PostToolUse` (`validate --file`) | `PreToolUse` guard, `PostToolUse` sniffer + Task redirect, `Stop` tooth, `SubagentStop`, `SessionEnd` | `SessionStart` composition (+compact/resume), `UserPromptSubmit`, `PreCompact` reset |
-| OpenCode | `tool.execute.after` shim | `tool.execute.before/after`, `event` | `chat.message`, `system.transform`, `session.compacting`, `config` |
-| Codex / other AGENTS.md readers | reads committed spec tree | reads AGENTS.md flow block; no enforcement | reads committed AGENTS.md instruct block |
+A host adapter translates files, commands and hooks. It owns no workflow state and grants no authority.
 
-Each plugin ships `bin/hook.sh`, a POSIX sh shim invoked as
-`"${CLAUDE_PLUGIN_ROOT}/bin/hook.sh" <event>`. Discovery order:
-`$VIBE_<TOOL>_BIN` → `$CLAUDE_PLUGIN_ROOT/bin/<os>-<arch>/vibe-<tool>` →
-`command -v vibe-<tool>` → (flow guard/stop only) the still-shipping JS engine,
-then the frozen bash `bin/fallback/<event>.sh` → exit 0 with one stderr line.
-Never downloads. The shim's exit code is decided from the child's output, so a
-crash can never become a block.
-Full discovery, fallback set, and exit codes: [tech-rust.md](../tech/rust.md).
+## Hooks
+
+One plugin per host carries all hooks. Each hook runs `vibe hook <event> --host <id>` with the absolute path written at install ([D26](../decisions/d26-hook-shim-and-discovery.md)).
+
+| Event | What it does |
+|---|---|
+| `session-start` | Projects the store into the host's files; adds spec and flow context when the repository has them |
+| `prompt` | Adds the current flow state and orders while a cursor exists |
+| `pre-tool` | Write guard and spec check; the only event that can block a write |
+| `post-tool` | Warns about shell writes, checks an edited spec file |
+| `stop` | Checks changed specs and, in verify states, the evidence |
+
+Hooks fail open, except for a proven guard block.
+
+## Per host
+
+| Host | Carrier of the hooks | Status |
+|---|---|---|
+| Claude Code | plugin `hooks.json` | supported |
+| Codex | plugin manifest; the user trusts it once in `/hooks` | supported |
+| OpenCode | TypeScript shim `vibe.ts` | supported; no Stop that can force a continue |
+| Factory Droid | plugin `hooks.json` | frozen |
+| OMP | TypeScript shim | frozen |
+| Hermes | marked blocks in `config.yaml` | frozen |
+
+Any other agent that reads `AGENTS.md` gets the rules as prose. Known gaps per host: [the vibe binary](../tech/cli/cli-binary.md). Install paths: [installer](../areas/installer.md).
+
+## Instructions
+
+`vibe install` and `vibe config sync` write the store's `AGENTS.md` into the global instruction file of each host. OpenCode and Hermes have no such file and read the store text through the shim or hook. The house rules use this path ([D58](../decisions/d58-present-everywhere.md)).

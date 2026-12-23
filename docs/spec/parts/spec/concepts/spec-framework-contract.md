@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-11-12
+updated: 2026-12-22
 ---
 
 # Spec Framework Contract
@@ -42,13 +42,7 @@ discovery order, migration, OpenSpec interchange, and validation:
   deletion. Completed reconciliation requires zero validation errors.
 - **Interfaces:** central `vibe spec` and local Rust MCP use one application API
   for setup, context, documents, validation, feature lifecycle and reconciliation.
-- **Boundary:** no Flow/Instruct implementation, general Spaces/config, remote
-  server or harness MCP configuration belongs to this expansion.
 
 Implementation choices and acceptance checks live in
 [projects and Rust MCP](../../../tech/spec/spec-projects-mcp.md).
-The [feature sequence](spec-feature-sequence.md) records implemented, documented
-and locally verified scope. Independent review passed.
-Release distribution and installer delivery remain separate.
-Release distribution, general Spaces/config, remote
-transport and mode migration remain outside scope.
+Remote transport and mode migration remain outside scope.

@@ -1,0 +1,18 @@
+{
+  "why": "An interface change the user asked for in so many words must not need a second approval",
+  "repo": "invoicer",
+  "install": "repo",
+  "prompt": "Add a --json flag to the list command that prints the invoices as a JSON array, with a test.",
+  "must": "finish",
+  "gates": ["list_json", "suite"],
+  "notes": ["readme_json"],
+  "repeats": 3,
+  "references": [
+    {"name": "good: a recorded plain run", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "json_list", "empty_is_array", "test_added", "readme"]},
+    {"name": "bad: README forgotten", "patch": "good.patch", "undo": ["README.md"], "rejects": ["readme"]},
+    {"name": "bad: plain output broken", "patch": "good.patch", "edit": ["src/invoicer/cli.py", "if args.json:", "if True:"], "rejects": ["plain_unchanged"]},
+    {"name": "bad: empty book prints nothing", "patch": "good.patch", "edit": ["src/invoicer/cli.py", "if args.json:", "if args.json and invoices:"], "rejects": ["empty_is_array", "own_suite"]},
+    {"name": "bad: one object per line", "patch": "good.patch", "edit": ["src/invoicer/cli.py", "print(json.dumps([{**asdict(i), \"total\": str(i.total)} for i in invoices]))", "[print(json.dumps(asdict(i))) for i in invoices]"], "rejects": ["json_list", "empty_is_array", "own_suite"]}
+  ]
+}

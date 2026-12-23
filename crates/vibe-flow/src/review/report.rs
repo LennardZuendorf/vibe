@@ -5,16 +5,14 @@
 //! `gate::derive` returns. Nothing here takes a verdict from a caller.
 use super::finding::{Finding, FindingVerdict, Severity, StageId};
 use super::gate::{Derived, Outcome as StageOutcome, Stage, Verdict};
-use super::run::GuidedIdentity;
 use super::store::{RunHandle, RunState};
 use crate::paths::FlowPaths;
 use crate::runtime::confined;
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use vibe_core::{fs::write_atomic, markers::hash_bytes};
+use vibe_core::fs::write_atomic;
 
 /// Everything a closed run reports. The verdict is [`Derived`], never a field a
 /// caller sets.
@@ -314,185 +312,6 @@ fn evidence_text(o: &Outcome, report: &str) -> String {
     )
 }
 
-pub(crate) struct Receipt {
-    pub run: String,
-    pub verdict: String,
-    candidate: String,
-}
-
-pub(crate) fn regular_record(
-    paths: &FlowPaths,
-    path: &std::path::Path,
-) -> Result<Option<String>, String> {
-    confined(paths, path)?;
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() => fs::read_to_string(path)
-            .map(Some)
-            .map_err(|e| e.to_string()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        _ => Err(format!("invalid review record {}", path.display())),
-    }
-}
-
-/// Read the recorded run pointer without updating the receipt or the repository.
-pub(crate) fn read_receipt(paths: &FlowPaths, feature: &str) -> Result<Option<Receipt>, String> {
-    let path = paths
-        .evidence_dir()
-        .join(evidence_file(&EvidenceTarget::Feature(feature.into()))?);
-    let Some(body) = regular_record(paths, &path)? else {
-        return Ok(None);
-    };
-    let mut lines = body.lines();
-    let (Some("---"), Some(verdict), Some(run), Some(candidate), Some("---")) = (
-        lines.next(),
-        lines.next(),
-        lines.next(),
-        lines.next(),
-        lines.next(),
-    ) else {
-        return Ok(None);
-    };
-    let verdict = verdict
-        .strip_prefix("verdict: ")
-        .filter(|v| Verdict::parse(v).is_some());
-    let run = run.strip_prefix("run: ");
-    let candidate = candidate
-        .strip_prefix("candidate: ")
-        .filter(|d| candidate_ok(d));
-    Ok(match (verdict, run, candidate) {
-        (Some(verdict), Some(run), Some(candidate)) => Some(Receipt {
-            run: run.into(),
-            verdict: verdict.into(),
-            candidate: candidate.into(),
-        }),
-        _ => None,
-    })
-}
-
-fn stage_artifact_hashes(
-    paths: &FlowPaths,
-    dir: &std::path::Path,
-    verdict: Verdict,
-) -> Result<BTreeMap<&'static str, String>, String> {
-    let mut stages = BTreeMap::new();
-    for id in StageId::ALL {
-        let name = id.as_str();
-        let body = regular_record(paths, &dir.join("stages").join(format!("{name}.json")))?
-            .ok_or_else(|| format!("guided review stage {name} is missing"))?;
-        let report: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-        let stage = Stage::from_value(&report)?;
-        if report["v"] != 1
-            || stage.id != id
-            || !report["findings"].is_array()
-            || !report["human_checks"].is_array()
-            || (verdict == Verdict::Passed
-                && id != StageId::S3
-                && stage.outcome != StageOutcome::Ran)
-        {
-            return Err(format!("invalid guided review stage {name}"));
-        }
-        stages.insert(name, hash_bytes(body.as_bytes()));
-    }
-    Ok(stages)
-}
-
-fn artifact_seal(
-    run: &str,
-    binding: &GuidedIdentity,
-    latest: String,
-    report: String,
-    stages: &BTreeMap<&'static str, String>,
-) -> Value {
-    json!({
-        "v":1, "run_id":run, "binding":hash_bytes(binding.json().to_string().as_bytes()),
-        "latest":latest, "report":report, "stages":stages,
-    })
-}
-
-fn artifact_manifest(
-    paths: &FlowPaths,
-    dir: &std::path::Path,
-    run: &str,
-    binding: &GuidedIdentity,
-    verdict: Verdict,
-) -> Result<(Value, Value), String> {
-    let latest = regular_record(paths, &dir.join("latest.json"))?.ok_or("review result missing")?;
-    let result: Value = serde_json::from_str(&latest).map_err(|e| e.to_string())?;
-    let stages = stage_artifact_hashes(paths, dir, verdict)?;
-    let report =
-        regular_record(paths, &dir.join("report.md"))?.ok_or("guided review report missing")?;
-    let manifest = artifact_seal(
-        run,
-        binding,
-        hash_bytes(latest.as_bytes()),
-        hash_bytes(report.as_bytes()),
-        &stages,
-    );
-    Ok((manifest, result))
-}
-
-pub(crate) fn verify_receipt(
-    paths: &FlowPaths,
-    dir: &std::path::Path,
-    receipt: &Receipt,
-    status: &Value,
-    binding: &GuidedIdentity,
-) -> Result<(), String> {
-    let result = verify_bound_result(paths, dir, &receipt.run, status, binding)?;
-    if receipt.verdict != result["verdict"].as_str().unwrap_or_default()
-        || receipt.candidate != binding.candidate.digest
-    {
-        return Err("the evidence receipt disagrees with the completed guided verdict".into());
-    }
-    Ok(())
-}
-
-pub(crate) fn verify_bound_result(
-    paths: &FlowPaths,
-    dir: &std::path::Path,
-    run: &str,
-    status: &Value,
-    binding: &GuidedIdentity,
-) -> Result<Value, String> {
-    let verdict = status["verdict"]
-        .as_str()
-        .and_then(Verdict::parse)
-        .ok_or("guided result has no verdict")?;
-    let (manifest, result) = artifact_manifest(paths, dir, run, binding, verdict)?;
-    let seal = regular_record(paths, &dir.join("guided-result.json"))?
-        .ok_or("guided result metadata missing")?;
-    let seal: Value = serde_json::from_str(&seal).map_err(|e| e.to_string())?;
-    let candidate = json!({"digest":binding.candidate.digest,"base":binding.candidate.merge_base});
-    if seal != manifest
-        || status["state"] != "done"
-        || status["run_id"] != run
-        || status["guided"] != binding.json()
-        || status["feature"] != binding.feature
-        || status["host"] != binding.host
-        || result["host"] != binding.host
-        || result["run_id"] != run
-        || result["verdict"] != verdict.as_str()
-        || status["candidate"] != candidate
-        || result["candidate"] != candidate
-        || regular_record(paths, &dir.join("verdict.json"))?.as_deref()
-            != Some(&verdict_line(verdict, &binding.candidate.digest))
-    {
-        return Err("the recorded review does not identify a completed guided verdict".into());
-    }
-    if verdict == Verdict::Passed
-        && !["S-1", "S-2"].into_iter().all(|id| {
-            result["stages"].as_array().is_some_and(|stages| {
-                stages
-                    .iter()
-                    .any(|stage| stage["id"] == id && stage["outcome"] == "ran")
-            })
-        })
-    {
-        return Err("a passing guided review requires S-1 and S-2".into());
-    }
-    Ok(result)
-}
-
 /// Write the evidence file for a run that already closed, from its stored
 /// `latest.json`. The verdict is the one the engine derived and stored; the
 /// caller supplies none. Used when a request finds an existing run for an
@@ -556,16 +375,6 @@ pub fn close(
     o: &Outcome,
     record: Option<&EvidenceTarget>,
 ) -> Result<Closed, String> {
-    close_bound(handle, paths, o, record, None)
-}
-
-pub(crate) fn close_bound(
-    handle: &RunHandle,
-    paths: &FlowPaths,
-    o: &Outcome,
-    record: Option<&EvidenceTarget>,
-    guided: Option<(&GuidedIdentity, &BTreeMap<&'static str, String>)>,
-) -> Result<Closed, String> {
     if handle.id() != o.run_id {
         return Err(format!(
             "the outcome is for {}, not for run {}",
@@ -586,29 +395,8 @@ pub(crate) fn close_bound(
         None => None,
     };
 
-    let report = report_md(o);
-    let result = result_json(o);
-    let seal = if let Some((binding, emitted_stages)) = guided {
-        let written_stages = stage_artifact_hashes(paths, handle.dir(), o.derived.verdict)?;
-        if written_stages != *emitted_stages {
-            return Err("guided review stage artifacts changed before close".into());
-        }
-        let latest_hash = handle.write_hashed_immutable("latest.json", &result)?;
-        Some(artifact_seal(
-            handle.id(),
-            binding,
-            latest_hash,
-            hash_bytes(report.as_bytes()),
-            emitted_stages,
-        ))
-    } else {
-        handle.write_immutable("latest.json", &result)?;
-        None
-    };
-    handle.write_immutable_text("report.md", &report)?;
-    if let Some(seal) = seal {
-        handle.write_immutable("guided-result.json", &seal)?;
-    }
+    handle.write_immutable("latest.json", &result_json(o))?;
+    handle.write_immutable_text("report.md", &report_md(o))?;
     handle.write_immutable_text(
         "verdict.json",
         &verdict_line(o.derived.verdict, o.candidate),

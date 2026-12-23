@@ -1,10 +1,11 @@
 ---
 type: tech
-applies: ["crates/vibe-flow/**", "contracts/flow-runtime.schema.json", ".vibe/run/flow/**"]
-updated: 2026-12-04
+applies: ["crates/vibe-flow/**", ".vibe/run/flow/**"]
+updated: 2026-12-22
 ---
 # Trusted verification receipts
-Design record for [#101](https://github.com/LennardZuendorf/vibe/issues/101), serving MS-FLOW-03 in the [runner contract](milestone-flow-runner-contract.md) and gating [#106](https://github.com/LennardZuendorf/vibe/issues/106). A receipt is an **observation, not a claim**: `state task-result` writes `{"source":"agent",…}` (`crates/vibe-flow/src/runtime.rs:314`) and `evidence::production_readiness` always returns `Err` (`evidence.rs:91-96`), so every adopted v2 run stops at verify. This document defines the missing producer, the document it writes, and the one path that consumes it.
+**Status:** never built. The v2 runtime this design extends was removed ([D62](../decisions/d62-autopilot-on-a-leash.md)); its file references are to commit `9bd377a`. It stays as input for autopilot.
+Design record for [#101](https://github.com/LennardZuendorf/vibe/issues/101), gating [#106](https://github.com/LennardZuendorf/vibe/issues/106). A receipt is an **observation, not a claim**: `state task-result` writes `{"source":"agent",…}` (`crates/vibe-flow/src/runtime.rs:314`) and `evidence::production_readiness` always returns `Err` (`evidence.rs:91-96`), so every adopted v2 run stops at verify. This document defines the missing producer, the document it writes, and the one path that consumes it.
 ## What exists at `9bd377a`
 | Mechanism | Today | Source |
 |---|---|---|
@@ -56,4 +57,4 @@ The remaining codes are `stale_plan`, `scope_changed`, `uncovered`, `not_indepen
 1. Is "only the writer's code path mints" enough, or must the ship edge require a key held outside the worktree? 2. Must a receipt be commit-bound for ship, or may a dirty worktree reach `feature.compound`? 3. Settled in [headless review](flow-headless-review.md): "independent" means a separate process the writer spawns; [review](flow-review.md) records how that process is implemented.
 4. Do receipts travel — CI artifact, PR attachment, tracked path — or die with the gitignored run directory? 5. Does a toolchain change invalidate a receipt that recorded the old one? 6. Is a plan-revision counter worth an approval record per revision, or is the plan digest alone enough?
 
-[Milestones](../concepts/product-milestones.md) · [Runner contract](milestone-flow-runner-contract.md) · [Feature contract](milestone-spec-feature-contract.md) · [Flow runtime](rust/rust-flow-runtime.md)
+[Milestones](../concepts/product-milestones.md) · [Feature contract](milestone-spec-feature-contract.md) · [Flow runtime](rust/rust-flow-runtime.md)

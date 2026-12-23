@@ -20,3 +20,7 @@ serde_json = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Test only: a real YAML parser for the frontmatter lint (tests/frontmatter.rs).
+saphyr-parser = "0.4"

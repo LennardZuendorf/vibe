@@ -10,8 +10,6 @@
 
 use std::path::{Path, PathBuf};
 
-use vibe_core::dirs::Env as TaskEnv;
-
 /// Environment lookups, injected so resolution is testable without touching
 /// the process environment.
 pub trait Env {
@@ -28,37 +26,13 @@ impl Env for Process {
     }
 }
 
-/// The host's read-only Task lookup at a pinned checkout root. The response has
-/// the same shape as `vibe task flow-selection`.
-pub type TaskSelection = fn(&Path, &TaskEnv) -> Result<serde_json::Value, String>;
-
 /// The flow data the host binary embeds: maps a path relative to its embedded `skills/` tree
 /// (`flow/state-machine.json`, `spec/SKILL.md`, ...) to the file's bytes.
 ///
 /// A repository without flow data of its own reads the machine, the policy and the skills from
 /// here (ruling R31); data in the repository always wins.
-#[derive(Clone)]
-pub struct Embedded {
-    asset: fn(&str) -> Option<&'static [u8]>,
-    task_selection: Option<(TaskSelection, TaskEnv)>,
-}
-
-impl Embedded {
-    /// Embed the shipped Flow and skill data.
-    pub fn new(asset: fn(&str) -> Option<&'static [u8]>) -> Self {
-        Self {
-            asset,
-            task_selection: None,
-        }
-    }
-
-    /// Resolve Task selections through the host even when Flow data is local.
-    #[must_use]
-    pub fn with_task_selection(mut self, selection: TaskSelection, env: TaskEnv) -> Self {
-        self.task_selection = Some((selection, env));
-        self
-    }
-}
+#[derive(Clone, Copy)]
+pub struct Embedded(pub fn(&str) -> Option<&'static [u8]>);
 
 impl std::fmt::Debug for Embedded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -66,16 +40,10 @@ impl std::fmt::Debug for Embedded {
     }
 }
 
-// One binary has one asset table and one Task lookup. The environment can vary.
+// Two embeddings are interchangeable: one binary has one table.
 impl PartialEq for Embedded {
-    fn eq(&self, other: &Embedded) -> bool {
-        match (&self.task_selection, &other.task_selection) {
-            (None, None) => true,
-            (Some((_, left)), Some((_, right))) => {
-                left.is_windows() == right.is_windows() && left.iter().eq(right.iter())
-            }
-            _ => false,
-        }
+    fn eq(&self, _: &Embedded) -> bool {
+        true
     }
 }
 
@@ -148,11 +116,6 @@ impl FlowPaths {
         self
     }
 
-    pub(crate) fn task_selection(&self) -> Option<Result<serde_json::Value, String>> {
-        let (select, env) = self.embedded.as_ref()?.task_selection.as_ref()?;
-        Some(select(&self.root, env))
-    }
-
     /// True when the flow data comes from the binary: an embedding is set, `--vibe-dir` did
     /// not name a home, and the repository has no data home of its own.
     pub fn uses_embedded(&self) -> bool {
@@ -162,8 +125,8 @@ impl FlowPaths {
     /// The bytes of a data file (`state-machine.json`, `content/policy.json`, `SKILL.md`):
     /// the repository's own, else the embedded copy.
     pub fn read_data(&self, rel: &str) -> std::io::Result<Vec<u8>> {
-        if let Some(embedded) = self.embedded.as_ref().filter(|_| self.uses_embedded()) {
-            return (embedded.asset)(&format!("flow/{rel}"))
+        if let Some(embedded) = self.embedded.filter(|_| self.uses_embedded()) {
+            return (embedded.0)(&format!("flow/{rel}"))
                 .map(<[u8]>::to_vec)
                 .ok_or_else(|| {
                     std::io::Error::new(
@@ -177,8 +140,8 @@ impl FlowPaths {
 
     /// The embedded `SKILL.md` of a skill, when the data comes from the binary.
     pub fn embedded_skill(&self, skill: &str) -> Option<String> {
-        let embedded = self.embedded.as_ref().filter(|_| self.uses_embedded())?;
-        let bytes = (embedded.asset)(&format!("{skill}/SKILL.md"))?;
+        let embedded = self.embedded.filter(|_| self.uses_embedded())?;
+        let bytes = (embedded.0)(&format!("{skill}/SKILL.md"))?;
         String::from_utf8(bytes.to_vec()).ok()
     }
 
@@ -191,14 +154,18 @@ impl FlowPaths {
             || self.root.join(".agents/flow/state.json").exists()
     }
 
-    /// True when the guard and the Stop gate may act: the legacy keystone script exists, or
-    /// the data is embedded and the repository has a cursor. In-process either way.
+    /// True when the guard and the Stop gate may act: the repository's data home holds the
+    /// machine and the write policy (or an old install's fallback script), or the data is
+    /// embedded and the repository has a cursor. In-process either way.
     pub fn flow_enabled(&self) -> bool {
+        if self.uses_embedded() {
+            return self.detect_script().exists()
+                || self.cursor_path().exists()
+                || self.legacy_cursor_path().exists()
+                || self.root.join(".agents/flow/state.json").exists();
+        }
         self.detect_script().exists()
-            || (self.uses_embedded()
-                && (self.cursor_path().exists()
-                    || self.legacy_cursor_path().exists()
-                    || self.root.join(".agents/flow/state.json").exists()))
+            || (self.machine_path().is_file() && self.policy_path().is_file())
     }
 
     /// The project root.
@@ -231,9 +198,8 @@ impl FlowPaths {
         self.data.join("SKILL.md")
     }
 
-    /// `<data>/scripts/detect-context.sh` — the hook keystone: the guard and
-    /// the stop gate no-op when it is absent, and the guard's spawn fallback
-    /// runs it.
+    /// `<data>/scripts/detect-context.sh`, which only an old vendored install has: the guard
+    /// asks it when that install's policy data cannot be used.
     pub fn detect_script(&self) -> PathBuf {
         self.data.join("scripts").join("detect-context.sh")
     }
@@ -278,7 +244,7 @@ impl FlowPaths {
         }
     }
 
-    /// The legacy evidence directory the frozen oracle's receipt tooth reads.
+    /// The legacy evidence directory, a read fallback for old installs.
     pub fn legacy_evidence_dir(&self) -> PathBuf {
         if !self.legacy_cursor_path().exists() && self.root.join(".agents/flow/state.json").exists()
         {
@@ -568,7 +534,7 @@ mod tests {
     fn embedded_data_serves_a_repo_without_a_data_home() {
         let root = scratch("embedded-fallback");
         let paths = FlowPaths::resolve(Some(&root), None, &root, &Map::new(&[]))
-            .with_embedded(Embedded::new(embedded_table));
+            .with_embedded(Embedded(embedded_table));
         assert!(paths.uses_embedded());
         assert_eq!(
             paths.read_data("state-machine.json").unwrap(),
@@ -594,7 +560,7 @@ mod tests {
         fs::create_dir_all(root.join(".agents/skills/vibe")).unwrap();
         fs::write(root.join(".agents/skills/vibe/SKILL.md"), "router").unwrap();
         let paths = FlowPaths::resolve(Some(&root), None, &root, &Map::new(&[]))
-            .with_embedded(Embedded::new(embedded_table));
+            .with_embedded(Embedded(embedded_table));
         assert!(paths.uses_embedded());
         fs::write(
             root.join(".agents/flow/state.json"),
@@ -619,7 +585,7 @@ mod tests {
         fs::create_dir_all(&data).unwrap();
         fs::write(data.join("state-machine.json"), "{\"from\":\"repo\"}").unwrap();
         let paths = FlowPaths::resolve(Some(&root), None, &root, &env)
-            .with_embedded(Embedded::new(embedded_table));
+            .with_embedded(Embedded(embedded_table));
         assert!(!paths.uses_embedded());
         assert_eq!(
             paths.read_data("state-machine.json").unwrap(),
@@ -628,7 +594,7 @@ mod tests {
         // `--vibe-dir` to a directory that does not exist is an error to see, not a fallback.
         let pinned = root.join("nowhere");
         let paths = FlowPaths::resolve(Some(&root), Some(&pinned), &root, &env)
-            .with_embedded(Embedded::new(embedded_table));
+            .with_embedded(Embedded(embedded_table));
         assert!(!paths.uses_embedded());
         assert!(paths.read_data("state-machine.json").is_err());
     }

@@ -1,5 +1,5 @@
 //! The tooling manifest: the one declaration of what vibe's skills assume, and the verdict
-//! `vibe install` and `vibe doctor` share. See `docs/spec/features/tooling-manifest/tech.md`.
+//! `vibe install` and `vibe doctor` share.
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -113,7 +113,7 @@ pub const ITEMS: &[Item] = &[
     },
     Item {
         id: "jq",
-        what: "the bash hook fallback and the legacy scripts",
+        what: "optional checks in `vibe flow doctor`",
         mechanism: Mechanism::OnPath,
         hosts: EVERY,
         required: false,

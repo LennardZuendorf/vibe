@@ -11,7 +11,7 @@ use vibe_spec::{SPEC_LESS, SPEC_MODE_KEY};
 
 /// The AGENTS.md template the managed block comes from.
 const TEMPLATE: &str = include_str!("../../../flow/reference/templates/AGENTS.md");
-/// The block markers, matched as whole lines (the grammar `merge-agents.sh` used).
+/// The block markers, matched as whole lines (the grammar older installs used).
 pub const START: &str = "<!-- vibe:instructions:start -->";
 /// The end marker of the block.
 pub const END: &str = "<!-- vibe:instructions:end -->";
@@ -23,9 +23,8 @@ const TITLE: &str = "# AGENTS.md \u{2014} vibe Engineering Guide";
 /// an explicit `!` re-include below it.
 const IGNORE_COMMENT: &str = "# vibe runtime state (not memory): .vibe/run/ is never committed; anything committable there needs an explicit ! re-include";
 /// The runtime paths this repository's own `.gitignore` carries. Deliberately one directory, and
-/// never `.vibe/` itself: that holds committed config (`.vibe/spec.json`, `.vibe/flow.json`,
-/// `.vibe/instruct.json`, `.vibe/blocks/`, `.vibe/providers/` — see
-/// `docs/spec/platform/file-layout.md`), so a blanket `.vibe/` line would make it uncommittable.
+/// never `.vibe/` itself: that holds committed config (`.vibe/spec.json`, `.vibe/providers/` —
+/// see `docs/spec/platform/file-layout.md`), so a blanket `.vibe/` line would make it uncommittable.
 /// A repository installed before the layout move keeps its four per-file lines; they are harmless
 /// and uninstall still removes exactly what its record lists, so nothing is deleted here.
 const IGNORE_LINES: [&str; 1] = [".vibe/run/"];
@@ -482,9 +481,8 @@ mod tests {
         let block = template_block().unwrap();
         for rule in [
             "plan approved: yes|no",
-            "at most 3 files, no unknowns, no interface/schema/contract change",
             "a literal reply from the user naming the gate",
-            "No spec root (`vibe-spec root` exits 3): ask first, never create one",
+            "No spec root (`vibe-spec root` exits 3) is fine: never create one unasked",
         ] {
             assert!(
                 block.contains(rule),
@@ -512,15 +510,99 @@ mod tests {
         ));
         for rule in [
             "plan approved: yes|no",
-            "at most 3 files, no unknowns, no interface/schema/contract change",
             "Pass `--confirm` or the literal `confirm` only after such a reply",
             "vibe flow policy decide <path>",
-            "No spec root (`vibe-spec root` exits 3): ask the user before writing",
+            "No spec root (`vibe-spec root` exits 3) is fine: never create one unasked",
         ] {
             assert!(
                 global.contains(rule),
                 "global template is missing the gate rule: {rule}"
             );
+        }
+    }
+
+    const QUICK: &str = include_str!("../../../quick/SKILL.md");
+    const FLOW: &str = include_str!("../../../flow/SKILL.md");
+    const GLOBAL: &str = include_str!("../../../flow/reference/templates/agents-global.md");
+
+    /// D59: what a direct request needs, and when to stop, is written once, in the
+    /// `quick` skill. Both instruction templates and the house rules carry those exact bytes, the repo's
+    /// AGENTS.md follows its template, and orders and doctrine name the rule.
+    #[test]
+    fn the_request_rule_has_one_source() {
+        let rule = |text: &'static str| {
+            let parts: Vec<_> = text.split("<!-- vibe:request -->\n").collect();
+            assert_eq!(parts.len(), 2, "exactly one vibe:request block");
+            parts[1]
+                .split_once("\n<!-- /vibe:request -->")
+                .expect("closed block")
+                .0
+        };
+        let source = rule(QUICK);
+        assert_eq!(rule(template_block().unwrap()), source);
+        assert_eq!(rule(GLOBAL), source);
+        assert_eq!(rule(crate::store::house::RULES), source);
+
+        let block = |opener: &str, closer: &str| {
+            let (_, rest) = FLOW.split_once(opener).expect("opener");
+            rest.split_once(closer).expect("closer").0
+        };
+        for (name, text) in [
+            (
+                "quick.triage orders",
+                block("<!-- vibe:orders:quick.triage -->", "<!-- /vibe:orders -->"),
+            ),
+            (
+                "doctrine",
+                block("<!-- vibe:doctrine -->", "<!-- /vibe:doctrine -->"),
+            ),
+        ] {
+            assert!(text.contains("request rule"), "{name}: {text}");
+        }
+    }
+
+    /// The bounds D59 retired stay retired on every surface an agent reads. The
+    /// frontmatter is skipped: it routes, it does not rule.
+    #[test]
+    fn no_surface_bounds_a_request_by_size_or_interface() {
+        let body = |text: &str| match text.strip_prefix("---\n") {
+            Some(rest) => rest.split_once("\n---\n").expect("frontmatter").1.into(),
+            None => text.to_string(),
+        };
+        for (name, text) in [
+            ("quick", QUICK),
+            ("flow", FLOW),
+            ("vibe", include_str!("../../../vibe/SKILL.md")),
+            ("task", include_str!("../../../tasks/SKILL.md")),
+            ("template", TEMPLATE),
+            ("global template", GLOBAL),
+            ("AGENTS.md", include_str!("../../../AGENTS.md")),
+            ("README.md", include_str!("../../../README.md")),
+            (
+                "state machine",
+                include_str!("../../../flow/state-machine.json"),
+            ),
+            (
+                "conduct block",
+                include_str!("../../../flow/content/blocks/flow/conduct.md"),
+            ),
+            (
+                "gsd aliases",
+                include_str!("../../../flow/reference/gsd-aliases.json"),
+            ),
+        ] {
+            let text = body(text).to_lowercase();
+            for gone in [
+                "3 files",
+                "3-file",
+                "three files",
+                "three-file",
+                "no unknowns",
+                "interface/schema",
+                "small and bounded",
+            ] {
+                assert!(!text.contains(gone), "{name} still says `{gone}`");
+            }
         }
     }
 

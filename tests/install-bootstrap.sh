@@ -40,6 +40,9 @@ mkfarm() { # <dir> <uname-s> <uname-m> [extra tool...]: PATH dir with a fake una
     [[ "$t" == uname ]] && continue
     p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$d/$t"
   done
+  # A session may guard `rm` with a wrapper that needs the full PATH: call it, do not skip it.
+  rm -f "$d/rm"
+  printf '#!/bin/sh\nPATH="%s" exec rm "$@"\n' "$PATH" >"$d/rm"; chmod +x "$d/rm"
   # shellcheck disable=SC2016 # the fake uname must expand $1 when it runs, not now
   printf '#!/bin/sh\ncase "$1" in -s) echo %s;; -m) echo %s;; *) echo %s;; esac\n' "$s" "$m" "$s" >"$d/uname"
   chmod +x "$d/uname"

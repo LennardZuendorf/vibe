@@ -4,7 +4,7 @@ applies:
   - "crates/vibe-spec/**"
   - "crates/vibe/**"
   - "spec/**"
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Spec projects and MCP
@@ -57,4 +57,4 @@ No mode migration, remote transport, multi-machine sync, Flow/Instruct, general
 Spaces or harness MCP configuration is included. Locks are never stolen by age.
 Unrecorded interrupted merge workspaces remain preserved needs-input material.
 
-The durable [contract](../../parts/spec/concepts/spec-framework-contract.md) and [feature sequence](../../parts/spec/concepts/spec-feature-sequence.md) record scope.
+The durable [contract](../../parts/spec/concepts/spec-framework-contract.md) records scope.

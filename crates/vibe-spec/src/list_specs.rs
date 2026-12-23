@@ -1,5 +1,5 @@
 //! `vibe-spec list-specs` — port of `spec/scripts/list-specs.sh`
-//! (byte-identical; arguments are ignored, as the oracle ignores them,
+//! (byte-identical; arguments are ignored, as the original ignores them,
 //! except `-h`/`--help`).
 use std::path::Path;
 

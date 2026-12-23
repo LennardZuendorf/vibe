@@ -1,5 +1,6 @@
 //! The global store: `store.json`, `AGENTS.md`, `mcp.json` and `skills/`.
 pub mod config;
+pub mod house;
 pub mod import;
 pub mod init;
 pub mod mcp;

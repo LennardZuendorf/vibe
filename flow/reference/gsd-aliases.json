@@ -11,7 +11,7 @@
     { "alias": "gsd-verify-work", "action": "transition", "target": "feature.verify", "feature_arg": "optional phase-number; default cursor feature", "gate": null },
     { "alias": "gsd-ship", "action": "transition", "target": "feature.compound", "feature_arg": "optional phase-number; default cursor feature", "gate": "confirm+verdict-passed" },
     { "alias": "gsd-quick", "action": "transition", "target": "quick.triage", "feature_arg": null, "gate": null },
-    { "alias": "gsd-fast", "action": "transition", "target": "quick.triage", "feature_arg": null, "gate": null, "note": "fast path: ≤3 files, no unknowns" },
+    { "alias": "gsd-fast", "action": "transition", "target": "quick.triage", "feature_arg": null, "gate": null },
     { "alias": "gsd-next", "action": "status", "target": null },
     { "alias": "gsd-resume-work", "action": "status", "target": null },
     { "alias": "gsd-progress", "action": "status", "target": null, "note": "--next advances the sole legal next; gated edges print the gate requirement and refuse" },

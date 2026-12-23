@@ -1,11 +1,12 @@
 //! `vibe task archive` (design §5.8): rescue spec residue, then remove the workspace.
 //!
-//! Residue is defined in [`residue`]. It moves to `<main checkout>/docs/spec/archive/<id>/`:
-//! a worktree file keeps its path relative to the worktree, and the workspace's own spec
-//! goes to the primary repository under `workspace-spec/`. [`remove::preflight`] runs first, so
-//! a stray file, a symlinked repository folder, a bad registry entry or a mid-flow workspace
-//! refuses before anything moves; so does a destination that already exists. After the move the command checks that no
-//! residue is left and that every destination file exists, and fails loudly when not.
+//! Residue is defined in [`residue`]. It moves to the store's `archive/<id>/`, outside every
+//! repository: a worktree file goes to `repos/<name>/` under its worktree-relative path, the
+//! workspace's own spec to `workspace-spec/`. Folders are 0700 and files 0600.
+//! [`remove::preflight`] runs first, so a stray file, a symlinked repository folder, a bad
+//! registry entry or a mid-flow workspace refuses before anything moves; so does a destination
+//! that already exists. After the move the command checks that no residue is left and that
+//! every destination file exists, and fails loudly when not.
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ use vibe_core::exit;
 use super::guard;
 use super::id;
 use super::layout::Layout;
-use super::registry::{Entry, Repo};
+use super::registry::Entry;
 use super::remove;
 use super::residue;
 use super::start::{lock_workspace, one_line};
@@ -39,12 +40,9 @@ pub fn run(env: &Env, paths: &Paths, id: &str, out: &mut dyn Write, err: &mut dy
         let entry = remove::owned_entry(paths, id)?;
         // Everything that can refuse runs before a single file moves.
         remove::preflight(env, &entry)?;
-        let mut moves = plan(&entry)?;
-        let roots = entry
-            .repos
-            .iter()
-            .map(|repo| archive_dir(repo, &entry.id))
-            .collect::<Vec<_>>();
+        let dest = paths.store_archive().join(&entry.id);
+        let mut moves = plan(&entry, &dest)?;
+        let roots = [dest.clone()];
         let targets = moves.iter().map(|m| m.to.as_path()).collect::<Vec<_>>();
         check_destinations(&moves)?;
         let cleanup = remove::reserve_cleanup(paths, &entry, &roots, &targets)?;
@@ -52,15 +50,11 @@ pub fn run(env: &Env, paths: &Paths, id: &str, out: &mut dyn Write, err: &mut dy
             movement.to.clone_from(pinned);
         }
         cleanup.verify(paths, &entry)?;
-        archive(&entry, moves, out)?;
+        archive(&entry, &dest, moves, out)?;
         remove::execute(env, paths, &entry, &cleanup, out, err)?;
         remove::drop_entry(paths, &entry, "archived")
     });
     guard::finish(result, err)
-}
-
-fn archive_dir(repo: &Repo, id: &str) -> PathBuf {
-    repo.main_checkout.join("docs/spec/archive").join(id)
 }
 
 fn check_destinations(moves: &[Move]) -> Result<(), String> {
@@ -84,7 +78,12 @@ fn check_destinations(moves: &[Move]) -> Result<(), String> {
 }
 
 /// Moves the planned residue and checks the result.
-fn archive(entry: &Entry, moves: Vec<Move>, out: &mut dyn Write) -> Result<(), String> {
+fn archive(
+    entry: &Entry,
+    dest: &Path,
+    moves: Vec<Move>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
     let before = moves.len();
     if before == 0 {
         let _ = writeln!(out, "archived 0 files");
@@ -92,7 +91,13 @@ fn archive(entry: &Entry, moves: Vec<Move>, out: &mut dyn Write) -> Result<(), S
     }
     check_destinations(&moves)?;
     for m in &moves {
-        move_file(&m.from, &m.to)?;
+        move_file(&m.from, &m.to).map_err(|e| {
+            format!(
+                "{e} — {} was kept; files moved before it are in {}, re-run to archive the rest",
+                m.from.display(),
+                dest.display()
+            )
+        })?;
     }
 
     let layout = Layout {
@@ -115,48 +120,30 @@ fn archive(entry: &Entry, moves: Vec<Move>, out: &mut dyn Write) -> Result<(), S
     }
 
     let _ = writeln!(out, "archived {before} files");
-    let mut dests: Vec<PathBuf> = entry
-        .repos
-        .iter()
-        .map(|r| archive_dir(r, &entry.id))
-        .filter(|d| d.is_dir())
-        .collect();
-    dests.dedup();
-    for dest in dests {
-        let _ = writeln!(out, "  -> {}", dest.display());
-    }
+    let _ = writeln!(out, "  -> {}", dest.display());
     Ok(())
 }
 
-/// Every residue file with its destination.
-fn plan(entry: &Entry) -> Result<Vec<Move>, String> {
+/// Every residue file with its destination under `dest`.
+fn plan(entry: &Entry, dest: &Path) -> Result<Vec<Move>, String> {
     let layout = Layout {
         root: entry.root.clone(),
     };
     let mut moves = Vec::new();
     let spec_dir = layout.spec_dir();
-    let spec_files = residue::workspace_files(&spec_dir)?;
-    if !spec_files.is_empty() {
-        let primary = entry.repos.first().ok_or_else(|| {
-            format!(
-                "{} has spec files but no repository to archive them into",
-                entry.id
-            )
-        })?;
-        let base = archive_dir(primary, &entry.id).join("workspace-spec");
-        for from in spec_files {
-            let rel = from
-                .strip_prefix(&spec_dir)
-                .map_err(|e| format!("{}: {e}", from.display()))?
-                .to_path_buf();
-            moves.push(Move {
-                to: base.join(rel),
-                from,
-            });
-        }
+    let base = dest.join("workspace-spec");
+    for from in residue::workspace_files(&spec_dir)? {
+        let rel = from
+            .strip_prefix(&spec_dir)
+            .map_err(|e| format!("{}: {e}", from.display()))?
+            .to_path_buf();
+        moves.push(Move {
+            to: base.join(rel),
+            from,
+        });
     }
     for repo in &entry.repos {
-        let base = archive_dir(repo, &entry.id);
+        let base = dest.join("repos").join(&repo.name);
         for rel in residue::worktree_files(repo, &entry.id)? {
             moves.push(Move {
                 from: repo.path.join(&rel),
@@ -185,7 +172,8 @@ fn move_file(from: &Path, to: &Path) -> Result<(), String> {
 /// The copy goes to a temporary name in the destination folder and is renamed into place, so
 /// a copy that fails half way never leaves a partial file at the destination (which would make
 /// every retry refuse with "destination already exists"). The temporary file is removed on
-/// every error, and the source is deleted only after the destination is complete.
+/// every error, and the source is deleted only after the copy is synced and read back equal.
+/// A link is recreated, never followed. A file is made 0600 before it moves.
 fn move_with(
     from: &Path,
     to: &Path,
@@ -195,11 +183,18 @@ fn move_with(
     let parent = to
         .parent()
         .ok_or_else(|| format!("{}: has no parent folder", to.display()))?;
-    fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    create_private_dirs(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let meta = fs::symlink_metadata(from).map_err(|e| format!("{}: {e}", from.display()))?;
+    if meta.is_file() {
+        make_private(from).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
     if rename(from, to).is_ok() {
         return Ok(());
     }
-    let meta = fs::symlink_metadata(from).map_err(|e| format!("{}: {e}", from.display()))?;
+    if meta.file_type().is_symlink() {
+        copy_link(from, to).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
+        return fs::remove_file(from).map_err(|e| format!("{}: {e}", from.display()));
+    }
     if !meta.is_file() {
         return Err(format!(
             "{}: cannot move a non-regular file to {}",
@@ -213,8 +208,9 @@ fn move_with(
         .to_string_lossy();
     let temp = parent.join(format!(".{name}.vibe-archive-{}.tmp", std::process::id()));
     let staged = copy(from, &temp)
+        .and_then(|_| verify_copy(from, &temp))
         .map_err(|e| format!("{} -> {}: {e}", from.display(), temp.display()))
-        .and_then(|_| {
+        .and_then(|()| {
             rename(&temp, to).map_err(|e| format!("{} -> {}: {e}", temp.display(), to.display()))
         });
     if let Err(msg) = staged {
@@ -222,6 +218,52 @@ fn move_with(
         return Err(msg);
     }
     fs::remove_file(from).map_err(|e| format!("{}: {e}", from.display()))
+}
+
+/// Creates `dir` and its missing parents, readable by the user only.
+fn create_private_dirs(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
+}
+
+fn make_private(file: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
+}
+
+/// Syncs the copy to disk and reads both files back.
+fn verify_copy(from: &Path, copy: &Path) -> io::Result<()> {
+    fs::File::open(copy)?.sync_all()?;
+    if fs::read(from)? != fs::read(copy)? {
+        return Err(io::Error::other("the copy differs from the source"));
+    }
+    Ok(())
+}
+
+/// Recreates the link `from` at `to`; fails when `to` exists.
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    let target = fs::read_link(from)?;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, to)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, to);
+        Err(io::Error::other("cannot move a link across filesystems"))
+    }
 }
 
 #[cfg(test)]
@@ -302,12 +344,38 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_differs_keeps_the_source() {
+        let dir = scratch("vibe", "archive-copy-differs");
+        let from = dir.join("from.md");
+        fs::write(&from, "precious\n").unwrap();
+        let to = dir.join("dest/to.md");
+        // A copy that reports success but wrote less than the source holds.
+        let short = |_: &Path, temp: &Path| -> io::Result<u64> {
+            fs::write(temp, "pre")?;
+            Ok(3)
+        };
+        let err = move_with(&from, &to, &cross_device, &short).unwrap_err();
+        assert!(err.contains("differs"), "{err}");
+        assert_eq!(fs::read_to_string(&from).unwrap(), "precious\n");
+        assert!(names(to.parent().unwrap()).is_empty());
+    }
+
+    #[test]
+    fn a_link_is_recreated_across_filesystems() {
+        let dir = scratch("vibe", "archive-link");
+        let from = dir.join("link.md");
+        std::os::unix::fs::symlink("elsewhere.md", &from).unwrap();
+        let to = dir.join("d/l.md");
+        move_with(&from, &to, &cross_device, &|a, b| fs::copy(a, b)).unwrap();
+        assert_eq!(fs::read_link(&to).unwrap(), Path::new("elsewhere.md"));
+        assert!(!residue::exists(&from));
+    }
+
+    #[test]
     fn a_non_regular_source_is_refused_when_rename_fails() {
         let dir = scratch("vibe", "archive-non-regular");
-        let target = dir.join("t.md");
-        fs::write(&target, "x").unwrap();
-        let from = dir.join("link.md");
-        std::os::unix::fs::symlink(&target, &from).unwrap();
+        let from = dir.join("sock");
+        let _socket = std::os::unix::net::UnixListener::bind(&from).unwrap();
         let err = move_with(&from, &dir.join("d/l.md"), &cross_device, &|a, b| {
             fs::copy(a, b)
         })

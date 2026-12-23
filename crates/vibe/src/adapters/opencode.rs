@@ -1,4 +1,4 @@
-//! OpenCode: the vibe V2 plugin file (`payload/opencode/vibe.ts`).
+//! OpenCode: the vibe plugin file (`payload/opencode/vibe.ts`), for OpenCode 1.x and the V2 API.
 //!
 //! `opencode plugin add` only takes an npm or git specifier (verified with opencode 2.4.1: a
 //! local directory or `file://` path is refused), so vibe lays the file down itself:
@@ -156,7 +156,7 @@ pub fn projects_global(ctx: &Ctx) -> bool {
     recorded == Some(&ours) || matches!(legacy_file(ctx), Ok(Some(_)))
 }
 
-/// Keeps an installed global plugin current (`vibe sync`, the session hook): it is rewritten
+/// Keeps an installed global plugin current (`vibe config sync`, the session hook): it is rewritten
 /// when the binary moved, and a legacy `vibe-store.js` is migrated. Nothing is created from
 /// scratch here; `vibe install` creates the plugin.
 pub fn project(ctx: &Ctx, _h: Harness) -> Projection {

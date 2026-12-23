@@ -6,7 +6,6 @@
 //! would stall every cursor write for the length of a review.
 use super::finding::{Finding, FindingVerdict, id_ok};
 use super::gate::{Stage, Verdict};
-use super::run::GuidedIdentity;
 use crate::paths::FlowPaths;
 use crate::runtime::{confined, immutable};
 use serde_json::{Value, json};
@@ -16,7 +15,6 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 use vibe_core::fs::write_atomic;
 use vibe_core::lock::{Acquired, Lock, STALE, verify_path};
-use vibe_core::markers::hash_bytes;
 
 /// The longest a fetch may wait for a run to close.
 pub const MAX_WAIT: Duration = Duration::from_secs(120);
@@ -136,7 +134,7 @@ impl<'a> Store<'a> {
         Ok(dir)
     }
 
-    pub(crate) fn run_path(&self, id: &str) -> Result<PathBuf, String> {
+    fn run_path(&self, id: &str) -> Result<PathBuf, String> {
         if !run_id_ok(id) {
             return Err(format!("{id:?} is not a review run id"));
         }
@@ -163,7 +161,7 @@ impl<'a> Store<'a> {
         Ok(ids)
     }
 
-    pub(crate) fn raw_status(&self, id: &str) -> Result<Value, String> {
+    fn raw_status(&self, id: &str) -> Result<Value, String> {
         read_json(&self.run_path(id)?.join("status.json"))
     }
 
@@ -252,7 +250,6 @@ impl<'a> Store<'a> {
                 && st["candidate"]["base"] == base
                 && st["host"] == host
                 && st["feature"].as_str() == feature
-                && !self.is_guided(&id, &st)?
                 && reusable(&st)
                 && !outdated_by(&st, dismissed_at.as_deref())
             {
@@ -262,93 +259,14 @@ impl<'a> Store<'a> {
         Ok(None)
     }
 
-    /// Legacy readers must exclude a run whenever either guided marker exists.
-    pub(crate) fn is_guided(&self, id: &str, status: &Value) -> Result<bool, String> {
-        if status.get("guided").is_some() {
-            return Ok(true);
-        }
-        let path = self.run_path(id)?.join("guided.json");
-        match fs::symlink_metadata(path) {
-            Ok(_) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    pub(crate) fn guided_record(&self, id: &str) -> Result<Option<Value>, String> {
-        let path = self.run_path(id)?.join("guided.json");
-        let Some(text) = super::report::regular_record(self.paths, &path)? else {
-            return Ok(None);
-        };
-        let doc = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        if doc["v"] != 1 || doc["run_id"] != id || !doc["binding"].is_object() {
-            return Err("invalid guided review run metadata".into());
-        }
-        Ok(Some(doc["binding"].clone()))
-    }
-
-    fn latest_bound(&self, binding: &GuidedIdentity) -> Result<Option<String>, String> {
-        let prefix = prefix_of(&binding.candidate.digest)?;
-        let identity = binding.json();
-        for id in self.list_runs()?.into_iter().rev() {
-            if id[4..16] != prefix {
-                continue;
-            }
-            let meta = self.guided_record(&id)?;
-            if meta.as_ref() == Some(&identity)
-                || self
-                    .readable(&id, false)?
-                    .is_some_and(|st| st["guided"] == identity)
-            {
-                return Ok(Some(id));
-            }
-        }
-        Ok(None)
-    }
-
-    /// The newest attempt owns the guided result, including an incomplete verdict.
-    /// Call while holding the runtime lock shared with creation and publication.
-    pub(crate) fn existing_bound(
-        &self,
-        binding: &GuidedIdentity,
-    ) -> Result<Option<String>, String> {
-        let Some(id) = self.latest_bound(binding)? else {
-            return Ok(None);
-        };
-        let status = self.status(&id)?;
-        Ok(matches!(status["state"].as_str(), Some("running" | "done")).then_some(id))
-    }
-
-    pub(crate) fn require_latest(&self, id: &str, binding: &GuidedIdentity) -> Result<(), String> {
-        if self.latest_bound(binding)?.as_deref() != Some(id) {
-            return Err("guided review was superseded by a newer attempt".into());
-        }
-        if self.guided_record(id)?.as_ref() != Some(&binding.json()) {
-            return Err("guided review run metadata is missing or changed".into());
-        }
-        Ok(())
-    }
-
     /// Runs for `feature` that no explicit instruction started.
     pub fn automatic_runs(&self, feature: &str) -> Result<u64, String> {
-        self.automatic_bound(feature, None)
-    }
-
-    fn automatic_bound(
-        &self,
-        feature: &str,
-        binding: Option<&GuidedIdentity>,
-    ) -> Result<u64, String> {
         let mut n = 0;
         for id in self.list_runs()? {
             let Some(st) = self.readable(&id, false)? else {
                 continue;
             };
-            let same_scope = match binding {
-                Some(identity) => st["guided"]["flow_run"] == identity.flow_run,
-                None => !self.is_guided(&id, &st)?,
-            };
-            if same_scope && st["feature"] == feature && st["explicit"] != true {
+            if st["feature"] == feature && st["explicit"] != true {
                 n += 1;
             }
         }
@@ -356,20 +274,10 @@ impl<'a> Store<'a> {
     }
 
     pub fn check_cap(&self, feature: &str, cap: u64, explicit: bool) -> Result<(), String> {
-        self.check_bound_cap(feature, cap, explicit, None)
-    }
-
-    pub(crate) fn check_bound_cap(
-        &self,
-        feature: &str,
-        cap: u64,
-        explicit: bool,
-        binding: Option<&GuidedIdentity>,
-    ) -> Result<(), String> {
         if explicit {
             return Ok(());
         }
-        let n = self.automatic_bound(feature, binding)?;
+        let n = self.automatic_runs(feature)?;
         if n >= cap {
             return Err(format!(
                 "{n} automatic reviews already ran for {feature} (limit {cap}); pass --continue to run another"
@@ -379,22 +287,13 @@ impl<'a> Store<'a> {
     }
 
     pub fn create_run(&self, new: &NewRun) -> Result<RunHandle, String> {
-        self.create_bound(new, None, &|_| {})
+        self.create_run_with(new, &|_| {})
     }
 
     #[doc(hidden)]
     pub fn create_run_with(
         &self,
         new: &NewRun,
-        before_lock: &dyn Fn(&Path),
-    ) -> Result<RunHandle, String> {
-        self.create_bound(new, None, before_lock)
-    }
-
-    pub(crate) fn create_bound(
-        &self,
-        new: &NewRun,
-        binding: Option<&GuidedIdentity>,
         before_lock: &dyn Fn(&Path),
     ) -> Result<RunHandle, String> {
         let prefix = prefix_of(new.candidate)?;
@@ -438,7 +337,7 @@ impl<'a> Store<'a> {
             }
         };
         let started = now();
-        let mut doc = json!({
+        let doc = json!({
             "v": 1, "run_id": id, "state": "running",
             "candidate": { "digest": new.candidate, "base": new.base },
             "host": new.host, "feature": new.feature, "explicit": new.explicit,
@@ -446,9 +345,6 @@ impl<'a> Store<'a> {
             "stages": [], "findings": [], "counts": counts(&[]),
             "verdict": null, "reason": null, "report": null
         });
-        if let Some(binding) = binding {
-            doc["guided"] = binding.json();
-        }
         let handle = RunHandle {
             id,
             dir: dir.clone(),
@@ -456,18 +352,7 @@ impl<'a> Store<'a> {
             paths: self.paths.clone(),
             _lock: lock,
         };
-        let publish = || {
-            if let Some(binding) = binding {
-                handle.write_immutable(
-                    "guided.json",
-                    &json!({
-                        "v": 1, "run_id": handle.id(), "binding": binding.json()
-                    }),
-                )?;
-            }
-            handle.write_status(&doc)
-        };
-        if let Err(e) = publish() {
+        if let Err(e) = handle.write_status(&doc) {
             drop(handle);
             discard(&dir);
             return Err(e);
@@ -554,7 +439,6 @@ impl<'a> Store<'a> {
                 continue;
             };
             if st["state"] != "done"
-                || self.is_guided(&id, &st)?
                 || st["feature"] != feature
                 || st["candidate"]["digest"] == current_candidate
             {
@@ -636,23 +520,17 @@ impl RunHandle {
     /// Write an immutable record under the run directory. The same bytes may be
     /// written again; different bytes are refused.
     pub fn write_immutable(&self, rel: &str, value: &Value) -> Result<(), String> {
-        self.write_immutable_json(rel, value).map(drop)
-    }
-
-    pub(crate) fn write_hashed_immutable(
-        &self,
-        rel: &str,
-        value: &Value,
-    ) -> Result<String, String> {
-        self.write_immutable_json(rel, value)
-            .map(|emitted| hash_bytes(emitted.as_bytes()))
-    }
-
-    fn write_immutable_json(&self, rel: &str, value: &Value) -> Result<String, String> {
-        let mut text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-        text.push('\n');
-        self.write_immutable_text(rel, &text)?;
-        Ok(text)
+        let rel_path = Path::new(rel);
+        let plain = !rel.is_empty()
+            && rel_path
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)));
+        if !plain {
+            return Err(format!("{rel:?} is not a path inside the run"));
+        }
+        let mut text = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+        text.push(b'\n');
+        immutable(&self.paths, &self.dir.join(rel_path), &text)
     }
 
     /// Write an immutable text record under the run directory, byte for byte.

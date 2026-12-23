@@ -1,30 +1,30 @@
 ---
 type: platform
-updated: 2026-10-19
+updated: 2026-12-22
 ---
 
 # File Layout
 
 ```text
 vibe/
-├── crates/{vibe-core,vibe,vibe-spec,vibe-flow,vibe-instruct,vibe-signals,vibe-parity}/
-├── spec/        # plugin: .claude-plugin/ skills/spec/ commands/ agents/ hooks/ bin/ opencode/ reference/
-├── flow/        # plugin: … + state-machine.json policy.json bin/fallback/
-├── instruct/    # plugin: … + blocks/ (shipped defaults)
-├── vibe/        # plugin (v0.5): front-door command surface only — no hooks
-├── contracts/   # schemas + goldens + run.sh
-├── oracles/{js,bash}/ + MANIFEST.sha256
-├── tests/parity/ (corpus, GREEN.hard)   tests/run.sh
-├── .claude-plugin/marketplace.json
-├── install.sh
-├── .vibe/       # this repo's own config + blocks (+ run/, local/ ignored)
-├── docs/spec/   # this repo's memory
-└── .agents/skills/{spec,flow,instruct} → ../../<tool>/skills/<tool>  (compat)
+├── crates/{vibe,vibe-core,vibe-spec,vibe-flow}/
+├── crates/vibe/payload/   # plugin files embedded in the binary, per agent family
+├── vibe/ spec/ flow/ strategy/ quick/ review/ tasks/ config/   # the shipped skills
+├── flow/{state-machine.json,content/}   # machine, policy and injected text
+├── contracts/   # schemas, golden fixtures, the test validator
+├── eval/        # skill activation today; the eval system from M1
+├── tests/       # suites, lints and literal behaviour transcripts
+├── docs/spec/   # this repository's memory
+├── .agents/skills/   # links to the skill folders
+└── install.sh   # fetches and verifies the release
 ```
 
-A target repo receives config (`.vibe/spec.json`, `.vibe/flow.json`,
-`.vibe/instruct.json`), repo-shared blocks (`.vibe/blocks/*.md`), provider
-manifests (`.vibe/providers/*.json`), the spec tree (`docs/spec/`), and each
-tool's AGENTS.md managed block — all committed. Runtime (`.vibe/run/`) and
-the personal tier (`.vibe/local/`) are never committed; a fresh clone
-regenerates both.
+## What a repository receives
+
+- **`vibe install --global`:** nothing in the repository.
+- **`vibe install --local`:** a managed `AGENTS.md` block, the ignore line for `.vibe/run/`, and the host's project-scope plugin entry. `vibe spec init` adds the spec tree when you ask for it.
+- **At run time:** `.vibe/run/` holds the cursor, evidence, reviews and payloads. It is never committed. A guest repository will not get it ([D61](../decisions/d61-a-guest-leaves-no-trace.md), planned for M2).
+
+## What your machine holds
+
+The store `~/.config/vibe/` holds shared instructions, MCP servers, skills and registries. State under `~/.local/state/vibe/` records what vibe installed ([global store](../tech/cli/cli-store.md)).

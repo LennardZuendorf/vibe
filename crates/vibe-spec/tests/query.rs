@@ -368,6 +368,9 @@ fn a_superpowers_plan_ignores_a_unit_table_and_unit_headings() {
 
 #[test]
 fn an_unreadable_plan_is_exit_1_and_an_empty_plan_is_exit_0() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     let p = project("q-unreadable");
     std::fs::create_dir_all(p.join(".spec")).unwrap();
     // A plan with no `### Task <n>:` heading is a stated answer, not a failure.
@@ -395,18 +398,14 @@ fn an_unreadable_plan_is_exit_1_and_an_empty_plan_is_exit_0() {
         write(&p, rel, SP_PLAN);
         let _restore = Restore(p.join(rel));
         std::fs::set_permissions(p.join(rel), std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::read(p.join(rel)).is_ok() {
-            eprintln!("skipped: chmod 000 file is still readable (running as root?)");
-        } else {
-            let locked = spec(&p, &["plan", "--feature", "locked"], &[]);
-            assert_eq!(locked.code, 1, "{}", locked.stderr);
-            assert!(locked.stdout.is_empty(), "{}", locked.text());
-            assert!(
-                locked.stderr.contains(rel),
-                "stderr was {:?}",
-                locked.stderr
-            );
-        }
+        let locked = spec(&p, &["plan", "--feature", "locked"], &[]);
+        assert_eq!(locked.code, 1, "{}", locked.stderr);
+        assert!(locked.stdout.is_empty(), "{}", locked.text());
+        assert!(
+            locked.stderr.contains(rel),
+            "stderr was {:?}",
+            locked.stderr
+        );
     }
 }
 

@@ -118,31 +118,14 @@ pub fn file_exempt(text: &[u8]) -> bool {
 
 /// Path exemptions: `(prefix or exact path, reason)`. A trailing `/` is a prefix.
 ///
-/// These carry the legacy name as *evidence*, not as instruction: a frozen
-/// oracle, a corpus tree staged for comparison, or a parity pin recording what
-/// the oracle printed. JSON cannot carry a line tag or a file marker, so the
-/// path is the only handle — and it names the file exactly, never its
+/// These carry the legacy name as *evidence*, not as instruction: a
+/// fixture tree or a rule for the legacy root. JSON cannot carry a line tag or a
+/// file marker, so the path is the only handle — and it names the file exactly, never its
 /// neighbourhood.
-pub const EXEMPT_PATHS: [(&str, &str); 8] = [
-    (
-        "oracles/",
-        "frozen oracles of the bash and JS originals; never rewritten",
-    ),
+pub const EXEMPT_PATHS: [(&str, &str); 4] = [
     (
         "contracts/fixtures/",
         "legacy-tree fixtures; JSON cannot carry a comment",
-    ),
-    (
-        "tests/parity/corpus/",
-        "legacy-tree corpus the parity matrix compares; JSON cannot carry a comment",
-    ),
-    (
-        "tests/parity/flow.json",
-        "pins record the frozen oracles' observed output verbatim; JSON cannot carry a comment",
-    ),
-    (
-        "tests/parity/spec.json",
-        "pins record the frozen oracles' observed output verbatim; JSON cannot carry a comment",
     ),
     (
         "flow/content/policy.json",
@@ -215,17 +198,11 @@ mod tests {
 
     #[test]
     fn path_exemptions_are_prefixes_or_exact_paths() {
-        assert!(path_exempt("oracles/bash/x.sh"));
+        assert!(path_exempt("contracts/fixtures/x.json"));
         assert!(path_exempt("flow/content/policy.json"));
         assert!(!path_exempt("flow/content/policy.json.bak"));
         assert!(!path_exempt("docs/superpowers"));
         assert!(!path_exempt("crates/vibe-spec/src/main.rs"));
-        // A pin file is exempt as itself only: its neighbourhood still sweeps.
-        assert!(path_exempt("tests/parity/spec.json"));
-        assert!(path_exempt("tests/parity/flow.json"));
-        assert!(!path_exempt("tests/parity/flow.json.bak"));
-        assert!(!path_exempt("tests/parity/spec.json.bak"));
-        assert!(!path_exempt("tests/parity/run.sh"));
     }
 
     #[test]

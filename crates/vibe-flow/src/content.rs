@@ -1,7 +1,6 @@
 //! The standing-rule channels the prompt and session-start hooks render.
 //!
-//! A deliberately small subset of the Node engine's content layer
-//! (`engine/content.mjs`), enough for what a global install has at runtime:
+//! Deliberately small, enough for what a global install has at runtime:
 //!
 //! - the shipped defaults, embedded: the `user-prompt` standing rule
 //!   (`style.ste100`), an empty `user-prompt.event` and an empty `session-start`;

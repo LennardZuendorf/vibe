@@ -638,7 +638,7 @@ fn json_without_a_root_exits_3() {
     assert_eq!(out.code, 3);
     assert!(out.stdout.is_empty());
     let text = spec(&p, &["validate"], &[]);
-    assert_eq!(text.code, 1, "text mode keeps the oracle's exit");
+    assert_eq!(text.code, 1, "text mode keeps the original exit");
 }
 
 #[test]

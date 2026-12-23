@@ -24,6 +24,7 @@ use crate::paths::{Harness, Paths};
 use crate::plan::Note;
 use crate::state::{PluginAction, State, plugin_key};
 use crate::store::Store;
+use crate::store::house;
 
 /// How bad a finding is. Only a failure makes `vibe doctor` exit non-zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -728,16 +729,27 @@ fn store_checks(c: &Inputs, h: Harness, o: &mut Out) {
     ) else {
         return;
     };
-    let ok = fs::read_to_string(&file)
+    let block = fs::read_to_string(&file)
         .ok()
-        .and_then(|t| markers::find(&t, Style::Html, "store").ok().flatten())
-        .is_some_and(|b| markers::intact(&b) && &b.hash == recorded);
-    if !ok {
+        .and_then(|t| markers::find(&t, Style::Html, "store").ok().flatten());
+    if let Some(b) = &block
+        && !b.body.replace("\r\n", "\n").contains(house::RULES)
+    {
+        o.warn(
+            "house-rules-outdated",
+            h,
+            format!(
+                "{}: the house rules are missing or from another version \u{2014} run `vibe config sync`",
+                file.display()
+            ),
+        );
+    }
+    if !block.is_some_and(|b| markers::intact(&b) && &b.hash == recorded) {
         o.fail(
             "store-not-projected",
             h,
             format!(
-                "{}: the store block is missing or was edited \u{2014} run `vibe sync`",
+                "{}: the store block is missing or was edited \u{2014} run `vibe config sync`",
                 file.display()
             ),
         );

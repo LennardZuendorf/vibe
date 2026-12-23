@@ -59,12 +59,12 @@ const NOT_IGNORED: &[&str] = &[
 /// Include tracked deletions, file modes, symlink targets and every untracked path, including ignored paths.
 /// Only the declared `.vibe/run/flow` and Cargo `target` output trees, and nested Git repositories, are excluded.
 pub fn snapshot(root: &Path) -> Result<String, String> {
-    snapshot_listing(root, ALL, false)
+    snapshot_listing(root, ALL)
 }
 /// The same identity as [`snapshot`] over tracked and untracked files that Git does not ignore.
 /// A scratch copy never holds ignored files, so this is the digest it can reproduce.
 pub fn snapshot_tracked_untracked(root: &Path) -> Result<String, String> {
-    snapshot_listing(root, NOT_IGNORED, false)
+    snapshot_listing(root, NOT_IGNORED)
 }
 /// Untracked or ignored directories that are Git repositories or worktrees, which the digest skips.
 /// Paths are relative to `root`, without a trailing slash, sorted.
@@ -132,15 +132,6 @@ fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     names.dedup();
     Ok(names)
 }
-/// Guided review also hashes ignored code, while preserving Flow and Cargo runtime storage.
-pub(crate) fn snapshot_guided(root: &Path) -> Result<String, String> {
-    snapshot_listing(root, ALL, true)
-}
-
-pub(crate) fn snapshot_guided_nonignored(root: &Path) -> Result<String, String> {
-    snapshot_listing(root, NOT_IGNORED, true)
-}
-
 /// Give the scratch copy of every reproduced path the live tree's permission
 /// bits. Git writes a tracked file as `0666 & ~umask`, so a host whose umask is
 /// `002` gets `664` where the live tree holds `644`; the digest frames the mode,
@@ -180,101 +171,12 @@ pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The selection of runtime hook leaves is exact, with no linked ancestors or tracked file.
-pub(crate) fn guided_runtime_leaf(root: &Path, rel: &Path) -> Result<bool, String> {
-    if rel != Path::new(".vibe/run/last-inject") && rel != Path::new(".vibe/run/inject/flow.json") {
-        return Ok(false);
-    }
-    let full = root.join(rel);
-    let meta = match fs::symlink_metadata(&full) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e.to_string()),
-    };
-    if !meta.is_file() || fs::canonicalize(full).ok().as_deref() != Some(&root.join(rel)) {
-        return Ok(false);
-    }
-    for args in [
-        &["--literal-pathspecs", "ls-files", "--cached", "-z", "--"][..],
-        &[
-            "--literal-pathspecs",
-            "ls-tree",
-            "-r",
-            "--name-only",
-            "-z",
-            "HEAD",
-            "--",
-        ][..],
-    ] {
-        let output = Command::new("git")
-            .current_dir(root)
-            .env("GIT_NO_LAZY_FETCH", "1")
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .args(args)
-            .arg(rel)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            return Err("cannot verify untracked guided runtime leaf".into());
-        }
-        if !output.stdout.is_empty() {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-pub(crate) fn guided_clean(root: &Path) -> Result<bool, String> {
-    let output = Command::new("git")
-        .current_dir(root)
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .args([
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=no",
-            "--ignore-submodules=none",
-        ])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Err("cannot check whether the guided candidate is clean".into());
-    }
-    if !output.stdout.is_empty() {
-        return Ok(false);
-    }
-    for name in listing(root, &["ls-files", "--others", "-z"])? {
-        let rel = path(&name)?;
-        if !excluded(&rel) && !guided_runtime_leaf(root, &rel)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-fn snapshot_listing(root: &Path, args: &[&str], guided: bool) -> Result<String, String> {
+fn snapshot_listing(root: &Path, args: &[&str]) -> Result<String, String> {
     let names = listing(root, args)?;
-    let tracked = if guided {
-        listing(root, &["ls-files", "--cached", "-z"])?
-    } else {
-        Vec::new()
-    };
-    let root = if guided {
-        &fs::canonicalize(root).map_err(|e| e.to_string())?
-    } else {
-        root
-    };
     let mut bytes = b"flow-candidate-v1\0".to_vec();
     for name in &names {
         let rel = path(name)?;
-        if (!guided && excluded(&rel))
-            || (guided
-                && tracked.binary_search(name).is_err()
-                && (excluded(&rel) || guided_runtime_leaf(root, &rel)?))
-        {
+        if excluded(&rel) {
             continue;
         }
         if rel.is_absolute()

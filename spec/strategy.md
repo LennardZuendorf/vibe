@@ -23,7 +23,7 @@ Rules constrain the next change. A feature that conflicts with a rule conforms, 
 | `tech.md` | Architecture shape, stack, principles, contracts | Persistent |
 | `design.md` | Cross-cutting design language, UX principles, interaction conventions | Persistent |
 | `plan.md` | Lifecycle milestones with completion evidence, current focus | Persistent file, current content |
-| `lessons.md` | Mistakes and rules — read at session start | Persistent, append-only |
+| `lessons.md` | Mistakes and rules — read by tag with `vibe-spec lessons-for` | Persistent, pruned when stale |
 | `product-{topic}.md` | Topic doc: cross-cutting product (design system, conventions) | Persistent |
 | `tech-{topic}.md` | Topic doc: cross-cutting tech (infra, observability, deployment) | Persistent |
 | `plan-{topic}.md` | Topic doc: cross-cutting sub-plan when main `plan.md` grows large | Persistent |
@@ -115,7 +115,7 @@ Guide: [reference/plan.md](reference/plan.md).
 
 ## Lessons
 
-`lessons.md` is the self-improvement log. It records implementation mistakes so they do not repeat. Append only. Read it at session start.
+`lessons.md` is the self-improvement log. It records implementation mistakes so they do not repeat. Add at wrap-up; prune in place. Sessions read matching entries with `vibe-spec lessons-for <tag>`, not the file, so tag each entry with the area it protects.
 
 **Never edit during implementation.** Capture mid-flight thoughts elsewhere. Promote them to lessons at wrap-up, as pattern + rule.
 

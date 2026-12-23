@@ -37,6 +37,5 @@ updated: 2026-10-19
   `docs/superpowers` subtree.
 - `--json`: exit 0 always prints one JSON object. `--json` without a spec
   root exits 3 with empty stdout.
-- Deliberate divergences from the bash oracles: root discovery walks up from
-  the cwd; a symlinked `docs/spec` root is used; read errors fail closed where
-  the oracle sometimes proceeded.
+- Root discovery walks up from the cwd; a symlinked `docs/spec` root is used;
+  read errors fail closed.
