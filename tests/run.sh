@@ -148,7 +148,7 @@ if [[ "$SHARDED" -eq 1 ]]; then
     fi
   done
   echo "=== shard: ${_SUITE_SELECT} (of: ${SUITE_NAMES[*]:-}) ==="
-  echo "=== cargo live checks are NOT part of a shard — the ci 'spec — validate' job runs them ==="
+  echo "=== cargo live checks are NOT part of a shard — the ci 'Spec checks' job runs them ==="
 fi
 
 overall=0
@@ -221,13 +221,20 @@ else
   pids=() # by suite index
   _next=0 # position in `selected` of the next log to print
 
+  # shellcheck disable=SC2329 # called from the trap below
   _kill_tree() {
     local child
     for child in $(pgrep -P "$1" 2>/dev/null); do _kill_tree "$child"; done
     kill "$1" 2>/dev/null
   }
+  # shellcheck disable=SC2329 # called from the trap below
+  _stop_all() {
+    local p
+    for p in ${pids[@]+"${pids[@]}"}; do _kill_tree "$p"; done
+    exit 130
+  }
   # Background jobs ignore Ctrl-C, so stop them and their children by hand.
-  trap 'for p in ${pids[@]+"${pids[@]}"}; do _kill_tree "$p"; done; exit 130' INT TERM
+  trap _stop_all INT TERM
   trap 'rm -rf "${LOGS:?}" ${BASH_SHIM:+"$BASH_SHIM"}' EXIT
 
   _background() { # <index>
@@ -302,7 +309,7 @@ run_live() { # <name> <command...>
 }
 if [[ "$SHARDED" -eq 1 ]]; then
   echo "  note: VIBE_SUITES is set — the live vibe-spec checks are skipped here;" >&2
-  echo "        the ci 'spec — validate' job runs validate, check-drift and the migrate sweep" >&2
+  echo "        the ci 'Spec checks' job runs validate, check-drift and the migrate sweep" >&2
 elif command -v cargo >/dev/null 2>&1; then
   run_live "vibe-spec validate" cargo run -q --locked -p vibe-spec -- validate --strict
   run_live "vibe-spec check-drift" cargo run -q --locked -p vibe-spec -- check-drift
@@ -313,7 +320,7 @@ fi
 echo "========================================"
 echo "=== combined test summary ==="
 if [[ "$SHARDED" -eq 1 ]]; then
-  echo "  shard: ${_SUITE_SELECT} (this is a subset — cargo live checks run in the ci 'spec — validate' job)"
+  echo "  shard: ${_SUITE_SELECT} (this is a subset — cargo live checks run in the ci 'Spec checks' job)"
 fi
 for line in ${results[@]+"${results[@]}"}; do
   echo "  $line"
