@@ -522,6 +522,29 @@ fn partial_create_resumes() {
 }
 
 #[test]
+fn resume_accepts_a_checkout_folder_made_again() {
+    let fx = Fx::new("ts-again");
+    fx.registered("api", "api", true);
+    let args = ["task", "start", ID, "--repo", "api"];
+    let first = fx.vibe(&fx.plain_dir(), &args);
+    assert_eq!(first.code, 0, "{}", first.stderr);
+
+    // Same Git registration, new folder: both exist at once, so the inode must differ.
+    let (checkout, copy) = (fx.ws(ID).join("api"), fx.ws(ID).join("copy"));
+    fs::create_dir(&copy).unwrap();
+    for entry in fs::read_dir(&checkout).unwrap() {
+        let entry = entry.unwrap();
+        fs::rename(entry.path(), copy.join(entry.file_name())).unwrap();
+    }
+    fs::remove_dir(&checkout).unwrap();
+    fs::rename(&copy, &checkout).unwrap();
+
+    let again = fx.vibe(&fx.plain_dir(), &args);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert_eq!(branch_of(&checkout), format!("task/{ID}"));
+}
+
+#[test]
 fn duplicate_repo_folder_names_refused_before_any_worktree() {
     let fx = Fx::new("ts-dupname");
     let one = fx.registered("one", "same", false);
