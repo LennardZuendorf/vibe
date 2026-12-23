@@ -64,7 +64,7 @@ The first release is `v0.4.0`, published 2026-12-02: prebuilt tarballs for macOS
 
 These ship today:
 
-- `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope.
+- `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope where the host has both.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
 - `vibe flow` — the cursor, the state machine, per-turn orders, write policy and hooks.
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.

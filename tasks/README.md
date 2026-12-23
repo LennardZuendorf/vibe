@@ -29,16 +29,18 @@ cd ~/vibe-tasks/login-fix && claude
 |---|---|
 | `vibe task start <id>` | Creates the workspace. Run it again to resume a start or add a `--repo` |
 | `vibe task list` | Shows every workspace with its state, feature and uncommitted files |
-| `vibe task status <id>` | Shows one workspace in detail; marks it `stale` after 14 days |
+| `vibe task status <id>` | Shows one workspace in detail; `stale` means the flow has not moved for 14 days |
 | `vibe task archive <id>` | Saves uncommitted spec files to `~/.config/vibe/archive/<id>/`, then removes the workspace |
 | `vibe task remove <id>` | Removes the workspace and keeps the branch |
 
 The branch is `task/<id>` unless you pass `--branch`. `--from` picks the base and `--brief-file`
 reads the brief from a file. `list` and `status` take `--json`.
 
-**Before you remove one:** `remove` and `archive` refuse a task that is mid-flow. Otherwise
-`remove` names uncommitted and ignored files, then **deletes them with the worktree**. `archive`
-saves only spec files. Commit first what you want to keep.
+**Before you remove one:** `remove` and `archive` refuse a task that is mid-flow, and a task with a
+brief starts in `feature.design`. Run `vibe flow state set idle` in the workspace first.
+
+`remove` then lists uncommitted files, ignored files and the task's `spec/` files, and **deletes them
+without asking**. Use `archive` to keep the spec files. Commit any code you want to keep.
 
 ## What is in the folder
 

@@ -3,7 +3,7 @@
 **One step at a time, with your approval where it counts.**
 
 The flow is a state machine for agent work. It tells the agent which step it is on, what that step
-asks for and where it may go next. A planned feature cannot reach code until you approve the plan.
+asks for and where it may go next. It does not enter the coding step until the plan is confirmed.
 
 Part of [Vibe Kit](../README.md). It hands writing to the [spec](../spec/README.md) and checking to
 [review](../review/README.md).
@@ -14,7 +14,7 @@ Part of [Vibe Kit](../README.md). It hands writing to the [spec](../spec/README.
 vibe install --local     # wire this repository
 ```
 
-In your agent (Codex: ask the `$vibe` skill):
+In your agent (Codex: ask the `$vibe` skill; no `/flow` in yours: run `vibe flow state set`):
 
 ```text
 /flow feature.design csv-export   # start a feature
@@ -72,7 +72,7 @@ without `--confirm`. The flow cannot tell who typed the confirm, so the agent is
 
 ## What the agent sees
 
-- **Every turn:** two short lines with the state and the command that leaves it.
+- **Every turn:** two short lines with the state and the command that leaves it, plus a short style rule.
 - **After a move:** the full orders, once, on the turn after the cursor moves. If a compaction loses
   them, `vibe flow orders` recovers them.
 

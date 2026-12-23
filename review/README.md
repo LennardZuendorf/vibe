@@ -9,7 +9,7 @@ moves the flow.
 Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
 **Requires Claude Code.** Codex, OpenCode and Droid have profiles, but their headless modes are not
-verified yet, so a review there ends as `could_not_run`.
+verified yet, so a review there does not run and ends as `human_needed`. Hermes and OMP have no profile.
 
 ## Quickstart
 
@@ -17,19 +17,23 @@ verified yet, so a review there ends as `could_not_run`.
 vibe review                          # review the current change
 vibe review --base main              # choose the branch point
 vibe review --feature csv-export     # also check it against the feature's requirement
-vibe review --record                 # save the verdict as evidence for the flow
+vibe review --record                 # in a verify step: save the verdict as evidence
+vibe review --continue               # force a new run; an unchanged change reuses its last one
 ```
 
 Inside a Claude Code session that is all. From a plain shell, add `--host claude`.
 
 For a long run, `vibe review start` prints a run id and `vibe review fetch <run_id>` collects the
-result. `vibe review dismiss <finding_id>` stops a finding from coming back.
+result. `vibe review dismiss <finding_id>` stops a finding from coming back, unless the code got worse. It
+needs a feature, from `--feature` or the flow.
+
+To review several worktrees together, pass `--worktree <path>` once for each.
 
 ## What it checks
 
 | Stage | Question | Skipped when |
 |---|---|---|
-| S-1 | Does the change meet the requirement? | no feature is given, or your settings allow it |
+| S-1 | Does the change meet the requirement? | there is no feature, by flag or in the flow; or its requirement cannot be found and `skip_without_requirements` is on |
 | S-2 | Does the change contain defects? | never |
 | S-3 | Do several worktrees still agree on shared contracts? | there is one worktree |
 
@@ -40,7 +44,7 @@ that could not run is reported as such, never as "nothing found".
 
 | Exit | Verdict | Meaning |
 |---|---|---|
-| `0` | `passed` | Complete, current and clean |
+| `0` | `passed` | Complete, current and nothing that blocks |
 | `1` | `gaps_found` | At least one confirmed finding that blocks |
 | `2` | | Usage error |
 | `3` | `human_needed` | Incomplete, stale or for you to decide |

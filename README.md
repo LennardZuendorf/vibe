@@ -22,8 +22,8 @@ Coding agents are good at doing work. They are poor at remembering it, at waitin
 Vibe Kit adds those three things to the agent you already use. Your project's decisions live in the repository, planned features stop for your approval, and a fresh agent reviews the result. It is one Rust binary that wires itself into Claude Code, Codex, OpenCode, Factory Droid, Hermes and OMP. There is no account and no service to run.
 
 - **Memory that outlasts the session.** Requirements, architecture and lessons are Markdown in `docs/spec/`, checked by a validator and reviewed like code.
-- **Gates that hold.** A planned feature cannot move from plan to code, or from review to done, without an explicit confirm.
-- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent has to confirm each finding.
+- **Gates you control.** The flow does not move from plan to code, or from review to done, without an explicit confirm. The agent is told to wait for yours.
+- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block. Runs on Claude Code.
 - **One folder per task.** A worktree for every repository involved, all on one branch, ready to resume.
 - **One config for every agent.** Keep instructions, MCP servers and skills in one store and sync them out.
 
@@ -34,9 +34,11 @@ curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.s
 vibe install
 ```
 
-The script downloads the newest release for macOS or Linux (x86_64 and arm64), checks it against `SHA256SUMS` and puts `vibe` in `~/.local/bin`. It does not touch your agents.
+The script downloads the newest release for macOS or Linux (x86_64 and arm64), checks it against `SHA256SUMS` and puts `vibe` in `~/.local/bin`. If that folder is not on your `PATH`, add it first. The script does not touch your agents.
 
-`vibe install` does that part. It finds the agents on your machine, shows what it will add and asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave them out.
+`vibe install` does that part. It finds the agents on your machine, shows what it will add and, in a terminal, asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave them out.
+
+> **Release 0.9.0:** its skills do not load in Claude Code, and its plugin does not load in OpenCode 1.x. Both are fixed on `main`. Until the next release, [install from source](#install).
 
 <details>
 <summary>Homebrew, from source, uninstall</summary>
@@ -52,7 +54,7 @@ cargo install --locked --path crates/vibe
 
 Run `vibe install` after either one. `install.sh --from-source` also builds with cargo.
 
-`vibe uninstall` reverses what `vibe install` recorded. Your store in `~/.config/vibe` and your `docs/spec/` stay.
+To uninstall, run `vibe uninstall --local` in each repository you wired, then `vibe uninstall`. Your store in `~/.config/vibe`, your `docs/spec/` and the `vibe` binary stay.
 
 </details>
 
@@ -62,7 +64,7 @@ Run `vibe install` after either one. `install.sh --from-source` also builds with
 cd your-repo
 vibe install --local     # wire this repository
 vibe spec init           # seed docs/spec/
-vibe doctor              # check the wiring
+vibe doctor --local      # check the wiring
 ```
 
 Then, in your agent:
@@ -71,7 +73,7 @@ Then, in your agent:
 /flow feature.design csv-export
 ```
 
-The agent designs, then plans, then stops. If it tries to start coding without you, the command refuses:
+The agent designs, then plans, then stops. If it tries to move on without a confirm, the command refuses:
 
 ```console
 $ vibe flow state set feature.impl
@@ -85,7 +87,7 @@ Not everything needs a plan. Ask for a fix or a small change directly, and the r
 | | What it does | Guide |
 |---|---|---|
 | **Spec** | Project memory in four short hubs, tagged lessons and linked notes. Strict validation and a local MCP server. | [spec/](spec/README.md) |
-| **Flow** | A small state machine with three tracks: strategy, feature and quick. The agent gets the orders for the current step only. | [flow/](flow/README.md) |
+| **Flow** | A small state machine with tracks for strategy, features and quick requests. The agent gets the orders for the current step only. | [flow/](flow/README.md) |
 | **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code. | [review/](review/README.md) |
 | **Tasks** | Isolated workspaces across one or more repositories, each with its own branch and state. | [tasks/](tasks/README.md) |
 | **Config** | One store for instructions, MCP servers and skills. Secrets it detects on import become `${PLACEHOLDERS}`. | [CLI reference](docs/cli.md) |
@@ -111,10 +113,12 @@ flowchart LR
 |---|---|---|
 | Claude Code | plugin with skills and hooks | `/flow` |
 | Codex | plugin with skills and hooks; trust the hooks once in `/hooks` | `$vibe` |
-| OpenCode | hook plugin, skills and commands | `/flow` |
+| OpenCode | hook plugin, with your store's instructions and MCP servers | `vibe flow state set feature.design <name>` |
 | Factory Droid | plugin with skills and hooks | `/flow` |
-| Hermes | hooks, skills and MCP servers in its `config.yaml`; approve the hooks once | the `vibe` skill |
+| Hermes | hooks and MCP servers in its `config.yaml`; approve the hooks once | `vibe flow state set feature.design <name>` |
 | OMP | hook plugin and skills | the `vibe` skill |
+
+OpenCode and Hermes do not get vibe's skills from an install yet, so start the flow with the command, from a shell or through the agent. The hooks then deliver the orders.
 
 Hooks differ per agent, and `vibe doctor` names what yours cannot do. They are guard rails, not a sandbox: file edits to protected paths can be blocked, while shell commands only get a warning. Any other agent that reads `AGENTS.md` gets the rules as text.
 
@@ -143,7 +147,7 @@ exit 0
 
 </details>
 
-It installs the newest release for each fresh container and writes nothing into the repository. A failed install never blocks the session. Allow `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com` in the environment's network settings.
+It installs the newest release for each fresh container and writes nothing into the repository. A failed install never blocks the session. Allow `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com` in the environment's network settings. To pin a release, pass `--version X.Y.Z` to `install.sh`. Other cloud agents are not supported yet.
 
 ## Status
 
