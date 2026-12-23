@@ -6,9 +6,18 @@ name: Retry unstarted jobs
 # not a defect — but it reddens `main` and hides the real verdict, which is the
 # condition that kept the release lane unreachable for days.
 #
-# So: re-run the failed jobs ONCE, and only when every failed job was one
-# GitHub never started. A job that ran and exited non-zero is never retried —
-# a capacity retry must not become a way to make a real failure disappear.
+# So: re-run the failed jobs, and only when every failed job — on every attempt
+# so far — was one GitHub never started. A job that ran and exited non-zero is
+# never retried: a capacity retry must not become a way to make a real failure
+# disappear.
+#
+# The retry is bounded rather than one-shot. One shot was too few: on PR #257 the
+# first capacity miss was correctly retried (run 51028928465 attempt 2, 10:20Z)
+# and the replacement job missed as well, so the PR stayed red on a leg that had
+# never executed a single step — the same unlucky state this workflow exists to
+# correct, one attempt later, with the instrument declining by design. Every
+# attempt is therefore re-read, and the bound keeps a capacity miss from turning
+# into an endless queue slot.
 #
 # The Homebrew tap has run this shape for its own gate since 0.6.x; this is the
 # same rule pointed at `ci` here.
@@ -24,33 +33,52 @@ permissions:
 
 jobs:
   retry:
-    # attempt 1 only: the retry's own failure must not start another retry.
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    # Judged inside the step, not here: a job-level `if:` that declines produces a
+    # silent `skipped` run, so the operator of a red PR cannot see why nothing was
+    # retried. An attempt that is out of budget logs its refusal instead.
+    if: github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
       RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      MAX_ATTEMPTS: '3'
     steps:
       - name: Re-run when only unstarted jobs failed
         run: |
           set -eu
-          # Every job that did not succeed, on the first attempt, as id<TAB>name.
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' \
-            > "$RUNNER_TEMP/failed.tsv"
-          if [ ! -s "$RUNNER_TEMP/failed.tsv" ]; then
-            echo "no failed or cancelled job; nothing to retry"
+          # Two retries are allowed (attempts 1 -> 2 -> 3); a third failed attempt
+          # is left to a human, with the reason in the log.
+          if [ "$RUN_ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "attempt $RUN_ATTEMPT of $MAX_ATTEMPTS: capacity was already forgiven; leaving the run red for a human"
             exit 0
           fi
-          while IFS="$(printf '\t')" read -r id name; do
-            messages=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
-            if grep -q 'not acquired by Runner' <<< "$messages"; then
-              echo "unstarted (capacity): $name"
-            else
-              echo "real failure: $name — not retrying"
-              exit 0
-            fi
-          done < "$RUNNER_TEMP/failed.tsv"
+          # Attempt 2 means attempt 1 was already a retry, so attempt 1's verdict is
+          # still on the record and is re-read here: one job that ran and failed
+          # anywhere in the history stops every later retry.
+          attempt=1
+          latest=""
+          while [ "$attempt" -le "$RUN_ATTEMPT" ]; do
+            latest="$RUNNER_TEMP/failed-$attempt.tsv"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' \
+              > "$latest"
+            while IFS="$(printf '\t')" read -r id name; do
+              [ -n "$id" ] || continue
+              messages=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message')
+              if grep -q 'not acquired by Runner' <<< "$messages"; then
+                echo "unstarted (capacity, attempt $attempt): $name"
+              else
+                echo "real failure (attempt $attempt): $name — not retrying"
+                exit 0
+              fi
+            done < "$latest"
+            attempt=$((attempt + 1))
+          done
+          if [ ! -s "$latest" ]; then
+            echo "no failed or cancelled job in attempt $RUN_ATTEMPT; nothing to retry"
+            exit 0
+          fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
-          echo "re-ran the failed jobs of run $RUN_ID once"
+          echo "re-ran the failed jobs of run $RUN_ID once (attempt $RUN_ATTEMPT)"
