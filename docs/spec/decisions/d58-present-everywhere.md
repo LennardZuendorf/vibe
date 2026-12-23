@@ -29,4 +29,4 @@ Replaces D23, D25, D31, D32 and D43. Amends [D12](d12-orders-in-the-skill.md): t
 rules do the routing. Amends D48: session start may carry instruction text.
 
 **Status:** the page ships ([house rules](../tech/cli/cli-store.md)). The repository facts
-and the resume line at session start are planned for M2 and M3.
+and the resume line at session start are planned for M3; in M2 the work order gives the facts.
