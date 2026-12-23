@@ -1,6 +1,6 @@
 ---
 type: platform
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Adapter Contract
@@ -28,9 +28,9 @@ Hooks fail open, except for a proven guard block.
 | Claude Code | plugin `hooks.json` | supported |
 | Codex | plugin manifest; the user trusts it once in `/hooks` | supported |
 | OpenCode | TypeScript shim `vibe.ts` | supported; no Stop that can force a continue |
-| Factory Droid | plugin `hooks.json` | frozen |
-| OMP | TypeScript shim | frozen |
-| Hermes | marked blocks in `config.yaml` | frozen |
+| Factory Droid | plugin `hooks.json` | supported |
+| OMP | TypeScript shim | supported |
+| Hermes | marked blocks in `config.yaml` | supported; Stop fires only after edits |
 
 Any other agent that reads `AGENTS.md` gets the rules as prose. Known gaps per host: [the vibe binary](../tech/cli/cli-binary.md). Install paths: [installer](../areas/installer.md).
 
