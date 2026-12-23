@@ -6,6 +6,10 @@ name: Retry unstarted jobs
 # not a defect — but it reddens `main` and hides the real verdict, which is the
 # condition that kept the release lane unreachable for days.
 #
+# The release run is the one place this hurts most: a capacity miss on one
+# build leg cancels publish, skips the install gate and leaves a tag with no
+# assets. So the rule covers both `ci` and `release`.
+#
 # So: re-run the failed jobs ONCE, and only when every failed job was one
 # GitHub never started. A job that ran and exited non-zero is never retried —
 # a capacity retry must not become a way to make a real failure disappear.
@@ -15,7 +19,7 @@ name: Retry unstarted jobs
 
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [ci, release]
     types: [completed]
 
 permissions:

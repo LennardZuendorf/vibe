@@ -203,7 +203,7 @@ fi
 
 # --- declaration checks: the workflow must be wired to the events it claims.
 decl() { grep -qE "$2" "$WF" && pass "$1" "$3" || fail "$1" "$3"; }
-decl "trigger" '^    workflows: \[ci\]$' "retry.yml runs on completion of the ci workflow"
+decl "trigger" '^    workflows: \[ci, release\]$' "retry.yml runs on completion of the ci AND release workflows"
 decl "attempt" "run_attempt == 1" "attempt 1 only, so a retry cannot retry itself"
 decl "perm" '^  actions: write$' "it may re-run a run (actions: write)"
 decl "perm-checks" '^  checks: read$' "it may read annotations (checks: read)"
