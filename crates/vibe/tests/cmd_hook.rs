@@ -236,28 +236,28 @@ fn home_path_for_raw() -> vibe_core::testscratch::Scratch {
 #[cfg(unix)]
 #[test]
 fn hook_read_only_target_fails_open_then_retries() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let home = synced_home("hook-readonly");
     append_store_instructions(&home);
     let dir = home.path(".codex");
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = fs::File::create(dir.join("probe")).is_ok();
     let out = hook(&home);
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     assert_fail_open(&out);
-    if !writable {
-        assert_eq!(out.stderr.lines().count(), 1, "{}", out.stderr);
-        assert!(out.stderr.starts_with("vibe hook: "), "{}", out.stderr);
-        assert!(!home.read(".codex/AGENTS.md").contains("New rule."));
-        let retry = hook(&home);
-        assert_eq!(retry.code, 0, "{}", retry.stderr);
-        assert!(
-            message(&retry).starts_with("vibe: store changed"),
-            "{}",
-            retry.text()
-        );
-        assert!(home.read(".codex/AGENTS.md").contains("New rule."));
-    }
+    assert_eq!(out.stderr.lines().count(), 1, "{}", out.stderr);
+    assert!(out.stderr.starts_with("vibe hook: "), "{}", out.stderr);
+    assert!(!home.read(".codex/AGENTS.md").contains("New rule."));
+    let retry = hook(&home);
+    assert_eq!(retry.code, 0, "{}", retry.stderr);
+    assert!(
+        message(&retry).starts_with("vibe: store changed"),
+        "{}",
+        retry.text()
+    );
+    assert!(home.read(".codex/AGENTS.md").contains("New rule."));
 }
 
 #[test]

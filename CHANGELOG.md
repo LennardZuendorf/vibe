@@ -8,6 +8,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A new strategy for 1.0** (D58 to D63). Your request is the approval, the agent gets one work order,
+  a repository that has not adopted vibe is left untouched, and one task on autopilot is 1.0. This is a
+  direction, not a release: each milestone builds its part.
+
+- **A direct request is its own approval** (#262). The agent finishes it with its tests, docs, help
+  text and callers, however many files that takes. It stops when data would be lost or a step cannot be
+  undone, when two readings differ in result, when a recorded decision conflicts, or when it needs a
+  contract change nobody asked for. Planned features and strategy keep their gates.
+
+- **Lessons are read by tag** (#267). Session start names `vibe-spec lessons-for <tag>` instead of the whole
+  file. Without a matching tag the command lists the tags. This repository's own lessons file went
+  from 19.8k to 4.2k words.
+- **`vibe task archive` leaves repositories clean** (#266). Spec files go to
+  `~/.config/vibe/archive/<id>/` in your store, not to `docs/spec/archive/<id>/`. Archives that an
+  older version wrote stay where they are.
+- **The test suite passes in a cloud session** (#268), also as root and with injected git config.
+  `tests/run.sh` runs up to four suites side by side (`VIBE_SUITE_JOBS`).
+
+### Added
+
+- **House rules in every agent** (#269). `vibe install` puts one page of at most 300 words into Claude Code,
+  Codex and OpenCode, so they follow it in any repository, also one without vibe. It is a marked region of
+  `~/.config/vibe/AGENTS.md`; your own text there stays as it is. After an upgrade the next session
+  updates it, and `vibe uninstall` removes it. A linked store file is never written.
+- **`vibe flow render active-rules [--write]`** writes the pinned lessons into the Active Rules block of
+  `AGENTS.md`. It replaces `regen-active-rules.sh`, which no install could run. `--check` says whether
+  the block is current. Both `render` commands keep the mode of the file.
+- **`eval/run` and `eval/probe`** (#259, #260). One runs real tasks with a real agent and compares them with
+  the recorded 0.9.0 baseline. The other shows, for free, what Claude Code receives after an install.
+
+### Fixed
+
+- **OpenCode 1.x loads vibe's plugin** (#269). It refused the file ("must default export an object with
+  server()"), so hooks, instructions and MCP servers were missing without a word. One file now serves 1.x and
+  the V2 plugin API.
+- **The docs name only what exists** (#41). The README described a flow TUI, an Instruct tool and
+  `vibe-flow migrate`, which were never built, and `vibe doctor` told you to run `vibe sync` instead of
+  `vibe config sync`. A test now checks the paths in `AGENTS.md` and every `vibe` command in the docs.
+- **Messages name commands that exist** (#40). Hooks, policy reasons, orders and the machine said
+  `set-state.sh`, `orders.sh` or `regen-active-rules.sh`; they now name the `vibe flow` command.
+- **Claude Code sees vibe's skills again** (#261). Invalid YAML dropped all eight after a release install.
+  The `allowed-tools` lists are gone, and `/flow` works after a release install.
+- **Feature review reads the requirements** (#263). It called a `vibe-spec` command that no longer exists,
+  so every review of a named feature ended as `human_needed`.
+- **Flow state no longer locks a repository** (#264). `state set idle` always gets out, and a damaged
+  cursor reads as idle in the write guard, as in the other hooks. The Stop hook still reports it once.
+  A task member worktree names the active cursor of its workspace, a repository without specs is not
+  told to read them, and `render agents-md` knows the current layout.
+
+### Removed
+
+- **The Node engine and the bash scripts that vibe replaced** (#40, #166), with their oracles and the
+  parity suite. Installs since 0.4 never used them. Building and testing vibe needs no Node; only the tests of
+  the OpenCode and OMP shims, which are TypeScript, use it and say so when it is absent.
+  `vibe flow doctor` no longer looks for `node` or for the old scripts.
+- **The guided task-to-PR workflow and the v2 Flow runtime.** (#266) No guided run could finish: its
+  two activation checks always refused. Autopilot (D62) replaces it. These commands are gone:
+  `vibe task register|flow|unit|pr`, `vibe flow state guided|upgrade|transition|task-result|recover|candidate`,
+  `vibe flow dispatch --guided` and `vibe spec feature preview|create`. `vibe task list|status --json`
+  no longer carries `ownership`, `recipe`, `outcome`, `registration`, `spec`, `guided`, `review`,
+  `candidate`, `pr`, `pending_effect` or `next_action`, and `contracts/flow-runtime.schema.json` is
+  deleted. Task workspaces are unchanged.
+  What 0.9.0 left behind stops nothing. Records in `.vibe/run/flow/runs/` are ignored. On a v2 cursor
+  the hooks let the agent work and every command names the way out: `vibe flow state set idle` moves
+  the cursor and the records to `retired-<time>/`. A `task register` reservation is ignored, reported
+  on stderr and dropped at the next registry write; its checkout is not touched.
+- **`docs/roadmap/` and the finished or never-built spec notes.** The five milestones in
+  `docs/spec/concepts/product-milestones.md` replace them. Retired decisions are listed in
+  `docs/spec/decisions/README.md`.
+
 ## [0.9.0] — 2026-12-22
 
 ### Added

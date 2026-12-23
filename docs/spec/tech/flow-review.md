@@ -1,6 +1,6 @@
 ---
 type: tech
-applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/cmd/review.rs", "crates/vibe-flow/src/hook.rs", "contracts/review.schema.json", "contracts/exit-codes.json", "flow/engine/commands/hook.mjs", "flow/hooks-fallback/stop-gate.sh"]
+applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/cmd/review.rs", "crates/vibe-flow/src/hook.rs", "contracts/review.schema.json", "contracts/exit-codes.json"]
 updated: 2026-12-04
 ---
 # Independent review (`vibe-flow review`)
@@ -32,9 +32,8 @@ Profiles for `claude`, `opencode`, `codex`, `droid` live in `review/host.rs`. On
 - Settings: global `review` object in `<store>/store.json`, then the `review` key of `vibe.json` read at the branch point, which may only tighten; loosening is ignored and listed in `settings_ignored`.
 
 ## Evidence and the Stop gate
-Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). `--record` adds `evidence/feature-<feature>.md` or `quick.md` last, with frontmatter `verdict`, `run`, `candidate`, which binds to that `verdict.json`. `review_binding_check` in `hook.rs`, `hook.mjs` and `stop-gate.sh` runs after the existing receipt-exists-and-newer rule. Staleness stays that mtime rule.
+Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). `--record` adds `evidence/feature-<feature>.md` or `quick.md` last, with frontmatter `verdict`, `run`, `candidate`, which binds to that `verdict.json`. `review_binding_check` in `hook.rs` runs after the existing receipt-exists-and-newer rule. Staleness stays that mtime rule.
 - No `run:` key: the receipt rule alone. Unbound evidence is not caught.
 - Blocks: invalid run id; `verdict.json` absent; not the one-line record; verdict or candidate differs from the frontmatter; verdict is not `passed`.
 - An OS read error on the store warns and applies the receipt rule only.
-- v2 adopted cursors: `evidence::production_readiness` always refuses, so a bound `passed` review does not unblock them. [#101](https://github.com/LennardZuendorf/vibe/issues/101) must land first.
 - The verify orders in `flow/SKILL.md` call `vibe-flow review --record`, with `review start` and `review fetch <run> --wait 60` for long runs.

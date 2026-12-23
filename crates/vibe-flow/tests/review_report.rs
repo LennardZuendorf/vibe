@@ -1,16 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! vibe-review/8: the report, the result file and the derived evidence.
 //! Each guard is proven by a test that plants the defect it exists to catch.
+#[path = "../../../contracts/schema.rs"]
+mod schema;
 mod support;
 
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-    time::SystemTime,
-};
+use std::{fs, path::Path, time::SystemTime};
 use vibe_flow::paths::FlowPaths;
 use vibe_flow::review::finding::{Category, Evidence, Finding, FindingVerdict, Severity, StageId};
 use vibe_flow::review::gate::{self, Derived, Facts, Stage, Verdict};
@@ -164,31 +160,10 @@ fn mtime(p: &Path) -> SystemTime {
     fs::metadata(p).unwrap().modified().unwrap()
 }
 
-fn node_errors(value: &Value) -> Vec<String> {
-    let schema = support::manifest().join("../../contracts/review.schema.json");
-    let lib = support::manifest().join("../../contracts/lib/schema.mjs");
-    let script = format!(
-        "import {{ validate }} from {lib:?};\n\
-         import {{ readFileSync }} from 'node:fs';\n\
-         const schema = JSON.parse(readFileSync({schema:?}, 'utf8'));\n\
-         const value = JSON.parse(readFileSync(0, 'utf8'));\n\
-         console.log(JSON.stringify(validate(schema, schema.$defs.review, value)));"
-    );
-    let mut child = Command::new("node")
-        .args(["--input-type=module", "-e", &script])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(value.to_string().as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "node validator failed to run");
-    serde_json::from_slice(&out.stdout).unwrap()
+fn schema_errors(value: &Value) -> Vec<String> {
+    let root: Value =
+        serde_json::from_str(include_str!("../../../contracts/review.schema.json")).unwrap();
+    schema::validate(&root, &root["$defs"]["review"], value)
 }
 
 // ---- result_json -----------------------------------------------------------
@@ -197,14 +172,14 @@ fn node_errors(value: &Value) -> Vec<String> {
 fn report_result_json_blocking_case_validates_against_the_schema() {
     let fx = blocking_fx("rev-0123456789ab-2");
     let v = report::result_json(&fx.outcome());
-    assert_eq!(node_errors(&v), Vec::<String>::new());
+    assert_eq!(schema_errors(&v), Vec::<String>::new());
     // Discriminating: the validator rejects a corrupted copy of the same value.
     let mut bad = v.clone();
     bad["verdict"] = json!("bogus");
-    assert!(!node_errors(&bad).is_empty());
+    assert!(!schema_errors(&bad).is_empty());
     let mut bad = v.clone();
     bad["findings"][0]["evidence"] = json!([]);
-    assert!(!node_errors(&bad).is_empty());
+    assert!(!schema_errors(&bad).is_empty());
 }
 
 #[test]
@@ -261,7 +236,7 @@ fn report_result_json_omits_empty_optionals_and_carries_the_reason() {
     ] {
         assert!(v.get(key).is_none(), "{key} should be absent");
     }
-    assert_eq!(node_errors(&v), Vec::<String>::new());
+    assert_eq!(schema_errors(&v), Vec::<String>::new());
 
     fx.derived = Derived {
         verdict: Verdict::HumanNeeded,
@@ -279,7 +254,7 @@ fn report_result_json_omits_empty_optionals_and_carries_the_reason() {
         v["nested_repositories"],
         json!([".claude/worktrees/agent-x"])
     );
-    assert_eq!(node_errors(&v), Vec::<String>::new());
+    assert_eq!(schema_errors(&v), Vec::<String>::new());
 }
 
 // ---- report.md -------------------------------------------------------------

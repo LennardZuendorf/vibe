@@ -139,6 +139,15 @@ impl Fx {
     }
 
     /// No feature in these tests unless said so: let S-1 be skipped.
+    /// A `vibe-spec` on the fixture's `PATH` that runs `script`.
+    fn fake_spec(&self, script: &str) {
+        let spec = self.bin.join("vibe-spec");
+        fs::write(&spec, format!("#!/bin/sh\n{script}\n")).unwrap();
+        let mut perm = fs::metadata(&spec).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
+        fs::set_permissions(&spec, perm).unwrap();
+    }
+
     fn skip_s1(&self) {
         self.settings(json!({"skip_without_requirements": true}));
     }
@@ -565,17 +574,15 @@ fn stage_s1_shells_out_to_vibe_spec_and_fences_the_requirement() {
     .unwrap();
     git(&fx.repo, &["add", "-A"]);
     git(&fx.repo, &["commit", "-q", "-m", "add the spec"]);
-    let spec = fx.bin.join("vibe-spec");
-    fs::write(
-        &spec,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$VIBE_FAKEHOST_DIR/spec.args\"\nprintf '%s\\n' '{{\"v\":1,\"feature\":\"login\",\"layer\":\"fallback\",\"docs\":[{{\"kind\":\"product\",\"path\":\"{doc}\"}}]}}'\n"
-        ),
-    )
-    .unwrap();
-    let mut perm = fs::metadata(&spec).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
-    fs::set_permissions(&spec, perm).unwrap();
+    // The protocol itself is proven against the real CLI in
+    // crates/vibe/tests/review_requirements.rs; this fake only feeds the stage.
+    fx.fake_spec(&format!(
+        r#"case "$1 $2" in
+'feature status') printf '%s\n' '{{"v":1,"docs":[{{"kind":"product","path":"{doc}"}}]}}' ;;
+'feature read') printf '%s\n' '{{"v":1,"content":"The user MUST be locked out after five tries."}}' ;;
+*) exit 2 ;;
+esac"#
+    ));
     let req = json!({
         "findings": [{
             "id": "f-lockout", "severity": "must_fix", "category": "requirement",
@@ -592,11 +599,6 @@ fn stage_s1_shells_out_to_vibe_spec_and_fences_the_requirement() {
             ..Opts::default()
         })
         .unwrap();
-    let args = fs::read_to_string(fx.host.join("spec.args")).unwrap();
-    assert_eq!(
-        args.lines().collect::<Vec<_>>(),
-        ["feature", "login", "--json"]
-    );
     let p = fx.prompt("s1", 1);
     assert!(p.contains("locked out after five tries"), "{p}");
     assert!(p.contains("<<<DATA-1 requirement"), "fenced as data: {p}");
@@ -641,13 +643,9 @@ fn stage_s1_without_requirements_follows_the_settings() {
 #[test]
 fn stage_s1_vibe_spec_refusal_is_no_requirements() {
     let fx = Fx::new("s1-refuse");
-    let spec = fx.bin.join("vibe-spec");
-    fs::write(&spec, "#!/bin/sh\necho 'no such feature' >&2\nexit 1\n").unwrap();
-    let mut perm = fs::metadata(&spec).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
-    fs::set_permissions(&spec, perm).unwrap();
+    fx.fake_spec("echo 'feature_not_found: no feature login' >&2; exit 1");
     match resolve_requirements(&fx.repo, Some("login"), &fx.vars()) {
-        Requirements::Missing(why) => assert!(why.contains("no such feature"), "{why}"),
+        Requirements::Missing(why) => assert!(why.contains("feature_not_found"), "{why}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(
@@ -661,22 +659,19 @@ fn stage_s1_vibe_spec_refusal_is_no_requirements() {
 }
 
 #[test]
-fn stage_s1_ignores_doc_paths_outside_the_repo() {
+fn stage_s1_never_opens_a_path_the_spec_tool_refuses_to_read() {
     let fx = Fx::new("s1-escape");
     fs::write(fx.base.join("outside.md"), "SECRET OUTSIDE TEXT").unwrap();
-    let spec = fx.bin.join("vibe-spec");
-    fs::write(
-        &spec,
-        "#!/bin/sh\nprintf '%s\\n' '{\"v\":1,\"docs\":[{\"kind\":\"product\",\"path\":\"../outside.md\"},{\"kind\":\"design\",\"path\":\"/etc/hostname\"}]}'\n",
-    )
-    .unwrap();
-    let mut perm = fs::metadata(&spec).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
-    fs::set_permissions(&spec, perm).unwrap();
-    assert!(matches!(
-        resolve_requirements(&fx.repo, Some("login"), &fx.vars()),
-        Requirements::Missing(_)
-    ));
+    fx.fake_spec(
+        r#"case "$2" in
+status) printf '%s\n' '{"v":1,"docs":[{"kind":"product","path":"../outside.md"}]}' ;;
+*) echo 'path_not_bound: ../outside.md' >&2; exit 1 ;;
+esac"#,
+    );
+    match resolve_requirements(&fx.repo, Some("login"), &fx.vars()) {
+        Requirements::Missing(why) => assert!(why.contains("path_not_bound"), "{why}"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -1668,57 +1663,4 @@ fn run_reviewer_brief_documents_worse() {
         p.contains("Set worse to true only when you repeat a dismissed finding under its id because the code got worse"),
         "{p}"
     );
-}
-
-// Task 4: a standalone execution must never adopt a guided run's verdict.
-#[test]
-fn task_to_pr_standalone_review_refuses_guided_reuse() {
-    let fx = Fx::new("standalone-guided-reuse");
-    fx.skip_s1();
-    let first = fx.run();
-    let status_path = fx
-        .paths
-        .reviews_dir()
-        .join(&first.run_id)
-        .join("status.json");
-    let mut status: Value = serde_json::from_slice(&fs::read(&status_path).unwrap()).unwrap();
-    status["guided"] = json!({"flow_run":"different-flow-run"});
-    fs::write(status_path, status.to_string()).unwrap();
-    let second = fx.run();
-    assert!(!second.existing);
-    assert_ne!(second.run_id, first.run_id);
-    assert_eq!(verdict_of(&second), "passed");
-}
-
-// Task 4: a legacy waiter checks the attempt again before recording its result.
-#[test]
-fn task_to_pr_standalone_waiter_refuses_late_guided_marker() {
-    let fx = Fx::new("legacy-late-guided-marker");
-    fx.skip_s1();
-    let first = fx.run();
-    let context = Context {
-        paths: &fx.paths,
-        env: &NoEnv,
-        vars: fx.vars(),
-    };
-    let outcome = execute(
-        &context,
-        &Options {
-            host: Some("claude"),
-            base: Some("main"),
-            worktrees: &[],
-            feature: None,
-            record: Some(&EvidenceTarget::Quick),
-            explicit: false,
-        },
-        &|id, existing| {
-            assert!(existing);
-            assert_eq!(id, first.run_id);
-            let marker = fx.paths.reviews_dir().join(id).join("guided.json");
-            fs::write(marker, b"damaged guided metadata").unwrap();
-        },
-    );
-    let error = outcome.unwrap_err();
-    assert!(error.message().contains("guided review"), "{error}");
-    assert!(!fx.paths.evidence_dir().join("quick.md").exists());
 }

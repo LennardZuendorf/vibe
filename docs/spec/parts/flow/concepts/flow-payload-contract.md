@@ -23,7 +23,7 @@ D22's provider payload, written by F8: flow hands per-turn guidance to instruct 
 - `session` — timeless doctrine lines, capped, for the session-start channel.
 - `events` — one-shot `{id, ts, text}` records from guard and Stop, appended by
   the hooks without changing their verdict.
-- Accepted difference: a non-string `feature` sorts its keys (no `preserve_order` in `serde_json`); the JS oracle keeps insertion order, and a crate test pins it.
+- Accepted difference: a non-string `feature` sorts its keys (no `preserve_order` in `serde_json`); a crate test pins it.
 
 `state set` rewrites `level`/`edge`/`session` and bumps `seq`. `vibe-flow emit`
 reprints the payload for the live cursor and never bumps `seq`; a per-turn bump
@@ -53,8 +53,7 @@ produces byte-identical output; `--check` exits 1 on drift.
 
 ## Spec context is optional
 
-`orders`, `doctrine` and `doctor` are parity-checked against the frozen JS
-oracles. With no `vibe-spec` binary or no spec root the payload edge carries
+With no `vibe-spec` binary or no spec root the payload edge carries
 only the path pointer and no tagged lessons; that path is a fixture test. Flow
 never parses spec markdown — the crate carries no spec or markdown dependency,
 and a test fails if one appears.

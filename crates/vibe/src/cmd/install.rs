@@ -20,7 +20,7 @@ use crate::paths::{Harness, Paths};
 use crate::payload;
 use crate::plan::{Note, OwnedEdit, PlanItem, Projection, json_file_item};
 use crate::state::{State, plugin_key};
-use crate::store::{self, Store, init, skills};
+use crate::store::{self, Store, house, init, skills};
 use crate::tooling;
 use crate::{legacy, links, repoinit};
 
@@ -411,7 +411,7 @@ pub fn confirm(input: &mut dyn BufRead, out: &mut dyn Write) -> bool {
 }
 
 /// The directories a toolkit must hold, which are not one-for-one with the skill names: the
-/// flow skill keeps the legacy `vibe` path (the parity corpus and the engine read it there),
+/// flow skill keeps the legacy `vibe` path (old installs and their hooks read it there),
 /// so the root `vibe` skill installs beside it as `vibe-root`. The name each `SKILL.md`
 /// declares is what the host shows; this list only proves a directory is a complete toolkit.
 const TOOLKIT_DIRS: [&str; 7] = [
@@ -712,6 +712,9 @@ fn plan(
             path: f.path.clone(),
             bytes: bytes.clone(),
         });
+    }
+    if !files.iter().any(|f| f.path == paths.store_agents()) {
+        proj.merge(house::refresh(paths, &mut store));
     }
     if let Some(t) = &toolkit {
         store = with_toolkit(paths, state, store, t, bin, &mut proj);

@@ -635,7 +635,7 @@ fn state_edits(
     }
 }
 
-/// Plans the skills hub and the store's servers for `vibe sync` and the session hook, and keeps
+/// Plans the skills hub and the store's servers for `vibe config sync` and the session hook, and keeps
 /// an installed hooks block current (the binary may have moved). Hooks are never added here;
 /// `vibe install` adds them, and in the same run plans everything itself.
 pub fn project(ctx: &Ctx, _h: Harness) -> Projection {

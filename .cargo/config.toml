@@ -1,0 +1,6 @@
+# Applies to everything cargo runs (tests, `cargo run`), never to the installed binary.
+[env]
+# A session may inject git config through the environment (Claude Code on the web
+# sets GIT_CONFIG_COUNT plus KEY_n/VALUE_n with a `url.*.insteadOf` rewrite). Tests
+# must not inherit it: a count of 0 makes git and vibe ignore the pairs.
+GIT_CONFIG_COUNT = { value = "0", force = true }

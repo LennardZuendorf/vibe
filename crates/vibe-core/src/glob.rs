@@ -8,7 +8,7 @@
 //!
 //! Dialect: path-aware. A single `*` or `?` never crosses `/`. This is NOT the
 //! flow write-policy dialect, where `*` does cross `/`. A port of the write
-//! policy needs its own matcher, proven against the policy oracle.
+//! policy needs its own matcher, tested there.
 
 /// Returns whether `path` matches `pattern` in full.
 ///

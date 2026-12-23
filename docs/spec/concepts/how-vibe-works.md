@@ -1,41 +1,43 @@
 ---
 type: concept
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # How vibe works
 
-Vibe is a thin layer around the agent harness you already use. It adds memory, steering, a workflow with gates, and isolated places to work. It runs no model loop of its own and has no UI beyond its CLI.
+This is the target model. Each part names the milestone that delivers it. What runs today is described in [tech](../tech.md).
 
-## One orchestrator session
+## Five kinds of work (M2)
 
-You work in one harness session. That session orchestrates: it plans, delegates to the host's own subagents and talks to you. Vibe guides it: what state the work is in, what the next step is, what it may touch, what needs your approval. Vibe starts a process itself only for an independent check, because a check is independent only if its author did not run it ([D53](../decisions/d53-one-orchestrator-session-guided.md)).
+The house rules tell the agent to ask vibe for a work order before it starts. The agent names the kind of work:
 
-## Four concerns, one product
+| Kind | You say | The work order asks for |
+|---|---|---|
+| Fix | "this is wrong" | a failing test first, the smallest fix, the check |
+| Build | "add this" | the change, its tests, the docs that mention it |
+| Investigate | "why does this happen" | an answer with evidence, no change |
+| Review | "check my change" | findings from a fresh reviewer, no change |
+| Continue | "pick up where we were" | the unfinished task, its state and the next step |
 
-- **Memory** — what is true and why: the spec, feature design and plan artifacts, and lessons, per project and personal. Durable, readable by any agent or none.
-- **Flow** — how work progresses: phases, human gates, evidence and review. One writer owns the state.
-- **Steering** — how the session is guided: shared configuration and root instructions in every host, plus small guidance at the right moment.
-- **Tasks** — where work happens: one isolated working copy per repo and one cursor each, resumable, spanning repos when a change does.
+Your request is the approval. The agent stops only for the four reasons in [D59](../decisions/d59-the-request-is-the-approval.md). Two cases keep a plan gate: you asked for a plan, or spec rules change. Those use the [flow](../parts/flow/flow.md) and its cursor.
 
-**Hosts** carry the four concerns into Claude Code, Codex, OpenCode and Droid through [adapters](carrier-model.md). See [D52](../decisions/d52-one-product-four-concerns.md).
+## Three ways to be present
 
-## A task, end to end
-
-`design → plan →[you approve] → implement → verify and review →[you approve] → compound`
-
-- **Design and plan** come from the planning method you choose, Superpowers by default or OpenSpec. Vibe decides where the result is recorded and when each step happens.
-- **Implement** is the orchestrator's work with its subagents, inside the plan's scope.
-- **Verify and review** observe the exact candidate. Review runs as a fresh, read-only process.
-- **Compound** promotes durable facts into the spec and lessons into repo or personal memory, then cleans up the task.
+- **Guest (M2).** The default in any repository. vibe reads the repository's rules, writes nothing of its own, and keeps its notes in your store ([D61](../decisions/d61-a-guest-leaves-no-trace.md)).
+- **Adopted (today).** The repository holds a spec root. It owns the durable facts, and vibe reads and checks them.
+- **Autopilot (M4).** You brief a task and leave. vibe drives the host in its own worktree until the work is checked, or parks it with one question ([autopilot](../parts/cli/concepts/task-to-pr.md)).
 
 ## How trust works
 
-- An agent's report is a claim. Only what the writer observes is evidence.
-- Evidence binds to the exact candidate. Any change invalidates it.
-- Review is independent of its author. Findings inform you; you decide.
-- You approve twice: before implementation and before shipping. The writer will not cross either edge without it.
+- An agent's report is a claim. Checks that vibe runs are evidence.
+- Evidence belongs to the exact change. Any edit makes it stale.
+- A reviewer did not write what it reviews. Its findings inform you; you decide.
 
-## How hosts differ
+## Four concerns
 
-Every host gets the same files and verbs. Hooks add enforcement where a host offers them. Vibe reports what is active per host and never claims more.
+The code has four parts ([D52](../decisions/d52-one-product-four-concerns.md)). You should not need to know them to use vibe.
+
+- **Memory:** what is true and why. Specs, decisions, lessons.
+- **Flow:** the state of planned work, evidence and review.
+- **Steering:** the house rules and shared configuration in every host.
+- **Tasks:** one isolated worktree per piece of work.

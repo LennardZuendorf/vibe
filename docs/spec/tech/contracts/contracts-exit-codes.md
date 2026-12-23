@@ -20,7 +20,7 @@ updated: 2026-11-29
 Every command, legacy ones included, exits 3 when an explicit root (`--root`,
 `$VIBE_SPEC_ROOT`, config) names a missing directory (R4). Without an explicit
 root, only `root`, `--json`, `plan`, `feature`, `validate --format json` and
-`trace` exit 3, while text-mode `validate` keeps the oracle's exit 1;
+`trace` exit 3, while text-mode `validate` keeps its original exit 1;
 `validate --json` and `trace --json` print their JSON object on exit 1 too, and
 `trace` prints nothing on the zero-unit refusal.
 

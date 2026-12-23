@@ -1,11 +1,11 @@
-//! The marker-block grammar the flow half reads (`blocks.mjs`'s
+//! The marker-block grammar the flow half reads (the old engine's
 //! `extractBlock`, byte-for-byte).
 //!
 //! Orders live in the linked skill's `SKILL.md` as
 //! `<!-- vibe:orders:<state> -->` … `<!-- /vibe:orders -->`, and the doctrine as
 //! `<!-- vibe:doctrine -->` … `<!-- /vibe:doctrine -->`. A block whose opener
 //! has no closer before EOF is *absent*, not "the rest of the file": the bash
-//! oracle's `sed -n '/open/,/close/p'` leaks the tail in that case, and the
+//! original's `sed -n '/open/,/close/p'` leaks the tail in that case, and the
 //! engine (and this port) deliberately does not.
 
 /// The block body for `id`, marker lines excluded, or `None` when the pair is
@@ -28,7 +28,7 @@ pub fn extract(text: &str, id: &str) -> Option<String> {
 
 /// A block id with more than two `:`-segments may close on the legacy
 /// asymmetric form (`vibe:orders:feature.impl` → `/vibe:orders`), which is what
-/// the oracle's sed range and every shipped SKILL.md actually use.
+/// the original's sed range and every shipped SKILL.md actually use.
 fn closer_candidates(id: &str) -> Vec<String> {
     let exact = format!("<!-- /{id} -->");
     let parts: Vec<&str> = id.split(':').collect();

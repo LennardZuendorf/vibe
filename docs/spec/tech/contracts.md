@@ -11,7 +11,7 @@ updated: 2026-11-29
 
 Branch doc for the versioned contracts that bind persisted formats and the
 host boundary: versioned files under `.vibe/`, tested byte-exact by
-`contracts/run.sh`. Inside the product, concerns call each other through narrow
+`crates/vibe/tests/contracts.rs`. Inside the product, concerns call each other through narrow
 interfaces ([D52](../decisions/d52-one-product-four-concerns.md)); a file or a
 host on the other side is where a contract applies.
 

@@ -53,8 +53,6 @@ dispatch fails the step ([homebrew tap](rust-homebrew-tap.md)).
 |---|---|
 | `rust-check` | fmt, clippy `-D warnings`, `cargo-deny` on the pinned 1.88 toolchain, so a local `cargo clippy` matches CI (the bash job holds `check`) |
 | `rust-test` | unit + integration, 2 OS x stable + MSRV |
-| `parity` | `crates/vibe-parity` vs. the frozen oracles |
-| `shellcheck` | `install.sh`, `scripts/package-release.sh` and the retained hook scripts |
+| `shellcheck` | `install.sh`, `scripts/package-release.sh` and every other tracked shell script |
 | `cross-smoke` | build all targets; `--version` under qemu for aarch64-linux |
-| `port-order` | fails while TUI/signals code exists ahead of `GREEN.hard` |
 | `release` | `release.yml` on tag |

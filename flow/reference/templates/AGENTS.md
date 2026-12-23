@@ -1,7 +1,7 @@
 # AGENTS.md — vibe Engineering Guide
 
 <!-- vibe:instructions:start -->
-<!-- Managed by vibe (merge-agents.sh); replaced on setup.apply / install.
+<!-- Managed by vibe; replaced on setup.apply / install.
      Content outside these markers, including vibe:active-rules, is user-owned. -->
 This project runs the **vibe flow**, a spec-first workflow harness. The spec root (`docs/spec/`, or legacy `.spec/`) is durable memory; sessions are ephemeral.
 <!-- vibe:route -->
@@ -11,20 +11,22 @@ Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->
 Read the specs before writing code. Features conform to the spec; only strategy changes its rules. A flow-only install has no spec tree.
 ## Session start
-1. Read the spec root's `lessons.md` and `plan.md` when present.
+1. Read the spec root's `plan.md` when present. For lessons, run `vibe-spec lessons-for <tag>...` for the area you touch; without a tag it lists the tags. Do not read `lessons.md` whole.
 2. Load `docs/superpowers/specs/*-<name>-design.md` and `docs/superpowers/plans/*-<name>.md`; fallback: `docs/spec/features/<name>/{product,tech,plan}.md`.
 3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor.
 ## Working model
-`design → plan →[gate] impl → verify →[gate] compound`
-Most transitions auto-advance. These edges are **human gates**: get explicit approval before crossing: plan → impl, and verify → ship. Other edges need no pause.
-Strategy has a third gate: the human approves the direction before brainstorm → spec.
+<!-- vibe:request -->
+A direct request is its own approval: finish it with its tests, docs, help text, callers and requested interface changes, however many files that takes.
+Stop only when data would be lost or a step cannot be undone, even on request; two readings lead to different results and the repo does not settle which; a recorded decision conflicts; or it needs a contract change nobody asked for. Change nothing and ask one question naming the options.
+<!-- /vibe:request -->
+Only planned features, spec rules and work the user wants planned take a gate: `design → plan →[gate] impl → verify →[gate] compound`.
+Get explicit approval before crossing: plan → impl, and verify → ship; in strategy, brainstorm → spec. Other edges auto-advance.
 `/flow <flow.phase> [feature] [confirm]` carries the feature; literal `confirm` crosses a gated edge. Never hand-edit `state.json`. The underlying command is `vibe flow state set <flow.phase> [feature]`.
 `vibe flow state set` refuses a gated edge without `--confirm`, and no hook checks the approval was real; honor the approvals yourself — a literal reply from the user naming the gate (`approve plan`). Silence, another gate, or your own judgement is not approval.
-Before the first write, state the state, the spec or plan reference (or `none`), and `plan approved: yes|no`, then run `vibe flow policy decide <path>`. No write to source, tests or specs without an approved plan, unless the change is at most 3 files, no unknowns, no interface/schema/contract change — past that, stop and ask. No spec root (`vibe-spec root` exits 3): ask first, never create one. Done means the real output of the checks that cover the change, `vibe-spec validate` included where a root exists; no output, no claim.
+In a planned feature, state `plan approved: yes|no` before the first write. No spec root (`vibe-spec root` exits 3) is fine: never create one unasked. Done means the real output of the checks that cover the change, `vibe-spec validate` included where a root exists; no output, no claim.
 ## Precedence and policy
-The cursor owns sequencing and artifact destinations; delegated skills own method. Follow current-state orders from the linked `vibe` skill, resolved by `vibe flow orders`,
-over delegated prose or artifact paths. Scope edits stay in the current state's write surface. Transition only via `vibe flow state set`; `idle` always aborts.
-Restricted paths and states are data in `content/policy.json`, enforced by `vibe flow policy decide` and rendered rule-by-rule below. Absent cursor means idle.
+The cursor owns sequencing and artifact destinations; delegated skills own method. Follow current-state orders from the linked `vibe` skill, resolved by `vibe flow orders`, over delegated prose. Transition only via `vibe flow state set`; `idle` always aborts.
+Restricted paths and states are data in `content/policy.json`, enforced by `vibe flow policy decide` and rendered rule-by-rule below.
 Standing blocks compose the per-turn prompt, session start and `vibe:rules` channels. Configure them in root `vibe.json`; edit blocks/config, never generated regions.
 ## Commands
 ```bash
@@ -35,17 +37,14 @@ vibe flow render agents-md --check
 vibe flow render agents-md --write
 ```
 ## Enforcement is partial — do not trust it blindly
-The guard intercepts only `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`.
-Shell redirection (`>`, `tee`, `sed -i`) bypasses it; a warn-only Bash sniffer backs the convention. No hook enforces either human approval. The Stop receipt
-tooth requires fresh evidence in verify only when platform hooks are wired (e.g. `.claude/settings.json`). No wiring, no tooth.
-Scripts graceful-degrade; `jq` is optional (pure bash keeps cursor bytes identical).
+The guard intercepts only `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`. Shell redirection (`>`, `tee`, `sed -i`) bypasses it; a warn-only Bash sniffer backs the convention. The Stop receipt tooth requires fresh evidence in verify only when platform hooks are wired (e.g. `.claude/settings.json`).
 Other agents may edit concurrently: touch only your own files; prefer warn over hard-fail.
 **Output: brief technical English** — answer first, one idea per sentence, active voice, no filler. Compress receipts/summaries; keep security warnings, irreversible-action
 confirmations, code, paths and commands full and byte-exact.
 <!-- vibe:instructions:end -->
 
 <!-- vibe:active-rules:start -->
-<!-- Generated from lessons.md by regen-active-rules.sh. Do not edit by hand. -->
+<!-- Generated from lessons.md by `vibe flow render active-rules --write`. Do not edit by hand. -->
 
 ### Active Rules
 
@@ -62,7 +61,7 @@ list below is RENDERED from that file — the same data
 `vibe flow policy decide` enforces — so the prose and the enforcer cannot
 disagree. Edit the rules, never this text.
 
-- `.vibe/run/flow/state.json`, `.agents/skills/vibe/state.json`, `.agents/flow/state.json` — otherwise: block — state.json is written only via set-state.sh, never by direct edit
+- `.vibe/run/flow/state.json`, `.agents/skills/vibe/state.json`, `.agents/flow/state.json` — otherwise: block — state.json is written only via vibe flow state set, never by direct edit
 - `.spec/lessons.md` — `feature.compound`, `setup.apply`, `strategy.spec`, `quick.verify`: allow; otherwise: block — .spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: the current state)
 - `docs/spec/lessons.md` — `feature.compound`, `setup.apply`, `strategy.spec`, `quick.verify`: allow; otherwise: block — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: the current state)
 - `.spec/product.md`, `.spec/tech.md`, `.spec/design.md`, `.spec/plan.md` — `strategy.spec`, `setup.apply`: allow; `feature.compound`: warn — .spec root specs in feature.compound take only the shape changes the approved design declared; rules are strategy-owned (D56) (current: the current state); otherwise: block — root .spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: the current state)
@@ -72,8 +71,8 @@ disagree. Edit the rules, never this text.
 - `.spec/features/*` — `feature.impl`, `quick.fix`: warn — .spec/features edits are frozen during impl/fix — route back to feature.design/plan to change scope (current: the current state); otherwise: allow
 - `docs/spec/features/*` — `feature.impl`, `quick.fix`: warn — docs/spec/features edits are frozen during impl/fix — route back to feature.design/plan to change scope (current: the current state); otherwise: allow
 - `docs/superpowers/specs/*` — `feature.impl`, `quick.fix`: warn — superpowers design docs are frozen during impl/fix — route back to feature.design to change scope (current: the current state); otherwise: allow
-- `CLAUDE.md`, `AGENTS.md` — otherwise: warn — CLAUDE.md/AGENTS.md active-rules block is generated by regen-active-rules.sh; edits inside the markers are overwritten next compound
-- `src/*`, `tests/*` — `feature.impl` (root): warn — if you are the root, dispatch a delegate for src and tests edits in this state (vibe-flow dispatch prints its prompt) (current: the current state); `feature.verify`: warn — verify writes no src — route findings back to impl (set-state.sh feature.impl); `quick.verify`: warn — verify writes no src — route findings back to fix (set-state.sh quick.fix); `feature.impl`, `quick.fix`, `setup.apply`: allow; otherwise: warn — source/test edits outside an impl/fix state (current: the current state)
+- `CLAUDE.md`, `AGENTS.md` — otherwise: warn — CLAUDE.md/AGENTS.md active-rules block is generated by vibe flow render active-rules --write; edits inside the markers are overwritten next compound
+- `src/*`, `tests/*` — `feature.impl` (root): warn — if you are the root, dispatch a delegate for src and tests edits in this state (vibe-flow dispatch prints its prompt) (current: the current state); `feature.verify`: warn — verify writes no src — route findings back to impl (vibe flow state set feature.impl); `quick.verify`: warn — verify writes no src — route findings back to fix (vibe flow state set quick.fix); `feature.impl`, `quick.fix`, `setup.apply`: allow; otherwise: warn — source/test edits outside an impl/fix state (current: the current state)
 
 Check a path before writing it:
 

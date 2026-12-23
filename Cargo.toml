@@ -4,7 +4,6 @@ members = [
     "crates/vibe",
     "crates/vibe-core",
     "crates/vibe-spec",
-    "crates/vibe-parity",
     "crates/vibe-flow",
 ]
 

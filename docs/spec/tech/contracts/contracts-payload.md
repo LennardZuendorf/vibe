@@ -3,7 +3,7 @@ type: tech
 applies:
   - ".vibe/run/inject/**"
   - "contracts/**"
-updated: 2026-10-19
+updated: 2026-12-22
 ---
 
 # Payload v1
@@ -25,8 +25,8 @@ Each provider writes `.vibe/run/inject/<provider>.json` atomically
 }
 ```
 
-Fields: `level` — every-turn line (budget in
-[tech-instruct.md](../instruct.md)). `edge` — full orders, injected when
+Fields: `level` — every-turn line (budgets are
+in `flow/content/vibe.default.json`). `edge` — full orders, injected when
 `seq` has advanced past the session ledger; a fresh or `--resume`d session
 has no ledger, so orders arrive on turn one regardless. `session` — timeless
 doctrine lines for the `session-start` channel, ≤10. `events` — each `{id,

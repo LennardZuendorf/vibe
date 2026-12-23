@@ -1,29 +1,40 @@
 ---
 type: concept
-updated: 2026-11-29
+updated: 2026-12-23
 ---
 
-# One command from task to PR
+# Autopilot
 
-The end goal (owner, 2026-11-28, tracker #139): open a terminal in a codebase folder, run one `vibe` command with a task, and let the agent do the rest.
+You type one command with a task, leave, and come back to a checked result or one clear question. Rule: [D62](../../../decisions/d62-autopilot-on-a-leash.md). **Status:** planned for M4. This file keeps its old name so links stay valid.
 
-## The arc
+## A run
 
-1. **Workspace.** `vibe task start <id> --repo ... --brief ...` creates a task folder with one worktree per repository on a shared branch ([worktree lifecycle](../../../tech/cli/cli-worktree.md)).
-2. **Injected context.** The workspace `AGENTS.md` carries the workspace picture, the global lessons merged with each repo's lessons, and the flow contract. Skills, commands and hooks come from the per-user projection ([D48](../../../decisions/d48-global-store-and-projection.md)).
-3. **Spec first.** With a brief, the cursor starts at `feature.design`, so the first prompt puts the agent into spec writing. The task spec lives outside every repository and is the record.
-4. **Gates by subagents.** The agent drives design, plan, impl, verify and compound. The human gates stay: plan to impl, and verify to ship ([D17](../../../decisions/d17-the-gate-lives-in-the-writer.md)).
-5. **PR.** At the ship gate the agent raises the pull request and watches it (CI, review comments) until it is merged or closed.
-6. **Close.** `vibe task archive <id>` saves uncommitted spec residue, then removes the workspace.
+1. **Workspace.** One worktree on its own branch, outside the repository. For a multi-repository task, `vibe task start` already makes one worktree per repository ([task workspaces](../../../tech/cli/cli-worktree.md)).
+2. **Questions first.** Real ambiguity is asked before the work starts. Smaller assumptions are written down and shown with the result.
+3. **Work.** vibe launches the host with the work order. The host's own loop does the work.
+4. **Checks.** vibe runs the check command itself and records the result against the exact change.
+5. **Review.** A fresh, read-only reviewer reads the change ([review](../../../tech/flow-review.md)).
+6. **Fix.** Findings and failed checks go back to the worker, at most 3 times.
+7. **Result.** vibe leaves a local branch, or pushes and opens a draft pull request. The leash decides.
+8. **Follow up.** On a draft pull request, vibe watches CI and the comments of AI reviewers. Real problems go back to step 6, inside the same limit. A comment is a claim to check, not an order.
+9. **Park.** If a run cannot finish, it stops with one question and keeps its work. Your answer resumes it.
 
-## What ships
+## The leash
 
-Steps 1 to 3 and 6, plus the progress view (`vibe task list` and `status`), ship as `vibe task` ([D54](../../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)). `start` prints `next: cd <ws> && claude`; it does not launch the harness.
+| Repository | A run may end at |
+|---|---|
+| Work repository, the default | a local branch |
+| On your own list | a draft pull request |
 
-## What is open
+Never: force-push, deploy, delete data, widen permissions. There is no auto-merge in 1.0. A draft becomes ready for review only when the repository's own rules ask for it and you have accepted the result.
 
-- Step 4 as an unattended loop that resumes after an interruption (#106).
-- Step 5, the ship-gate PR raise and watch (#138).
-- Global-library editing and promotion (`space lessons promote|edit`, #46) and global blocks (#47).
+The worker holds no push credentials, so vibe is the one that pushes. A permission list is not enough: in a test, a denied `git push` still went through inside a script. Withheld credentials stop accidents, not a determined process.
 
-Sequence and status: [the CLI arc](cli-feature-sequence.md).
+## What exists today
+
+- `vibe task start|list|status|remove|archive` ([D54](../../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)). `start` prints the next step and does not launch the host.
+- Independent review.
+
+## First host
+
+Claude Code. The unattended profiles for Codex and OpenCode are not verified. Work is tracked in [#139](https://github.com/LennardZuendorf/vibe/issues/139), [#106](https://github.com/LennardZuendorf/vibe/issues/106) and [#138](https://github.com/LennardZuendorf/vibe/issues/138).

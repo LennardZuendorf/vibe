@@ -850,6 +850,9 @@ fn local_setting_repo(name: &str) -> (Home, std::path::PathBuf) {
 
 #[test]
 fn setting_reversal_fails_on_symlink_unreadable_or_invalid_json() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     for case in ["symlink", "invalid", "unreadable"] {
         let (home, r) = local_setting_repo(&format!("local-setting-fail-{case}"));
@@ -862,12 +865,6 @@ fn setting_reversal_fails_on_symlink_unreadable_or_invalid_json() {
             }
             "invalid" => fs::write(&file, "{not json").unwrap(),
             _ => fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap(),
-        }
-        if case == "unreadable" && fs::read_to_string(&file).is_ok() {
-            eprintln!(
-                "SKIPPED unreadable case of setting_reversal_fails_on_symlink_unreadable_or_invalid_json: running as root, mode 000 does not stop the read (NOT a pass)"
-            );
-            continue;
         }
         let out = home.vibe(&["uninstall", "--local", r.to_str().unwrap()], &[]);
         assert_eq!(out.code, 1, "{case}: {}\n{}", out.text(), out.stderr);

@@ -962,16 +962,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreadable_marker_is_preserved() {
+        if crate::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let root = root("unreadable");
         let owned = local(&root, &AtomicUsize::new(0));
         let container = owned.container.clone();
         let marker = container.join(MARKER);
         fs::set_permissions(&marker, fs::Permissions::from_mode(0o0)).unwrap();
-        assert!(
-            fs::read(&marker).is_err(),
-            "fixture requires unprivileged execution"
-        );
+        assert!(fs::read(&marker).is_err(), "fixture must deny the read");
         drop(owned);
         assert!(container.exists());
     }
@@ -1028,6 +1028,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreadable_workspace_metadata_is_preserved() {
+        if crate::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let root = root("unreadable-meta");
         let owned = local(&root, &AtomicUsize::new(0));
@@ -1035,7 +1038,7 @@ mod tests {
         fs::set_permissions(&container, fs::Permissions::from_mode(0o0)).unwrap();
         assert!(
             fs::symlink_metadata(&*owned).is_err(),
-            "fixture requires unprivileged execution"
+            "fixture must deny the stat"
         );
         drop(owned);
         assert!(container.exists());

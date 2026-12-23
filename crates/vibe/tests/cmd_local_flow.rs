@@ -432,11 +432,7 @@ fn doctor_local_warns_when_repo_side_flow_data_overrides_the_binarys() {
     // A complete, working copy left behind by an older install: a warning, not a failure.
     let flow = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow");
     let data = repo.join(".agents/skills/vibe");
-    for rel in [
-        "state-machine.json",
-        "content/policy.json",
-        "scripts/detect-context.sh",
-    ] {
+    for rel in ["state-machine.json", "content/policy.json"] {
         fs::create_dir_all(data.join(rel).parent().unwrap()).unwrap();
         fs::copy(flow.join(rel), data.join(rel)).unwrap();
     }

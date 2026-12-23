@@ -555,6 +555,9 @@ fn claude_marketplace_removal_reaches_every_live_project_declaration() {
 #[cfg(unix)]
 #[test]
 fn an_unreadable_project_directory_is_not_reported_as_gone() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let home = Home::with_store("plug-eacces");
     let outer = home.path("locked");

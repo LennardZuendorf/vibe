@@ -171,6 +171,9 @@ mkfarm() { # <dir> <uname-s> <uname-m>
   for t in $BASE_TOOLS; do
     p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$d/$t"
   done
+  # A session may guard `rm` with a wrapper that needs the full PATH: call it, do not skip it.
+  rm -f "$d/rm"
+  printf '#!/bin/sh\nPATH="%s" exec rm "$@"\n' "$PATH" >"$d/rm"; chmod +x "$d/rm"
   rm -f "$d/uname"
   # shellcheck disable=SC2016 # the fake uname must expand $1 when it runs
   printf '#!/bin/sh\ncase "$1" in -s) echo %s;; -m) echo %s;; *) echo %s;; esac\n' "$s" "$m" "$s" >"$d/uname"

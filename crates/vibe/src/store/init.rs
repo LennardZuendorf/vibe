@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use vibe_core::json::{Object, Value};
 
-use super::read_optional;
+use super::{house, read_optional};
 use crate::paths::Paths;
 
 /// One entry the skeleton still lacks.
@@ -32,7 +32,7 @@ pub struct InitReport {
     pub entries: Vec<InitEntry>,
 }
 
-const PLACEHOLDER: &str = "<!-- vibe store: edit this file; every harness reads it -->\n";
+const PLACEHOLDER: &str = "<!-- vibe store: write your own rules here, outside the vibe:house markers; every agent reads this file -->\n";
 
 fn store_json_bytes() -> Vec<u8> {
     let mut sources = Object::new();
@@ -94,6 +94,11 @@ pub fn init_files(paths: &Paths, instructions: Option<&Path>) -> Result<Vec<Init
                 read_optional(src)?.ok_or_else(|| format!("{}: no such file", src.display()))?
             }
             None => PLACEHOLDER.as_bytes().to_vec(),
+        };
+        // Bytes that are not UTF-8 are kept as they are; `load` names them.
+        let bytes = match String::from_utf8(bytes) {
+            Ok(text) => house::apply(&text)?.into_bytes(),
+            Err(raw) => raw.into_bytes(),
         };
         out.push(InitFile {
             path: paths.store_agents(),

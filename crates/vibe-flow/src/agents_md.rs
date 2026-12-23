@@ -1,7 +1,9 @@
 //! `vibe-flow render agents-md [--write|--check]`: flow's standalone AGENTS.md
 //! block.
 //!
-//! The block is owned by `flow` under the marker grammar v1
+//! A file whose `vibe:rules` block already holds the invariants (the install
+//! template's layout) is checked and updated there instead. Otherwise the block
+//! is owned by `flow` under the marker grammar v1
 //! (`<!-- vibe:flow:begin v=1 hash=… -->`), so a flow-only install renders the
 //! same bytes instruct would compose, and flow never touches `vibe:rules`,
 //! `vibe:active-rules` or `vibe:instructions`. The body is *policy-derived*:
@@ -13,7 +15,7 @@
 //! ordered fragment instruct recomposes from; `--check` is the CI tooth and
 //! exits 1 on a missing block or a hash mismatch.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vibe_core::markers::{self, Style};
 
@@ -67,6 +69,111 @@ pub fn body(paths: &FlowPaths) -> String {
     text
 }
 
+/// The plain markers of the composed rules block the install template ships.
+const RULES: (&str, &str) = ("<!-- vibe:rules -->", "<!-- /vibe:rules -->");
+const INVARIANTS: &str = "## Write invariants";
+
+/// Byte range of the invariants section inside `vibe:rules`, without the trailing
+/// blank lines. `None` when the file has no such block or the block no such section.
+fn rules_section(text: &str) -> Option<std::ops::Range<usize>> {
+    let (mut offset, mut inside, mut fenced) = (0, false, false);
+    let (mut start, mut end) = (None, 0);
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end();
+        let at = offset;
+        offset += line.len();
+        if !inside {
+            inside = bare == RULES.0;
+            continue;
+        }
+        if bare == RULES.1 {
+            return start.map(|start| start..end);
+        }
+        if start.is_none() {
+            if bare == INVARIANTS {
+                (start, end) = (Some(at), at + bare.len());
+            }
+            continue;
+        }
+        if !fenced && bare.starts_with("## ") {
+            return start.map(|start| start..end);
+        }
+        fenced ^= bare.starts_with("```");
+        if !bare.is_empty() {
+            end = at + bare.len();
+        }
+    }
+    None
+}
+
+/// The invariants as the composed rules block spells them (`vibe flow`).
+fn section_body(body: &str) -> String {
+    let from = body.find(INVARIANTS).unwrap_or(0);
+    body[from..].replace("vibe-flow policy", "vibe flow policy")
+}
+
+/// `text` without an untouched `vibe:flow` block and its separating blank line.
+/// An edited one is refused: it holds text that is not ours to drop.
+fn without_flow_block(text: &str) -> Result<String, String> {
+    let Some(block) = markers::find(text, Style::Html, OWNER).map_err(|e| e.to_string())? else {
+        return Ok(text.to_string());
+    };
+    if !markers::intact(&block) {
+        return Err(format!(
+            "the vibe:{OWNER} block duplicates vibe:rules but was edited by hand; move your text out and delete it"
+        ));
+    }
+    let mut head = text[..block.range.start].to_string();
+    let tail = &text[block.range.end..];
+    if head.ends_with("\n\n") && (tail.is_empty() || tail.starts_with('\n')) {
+        head.pop();
+    }
+    head.push_str(tail);
+    Ok(head)
+}
+
+/// `--check` when `vibe:rules` carries the invariants; `None` for any other layout.
+fn check_rules(target: &Path, existing: &str, body: &str) -> Option<Outcome> {
+    let found = &existing[rules_section(existing)?];
+    let duplicate = !matches!(markers::find(existing, Style::Html, OWNER), Ok(None));
+    let spelled = |text: &str| section_body(&text.replace('\r', ""));
+    let show = target.display();
+    Some(if !duplicate && spelled(found) == section_body(body) {
+        Outcome::new(
+            0,
+            format!(
+                "render: ok — the write invariants in the vibe:rules block of {show} are current\n"
+            ),
+            String::new(),
+        )
+    } else {
+        let what = if duplicate {
+            "has a second vibe:flow copy of the write invariants"
+        } else {
+            "has stale write invariants in its vibe:rules block"
+        };
+        Outcome::new(
+            1,
+            String::new(),
+            format!("render: drift — {show} {what}; run vibe-flow render agents-md --write\n"),
+        )
+    })
+}
+
+/// `--write` into `vibe:rules`; `None` for any other layout.
+fn write_rules(existing: &str, body: &str) -> Option<Result<String, String>> {
+    rules_section(existing)?;
+    Some(without_flow_block(existing).and_then(|text| {
+        let at = rules_section(&text).ok_or("the vibe:flow block overlaps vibe:rules")?;
+        Ok(format!(
+            "{}{}{}",
+            &text[..at.start],
+            section_body(body),
+            &text[at.end..]
+        ))
+    }))
+}
+
 /// Runs the requested mode against `<root>/AGENTS.md`.
 pub fn run(paths: &FlowPaths, mode: Mode) -> Outcome {
     let target = paths.root().join("AGENTS.md");
@@ -98,6 +205,9 @@ fn check(target: &PathBuf, body: &str) -> Outcome {
             );
         }
     };
+    if let Some(outcome) = check_rules(target, &existing, body) {
+        return outcome;
+    }
     match markers::find(&existing, Style::Html, OWNER) {
         Ok(Some(block)) => {
             if markers::intact(&block) && block.body.trim_end() == body.trim_end() {
@@ -151,7 +261,15 @@ fn write(paths: &FlowPaths, target: &PathBuf, body: &str) -> Outcome {
             );
         }
     };
-    let next = match markers::upsert(&existing, Style::Html, OWNER, body) {
+    let rules = write_rules(&existing, body);
+    let block = if rules.is_some() {
+        "rules".to_string()
+    } else {
+        OWNER.to_string()
+    };
+    let next = match rules.unwrap_or_else(|| {
+        markers::upsert(&existing, Style::Html, OWNER, body).map_err(|e| e.to_string())
+    }) {
         Ok(text) => text,
         Err(err) => {
             return Outcome::new(
@@ -164,22 +282,28 @@ fn write(paths: &FlowPaths, target: &PathBuf, body: &str) -> Outcome {
     if next == existing {
         let fragment = write_fragment(paths, body);
         let mut stdout = format!(
-            "render: no change — {} already carries the current vibe:{OWNER} block\n",
+            "render: no change — {} already carries the current vibe:{block} block\n",
             target.display()
         );
         stdout.push_str(&fragment);
         return Outcome::new(0, stdout, String::new());
     }
-    if let Err(err) = vibe_core::fs::write_atomic(target, next.as_bytes()) {
+    // `commit` puts the file's mode back; `write_atomic` alone leaves 0600.
+    if let Err(err) = vibe_core::fs::commit(&[vibe_core::fs::Write {
+        path: target.clone(),
+        show: target.display().to_string(),
+        original: (!existing.is_empty()).then(|| existing.clone().into_bytes()),
+        bytes: next.into_bytes(),
+    }]) {
         return Outcome::new(
             1,
             String::new(),
-            format!("render: ERROR — cannot write {}: {err}\n", target.display()),
+            format!("render: ERROR — cannot write {err}\n"),
         );
     }
     let fragment = write_fragment(paths, body);
     let mut stdout = format!(
-        "render: wrote the vibe:{OWNER} block in {}\n",
+        "render: wrote the vibe:{block} block in {}\n",
         target.display()
     );
     stdout.push_str(&fragment);
@@ -202,10 +326,11 @@ fn write_fragment(paths: &FlowPaths, body: &str) -> String {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
-    use super::{FRAGMENT, Mode, body, run};
+    use super::{FRAGMENT, Mode, OWNER, body, run};
     use crate::paths::{Env, FlowPaths};
     use std::fs;
     use std::path::Path;
+    use vibe_core::markers::{self, Style};
 
     struct NoEnv;
 
@@ -254,10 +379,17 @@ mod tests {
             "<!-- vibe:rules -->\nhand-owned rules\n<!-- /vibe:rules -->\n\n",
             "<!-- vibe:instructions:start -->\ninstructions\n<!-- vibe:instructions:end -->\n",
         );
-        fs::write(root.join("AGENTS.md"), original).expect("agents");
+        let file = root.join("AGENTS.md");
+        fs::write(&file, original).expect("agents");
+        #[cfg(unix)]
+        fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .expect("mode");
+        let mode = || fs::metadata(&file).expect("meta").permissions();
+        let before = mode();
 
         let first = run(&paths, Mode::Write);
         assert_eq!(first.code, 0);
+        assert_eq!(mode(), before, "the file keeps its mode");
         let once = fs::read(root.join("AGENTS.md")).expect("agents");
         assert!(root.join(FRAGMENT).is_file());
 
@@ -306,5 +438,63 @@ mod tests {
         assert_eq!(out.code, 0);
         assert!(out.stdout.starts_with("## Write invariants"));
         assert!(out.stdout.ends_with("```\n"));
+    }
+
+    /// The layout the install template ships: the invariants live in `vibe:rules`.
+    fn rules_layout(section: &str) -> String {
+        format!(
+            "# mine\n\n<!-- vibe:instructions:start -->\ni\n<!-- vibe:instructions:end -->\n\n<!-- vibe:rules -->\nnote\n\n{section}\n\n## Delegating\n\nkeep\n<!-- /vibe:rules -->\n\ntail\n"
+        )
+    }
+
+    #[test] // #264
+    fn the_rules_block_is_the_home_of_the_invariants_when_present() {
+        let (root, paths) = install("rules-layout");
+        let target = root.join("AGENTS.md");
+        let current = body(&paths).replace("vibe-flow policy", "vibe flow policy");
+        let current = &current[current.find("## Write invariants").expect("heading")..];
+        fs::write(&target, rules_layout(current)).expect("seed");
+        let out = run(&paths, Mode::Check);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(run(&paths, Mode::Write).code, 0);
+        assert_eq!(
+            fs::read_to_string(&target).expect("read"),
+            rules_layout(current)
+        );
+
+        fs::write(&target, rules_layout("## Write invariants\n\nstale")).expect("seed");
+        assert_eq!(run(&paths, Mode::Check).code, 1);
+        assert_eq!(run(&paths, Mode::Write).code, 0);
+        assert_eq!(
+            fs::read_to_string(&target).expect("read"),
+            rules_layout(current)
+        );
+    }
+
+    #[test] // #264
+    fn write_drops_an_untouched_duplicate_flow_block() {
+        let (root, paths) = install("rules-duplicate");
+        let target = root.join("AGENTS.md");
+        let current = body(&paths).replace("vibe-flow policy", "vibe flow policy");
+        let current = &current[current.find("## Write invariants").expect("heading")..];
+        let dup = markers::upsert(&rules_layout(current), Style::Html, OWNER, &body(&paths))
+            .expect("upsert");
+        fs::write(&target, &dup).expect("seed");
+        assert_eq!(run(&paths, Mode::Check).code, 1);
+        assert_eq!(run(&paths, Mode::Write).code, 0);
+        let text = fs::read_to_string(&target).expect("read");
+        assert!(!text.contains("vibe:flow:"), "{text}");
+        assert!(text.contains("tail\n") && text.contains("keep\n"), "{text}");
+        assert_eq!(run(&paths, Mode::Check).code, 0);
+
+        let at = dup.find("vibe:flow:begin").expect("flow block");
+        let edited = format!(
+            "{}{}",
+            &dup[..at],
+            dup[at..].replacen("## Write", "## My Write", 1)
+        );
+        fs::write(&target, &edited).expect("seed");
+        assert_eq!(run(&paths, Mode::Write).code, 1);
+        assert_eq!(fs::read_to_string(&target).expect("read"), edited);
     }
 }

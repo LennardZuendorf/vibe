@@ -131,26 +131,6 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
 
-### Register and resume an existing checkout
-
-Registration reserves the checkout, and `vibe task flow <task-id> release` gives it back: a registration that never attached a run is removed outright, because it holds no run and no delivery effect; a bound one needs a matching terminal run and its reconciled effects. So a registration made by mistake costs one command, not the checkout, and guided activation stays strategy-gated either way.
-
-```bash
-vibe task register login-fix --checkout "$CODE" --base main --feature login-fix --project "$PROJECT"
-vibe task list --json
-vibe task status login-fix --json
-```
-
-Registration pins the selected branch, checkout and global-first Spec project. It defaults to a local outcome. Status can be read from outside Git and reports the pinned `flow_root`, scoped Spec, Flow unit progress, Review freshness, last observed PR and pending delivery effects when available. To resume, invoke the installed Task skill with the task ID. It reads Task status and pinned Flow status and orders, then explicitly calls `vibe task pr <task-id> reconcile` if an effect needs observation.
-
-Use standalone Flow for a single-checkout Feature today. The guided Feature commands are packaged. Guided activation and early GitHub writes each require a strategy decision. Production ship and compound remain blocked for guided runs. The integration test exercises the installed payload and hooks with scratch Git and fixture peers. The live Claude Code and GitHub guided draft pilot remains unverified.
-
-### Proposed Task workflows
-
-Task coordinates the proposed guided recipes. Spec owns requirements and artifacts. Review owns the independent verdict. Flow owns the cursor, worker attempts and gates. The managed `AGENTS.md` and host hooks provide current Instruct delivery. The [Instruct provider contract](docs/spec/tech/milestone-instruct-provider-contract.md) defines the future runtime boundary.
-
-Quick and Strategy use their standalone Flow routes. Task recipes for Quick and Strategy, checkout rebind and read-only Task MCP are follow-ons. [CLI reference](docs/cli.md#register-an-existing-checkout) · [Task-to-PR design](docs/superpowers/specs/2026-12-14-task-to-pr-design.md)
-
 Solid arrows show Flow transitions. Dotted arrows show Task coordination.
 
 #### Feature
@@ -188,28 +168,27 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  T["Task · select checkout and bounded request"] -.-> A
-  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|at most three files and no unknowns| B
-  A -->|human confirms escalation with spec root| F["feature.design<br/>brainstorming + Spec → design"]
+  T["Task · select checkout and direct request"] -.-> A
+  A["quick.triage<br/>systematic-debugging for defects or self-scope<br/>→ cause, scope and check"] -->|the request is the approval| B
+  A -->|user asks for a plan| F["feature.design<br/>brainstorming + Spec → design"]
   B["quick.fix<br/>test-driven-development → passing change<br/>receiving-code-review on re-entry"] --> C
   C["quick.verify<br/>verification-before-completion + Review<br/>→ quick receipt and any durable lesson"] -->|findings| B
+  B -->|docs-only| I
   C -->|passed| I["idle"]
   I -.-> S["Task · report local result and evidence"]
 ```
 
-## Works with your agents
+## What ships
 
-`vibe install` wires the hosts it finds and skips the rest with a note.
-
-| Host | Wired by | Start the flow |
+| Part | What it does | State |
 |---|---|---|
 | spec | Project memory in `docs/spec/`: hubs, lessons, strict validation, MCP server | shipped |
 | strategy | The rules track: principles, requirements, decisions and milestones, from nothing | shipped |
-| quick | A bounded fix without a spec root, in three files or fewer | shipped |
+| quick | A direct request, done and checked with no plan gate | shipped |
 | flow | Phases, gates, per-turn orders and write policy enforced by hooks | shipped |
 | config | One store of instructions, MCP servers and skills, projected into every host | shipped |
-| task | Owned workspaces, existing-checkout registration and read-only status | shipped |
-| steering | Budgeted instruction tiers: the right rule, at the right turn | [ PLANNED ] |
+| task | Owned workspaces and read-only status | shipped |
+| house rules | One short page in the global instructions of every agent, in any repository | next release |
 
 Eight skills ship with the binary — `vibe` at the root, then `vibe:spec`, `vibe:flow`, `vibe:strategy`, `vibe:quick`, `vibe:review`, `vibe:task` and `vibe:config`.
 
@@ -296,7 +275,7 @@ What each host gets:
 
 | Host | Mechanism |
 |---|---|
-| Claude Code | the embedded plugin, installed through `claude plugin`; the plugin carries the hooks and the `spec`, `using-spec` and `vibe` skills |
+| Claude Code | the embedded plugin, installed through `claude plugin`; the plugin carries the hooks and the skills |
 | Codex | the embedded plugin through `codex plugin`; hooks inline in the manifest (trust them once in `/hooks`) |
 | Factory Droid | the embedded plugin through `droid plugin` |
 | OpenCode, OMP | a `vibe.ts` hook shim that calls `vibe hook` |
@@ -316,7 +295,7 @@ from an empty record list:
 vibe uninstall [hosts] [--global|--local [DIR]] [--dry-run]
 ```
 
-The global store (`~/.config/vibe`) stays; the `vibe-spec` / `vibe-flow` links made
+The global store (`~/.config/vibe`) stays, without the house rules; the `vibe-spec` / `vibe-flow` links made
 by `install.sh` are removed by hand if you want them gone.
 
 **Migrating a repository from the old installer (< 0.4).** `vibe install --local` on a
@@ -388,7 +367,7 @@ The `/spec` skill is Markdown and bash. Validation (`/spec validate`) runs the
 
 ### flow — the workflow harness
 
-Everything starts at `idle`. The cursor `.agents/skills/vibe/state.json` —
+Everything starts at `idle`. The cursor `.vibe/run/flow/state.json` —
 `{flow, phase, feature}` — points at one of 13 states in `state-machine.json`,
 the source of truth for each state's skill, delegates, write surface, and
 legal `next`.
@@ -434,7 +413,7 @@ never hard-fails.
 your-repo/                     # after `vibe install --local`
 ├── .claude/ .codex/ .factory/ # per host: project plugin registration and settings (the plugin carries the hooks)
 ├── .opencode/ …               # OpenCode and OMP: the vibe.ts hook shim and commands
-├── .agents/skills/            # spec, using-spec, vibe (materialized from the binary)
+├── .agents/skills/            # the skills (materialized from the binary)
 ├── .vibe/run/                 # runtime only, gitignored: install record, flow cursor, markers
 ├── .vibe/install-state.json   # (pre-layout installs; read, migrated under run/ on the next install)
 ├── docs/spec/                 # your durable project memory (never touched by install)
@@ -444,13 +423,13 @@ your-repo/                     # after `vibe install --local`
 Only the hosts you wired appear. In **this** repo the canonical skill sources live at
 [`spec/`](spec/) and [`flow/`](flow/), the plugin payload at
 [`crates/vibe/payload/`](crates/vibe/payload/) and the installer in
-[`crates/vibe/`](crates/vibe/); `.agents/skills/{spec,using-spec,vibe}` are
-compatibility symlinks (three sibling skill dirs, `using-spec` never nested).
+[`crates/vibe/`](crates/vibe/); `.agents/skills/` holds
+links to the skill folders.
 
 ## Tests
 
 ```bash
-bash tests/run.sh   # spec, flow, adapters, hookshim, engine, oracles, contracts, literals, skills, bootstrap, release + live vibe-spec checks
+bash tests/run.sh   # spec, flow, literals, skills, bootstrap, release, evals + live vibe-spec checks
 ```
 
 The full suite belongs to CI: locally, run one test by name
@@ -463,102 +442,21 @@ the dead run left. Where the host cannot prove a dead owner (`/proc` unavailable
 Linux), the leftovers stay — cleanup is never guessed.
 
 CI runs `shellcheck` on every tracked `*.sh`, the combined suite on Linux and
-macOS `bash` 3.2, the engine suite jq-less and from a space-containing path, a
+macOS `bash` 3.2, `cargo test` on both, a
 `CLAUDE_PROJECT_DIR` hermeticity leg, `vibe-spec validate --strict`,
 `vibe-spec check-drift`, and `vibe-spec migrate --to docs/spec --check`.
 
-## v0.4 target
+## One binary
 
-The re-architecture is in progress. The spec commands and central embedded spec
-entry described above are implemented in source; release/install work remains
-gated. Flow, Instruct and general Spaces commands below retain their stated
-planned status. Skills and spec hooks still call the compatibility `vibe-spec`.
-Detail lives in
-[`docs/spec/tech.md`](docs/spec/tech.md) and its branch docs, including
-[`docs/spec/tech/instruct.md`](docs/spec/tech/instruct.md) for the instruct tool.
+`vibe` is the single entry point; `vibe spec`, `vibe flow` and the rest are subcommands
+of it. `vibe-spec` and `vibe-flow` are links to the same binary, so older instructions
+keep working. `contracts/` holds the versioned schemas and their golden fixtures.
 
-### One binary, one contract layer
-
-`vibe` is the single entry point; `vibe spec`, `vibe flow` and the rest are
-subcommands of it. `vibe-spec` and `vibe-flow` remain as compatibility symlinks to
-`vibe`, so older instructions keep working, but there is one binary to install,
-one version to pin and one `--version` to report (D52 supersedes the per-tool
-release trains of D37/D38).
-
-The crate boundaries are still real and still enforced: concerns compose through
-file contracts and optional peer execution, not through code. The sole approved
-tool-crate import is central `vibe -> vibe-spec`, which embeds the shared spec
-application layer. The spec-only MCP adapter admits its reviewed rmcp/Tokio
-dependency closure; this does not enable async/network dependencies in other
-crates or core. `contracts/` holds versioned schemas and golden fixtures;
-changes remain additive within a major and readers ignore unknown fields.
-
-### `.vibe/` — the per-repo vibe directory (⏳ planned)
-
-```text
-.vibe/
-├── spec.json, flow.json, instruct.json   # per-tool config; each tool reads only its own file
-├── blocks/*.md                           # repo-shared instruction blocks
-├── providers/*.json                      # provider manifests
-├── local/                                # personal, git-excluded (.git/info/exclude)
-└── run/                                  # runtime, gitignored
-    ├── flow/state.json, ledger.jsonl, evidence/
-    ├── inject/<provider>.json
-    ├── instruct/sessions/<id>.json
-    └── agents-md/<NN>-<owner>.md
-```
-
-The cursor moves from `.agents/skills/vibe/state.json` to
-`.vibe/run/flow/state.json` (`vibe-flow migrate`).
-
-### spec root moves to `docs/spec/`
-
-Default `docs/spec/`, legacy `.spec/` still resolved. `vibe-spec migrate --to docs/spec` <!-- literal -->
-rewrites this repo in one commit. spec also adopts **OpenSpec
-grammar** (`### Requirement: <ID>`, `#### Scenario:` GIVEN/WHEN/THEN,
-`## ADDED|MODIFIED|REMOVED Requirements`) inside vibe's own document model —
-grammar-compatible, not layout-adoption — plus `vibe-spec export|import --openspec <dir>` (dev build only; not yet wired into skills or CI scripts).
-
-### flow TUI
-
-`vibe-flow tui` (ratatui): a live pane (cursor, legal next, orders, ledger
-tail), transitions with the same teeth as `state set`, and workflow
-recording (`r`/`n`/`s`) to `~/.config/vibe/flows/<name>.json`.
-
-### Degrade matrix
-
-Any subset can be installed; each still does something useful alone.
-
-| Installed | You get |
-|---|---|
-| spec only | docs, validate, agents, block, pre-commit; no cursor, no injection |
-| flow only | full machine, guard, tooth, TUI; adherence via block only; orders cite spec paths if the dir exists, no lessons |
-| instruct only | tiers, rules block, its own injection; no providers → only rules |
-| spec + flow | orders carry lessons-by-tag and plan rows; delegates resolve; no injection |
-| flow + instruct | state line, edge orders, guard events injected; no spec content |
-| spec + instruct | blocks composed; spec drift events injected |
-| all three | today's behaviour, decoupled |
-
-### Target repo layout
-
-```text
-vibe/
-├── crates/{vibe-core,vibe-spec,vibe-flow,vibe-parity,vibe}/
-├── spec/        # plugin: .claude-plugin/ skills/spec/ commands/ agents/ hooks/ bin/ opencode/ reference/ README.md
-├── flow/        # plugin: … + state-machine.json policy.json bin/fallback/
-├── instruct/    # plugin: … + blocks/ (shipped defaults)
-├── contracts/   # schemas + goldens + run.sh
-├── oracles/{js,bash}/ + MANIFEST.sha256
-├── tests/parity/ (corpus, GREEN.hard)   tests/run.sh
-├── install.sh                  # POSIX bootstrapper: fetch + verify the release
-├── .vibe/       # this repo's own config + blocks (+ run/, local/ ignored)
-├── docs/spec/   # this repo's memory
-└── .agents/skills/{spec,flow,instruct} → ../../<tool>/skills/<tool>  (compat)
-```
+The repository layout is in [file layout](docs/spec/platform/file-layout.md).
 
 ## Roadmap
 
-Phases 0–4 and the v0.5 CLI front door are tracked in [docs/roadmap](docs/roadmap/README.md); release notes are in the [changelog](CHANGELOG.md).
+Five milestones lead to 1.0 and beyond: see [product milestones](docs/spec/concepts/product-milestones.md). Release notes are in the [changelog](CHANGELOG.md).
 
 ## License
 

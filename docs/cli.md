@@ -56,46 +56,7 @@ vibe task status login-fix
 vibe task archive login-fix   # keep the spec files, remove the workspace
 ```
 
-Workspaces live under `~/vibe-tasks`. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
-
-#### Register an existing checkout
-
-Use a named branch in an ordinary or linked checkout with a registered global-first Spec project. Run registration or status from any directory.
-
-```bash
-vibe task register login-fix --checkout "$CODE" --base main --feature login-fix --project "$PROJECT"
-vibe task list --json
-vibe task status login-fix --json
-```
-
-Registration reserves the checkout. `vibe task flow <task-id> release` gives it back: a registration that never attached a run is removed outright, because it holds no run and no delivery effect; a bound registration needs a matching terminal guided run and reconciliation of its pending effects. Guided activation remains strategy-gated. The outcome defaults to `local`. Registration also accepts `--outcome draft`, `--flow-root`, and one source reference via `--brief-file` or `--issue`. Draft outcome records intent. Early GitHub writes require a separate strategy decision and permission for each operation. `start`, `archive` and `remove` apply to owned workspaces.
-
-The v1 JSON envelope has a `workspaces` array. An external row gives `ownership`, `flow_root`, `recipe` and `outcome`. Its member includes the pinned `checkout`, `branch`, `base`, `project` and observed `head`. The row also carries the scoped `spec`, `guided` run and unit progress, `review` with freshness and candidate identity, and last observed `candidate` and `pr`. `pending_effect` and `next_action` describe interrupted delivery. Unavailable observations can be null. A row can include `problems` and return exit 1. List and status never repair, reconcile or fetch.
-
-Resume from outside Git by invoking the installed Task skill with the ID. Read `vibe task status <task-id> --json`, then run `vibe flow --root "$CODE" status` and `vibe flow --root "$CODE" orders` at the pinned `flow_root` on each conductor turn. If the run or checkout disagrees with the task, pause. When `next_action` is `reconcile`, call `vibe task pr <task-id> reconcile` to observe the prior effect without replaying it.
-
-#### Guided Feature command surface
-
-Standalone Flow is the current single-checkout Feature route. Guided activation and early GitHub writes have separate closed strategy gates. An approved plan or a requested draft outcome grants neither. The following commands are available in the binary.
-
-- `vibe flow --root "$CODE" state guided bind` and `state guided advance` take strict JSON on stdin. `state guided status --reservation <id>` reads the pinned reservation. `vibe task flow <task-id> attach --run <run-id>` links a matching run.
-- `vibe flow --root "$CODE" dispatch --guided --run <run-id> --expect-revision <n> --unit <unit-id>` prints the approved worker packet once guided execution is available. `vibe task unit <task-id> complete <unit-id> --attempt <attempt-id> --expect-revision <n>` records conductor-verified unit acceptance through Flow.
-- `vibe task pr <task-id>` provides `prepare-commit`, `observe-commit`, `reconcile`, `push`, `draft`, `summary` and `reply`. The last four require their own live permissions. See each operation's `--help` for inputs.
-- Scoped Spec preview and creation use the selected project, checkout, branch and Flow root. `create` takes author text on stdin and checks the revision from `preview`.
-
-```bash
-vibe spec --project "$PROJECT" --checkout "$CODE" feature preview login-fix \
-  --expect-branch "$BRANCH" --flow-root "$CODE" --json
-vibe spec --project "$PROJECT" --checkout "$CODE" feature create login-fix \
-  --expect-branch "$BRANCH" --flow-root "$CODE" --kind design \
-  --path "$DESIGN_PATH" --expect-revision "$REVISION" < "$DESIGN_FILE"
-```
-
-A first Spec refresh after the code head changes can update its scoped revision and make an earlier Review record stale. `vibe spec context --project "$PROJECT" --checkout "$CODE"` observes the committed head before Review pins the revision.
-
-The integration test exercises the packaged Claude SessionStart and prompt hooks against a scratch checkout with committed project instructions. Its install receipt lives in a separate scratch repository. It uses a Review test host and an isolated GitHub peer. A local install in the selected checkout leaves `.vibe/run/install-state.json`, which guided Review currently treats as a dirty checkout. The live Claude Code and GitHub guided draft pilot remains unverified. A passing review and exact-head CI still leave guided production ship and compound blocked.
-
-Quick and Strategy keep their standalone Flow routes. Their Task recipes, `vibe task rebind`, and `vibe task mcp --stdio` with read-only `task_list` and `task_status` are follow-ons. Spec MCP is available separately.
+Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
 
 ## Shipped and working today
 
@@ -109,7 +70,7 @@ Everything below is in that release and tested on `main`:
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
-Not shipped yet: budgeted instruction tiers (`instruct`) `[ PLANNED ]` and Windows builds. They are named here so nobody installs this expecting them.
+Not shipped yet: one page of house rules for every agent `[ PLANNED ]` and Windows builds. They are named here so nobody installs this expecting them.
 
 ## Instruction delivery
 
@@ -121,9 +82,12 @@ selected root before continuing a workspace. Workspace instructions point to the
 Spec files.
 
 `vibe config` manages user configuration and projection. The existing projections and hooks
-provide the current Instruct delivery. The future runtime follows the
-[Instruct tiers](spec/tech/instruct/instruct-tiers.md) and
-[provider contract](spec/tech/milestone-instruct-provider-contract.md).
+deliver it.
+
+**House rules.** One page of at most 300 words reaches Claude Code, Codex and OpenCode in every
+repository, with or without vibe in it. It lives in a marked region of `~/.config/vibe/AGENTS.md`. Write
+your own rules in that file outside the markers; vibe never changes them. An upgrade updates the page at the
+next session, and `vibe uninstall` removes it ([D58](spec/decisions/d58-present-everywhere.md)).
 
 ## Questions
 
@@ -187,14 +151,14 @@ cargo build -p vibe     # the single binary
 bash tests/run.sh       # the full suite; must reach ALL SUITES PASSED
 ```
 
-The suite covers the spec, flow, adapters, hook shims, engine, oracles, contracts, literal checks, skills, bootstrap, release and live `vibe-spec` checks. CI runs it on Linux and macOS, alongside `shellcheck`, strict spec validation and drift checks.
+The suite covers the spec, flow, literal checks, skills, bootstrap, release, evals and live `vibe-spec` checks. The commands themselves are covered by `cargo test --workspace`. Neither needs Node; the tests of the OpenCode and OMP shims run only where Node is present. CI runs it on Linux and macOS, alongside `shellcheck`, strict spec validation and drift checks.
 
-To run one group of suites — what CI does, so no single job is the queue's bottleneck — set `VIBE_SUITES` to any subset of those names:
+To run only some suites, set `VIBE_SUITES` to any subset of those names:
 
 ```bash
-VIBE_SUITES="flow adapters hookshim" bash tests/run.sh   # one shard
+VIBE_SUITES="flow skills literals" bash tests/run.sh   # a subset
 ```
 
 A shard prints its selection in the header, reports `ALL SHARD SUITES PASSED`, and
-skips the live `vibe-spec` checks (CI runs those in its own `spec — validate` job).
+skips the live `vibe-spec` checks (CI runs those in its own `Spec checks` job).
 An unknown suite name exits 2, so a typo cannot quietly pass by running nothing.

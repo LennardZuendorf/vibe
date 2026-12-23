@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# tests/run.sh — combined test runner: spec + flow + adapters + hookshim + engine + oracles + contracts + literals + skills + bootstrap + release + homebrew + brew-install + release-gates + release-publish suites, plus live vibe-spec checks.
+# tests/run.sh — combined test runner: spec + flow + literals + skills + bootstrap + release + homebrew + brew-install + release-gates + release-publish + evals (self-test) suites, plus live vibe-spec checks.
 #
 # This is a reporter/aggregator: it runs ALL suites even when one fails, prints a
 # per-suite PASS/FAIL line plus a final summary, and exits non-zero if any suite
 # failed. Pure bash; no bats.
 #
 # Usage: bash tests/run.sh
+# VIBE_SUITE_JOBS=<n> caps how many suites run side by side (default: the CPU
+# count, at most 4; 1 = one at a time, output streamed live).
 # Exit 0 = every suite passed; 1 = at least one suite failed.
 #
 # Bash-3.2 compatible (js-core/8): stock macOS ships bash 3.2, which has no
@@ -18,6 +20,32 @@
 # exit non-zero as a summary. `errexit` would abort at the first failing
 # suite and break that contract.
 set -uo pipefail
+
+# Git config injected through the environment (Claude Code on the web rewrites
+# remote URLs that way) must not reach a suite.
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+
+# Root reads and writes past file modes, so every "permission denied" case would
+# go red. Where that is so, run the whole tree again without the two override
+# capabilities: same user, same files, modes bind.
+_modes_bind() {
+  local f bound=0
+  f="$(mktemp 2>/dev/null)" || return 0
+  chmod 000 "$f" && { : <"$f"; } 2>/dev/null && bound=1
+  rm -f "$f"
+  return "$bound"
+}
+if ! _modes_bind; then
+  _caps=-dac_override,-dac_read_search
+  if [[ -z "${VIBE_SUITES_REEXEC:-}" ]] &&
+    setpriv "--bounding-set=$_caps" "--inh-caps=$_caps" true >/dev/null 2>&1; then
+    echo "  note: file modes do not bind this user (root?) — re-running without that override" >&2
+    VIBE_SUITES_REEXEC=1 exec setpriv "--bounding-set=$_caps" "--inh-caps=$_caps" "${BASH:-bash}" "${BASH_SOURCE[0]}" "$@"
+  fi
+  echo "  WARNING: file modes do not bind this user and 'setpriv' cannot change that —" >&2
+  echo "           expect failures in the permission-denied cases" >&2
+fi
+unset VIBE_SUITES_REEXEC
 
 # Repo root by upward marker search (docs/spec / .spec / .git) — depth- and symlink-agnostic: # literal
 # resolves the physical path so real and symlinked invocations converge.
@@ -36,12 +64,12 @@ ROOT="$(_find_repo_root)" || { echo "cannot locate repo root (docs/spec/.spec/.g
 # bash 3.2 — but dispatching sub-suites through a PATH-resolved `bash` handed
 # them whatever the runner's PATH points at (GitHub's macOS images also carry a
 # Homebrew bash 5), so the one leg built to catch a bash-3.2 regression ran the
-# three bash suites under a shell that cannot see one.
+# bash suites under a shell that cannot see one.
 #
 # Two halves, because the suites nest: (1) dispatch on $BASH explicitly, and
 # (2) prepend a shim dir whose `bash` IS $BASH, so the ~200 nested
-# `bash "$SOME_SCRIPT"` calls inside the suites (the hooks, the
-# flow scripts) inherit the same shell instead of re-resolving through PATH.
+# `bash "$SOME_SCRIPT"` calls inside the suites
+# inherit the same shell instead of re-resolving through PATH.
 SELF_BASH="${BASH:-}"
 if [[ -z "$SELF_BASH" || "$SELF_BASH" != /* ]]; then
   SELF_BASH="$(command -v bash 2>/dev/null || true)"
@@ -59,20 +87,13 @@ else
   fi
 fi
 
-# Suites live inside their monorepo half: spec/tests, flow/tests (with
-# adapters folded under flow/tests/adapters), and the JS engine suite under
-# flow/engine/tests. `engine` runs under `node`, not `bash` — everything else
-# does — so interpreter is its own parallel array rather than assumed.
-SUITE_NAMES=(spec flow adapters hookshim engine oracles contracts literals skills bootstrap release homebrew brew-install release-gates release-publish ci-triggers ci-retry)
-SUITE_INTERPRETERS=("$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" node "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH")
+# `evals` runs under `python3`, everything else under `bash`, so the interpreter
+# is its own parallel array.
+SUITE_NAMES=(spec flow literals skills bootstrap release homebrew brew-install release-gates release-publish ci-triggers ci-retry evals)
+SUITE_INTERPRETERS=("$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" "$SELF_BASH" python3)
 SUITE_SCRIPTS=(
   "spec/tests/run.sh"
   "flow/tests/run.sh"
-  "flow/tests/adapters/run.sh"
-  "flow/tests/hooks.sh"
-  "flow/engine/tests/run.mjs"
-  "tests/oracles/run.sh"
-  "contracts/run.sh"
   "tests/literals/run.sh"
   "tests/skills/run.sh"
   "tests/install-bootstrap.sh"
@@ -83,6 +104,7 @@ SUITE_SCRIPTS=(
   "tests/release-publish-immutable.sh"
   "tests/ci-triggers.sh"
   "tests/ci-retry.sh"
+  "eval/selftest.py"
 )
 
 # CI shards (see .github/workflows/ci.yml). VIBE_SUITES is a space- or
@@ -99,7 +121,7 @@ SUITE_SCRIPTS=(
 # Copy the selection out and unset the variable before anything runs: the flow
 # suite executes a miniature copy of THIS script (js-core/8's interpreter probe),
 # and an inherited shard would silently turn that nested run into a partial one —
-# measured: the probe's "all three bash suites dispatched" assertion drops to 2.
+# the probe's "both bash suites" assertion then finds one.
 _SUITE_SELECT="${VIBE_SUITES:-}"
 unset VIBE_SUITES
 SHARDED=0
@@ -126,28 +148,32 @@ if [[ "$SHARDED" -eq 1 ]]; then
     fi
   done
   echo "=== shard: ${_SUITE_SELECT} (of: ${SUITE_NAMES[*]:-}) ==="
-  echo "=== cargo live checks are NOT part of a shard — the ci 'spec — validate' job runs them ==="
+  echo "=== cargo live checks are NOT part of a shard — the ci 'Spec checks' job runs them ==="
 fi
 
 overall=0
 results=()
 
-i=0
-while [[ "$i" -lt "${#SUITE_NAMES[@]}" ]]; do
-  suite="${SUITE_NAMES[$i]}"
-  interpreter="${SUITE_INTERPRETERS[$i]}"
-  script="${SUITE_SCRIPTS[$i]}"
+JOBS="${VIBE_SUITE_JOBS:-}"
+unset VIBE_SUITE_JOBS # for the same reason as VIBE_SUITES above
+if [[ -z "$JOBS" ]]; then
+  JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
+  [[ "$JOBS" -gt 4 ]] && JOBS=4
+fi
+case "$JOBS" in
+  '' | *[!0-9]* | 0*) echo "VIBE_SUITE_JOBS: '$JOBS' is not a positive integer" >&2; exit 2 ;;
+esac
 
-  if [[ "$SHARDED" -eq 1 ]] && ! _in_selection "$suite"; then
-    i=$((i + 1))
-    continue
-  fi
-  _started=$SECONDS
+# These run cargo, which may rewrite target/ while another suite executes a
+# binary from there. They run one at a time, before anything runs side by side.
+_runs_cargo() { [[ "$1" == spec || "$1" == literals ]]; }
 
+_run_suite() { # <index> — prints the suite; sets rc and _elapsed
+  local suite="${SUITE_NAMES[$1]}" interpreter="${SUITE_INTERPRETERS[$1]}" script="${SUITE_SCRIPTS[$1]}"
+  local _started=$SECONDS
   echo "########################################"
   echo "### suite: $suite"
   echo "########################################"
-
   if ! command -v "$interpreter" >/dev/null 2>&1; then
     echo "  '$interpreter' not found on PATH — cannot run this suite" >&2
     rc=127
@@ -156,18 +182,115 @@ while [[ "$i" -lt "${#SUITE_NAMES[@]}" ]]; do
   else
     rc=$?
   fi
-
   _elapsed=$((SECONDS - _started))
-  if [[ "$rc" -eq 0 ]]; then
-    results+=("PASS  $suite (${_elapsed}s)")
+}
+
+_record() { # <index> <exit status> <seconds>
+  if [[ "$2" -eq 0 ]]; then
+    results+=("PASS  ${SUITE_NAMES[$1]} (${3}s)")
   else
-    results+=("FAIL  $suite (exit $rc, ${_elapsed}s)")
+    results+=("FAIL  ${SUITE_NAMES[$1]} (exit $2, ${3}s)")
     overall=1
   fi
-  echo ""
+}
 
+selected=()
+i=0
+while [[ "$i" -lt "${#SUITE_NAMES[@]}" ]]; do
+  if [[ "$SHARDED" -eq 0 ]] || _in_selection "${SUITE_NAMES[$i]}"; then
+    selected+=("$i")
+  fi
   i=$((i + 1))
 done
+
+# Side by side, each suite writes to its own log. Logs are printed whole and in
+# suite order, so the report reads as a one-at-a-time run does.
+LOGS=""
+if [[ "$JOBS" -gt 1 && "${#selected[@]}" -gt 1 ]]; then
+  LOGS="$(mktemp -d 2>/dev/null || true)"
+  [[ -n "$LOGS" ]] || echo "  note: no temp dir for suite logs — running one at a time" >&2
+fi
+
+if [[ -z "$LOGS" ]]; then
+  for i in ${selected[@]+"${selected[@]}"}; do
+    _run_suite "$i"
+    _record "$i" "$rc" "$_elapsed"
+    echo ""
+  done
+else
+  pids=() # by suite index
+  _next=0 # position in `selected` of the next log to print
+
+  # shellcheck disable=SC2329 # called from the trap below
+  _kill_tree() {
+    local child
+    for child in $(pgrep -P "$1" 2>/dev/null); do _kill_tree "$child"; done
+    kill "$1" 2>/dev/null
+  }
+  # shellcheck disable=SC2329 # called from the trap below
+  _stop_all() {
+    local p
+    for p in ${pids[@]+"${pids[@]}"}; do _kill_tree "$p"; done
+    exit 130
+  }
+  # Background jobs ignore Ctrl-C, so stop them and their children by hand.
+  trap _stop_all INT TERM
+  trap 'rm -rf "${LOGS:?}" ${BASH_SHIM:+"$BASH_SHIM"}' EXIT
+
+  _background() { # <index>
+    _run_suite "$1" >"$LOGS/$1.log" 2>&1
+    echo "$rc $_elapsed" >"$LOGS/$1.tmp" && mv "$LOGS/$1.tmp" "$LOGS/$1.status"
+  }
+  _running() { # <index>
+    [[ ! -f "$LOGS/$1.status" ]] && kill -0 "${pids[$1]}" 2>/dev/null
+  }
+  _active() { # sets active: started suites that are still running
+    local k
+    active=0
+    for k in ${selected[@]+"${selected[@]}"}; do
+      [[ -n "${pids[$k]:-}" ]] && _running "$k" && active=$((active + 1))
+    done
+  }
+  _flush() { # print every finished suite that is next in order
+    local k status elapsed
+    while [[ "$_next" -lt "${#selected[@]}" ]]; do
+      k="${selected[$_next]}"
+      [[ -n "${pids[$k]:-}" ]] || return 0
+      _running "$k" && return 0
+      cat "$LOGS/$k.log"
+      # No status file: the job died before it could report.
+      status=1 elapsed=0
+      [[ -f "$LOGS/$k.status" ]] && read -r status elapsed <"$LOGS/$k.status"
+      _record "$k" "$status" "$elapsed"
+      echo ""
+      _next=$((_next + 1))
+    done
+  }
+  _start() { # <index> <limit> — wait for a free slot, then start
+    while _active; [[ "$active" -ge "$2" ]]; do
+      sleep 0.2
+      _flush
+    done
+    _background "$1" &
+    pids[$1]=$!
+  }
+
+  for i in ${selected[@]+"${selected[@]}"}; do
+    _runs_cargo "${SUITE_NAMES[$i]}" && _start "$i" 1
+  done
+  while _active; [[ "$active" -gt 0 ]]; do
+    sleep 0.2
+    _flush
+  done
+  for i in ${selected[@]+"${selected[@]}"}; do
+    _runs_cargo "${SUITE_NAMES[$i]}" || _start "$i" "$JOBS"
+  done
+  while [[ "$_next" -lt "${#selected[@]}" ]]; do
+    _flush
+    sleep 0.2
+  done
+  wait
+fi
 
 # Live checks (P4-R17): this repo's own spec tree is checked by vibe-spec itself,
 # on whichever root it sits (the bash scripts hard-code the legacy root).
@@ -186,7 +309,7 @@ run_live() { # <name> <command...>
 }
 if [[ "$SHARDED" -eq 1 ]]; then
   echo "  note: VIBE_SUITES is set — the live vibe-spec checks are skipped here;" >&2
-  echo "        the ci 'spec — validate' job runs validate, check-drift and the migrate sweep" >&2
+  echo "        the ci 'Spec checks' job runs validate, check-drift and the migrate sweep" >&2
 elif command -v cargo >/dev/null 2>&1; then
   run_live "vibe-spec validate" cargo run -q --locked -p vibe-spec -- validate --strict
   run_live "vibe-spec check-drift" cargo run -q --locked -p vibe-spec -- check-drift
@@ -197,7 +320,7 @@ fi
 echo "========================================"
 echo "=== combined test summary ==="
 if [[ "$SHARDED" -eq 1 ]]; then
-  echo "  shard: ${_SUITE_SELECT} (this is a subset — cargo live checks run in the ci 'spec — validate' job)"
+  echo "  shard: ${_SUITE_SELECT} (this is a subset — cargo live checks run in the ci 'Spec checks' job)"
 fi
 for line in ${results[@]+"${results[@]}"}; do
   echo "  $line"

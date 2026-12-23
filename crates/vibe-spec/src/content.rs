@@ -1,6 +1,5 @@
 //! validate's content checks (SF3, SF8–SF12, SF14, I1): ports of the awk
-//! and grep blocks in `oracles/bash/spec/scripts/validate.sh`, rule order
-//! and all. F17 fixes their known bugs (R-ID prefix, RFC-2119 boundary,
+//! and grep blocks of the original bash validator, rule order and all. F17 fixes their known bugs (R-ID prefix, RFC-2119 boundary,
 //! Scope scoping).
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -153,7 +152,7 @@ pub fn feature_frontmatter(r: &mut Report, text: &[u8], label: &[u8], kind: &str
 }
 
 /// SF10: `### Requirement:` blocks need an RFC-2119 keyword and a scenario.
-/// A requirement with an empty title is never reported (the oracle's
+/// A requirement with an empty title is never reported (the original's
 /// `req_line != ""` guard).
 pub fn requirements_scenarios(r: &mut Report, text: &[u8], label: &[u8]) {
     if !has_line_starting(text, b"### Requirement:") {
@@ -238,7 +237,7 @@ pub fn plan_structure(r: &mut Report, text: &[u8], label: &[u8]) {
     }
 }
 
-/// SF11: unit detail inside a root-plan milestone. The oracle prints these
+/// SF11: unit detail inside a root-plan milestone. The original prints these
 /// from `awk | while read`, a subshell, so they are never counted.
 pub fn root_plan_milestones(r: &mut Report, text: &[u8], label: &[u8]) {
     let mut in_milestone = false;
@@ -274,7 +273,7 @@ pub fn root_plan_milestones(r: &mut Report, text: &[u8], label: &[u8]) {
 }
 
 /// The R-IDs of a feature product: lines of the Requirements Trace section,
-/// and each `### Requirement:` block, in the oracle's awk rule order.
+/// and each `### Requirement:` block, in the original's awk rule order.
 fn product_r_ids(text: &[u8]) -> BTreeSet<Vec<u8>> {
     let mut ids = BTreeSet::new();
     let mut emit = |s: &[u8]| {
@@ -372,7 +371,7 @@ pub fn id_traceability(r: &mut Report, product: &Path, plan: &[u8], label: &[u8]
 
 /// I1: unit references to other features in a feature plan.
 ///
-/// Deliberate divergence (pinned): the oracle interpolates the feature name
+/// Deliberate divergence (pinned): the original interpolates the feature name
 /// into an ERE (`a.b` also filters `a-b/2`; a name like `a(b` makes its grep
 /// fail and print nothing). The port matches the name literally.
 pub fn cross_deps(r: &mut Report, plan: &[u8], feature: &str, label: &[u8]) {
@@ -409,7 +408,7 @@ fn norm(s: &[u8]) -> Vec<u8> {
     trim_space(&kept).to_ascii_lowercase()
 }
 
-/// The Owns items of one feature product, in the oracle's order.
+/// The Owns items of one feature product, in the original's order.
 fn owns_items(text: &[u8]) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut column = false;
@@ -451,7 +450,7 @@ fn owns_items(text: &[u8]) -> Vec<Vec<u8>> {
 
 /// SF14: two features owning the same item.
 ///
-/// Items compare as bytes. The oracle passes the item to awk with `-v`, which
+/// Items compare as bytes. The original passes the item to awk with `-v`, which
 /// processes escapes (`C:\\tokens` never matches its stored copy) and, in
 /// `$1 == it`, compares numeric-looking strings as numbers (`00001` equals
 /// `1.000`). The port does not copy either quirk; `features/sf14-awk` pins it.

@@ -374,6 +374,7 @@ fn global_and_local_conflict_exit_2() {
 
 #[test]
 fn config_init_and_import_forward_options() {
+    use vibe::store::house;
     let home = Home::new("config-options");
     home.write("instructions.md", "Custom rules\n");
     let init = home.vibe(
@@ -383,7 +384,7 @@ fn config_init_and_import_forward_options() {
     assert_eq!(init.code, 0, "{}", init.stderr);
     assert_eq!(
         home.read(&format!("{}/AGENTS.md", home.store_rel())),
-        "Custom rules\n"
+        house::apply("Custom rules\n").unwrap()
     );
     home.write(
         "input.json",

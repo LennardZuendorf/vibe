@@ -3,7 +3,7 @@
 //! exists is never touched (`SKIP:`); a symlink anywhere on the target path is
 //! refused; the writes are all-or-nothing.
 //!
-//! `init` is a redesign, not a port of the oracle-only `setup.sh`.
+//! `init` is a redesign, not a port of the original-only `setup.sh`.
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};

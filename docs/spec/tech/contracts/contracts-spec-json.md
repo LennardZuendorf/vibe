@@ -41,7 +41,7 @@ backslashes and control characters and replaces invalid UTF-8 with U+FFFD
 (a pinned divergence).
 
 `doc.kind` is `design`, `plan`, `product`, `tech` or `research`.
-`contracts/run.mjs` pins every required set and the `root.source` order
+`crates/vibe/tests/contracts.rs` pins every required set and the `root.source` order
 exactly, so dropping or adding a required field fails the gate.
 
 `plan` rows come from the newest `docs/superpowers/plans/YYYY-MM-DD-<f>.md`:

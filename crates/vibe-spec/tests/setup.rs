@@ -332,6 +332,9 @@ fn git_hook_from_a_subdirectory() {
 
 #[test]
 fn a_failed_write_puts_earlier_writes_back() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let p = repo("setup-rollback");
     let stale = "---\ndescription: x\n---\n<!-- vibe-spec:opencode v1 -->\nold\n";

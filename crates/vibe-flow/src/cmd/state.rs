@@ -1,4 +1,4 @@
-//! `vibe-flow state get|set` (mirrors `commands/state.mjs`).
+//! `vibe-flow state get|set`.
 //!
 //! `set` is the gate D27 names. It asks [`Machine::check_transition`] before
 //! anything is written — unknown target, a target outside the current state's
@@ -23,7 +23,11 @@ fn line(text: &str) -> String {
 /// `state get`: the resolved cursor as pretty JSON, `state` last.
 pub fn run_get(paths: &FlowPaths) -> Outcome {
     match read_cursor(paths) {
-        Ok(cursor) => Outcome::new(0, format!("{}\n", cursor_json(&cursor)), String::new()),
+        Ok(cursor) => {
+            let note =
+                crate::cursor::task_member_note(paths).map_or_else(String::new, |n| line(&n));
+            Outcome::new(0, format!("{}\n", cursor_json(&cursor)), note)
+        }
         Err(err) => Outcome::new(1, String::new(), line(&format!("vibe state: ERROR: {err}"))),
     }
 }
@@ -93,7 +97,13 @@ pub fn run_set(
     if let Err(out) = preflight_target(paths, target) {
         return out;
     }
-    let held = match crate::runtime::legacy_lock(paths) {
+    let abort = target == IDLE;
+    let locked = if abort {
+        crate::runtime::locked(paths)
+    } else {
+        crate::runtime::write_lock(paths)
+    };
+    let held = match locked {
         Ok(held) => held,
         Err(err) => {
             return Outcome::new(1, String::new(), line(&format!("vibe state: ERROR: {err}")));
@@ -145,6 +155,24 @@ pub fn run_set(
                 "vibe state: ERROR: the payload cannot record this write, so the cursor did not move: {err}"
             )),
         );
+    }
+    if abort {
+        match crate::runtime::retire_v2(paths, &held) {
+            Ok(None) => {}
+            Ok(Some(dir)) => stderr.push_str(&line(&format!(
+                "vibe state: WARN — moved the records of the removed v2 runtime to {}",
+                dir.display()
+            ))),
+            Err(err) => {
+                return Outcome::new(
+                    1,
+                    String::new(),
+                    line(&format!(
+                        "vibe state: ERROR: cannot retire v2 records: {err}"
+                    )),
+                );
+            }
+        }
     }
     if let Err(err) =
         body(&flow, &phase, &feature).and_then(|bytes| write_locked(paths, &held, &bytes))

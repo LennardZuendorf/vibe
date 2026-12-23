@@ -1,5 +1,5 @@
 // vibe-spec: literal-file
-//! The zero-literal sweep (P4-R16a, R-P): no tracked file outside `oracles/`
+//! The zero-literal sweep (P4-R16a, R-P): no tracked file
 //! carries the legacy root name, except through a tag, a file marker or one of
 //! the path exemptions below. It reuses `literal::find`, the one regex source
 //! `vibe-spec migrate` uses, so the sweep and the tool cannot disagree.
@@ -30,14 +30,9 @@ fn repo_root() -> PathBuf {
 #[test]
 fn exemptions_are_prefixes_or_exact_paths() {
     use literal::path_exempt as exempt;
-    assert!(exempt("oracles/bash/x.sh"));
+    assert!(exempt("contracts/fixtures/x.json"));
     assert!(exempt("flow/content/policy.json"));
     assert!(exempt("flow/reference/templates/AGENTS.md"));
-    assert!(exempt("tests/parity/spec.json"));
-    assert!(exempt("tests/parity/flow.json"));
-    assert!(!exempt("tests/parity/spec.json.bak"));
-    assert!(!exempt("tests/parity/flow.json.bak"));
-    assert!(!exempt("tests/parity/run.sh"));
     assert!(!exempt("flow/content/policy.json.bak"));
     assert!(!exempt("docs/superpowers"));
     assert!(!exempt("crates/vibe-spec/src/main.rs"));

@@ -1,5 +1,4 @@
-//! Cursor I/O: the only reader and writer of `state.json` (mirrors
-//! `cursor.mjs` + `set-state.sh`).
+//! Cursor I/O: the only reader and writer of `state.json`.
 //!
 //! Read: the new path first, then the legacy one, then idle. Only an *absent*
 //! cursor may mean idle — a present but unparseable or non-object document is
@@ -54,16 +53,6 @@ fn idle() -> Cursor {
 
 /// Reads the cursor. `Err` names the malformed file and the reason.
 pub fn read_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
-    if let Some(cursor) = crate::guided::bound_cursor(paths)? {
-        return Ok(cursor);
-    }
-    read_unbound_cursor(paths)
-}
-
-pub(crate) fn read_unbound_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
-    if crate::runtime::adoption_records_present(paths)? {
-        crate::runtime::read(paths)?;
-    }
     let new_path = paths.cursor_path();
     let flow_cursor = paths.root().join(".agents/flow/state.json");
     for path in [&new_path, &paths.legacy_cursor_path(), &flow_cursor] {
@@ -86,6 +75,37 @@ pub(crate) fn read_unbound_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
             .and_then(|bytes| parse(path, &bytes));
     }
     Ok(idle())
+}
+
+/// In a task workspace's member worktree, where the active cursor is (D54 "Flow
+/// root": the workspace root holds the only one). The member keeps its isolated,
+/// empty `.vibe/run/` and resolves nothing from the root; it only says where to look.
+/// `None` anywhere else, and in a member that has a cursor of its own.
+pub(crate) fn task_member_note(paths: &FlowPaths) -> Option<String> {
+    let root = paths.root();
+    let own = [
+        paths.cursor_path(),
+        paths.legacy_cursor_path(),
+        root.join(".agents/flow/state.json"),
+    ];
+    if !root.join(".git").is_file()
+        || !root.join(".vibe/run").is_dir()
+        || own.iter().any(|path| path.exists())
+    {
+        return None;
+    }
+    let workspace = root.parent()?;
+    if workspace.join(".git").exists() || !workspace.join(".vibe/spec.json").is_file() {
+        return None;
+    }
+    let path = workspace.join(".vibe/run/flow/state.json");
+    let cursor = parse(&path, &std::fs::read(&path).ok()?).ok()?;
+    let feature = cursor.feature.as_str().unwrap_or("none");
+    let at = workspace.display();
+    Some(format!(
+        "flow: member worktree of the task workspace at {at} · active cursor there: state={} · feature={feature} · run flow commands as `vibe flow --root {at} <command>`",
+        cursor.state
+    ))
 }
 
 // Metadata-only regular-file classification shared by cursor and receipt selection.
@@ -113,6 +133,15 @@ pub(crate) fn regular_file_absent(path: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+/// The one line for a cursor the removed v2 runtime left; `None` for any other cursor.
+pub(crate) fn v2_leftover(paths: &FlowPaths) -> Option<String> {
+    let path = paths.cursor_path();
+    let bytes = std::fs::read(&path).ok()?;
+    let raw: Value = serde_json::from_slice(&bytes).ok()?;
+    raw.get("v")?;
+    parse(&path, &bytes).err()
+}
+
 fn malformed(path: &Path, reason: &str) -> String {
     format!("cursor at {} is malformed: {reason}", path.display())
 }
@@ -121,7 +150,10 @@ pub(crate) fn parse(path: &Path, bytes: &[u8]) -> Result<Cursor, String> {
     let raw: Value =
         serde_json::from_slice(bytes).map_err(|err| malformed(path, &err.to_string()))?;
     if raw.get("v").is_some() {
-        crate::runtime::validate(&raw).map_err(|err| malformed(path, &err))?;
+        return Err(format!(
+            "cursor at {} is from the removed v2 runtime; run `vibe flow state set idle` to move it aside",
+            path.display()
+        ));
     }
     let Some(object) = raw.as_object() else {
         return Err(malformed(path, "top-level JSON value is not an object"));
@@ -154,7 +186,7 @@ pub fn write_cursor(
     phase: &str,
     feature: &Value,
 ) -> Result<(), String> {
-    let held = crate::runtime::legacy_lock(paths)?;
+    let held = crate::runtime::write_lock(paths)?;
     write_locked(paths, &held, &body(flow, phase, feature)?)
 }
 
@@ -420,7 +452,7 @@ mod tests {
 
     #[test]
     fn an_object_without_cursor_keys_reads_as_idle() {
-        // The oracle defaults every field of a well-formed object; only a
+        // The original defaults every field of a well-formed object; only a
         // malformed or non-object document is an error.
         let root = scratch("empty-object");
         write_raw(&root, "{}");
@@ -542,6 +574,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn present_invalid_new_cursor_never_uses_legacy() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         for kind in ["dangling", "directory", "unreadable"] {
             let root = scratch(kind);
             let paths = paths_for(&root);
@@ -571,6 +606,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn full_cursor_ancestry_distinguishes_absence_from_invalid_layout() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::{PermissionsExt, symlink};
         for ancestor in [".vibe", ".vibe/run", ".vibe/run/flow"] {
             for kind in [
@@ -635,6 +673,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn project_root_requires_search_but_not_listing_permissions() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let root = scratch("root-search");
         let paths = paths_for(&root);

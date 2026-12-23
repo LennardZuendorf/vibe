@@ -45,7 +45,7 @@ fn install(home: &Home, state: &State) -> Projection {
     with_scope(home, state, BIN, &Scope::Global)
 }
 
-/// What the store projection (`vibe sync`, the session hook) plans.
+/// What the store projection (`vibe config sync`, the session hook) plans.
 fn project_bin(home: &Home, state: &State, bin: &str) -> Projection {
     with(home, state, bin, |c| {
         opencode::project(c, Harness::Opencode)

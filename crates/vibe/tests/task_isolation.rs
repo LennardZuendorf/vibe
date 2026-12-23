@@ -112,124 +112,16 @@ fn claude_project_dir_scrubbed_in_fixture() {
     assert!(keys.iter().any(|k| k == "VIBE_WORKSPACES"), "{keys:?}");
 }
 
-// Task 2: ownership refusal precedes worktree, content and Spec effects.
-#[test]
-fn task_to_pr_external_lifecycle_has_no_effects() {
-    use common::{git::git, ws::worktrees};
-    let fx = Fx::new("external-refuses");
-    let main = fx.registered_unique("api", "api", true, "global-first");
-    fx.start("owned", &["--repo", "api"]);
-    let linked = fx.base.join("external");
-    git(
-        &main,
-        &[
-            "worktree",
-            "add",
-            "-b",
-            "unusual/topic",
-            linked.to_str().unwrap(),
-        ],
-    );
-    let out = fx.vibe(
-        &fx.plain_dir(),
-        &[
-            "task",
-            "register",
-            "external",
-            "--checkout",
-            linked.to_str().unwrap(),
-            "--base",
-            "main",
-            "--feature",
-            "alpha",
-            "--project",
-            "api",
-        ],
-    );
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    fs::write(
-        linked.join("README.md"),
-        "dirty
-",
-    )
-    .unwrap();
-    fs::write(
-        linked.join(".gitignore"),
-        "private
-",
-    )
-    .unwrap();
-    fs::write(
-        linked.join("private"),
-        "ignored
-",
-    )
-    .unwrap();
-    let files = snapshot(&linked);
-    let spec = snapshot(&fx.store());
-    let refs = git(&main, &["show-ref"]);
-    let registrations = worktrees(&main);
-    for args in [
-        &["task", "start", "external", "--repo", "api"][..],
-        &["task", "remove", "external"],
-        &["task", "archive", "external"],
-    ] {
-        let out = fx.vibe(&fx.plain_dir(), args);
-        assert_eq!(out.code, 1, "{args:?}: {}", out.stderr);
-        // The ownership guard must be the reason, not an incidental failure
-        // further along: stub `require_owned` and this assertion goes red.
-        assert!(
-            out.stderr.contains("is an external checkout registration"),
-            "{args:?}: {}",
-            out.stderr
-        );
-    }
-    assert_eq!(snapshot(&linked), files);
-    assert_eq!(snapshot(&fx.store()), spec);
-    assert_eq!(git(&main, &["show-ref"]), refs);
-    assert_eq!(worktrees(&main), registrations);
-    git(&main, &["config", "gc.worktreePruneExpire", "now"]);
-    fs::rename(&linked, fx.base.join("offline")).unwrap();
-    fs::rename(fx.ws("owned").join("api"), fx.base.join("offline-owned")).unwrap();
-    let out = fx.vibe(&fx.plain_dir(), &["task", "remove", "owned"]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    assert!(worktrees(&main).contains(&linked.display().to_string()));
-}
-
-// Task 2: archive rejects an existing registration at or above the computed target.
+// Archive rejects a target inside a checkout that another workspace owns.
 #[cfg(unix)]
 #[test]
-fn task_to_pr_archive_refuses_external_checkout_destinations() {
+fn archive_refuses_a_sibling_checkout_as_destination() {
     use common::{git::git, ws::put};
     use std::os::unix::fs::symlink;
-    let fx = Fx::new("archive-external-destinations");
+    let fx = Fx::new("archive-sibling-destinations");
     let main = fx.registered_unique("api", "api", true, "global-first");
-    let linked = fx.base.join("protected");
-    git(
-        &main,
-        &[
-            "worktree",
-            "add",
-            "-b",
-            "external",
-            linked.to_str().unwrap(),
-        ],
-    );
-    let args = [
-        "task",
-        "register",
-        "external",
-        "--checkout",
-        linked.to_str().unwrap(),
-        "--base",
-        "main",
-        "--feature",
-        "alpha",
-        "--project",
-        "api",
-    ];
-    let result = fx.vibe(&fx.plain_dir(), &args);
-    assert_eq!(result.code, 0, "{}", result.stderr);
+    fx.start("sibling", &["--repo", "api"]);
+    let linked = fx.ws("sibling").join("api");
     for id in ["direct", "alias", "descendant"] {
         fx.start(id, &["--repo", "api"]);
         put(
@@ -237,22 +129,18 @@ fn task_to_pr_archive_refuses_external_checkout_destinations() {
             "# Keep this residue
 ",
         );
+        let dst = fx.store().join("archive").join(id);
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
         match id {
-            "direct" => fx.edit_entry(id, |entry| {
-                entry["repos"][0]["main_checkout"] = serde_json::json!(linked)
-            }),
+            "direct" => symlink(&linked, &dst).unwrap(),
             "alias" => {
                 let alias = fx.base.join("alias");
                 symlink(&linked, &alias).unwrap();
-                fx.edit_entry(id, |entry| {
-                    entry["repos"][0]["main_checkout"] = serde_json::json!(alias)
-                });
+                symlink(&alias, &dst).unwrap();
             }
             _ => {
-                let dst = main.join("docs/spec/archive").join(id);
-                fs::create_dir_all(dst.parent().unwrap()).unwrap();
-                symlink(linked.join("subdir"), &dst).unwrap();
                 fs::create_dir(linked.join("subdir")).unwrap();
+                symlink(linked.join("subdir"), &dst).unwrap();
             }
         }
         let workspace = snapshot(&fx.ws(id));
@@ -269,18 +157,18 @@ fn task_to_pr_archive_refuses_external_checkout_destinations() {
     }
 }
 
-// Task 2: register during both admitted cleanup effects using real processes.
+// A start cannot claim a repository while another task prunes its worktree list.
 #[cfg(unix)]
 #[test]
-fn task_to_pr_registration_races_owned_archive_and_remove() {
-    use common::{git::git, spawn_guarded, ws::put};
+fn start_waits_for_an_admitted_repository_prune() {
+    use common::spawn_guarded;
     use std::{
         os::unix::fs::PermissionsExt,
         process::{Command, Stdio},
         time::{Duration, Instant},
     };
-    let fx = Fx::new("cleanup-register-race");
-    let main = fx.registered_unique("api", "api", true, "global-first");
+    let fx = Fx::new("cleanup-start-race");
+    fx.registered_unique("api", "api", true, "global-first");
     let bin = fx.base.join("shim-bin");
     fs::create_dir(&bin).unwrap();
     let git_exe =
@@ -289,7 +177,7 @@ fn task_to_pr_registration_races_owned_archive_and_remove() {
     fs::write(
         &shim,
         r#"#!/bin/sh
-if [ "$3" = worktree ] && [ "$4" = "$PAUSE_VERB" ]; then
+if [ "$3" = worktree ] && [ "$4" = prune ]; then
   : > "$VIBE_TEST_MARK"
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
     [ ! -e "$VIBE_TEST_MARK" ] && exec "$VIBE_TEST_GIT" "$@"
@@ -302,252 +190,84 @@ exec "$VIBE_TEST_GIT" "$@"
     )
     .unwrap();
     fs::set_permissions(shim, fs::Permissions::from_mode(0o700)).unwrap();
-    for (verb, git_verb, id) in [
-        ("archive", "remove", "archives"),
-        ("remove", "prune", "removes"),
-    ] {
-        fx.start(id, &["--repo", "api"]);
-        let incoming = if verb == "archive" {
-            let path = main.join("docs/spec/archive").join(id);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            put(
-                &fx.ws(id).join("spec/product.md"),
-                "# Archive fixture
-",
-            );
-            path
-        } else {
-            fs::rename(fx.ws(id).join("api"), fx.base.join("missing")).unwrap();
-            // The old format has no private admin identity for a narrow removal.
-            // Exercise the reservation around its repo-wide prune fallback.
-            let mut legacy = fx.registry();
-            legacy["v"] = 1.into();
-            for entry in legacy["workspaces"].as_array_mut().unwrap() {
-                let entry = entry.as_object_mut().unwrap();
-                for field in ["ownership", "identities", "root_identity"] {
-                    entry.remove(field);
-                }
-            }
-            fs::write(fx.store().join("workspaces.json"), legacy.to_string()).unwrap();
-            fx.base.join("incoming")
-        };
-        git(
-            &main,
-            &["worktree", "add", "-b", id, incoming.to_str().unwrap()],
-        );
-        let mark = fx.base.join("release");
-        let path = std::env::join_paths(
-            std::iter::once(bin.clone())
-                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-        )
-        .unwrap();
-        let mut cmd = fx.command(&fx.plain_dir());
-        cmd.args(["task", verb, id])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("PATH", path)
-            .env("VIBE_TEST_GIT", git_exe.trim())
-            .env("VIBE_TEST_MARK", &mark)
-            .env("PAUSE_VERB", git_verb);
-        let cleanup = spawn_guarded(&mut cmd).unwrap();
-        let started = Instant::now();
-        while !mark.exists() && started.elapsed() < Duration::from_secs(8) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(
-            mark.exists(),
-            "{verb} never reached the reserved Git operation"
-        );
-        let args = [
-            "task",
-            "register",
-            id,
-            "--checkout",
-            incoming.to_str().unwrap(),
-            "--base",
-            "main",
-            "--feature",
-            "alpha",
-            "--project",
-            "api",
-        ];
-        // Use a different ID to exercise the registry lock rather than the per-task lock.
-        let mut args = args;
-        args[2] = if verb == "archive" {
-            "incoming-a"
-        } else {
-            "incoming-r"
-        };
-        let rejected = fx.vibe(&fx.plain_dir(), &args);
-        fs::remove_file(&mark).unwrap();
-        let outcome = cleanup.wait_with_output().unwrap();
-        assert_eq!(rejected.code, 1, "{}", rejected.stderr);
-        assert!(
-            outcome.status.success(),
-            "{}",
-            String::from_utf8_lossy(&outcome.stderr)
-        );
-        let accepted = fx.vibe(&fx.plain_dir(), &args);
-        assert_eq!(accepted.code, 0, "{}", accepted.stderr);
-        // Keep the two registered common directories independent for the prune case.
-        if verb == "archive" {
-            let mut store = fx.registry();
-            store["workspaces"]
-                .as_array_mut()
-                .unwrap()
-                .retain(|e| e["id"] != args[2]);
-            fs::write(fx.store().join("workspaces.json"), store.to_string()).unwrap();
+    fx.start("removes", &["--repo", "api"]);
+    fs::rename(fx.ws("removes").join("api"), fx.base.join("missing")).unwrap();
+    // The v1 format has no private admin identity for a narrow removal.
+    // Exercise the reservation around its repo-wide prune fallback.
+    let mut legacy = fx.registry();
+    legacy["v"] = 1.into();
+    for entry in legacy["workspaces"].as_array_mut().unwrap() {
+        let entry = entry.as_object_mut().unwrap();
+        for field in ["ownership", "identities", "root_identity"] {
+            entry.remove(field);
         }
     }
-}
-
-// Task 2: protect the registered physical checkout after two proper Git moves.
-#[test]
-fn task_to_pr_cleanup_refuses_moved_external_replacement() {
-    use common::{
-        git::git,
-        ws::{put, worktrees},
-    };
-    let mut effects = Vec::new();
-    for verb in ["remove", "archive"] {
-        let fx = Fx::new("moved-external-member");
-        let main = fx.registered_unique("api", "api", true, "global-first");
-        fx.start("owned", &["--repo", "api"]);
-        let external = fx.base.join("external");
-        let owned = fx.ws("owned").join("api");
-        git(
-            &main,
-            &[
-                "worktree",
-                "add",
-                "-b",
-                "selected",
-                external.to_str().unwrap(),
-            ],
-        );
-        let registered = fx.vibe(
-            &fx.plain_dir(),
-            &[
-                "task",
-                "register",
-                "external",
-                "--checkout",
-                external.to_str().unwrap(),
-                "--base",
-                "main",
-                "--feature",
-                "alpha",
-                "--project",
-                "api",
-            ],
-        );
-        assert_eq!(registered.code, 0, "{}", registered.stderr);
-        git(
-            &main,
-            &[
-                "worktree",
-                "move",
-                owned.to_str().unwrap(),
-                fx.base.join("aside").to_str().unwrap(),
-            ],
-        );
-        git(
-            &main,
-            &[
-                "worktree",
-                "move",
-                external.to_str().unwrap(),
-                owned.to_str().unwrap(),
-            ],
-        );
-        put(&owned.join("README.md"), "# protected dirty data\n");
-        put(&owned.join(".gitignore"), "private\n");
-        put(&owned.join("private"), "ignored data\n");
-        put(&fx.ws("owned").join("spec/product.md"), "# Owned residue\n");
-        let index = std::path::PathBuf::from(
-            git(
-                &owned,
-                &["rev-parse", "--path-format=absolute", "--git-path", "index"],
-            )
-            .trim(),
-        );
-        let index_bytes = fs::read(&index).unwrap();
-        let workspace = snapshot(&fx.ws("owned"));
-        let target = snapshot(&main);
-        let store = snapshot(&fx.store());
-        let refs = git(&main, &["show-ref"]);
-        let trees = worktrees(&main);
-        let out = fx.vibe(&fx.plain_dir(), &["task", verb, "owned"]);
-        if out.code == 1 {
-            assert_eq!(snapshot(&fx.ws("owned")), workspace);
-            assert_eq!(snapshot(&main), target);
-            assert_eq!(snapshot(&fx.store()), store);
-            assert_eq!(fs::read(&index).unwrap(), index_bytes);
-            assert_eq!(git(&main, &["show-ref"]), refs);
-            assert_eq!(worktrees(&main), trees);
-        } else {
-            effects.push((verb, out.code, out.text()));
-        }
+    fs::write(fx.store().join("workspaces.json"), legacy.to_string()).unwrap();
+    let mark = fx.base.join("release");
+    let path = std::env::join_paths(
+        std::iter::once(bin.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let mut cmd = fx.command(&fx.plain_dir());
+    cmd.args(["task", "remove", "removes"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("PATH", path)
+        .env("VIBE_TEST_GIT", git_exe.trim())
+        .env("VIBE_TEST_MARK", &mark);
+    let cleanup = spawn_guarded(&mut cmd).unwrap();
+    let started = Instant::now();
+    while !mark.exists() && started.elapsed() < Duration::from_secs(8) {
+        std::thread::sleep(Duration::from_millis(10));
     }
+    assert!(mark.exists(), "remove never reached the reserved prune");
+    let args = ["task", "start", "incoming", "--repo", "api"];
+    let rejected = fx.vibe(&fx.plain_dir(), &args);
+    fs::remove_file(&mark).unwrap();
+    let outcome = cleanup.wait_with_output().unwrap();
+    assert_eq!(rejected.code, 1, "{}", rejected.stderr);
     assert!(
-        effects.is_empty(),
-        "owned cleanup touched external data: {effects:?}"
+        rejected.stderr.contains("cleanup in progress for removes"),
+        "{}",
+        rejected.stderr
     );
+    assert!(
+        outcome.status.success(),
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    let accepted = fx.vibe(&fx.plain_dir(), &args);
+    assert_eq!(accepted.code, 0, "{}", accepted.stderr);
 }
 
-// Task 2: an archive destination must also resolve ancestor checkout identities.
+// An archive destination must also resolve ancestor checkout identities.
 #[test]
-fn task_to_pr_archive_refuses_moved_external_destination() {
+fn archive_refuses_a_moved_sibling_destination() {
     use common::{git::git, ws::put};
     let fx = Fx::new("moved-archive-destination");
     let main = fx.registered_unique("api", "api", true, "global-first");
     fx.start("owned", &["--repo", "api"]);
-    let external = fx.base.join("external");
-    git(
-        &main,
-        &[
-            "worktree",
-            "add",
-            "-b",
-            "selected",
-            external.to_str().unwrap(),
-        ],
-    );
-    let registered = fx.vibe(
-        &fx.plain_dir(),
-        &[
-            "task",
-            "register",
-            "external",
-            "--checkout",
-            external.to_str().unwrap(),
-            "--base",
-            "main",
-            "--feature",
-            "alpha",
-            "--project",
-            "api",
-        ],
-    );
-    assert_eq!(registered.code, 0, "{}", registered.stderr);
-    let destination = main.join("docs/spec/archive/owned");
+    fx.start("sibling", &["--repo", "api"]);
+    let sibling = fx.ws("sibling").join("api");
+    let destination = fx.store().join("archive/owned");
     fs::create_dir_all(destination.parent().unwrap()).unwrap();
     git(
         &main,
         &[
             "worktree",
             "move",
-            external.to_str().unwrap(),
+            sibling.to_str().unwrap(),
             destination.to_str().unwrap(),
         ],
     );
     put(&fx.ws("owned").join("spec/product.md"), "# Owned residue\n");
-    let external = snapshot(&destination);
+    let occupied = snapshot(&destination);
     let workspace = snapshot(&fx.ws("owned"));
     let store = snapshot(&fx.store());
     let out = fx.vibe(&fx.plain_dir(), &["task", "archive", "owned"]);
     assert_eq!(out.code, 1, "{} {}", out.text(), out.stderr);
-    assert_eq!(snapshot(&destination), external);
+    assert_eq!(snapshot(&destination), occupied);
     assert_eq!(snapshot(&fx.ws("owned")), workspace);
     assert_eq!(snapshot(&fx.store()), store);
 }
@@ -616,36 +336,20 @@ fn task_to_pr_cleanup_refuses_moved_owned_sibling() {
     );
 }
 
-// Task 2: ordinary worktrees do not have a backlink that follows a physical move.
+// Git keeps no backlink that follows a directory moved without `git worktree move`.
 #[test]
 #[cfg(unix)]
-fn task_to_pr_cleanup_refuses_moved_ordinary_checkout_in_subtree() {
+fn cleanup_refuses_a_physically_moved_sibling_in_subtree() {
     use common::ws::put;
     let mut effects = Vec::new();
     for (verb, location) in [("remove", "api/nested"), ("archive", "spec/nested")] {
-        let fx = Fx::new("ordinary-checkout-moved-under-owned");
+        let fx = Fx::new("sibling-renamed-under-owned");
         let main = fx.registered_unique("api", "api", true, "global-first");
-        let ext = fx.registered_unique("external", "other", false, "global-first");
         fx.start("owned", &["--repo", "api"]);
-        let registered = fx.vibe(
-            &fx.plain_dir(),
-            &[
-                "task",
-                "register",
-                "external",
-                "--checkout",
-                ext.to_str().unwrap(),
-                "--base",
-                "main",
-                "--feature",
-                "alpha",
-                "--project",
-                "other",
-            ],
-        );
-        assert_eq!(registered.code, 0, "{}", registered.stderr);
+        fx.start("sibling", &["--repo", "api"]);
+        let sibling = fx.ws("sibling").join("api");
         let nested = fx.ws("owned").join(location);
-        fs::rename(&ext, &nested).unwrap();
+        fs::rename(&sibling, &nested).unwrap();
         put(&nested.join("README.md"), "# protected dirty data\n");
         put(&nested.join(".gitignore"), "private\n");
         put(&nested.join("private"), "ignored data\n");
@@ -653,13 +357,11 @@ fn task_to_pr_cleanup_refuses_moved_ordinary_checkout_in_subtree() {
         let workspace = snapshot(&fx.ws("owned"));
         let target = snapshot(&main);
         let store = snapshot(&fx.store());
-        let index = fs::read(nested.join(".git/index")).unwrap();
         let out = fx.vibe(&fx.plain_dir(), &["task", verb, "owned"]);
         if out.code == 1 && nested.exists() {
             assert_eq!(snapshot(&fx.ws("owned")), workspace);
             assert_eq!(snapshot(&main), target);
             assert_eq!(snapshot(&fx.store()), store);
-            assert_eq!(fs::read(nested.join(".git/index")).unwrap(), index);
         } else {
             effects.push((verb, location, out.code, out.text(), out.stderr));
         }
@@ -678,9 +380,8 @@ fn task_to_pr_archive_refuses_its_own_removal_tree() {
     let main = fx.registered_unique("api", "api", true, "global-first");
     fx.start("owned", &["--repo", "api"]);
     let owned = fx.ws("owned").join("api");
-    fx.edit_entry("owned", |entry| {
-        entry["repos"][0]["main_checkout"] = serde_json::json!(owned)
-    });
+    fs::create_dir_all(fx.store().join("archive")).unwrap();
+    std::os::unix::fs::symlink(&owned, fx.store().join("archive/owned")).unwrap();
     put(
         &fx.ws("owned").join("spec/product.md"),
         "# Save this residue\n",

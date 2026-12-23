@@ -1,1 +1,0 @@
-../../hooks-fallback/stop-gate.sh

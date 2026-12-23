@@ -6,6 +6,7 @@ use crate::adapters::{Mode, enabled_harnesses};
 use crate::exec::{self, Outcome};
 use crate::paths::{Harness, Paths};
 use crate::plan::Note;
+use crate::store::house;
 
 fn run(
     paths: &Paths,
@@ -13,10 +14,17 @@ fn run(
     dry_run: bool,
     claude_bin: &str,
 ) -> Result<Outcome, String> {
-    let loaded = common::load(paths)?;
+    let mut loaded = common::load(paths)?;
+    let mut proj = house::refresh(paths, &mut loaded.store);
     let bin = common::vibe_bin()?;
     let harnesses = enabled_harnesses(paths, &loaded.store, filter, true);
-    let mut proj = common::project_set(paths, &loaded, &bin, Mode::Sync, &harnesses);
+    proj.merge(common::project_set(
+        paths,
+        &loaded,
+        &bin,
+        Mode::Sync,
+        &harnesses,
+    ));
     if filter.is_none() {
         proj.stamp = Some(common::stamp(paths, &loaded.store, common::mcp_hash(paths)));
     }

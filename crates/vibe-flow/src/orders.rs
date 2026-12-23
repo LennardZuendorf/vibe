@@ -1,5 +1,4 @@
-//! `vibe-flow orders` (mirrors `commands/orders.mjs`, which mirrors
-//! `orders.sh` — the oracle).
+//! `vibe-flow orders`.
 //!
 //! D12 resolution chain: cursor → the state's `skill` link in the machine →
 //! the `<!-- vibe:orders:<state> -->` block in that skill's `SKILL.md` → the
@@ -11,8 +10,7 @@
 //! [`enrichment`] is the spec half of the same answer: a soft `vibe-spec` probe
 //! that appends the spec root and its state-tagged lessons to the *payload's*
 //! edge, or a bare path pointer when the tool or the tree is absent. It is not
-//! on the `orders` stdout: that output is byte-parity with the frozen oracle,
-//! which knows nothing about a spec peer.
+//! on the `orders` stdout: that output is the block and nothing else.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -30,12 +28,12 @@ use crate::paths::FlowPaths;
 pub const GENERIC_FALLBACK: &str = "state=unknown · read .agents/skills/vibe/state-machine.json and pick the matching vibe phase · transition via vibe flow state set";
 
 /// The degrade line when no spec peer answers: a path pointer and nothing else.
-pub const PATH_POINTER: &str = "spec: docs/spec/ — read lessons.md and plan.md there; vibe-spec is unavailable, so no tagged lessons.";
+pub const PATH_POINTER: &str = "spec: docs/spec/ — read plan.md there; vibe-spec is unavailable, so search lessons.md for your area instead of reading it whole.";
 
 /// What one directory in the discovery walk says.
 enum Step {
-    /// A root-directory check hit.
-    Root,
+    /// A root-directory check hit, here.
+    Root(PathBuf),
     /// No check hit; walk further up.
     None,
     /// The config is unreadable or names no directory: an error, not an absence.
@@ -55,7 +53,7 @@ fn step(dir: &Path) -> Step {
                 None => {}
                 Some(Value::String(rel)) if !rel.is_empty() => {
                     return if dir.join(rel).is_dir() {
-                        Step::Root
+                        Step::Root(dir.join(rel))
                     } else {
                         Step::Broken
                     };
@@ -65,35 +63,47 @@ fn step(dir: &Path) -> Step {
             _ => return Step::Broken,
         }
     }
-    let legacy = dir.join(".spec"); // literal
-    if dir.join("docs").join("spec").is_dir() || legacy.is_dir() {
-        return Step::Root;
-    }
-    Step::None
+    [dir.join("docs").join("spec"), dir.join(".spec")] // literal
+        .into_iter()
+        .find(|root| root.is_dir())
+        .map_or(Step::None, Step::Root)
 }
 
-/// True only when discovery finds nothing. The mirror of `vibe-spec`'s order:
+/// What discovery finds for the repository. The mirror of `vibe-spec`'s order:
 /// `$VIBE_SPEC_ROOT`, then the config `root`, `docs/spec/` and `.spec/` per // literal
-/// directory up to the one holding `.git`. A configured root that is missing or
-/// a config that will not parse is an error, never a healthy spec-less repo, so
-/// routing must not claim the mode.
-pub fn spec_less(paths: &FlowPaths) -> bool {
-    if paths.spec_root_env().is_some() {
-        return false;
+/// directory up to the one holding `.git`.
+fn discover(paths: &FlowPaths) -> Step {
+    if let Some(root) = paths.spec_root_env() {
+        return Step::Root(root.to_path_buf());
     }
     let mut dir = paths.root().to_path_buf();
     loop {
         match step(&dir) {
-            Step::Root | Step::Broken => return false,
             Step::None => {}
+            found => return found,
         }
         if dir.join(".git").exists() {
-            return true;
+            return Step::None;
         }
         match dir.parent() {
             Some(up) => dir = up.to_path_buf(),
-            None => return true,
+            None => return Step::None,
         }
+    }
+}
+
+/// True only when discovery finds nothing. A configured root that is missing or
+/// a config that will not parse is an error, never a healthy spec-less repo, so
+/// routing must not claim the mode.
+pub fn spec_less(paths: &FlowPaths) -> bool {
+    matches!(discover(paths), Step::None)
+}
+
+/// The spec root, when discovery finds one.
+pub fn spec_root(paths: &FlowPaths) -> Option<PathBuf> {
+    match discover(paths) {
+        Step::Root(root) => Some(root),
+        Step::None | Step::Broken => None,
     }
 }
 
@@ -103,32 +113,14 @@ fn line(text: &str) -> String {
 
 /// `orders [<state>]`: the block for the cursor's state (or the argument).
 pub fn run(paths: &FlowPaths, arg: Option<&str>) -> Outcome {
-    match crate::guided::active(paths) {
-        Ok(Some(guided)) => {
-            if arg.is_some_and(|target| target != guided.state) {
-                return Outcome::new(
-                    1,
-                    String::new(),
-                    line("guided orders require the current state"),
-                );
-            }
-            return Outcome::new(
-                0,
-                line(&guided_text(paths, &guided, &guided.state)),
-                String::new(),
-            );
-        }
-        Ok(None) => {}
-        Err(error) => return Outcome::new(1, String::new(), line(&error)),
+    if arg.is_none_or(str::is_empty)
+        && let Some(note) = crate::cursor::v2_leftover(paths)
+    {
+        return Outcome::new(0, line(&note), String::new());
     }
     let (cursor_state, feature) = current_state_and_feature(paths);
     let state = arg.filter(|text| !text.is_empty()).unwrap_or(&cursor_state);
-    let text = if state == "idle" {
-        guided_idle(paths).unwrap_or_else(|| orders_text(paths, state, &feature))
-    } else {
-        orders_text(paths, state, &feature)
-    };
-    Outcome::new(0, line(&text), String::new())
+    Outcome::new(0, line(&orders_text(paths, state, &feature)), String::new())
 }
 
 /// The resolved orders text for `state`, without a trailing newline.
@@ -182,120 +174,8 @@ pub fn orders_text(paths: &FlowPaths, state: &str, feature: &Value) -> String {
     GENERIC_FALLBACK.to_string()
 }
 
-/// Guided orders retain the skill block's method and use the pinned Spec backend.
-pub(crate) fn guided_text(
-    paths: &FlowPaths,
-    run: &crate::guided::GuidedState,
-    state: &str,
-) -> String {
-    guided_text_at(paths, run, state, run.revision)
-}
-
-pub(crate) fn guided_text_at(
-    paths: &FlowPaths,
-    run: &crate::guided::GuidedState,
-    state: &str,
-    revision: u64,
-) -> String {
-    let context = run.context();
-    let base = orders_text(paths, state, &context["feature"]);
-    let method = base
-        .split(" · ")
-        .filter_map(|line| {
-            if line.contains("vibe-flow state set")
-                || line.starts_with("ship ")
-                || line.starts_with("human gate")
-                || line.starts_with("evidence ")
-                || line.starts_with("write ")
-            {
-                return None;
-            }
-            if line.contains("review --record") {
-                return Some("use Flow Review to record fresh evidence for the full candidate");
-            }
-            Some(line)
-        })
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let move_text = match state {
-        "feature.design" => {
-            "create the selected design in Spec, then guided advance to feature.plan"
-        }
-        "feature.plan" => {
-            "create the selected plan in Spec, show Context and scope, and record named plan and mode approval before guided advance to feature.impl"
-        }
-        "feature.impl" => {
-            "dispatch one approved unit at the pinned root and verify its return before Task unit completion; guided advance to feature.verify after all units pass"
-        }
-        "feature.verify" => {
-            "record fresh independent Flow Review; guided rework goes to feature.impl or scope changes go to feature.plan"
-        }
-        _ => "inspect terminal effects and explicitly release after reconciliation",
-    };
-    format!(
-        "{method}\nrun={} revision={} root={}\n{}\n{move_text}",
-        run.run_id,
-        revision,
-        context["root"].as_str().unwrap_or_default(),
-        spec_destinations(context)
-    )
-}
-
-fn spec_destinations(context: &Value) -> String {
-    let feature = context["feature"].as_str().unwrap_or_default();
-    let (design, plan) = if context["layer"] == "fallback" {
-        (
-            format!("spec/features/{feature}/design.md"),
-            format!("spec/features/{feature}/plan.md"),
-        )
-    } else {
-        (
-            format!("superpowers/specs/YYYY-MM-DD-{feature}-design.md"),
-            format!("superpowers/plans/YYYY-MM-DD-{feature}.md"),
-        )
-    };
-    format!(
-        "Spec project {} branch {} at {}\ndesign: {design}\nplan: {plan}",
-        context["project"].as_str().unwrap_or_default(),
-        context["branch"].as_str().unwrap_or_default(),
-        context["anchor"].as_str().unwrap_or_default()
-    )
-}
-
-pub(crate) fn guided_idle(paths: &FlowPaths) -> Option<String> {
-    let doc = match paths.task_selection() {
-        Some(selection) => selection.ok()?,
-        None => probe_task_selection(paths.root())?,
-    };
-    let selected = doc.get("context")?;
-    Some(format!(
-        "state=idle · read the selected Task status and pinned Flow orders before binding\n{}",
-        spec_destinations(selected)
-    ))
-}
-
-fn probe_task_selection(root: &Path) -> Option<Value> {
-    let env = vibe_core::dirs::Env::from_process();
-    let store = env
-        .app_dir("VIBE_STORE", vibe_core::dirs::Kind::Config, "vibe")
-        .ok()?;
-    if !store.join("workspaces.json").is_file() {
-        return None;
-    }
-    let executable = std::env::current_exe().ok()?.parent()?.join("vibe");
-    if !executable.is_file() {
-        return None;
-    }
-    let output = probe_peer(
-        executable.to_str()?,
-        root,
-        &["task", "flow-selection", "--root", root.to_str()?],
-    )?;
-    serde_json::from_str(&output).ok()
-}
-
 /// The cursor's state and feature. An absent cursor is idle; a *corrupt* one
-/// also degrades to idle here — orders paper over it exactly like the oracle,
+/// also degrades to idle here — orders paper over it,
 /// unlike `state get`, whose job is to surface the damage.
 pub fn current_state_and_feature(paths: &FlowPaths) -> (String, Value) {
     match read_cursor(paths) {
@@ -344,11 +224,18 @@ fn jq_alt_raw(value: &Value) -> String {
 /// The spec lines appended to the payload's edge.
 ///
 /// A reachable `vibe-spec` gives the root and the lessons tagged for this state.
-/// Anything else — absent binary, non-zero exit, unreadable JSON — degrades to
-/// [`PATH_POINTER`] alone, so the edge still tells the agent where to look.
-pub fn enrichment(root: &Path, state: &str) -> Vec<String> {
+/// A repo with no spec root gets no lines. Anything else — absent binary,
+/// unreadable JSON — degrades to [`PATH_POINTER`] alone, so the edge still tells
+/// the agent where to look.
+pub fn enrichment(paths: &FlowPaths, state: &str) -> Vec<String> {
+    let root = paths.root();
     let Some(raw_root) = probe(root, &["root", "--json"]) else {
-        return vec![PATH_POINTER.to_string()];
+        // No spec root at all: say nothing about specs.
+        return if spec_less(paths) {
+            Vec::new()
+        } else {
+            vec![PATH_POINTER.to_string()]
+        };
     };
     let Ok(answer) = serde_json::from_str::<Value>(&raw_root) else {
         return vec![PATH_POINTER.to_string()];
@@ -391,11 +278,7 @@ pub fn enrichment(root: &Path, state: &str) -> Vec<String> {
 /// bounded at 500 ms. `None` for an absent binary, a refusal, a timeout or
 /// non-UTF-8 output — every one of them is the degrade branch.
 fn probe(root: &Path, args: &[&str]) -> Option<String> {
-    probe_peer("vibe-spec", root, args)
-}
-
-fn probe_peer(program: &str, root: &Path, args: &[&str]) -> Option<String> {
-    let mut child = Command::new(program)
+    let mut child = Command::new("vibe-spec")
         .args(args)
         .current_dir(root)
         .stdin(Stdio::null())
@@ -455,7 +338,7 @@ mod tests {
             .join(src);
         // The committed bytes are the fixture. A Windows checkout hands the
         // same file back with CRLF, and the marker grammar — like the JS
-        // oracle's — matches whole lines, so a CRLF copy would read as "no
+        // original's — matches whole lines, so a CRLF copy would read as "no
         // block at all" and fail the test for a reason the product does not
         // have on a LF tree.
         let text = fs::read_to_string(&source).expect("read");
@@ -464,7 +347,7 @@ mod tests {
         fs::set_permissions(dest, permissions).expect("perms");
     }
 
-    /// A project whose data home is the legacy skill dir (the oracle layout).
+    /// A project whose data home is the legacy skill dir.
     fn installed(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
         let root = scratch(name);
         fs::create_dir_all(root.join("docs/spec")).expect("spec root");
@@ -605,22 +488,24 @@ mod tests {
     }
 
     #[test]
-    fn without_a_spec_peer_the_enrichment_is_the_path_pointer_only() {
-        let (root, _) = installed("probe-absent");
-        // The ambient PATH may or may not carry vibe-spec; the scratch root has
-        // no spec tree, so a present binary exits 3 and the pointer is still
-        // the answer. Pin the contract, not the machine's install state.
-        let lines = enrichment(&root, "feature.impl");
+    fn a_repo_without_a_spec_root_gets_no_spec_lines() {
+        let (root, paths) = installed("probe-no-root");
+        fs::create_dir_all(root.join(".git")).expect("boundary");
+        fs::remove_dir_all(root.join("docs")).expect("no root");
+        assert_eq!(enrichment(&paths, "feature.impl"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_unanswered_probe_with_a_spec_root_keeps_the_path_pointer() {
+        let (root, paths) = installed("probe-absent");
+        fs::create_dir_all(root.join("docs/spec")).expect("root");
+        // The ambient PATH may or may not carry vibe-spec. Pin the contract,
+        // not the machine's install state.
+        let lines = enrichment(&paths, "feature.impl");
         assert!(
             lines == vec![PATH_POINTER.to_string()] || lines[0].starts_with("spec: "),
             "{lines:?}"
         );
-        if lines == vec![PATH_POINTER.to_string()] {
-            assert!(
-                !lines.iter().any(|line| line.contains("lessons (")),
-                "{lines:?}"
-            );
-        }
     }
 
     #[test]

@@ -30,7 +30,7 @@ still succeeds and `notify-tap` fails: the release is public and the tap never h
 | File | Change |
 |---|---|
 | `Cargo.toml` | `[workspace.package] version = "<NEW>"` |
-| `Cargo.lock` | the five workspace crates (`vibe`, `vibe-core`, `vibe-spec`, `vibe-flow`, `vibe-parity`) |
+| `Cargo.lock` | the four workspace crates (`vibe`, `vibe-core`, `vibe-spec`, `vibe-flow`) |
 | `contracts/spec-mcp-dependencies.json` | 11 occurrences today: five package `version` fields and six `vibe-core@…`, `vibe-flow@…`, `vibe-spec@…` dependency strings |
 | `CHANGELOG.md` | a new `## [<NEW>] — YYYY-MM-DD` section directly under `## [Unreleased]` |
 
@@ -53,7 +53,7 @@ Write the changelog section by hand in the existing style (`### Added`, `### Cha
 ## 2. Verify before opening the PR
 
 ```bash
-cargo test -p vibe-parity --test workspace_graph   # exact package/version/edge graph
+cargo test -p vibe --test workspace_graph   # exact package/version/edge graph
 bash tests/release-gates.sh                        # gates stay wired the way they are
 bash tests/release-publish-immutable.sh            # publish refuses a published release
 bash tests/release-homebrew.sh                     # renders the formula from a fixture dist

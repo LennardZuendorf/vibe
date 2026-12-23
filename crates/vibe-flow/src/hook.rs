@@ -13,19 +13,13 @@
 //! single, reason-bearing `warn:`/`block:` line is forwarded, so a crash, a
 //! banner, a partial line or a stray second line can never become a block.
 //!
-//! Two events, mirroring the frozen oracle pair in
-//! `oracles/bash/flow/hooks-fallback/` and the shipped engine
-//! (`oracles/js/commands/hook.mjs`):
+//! Two events:
 //!
 //! - [`GUARD`] (`PreToolUse`) — file tools get the write policy's verdict
 //!   translated to exit codes; a `Bash` call gets the warn-only text sniffer.
 //! - [`STOP`] (`Stop`) — the re-entry guard, the warn-only TDD nudge, and the
 //!   one promoted tooth: a fresh evidence receipt in a `*.verify` state, and
 //!   for a review-bound receipt a matching `passed` run (vibe-review/11).
-//!
-//! Where the two oracles disagree, this port follows the **engine** (the
-//! shipped behaviour) and the difference is pinned as an expected divergence
-//! in `tests/parity/flow.json`, never "fixed" by editing the frozen oracle.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -45,7 +39,7 @@ pub const STOP: &str = "stop-gate";
 
 pub use crate::inject::{PROMPT, SESSION_START, prompt, session_start};
 
-/// The gate's escape hatch, byte-identical to the oracle's line.
+/// The gate's escape hatch, byte-identical to the original's line.
 const ABORT_HINT: &str = "  not verifying? abort with: vibe flow state set idle";
 
 /// The `git status` ceiling (32 MiB, the engine's `PORCELAIN_MAX_BUFFER`):
@@ -190,23 +184,6 @@ pub fn guard(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
 /// The write guard with verified host identity, or no actor when the host cannot
 /// attest it. Actor-blind policy still runs, including every blocking rule.
 pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcome {
-    match crate::runtime::hook_cursor(paths) {
-        Err(err) => {
-            return Outcome::new(2, String::new(), format!("vibe-guard: BLOCKED — {err}\n"));
-        }
-        Ok(Some(cursor)) => {
-            let verdict = serde_json::from_slice::<Value>(stdin)
-                .map_err(|err| err.to_string())
-                .and_then(|payload| crate::runtime::guard(paths, &cursor, &payload));
-            return match verdict {
-                Ok(()) => pass(),
-                Err(err) => {
-                    Outcome::new(2, String::new(), format!("vibe-guard: BLOCKED — {err}\n"))
-                }
-            };
-        }
-        Ok(None) => {}
-    }
     if !paths.flow_enabled() || stdin.is_empty() {
         return pass();
     }
@@ -386,7 +363,7 @@ fn is_verdict(text: &str) -> bool {
 }
 
 /// The destructive verbs the sniffer treats as a write: a whitespace-delimited
-/// whole word, exactly as the oracle's `(^|\s)(tee|truncate|mv|cp|rm)(\s|$)`.
+/// whole word, exactly as the original's `(^|\s)(tee|truncate|mv|cp|rm)(\s|$)`.
 const WRITE_WORDS: [&str; 5] = ["tee", "truncate", "mv", "cp", "rm"];
 
 const LESSONS: [&str; 2] = ["docs/spec/lessons.md", ".spec/lessons.md"];
@@ -439,7 +416,7 @@ fn is_sanctioned_writer(command: &str) -> bool {
 }
 
 /// A write-shaped operator anywhere: a redirect, a destructive verb, or an
-/// in-place `sed`. Evaluated per line because both oracle legs see one line at
+/// in-place `sed`. Evaluated per line because both originals saw one line at
 /// a time (`grep -E` here, `.` never matching `\n` in the engine).
 fn writes(command: &str) -> bool {
     command.split('\n').any(|line| {
@@ -470,7 +447,7 @@ fn sed_in_place(line: &str) -> bool {
     false
 }
 
-/// The oracle's `(^|[^A-Za-z0-9_])` guard: the match must not be glued to a
+/// The original's `(^|[^A-Za-z0-9_])` guard: the match must not be glued to a
 /// word, so `xdocs/spec/lessons.md` is not a hit while `…/docs/spec/…` is.
 fn boundary_before(text: &str, index: usize) -> bool {
     match text[..index].chars().next_back() {
@@ -499,7 +476,7 @@ fn find_guarded(text: &str, needles: &[&str]) -> Option<usize> {
     best.map(|(_, index)| index)
 }
 
-/// `.agents/skills/vibe/state.json` is matched unanchored by the oracle;
+/// `.agents/skills/vibe/state.json` is matched unanchored by the original;
 /// `flow/state.json` is boundary-anchored.
 fn hits_state_json(command: &str) -> bool {
     command.contains(".agents/skills/vibe/state.json")
@@ -513,30 +490,23 @@ fn hits_state_json(command: &str) -> bool {
 /// The `Stop` gate: re-entry guard, TDD nudge (warn-only), evidence receipt
 /// (the one promoted block).
 pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
-    match crate::runtime::hook_cursor(paths) {
-        Err(err) => {
-            return Outcome::new(2, String::new(), format!("vibe-gate: BLOCKED — {err}\n"));
-        }
-        Ok(Some(cursor)) => {
-            // A v2 cursor never degrades to the v1 receipt tooth: the trusted
-            // collector it would need does not exist, so verify/ship fail closed.
-            if matches!(cursor["phase"].as_str(), Some("verify" | "ship"))
-                && let Err(err) = crate::evidence::production_readiness(&cursor, None)
-            {
-                return Outcome::new(2, String::new(), format!("vibe-gate: BLOCKED — {err}\n"));
-            }
-            return pass();
-        }
-        Ok(None) => {}
-    }
-    if crate::guided::active(paths).is_ok_and(|state| state.is_some()) {
-        return pass();
-    }
     if stop_hook_active(stdin) {
         return pass();
     }
     if !paths.flow_enabled() {
         return pass();
+    }
+    if let Some(note) = crate::cursor::v2_leftover(paths) {
+        return Outcome::new(0, String::new(), line(&format!("vibe-gate: {note}")));
+    }
+    if let Some(err) = corrupt_cursor(paths) {
+        return Outcome::new(
+            2,
+            String::new(),
+            line(&format!(
+                "vibe-gate: BLOCKED — corrupt current cursor: {err}; `vibe flow state set idle` resets it"
+            )),
+        );
     }
     let (state, feature) = cursor_state_feature(paths);
     // Only two predicates consult the working tree; an idle Stop must do no
@@ -565,6 +535,21 @@ pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
             Outcome::new(2, String::new(), stderr + &blocked)
         }
         None => Outcome::new(0, String::new(), stderr),
+    }
+}
+
+/// Why the present cursor file is not JSON; `None` when it is, or when there is none.
+fn corrupt_cursor(paths: &FlowPaths) -> Option<String> {
+    let path = paths.cursor_path();
+    match crate::cursor::regular_file_absent(&path) {
+        Ok(true) => None,
+        Ok(false) => std::fs::read(&path)
+            .map_err(|err| err.to_string())
+            .and_then(|bytes| {
+                serde_json::from_slice::<Value>(&bytes).map_err(|err| err.to_string())
+            })
+            .err(),
+        Err(err) => Some(err),
     }
 }
 
@@ -601,8 +586,8 @@ fn cursor_state_feature(paths: &FlowPaths) -> (String, Option<String>) {
 ///
 /// Null, false and an empty string remain unnamed. Other scalar values follow
 /// the frozen Bash reader with jq; numeric zero therefore names a receipt even
-/// though the JS oracle treats it as unnamed. Bash without jq extracts quoted
-/// strings only. Containers already differ between the oracles; use compact
+/// though the original treated it as unnamed. Bash without jq extracted quoted
+/// strings only. Containers already differed between the two; use compact
 /// JSON here. The cursor writer still accepts only strings or null.
 fn feature_name(feature: &Value) -> Option<String> {
     match feature {
@@ -801,10 +786,9 @@ fn read_capped(source: &mut impl Read, cap: usize, into: &mut Vec<u8>) -> bool {
 
 /// The `/`-joined spelling a gate message shows for `path`.
 ///
-/// The frozen oracle prints `$ROOT/<rel>` and its separator is always `/`, so
+/// The original prints `$ROOT/<rel>` and its separator is always `/`, so
 /// the gate text is byte-identical across platforms only if `\` never leaks
-/// into it. Decided against `oracles/bash/flow/hooks-fallback/stop-gate.sh`:
-/// the oracle is the contract, the test is not.
+/// into it.
 #[cfg(windows)]
 fn shown_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
@@ -1180,7 +1164,7 @@ fn review_binding_check(
             head(&format!("the review verdict is {verdict}, not passed."))
                 + &line(&format!("  run: {run}"))
                 + &line(&format!(
-                    "  route the findings back with set-state.sh {route} and fix them, or re-run the review with: vibe-flow review --record"
+                    "  route the findings back with vibe flow state set {route} and fix them, or re-run the review with: vibe-flow review --record"
                 ))
                 + &line(ABORT_HINT),
         );
@@ -1208,20 +1192,20 @@ mod tests {
         vibe_core::testscratch::scratch("vibe-flow", name)
     }
 
-    /// A root with the legacy data home: the shipped policy and a placeholder
-    /// `detect-context.sh` (the guard only stats it; the in-process answer
-    /// never spawns).
+    /// A root with the legacy data home: the shipped machine and policy, no scripts.
     fn root_with_policy(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
         let root = scratch(name);
         let vibe = root.join(".agents").join("skills").join("vibe");
         fs::create_dir_all(vibe.join("content")).expect("content dir");
-        fs::create_dir_all(vibe.join("scripts")).expect("scripts dir");
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/content/policy.json"),
-            vibe.join("content").join("policy.json"),
-        )
-        .expect("copy policy");
-        fs::write(vibe.join("scripts").join("detect-context.sh"), "").expect("detect stub");
+        for rel in ["content/policy.json", "state-machine.json"] {
+            fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../flow")
+                    .join(rel),
+                vibe.join(rel),
+            )
+            .expect("copy flow data");
+        }
         let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
         (root, paths)
     }
@@ -1532,15 +1516,46 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_detect_script_degrades_to_pass() {
-        let (root, paths) = root_with_policy("guard-no-detect");
-        fs::remove_file(root.join(".agents/skills/vibe/scripts/detect-context.sh")).expect("rm");
-        let out = guard(
-            &paths,
-            &payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#),
-        );
-        assert_eq!(out.code, 0);
-        assert!(out.stderr.is_empty(), "{}", out.stderr);
+    fn the_guard_needs_the_policy_data_not_a_script() {
+        let (root, paths) = root_with_policy("guard-no-policy");
+        let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
+        assert_eq!(guard(&paths, &input).code, 2);
+        fs::remove_file(root.join(".agents/skills/vibe/content/policy.json")).expect("rm");
+        let out = guard(&paths, &input);
+        assert_eq!((out.code, out.stderr.as_str()), (0, ""));
+    }
+
+    /// An old vendored install whose policy data is gone still has its own script to ask.
+    #[cfg(unix)]
+    #[test]
+    fn an_old_install_without_policy_data_asks_its_own_script() {
+        let (root, paths) = root_with_policy("guard-old-install");
+        let vibe = root.join(".agents/skills/vibe");
+        fs::remove_file(vibe.join("content/policy.json")).expect("rm");
+        fs::create_dir_all(vibe.join("scripts")).expect("scripts");
+        let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
+        for (answer, code, stderr) in [
+            (
+                "block:not now",
+                2,
+                "vibe-guard: BLOCKED — not now\nvibe-guard: transition with vibe flow state set, or edit within the current state's write rules.\n",
+            ),
+            ("block:", 0, ""),
+            (" block:not now", 0, ""),
+            ("block:not now\nand more", 0, ""),
+        ] {
+            fs::write(
+                vibe.join("scripts/detect-context.sh"),
+                format!("printf '%s\\n' '{answer}'\n"),
+            )
+            .expect("script");
+            let out = guard(&paths, &input);
+            assert_eq!(
+                (out.code, out.stderr.as_str()),
+                (code, stderr),
+                "{answer:?}"
+            );
+        }
     }
 
     #[test]
@@ -1595,7 +1610,7 @@ mod tests {
         assert_eq!(shape_gated(Some(b"boom\n")), "allow");
         assert_eq!(shape_gated(Some(b"block:\n")), "allow");
         assert_eq!(shape_gated(Some(b"block:a\nblock:b\n")), "allow");
-        // Leading whitespace is never part of a verdict: both oracle shapes are
+        // Leading whitespace is never part of a verdict: both original shapes are
         // anchored on the first byte (the bash `case`, `is_verdict`'s
         // `block:?*`), so a banner that merely contains a block line is a
         // diagnostic and must not become a block.
@@ -1645,7 +1660,7 @@ mod tests {
         assert_eq!(sniff_bash("grep -n x .spec/plan.md"), None);
         assert_eq!(sniff_bash("echo x > notes.md"), None);
         assert_eq!(sniff_bash("echo x > xdocs/spec/lessons.md"), None);
-        // Unanchored on purpose: the oracle's `state\.json` has no boundary
+        // Unanchored on purpose: the original's `state\.json` has no boundary
         // guard, so a longer name that contains it still counts.
         assert_eq!(
             sniff_bash("echo x > .agents/skills/vibe/state.jsonx").as_deref(),
@@ -1691,12 +1706,13 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_without_detect_degrades_to_pass() {
-        let (root, paths) = root_with_policy("stop-no-detect");
-        fs::remove_file(root.join(".agents/skills/vibe/scripts/detect-context.sh")).expect("rm");
+    fn a_stop_without_flow_data_passes() {
+        let (root, paths) = root_with_policy("stop-no-data");
+        set_cursor(&root, "feature.verify", Some("demo"));
+        assert_eq!(stop(&paths, b"{}").code, 2);
+        fs::remove_file(root.join(".agents/skills/vibe/content/policy.json")).expect("rm");
         let out = stop(&paths, b"{}");
-        assert_eq!(out.code, 0);
-        assert!(out.stderr.is_empty(), "{}", out.stderr);
+        assert_eq!((out.code, out.stderr.as_str()), (0, ""));
     }
 
     #[test]
@@ -1712,7 +1728,7 @@ mod tests {
             &mut |_| {},
         )
         .expect("block");
-        // The oracle prints `$ROOT/<rel>` — `/`-joined on every platform. Spell
+        // The original prints `$ROOT/<rel>` — `/`-joined on every platform. Spell
         // the expectation independently of the product helper so this stays a
         // check, not a tautology.
         let expected_path = receipt.display().to_string().replace('\\', "/");
@@ -2218,6 +2234,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn receipt_absence_requires_valid_searchable_ancestry() {
+        if vibe_core::testpriv::delegated() {
+            return;
+        }
         use std::os::unix::fs::{PermissionsExt, symlink};
         let mut failures = Vec::new();
         for feature in ["auth", "auth/part"] {

@@ -1,5 +1,5 @@
 //! The state machine: a pure loader, queries, and the one transition check
-//! (mirrors `machine.mjs` for the loader half).
+//! (the loader half).
 //!
 //! `check_transition` is the single enforcement point D27 names: the CLI, the
 //! hooks and (later) the TUI all ask it, so no two callers can disagree about

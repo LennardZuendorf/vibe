@@ -1,26 +1,19 @@
 ---
 type: tech
 applies:
-  - "spec/hooks/**"
   - ".claude/settings.json"
-  - "plugin/hooks/**"
+  - "crates/vibe/payload/**"
   - "crates/vibe-spec/**"
 updated: 2026-11-12
 ---
 
 # Hooks
 
-Spec hooks need no flow. Hooks run through the shim `spec/hooks/run-hook.sh
-<event>`. It resolves the binary from `$VIBE_SPEC_BIN`, then `vibe-spec` on
-`PATH`, then the newer executable in `$CLAUDE_PROJECT_DIR/target/{release,debug}`. With no
-binary it prints one stderr line and exits 0. Only `guard` exit 2 with
-exactly one stderr line beginning `blocked: ` passes through as a block.
-Other failures warn and exit 0.
-
-Wiring: `build-plugin.sh` writes `plugin/hooks/hooks.json`, and this repo
-carries `.claude/settings.json`. Both wire the same four events with
-`"timeout": 10`. The plugin manifest does not register hooks. Flow's guard and
-the spec tooth are independent: both must allow.
+Spec hooks need no flow. `vibe hook <event> --host <id>` runs them in-process, beside
+the flow's hooks: the installed plugin calls it with the absolute path of the binary,
+and this repo's `.claude/settings.json` calls the `vibe` on `PATH` for the same events
+and stays silent without one. `vibe-spec hook <event>` answers the four events below on
+its own. Flow's guard and the spec tooth are independent: both must allow.
 
 | Event | Matcher | Command |
 |---|---|---|

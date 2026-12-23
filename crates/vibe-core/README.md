@@ -14,4 +14,4 @@
 
 ## Siblings
 
-`vibe`, `vibe-flow`, `vibe-spec` and `vibe-parity` all depend on it; it depends on no sibling. It is internal only and is never published.
+`vibe`, `vibe-flow` and `vibe-spec` all depend on it; it depends on no sibling. It is internal only and is never published.

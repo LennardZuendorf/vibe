@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-11-04
+updated: 2026-12-22
 ---
 
 # Vibe Flow Contract
@@ -19,9 +19,9 @@ Cursor JSON is unchanged in shape, at a new path,
 
 `state-machine.json` defines each `<flow>.<phase>` state's phase-file link,
 delegates, write surface, exit predicate, and legal `next`; edge-keyed `gates`
-name the two human approvals.
+name the three human approvals: plan, ship and strategy direction.
 
-**F5/F6 source behavior:** the writer validates the target state name and saves
+**Source behavior:** the writer validates the target state name and saves
 atomically. Rust writes the new cursor; active JS and shell readers/writers
 prefer it once present, with the legacy cursor retained as a read fallback.
 An invalid new cursor or ancestor never selects legacy state. Commands report
@@ -38,16 +38,13 @@ Every producer preserves the same relative `feature-${feature}.md` or `quick.md`
 name, including accepted feature path components. This is the existing
 receipt freshness contract; it does not enforce a verdict field.
 
-**F7 and later target:** `vibe-flow state set` enforces legal `next` edges and
-requires `--confirm` at human gates; `/flow` becomes a thin wrapper over that
-check. The ledger records transitions, hook verdicts, and advisory signals;
-TUI and playback consume the same cursor and ledger. These target guarantees
-are not implemented by the F5/F6 writer. Full target contract:
-[tech-rust.md](../../../tech/rust.md).
+`vibe-flow state set` enforces legal `next` edges and requires `--confirm` at
+human gates; `/flow` is a thin wrapper over that check. The ledger records
+transitions ([transition check](../../../tech/rust/rust-flow-gates.md)). The gates
+cover planned features and strategy ([D59](../../../decisions/d59-the-request-is-the-approval.md)).
 
 CLI usage errors exit 1, not hook block status 2. Spawned policy verdicts
 remove trailing newlines only; leading whitespace never becomes a verdict.
 Persisted numbers and true still name evidence receipts; containers use compact
-JSON. Null, false and an empty string are unnamed. Numeric zero follows Bash
-with jq and names a receipt; JS warns instead. Bash without jq reads only
-quoted feature strings. The cursor writer still accepts only strings or null.
+JSON. Null, false and an empty string are unnamed. Numeric zero names a receipt.
+The cursor writer still accepts only strings or null.

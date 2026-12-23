@@ -12,10 +12,10 @@ contracts/
 ├── spec-json.schema.json           # v1 (F2)
 ├── exit-codes.json                 # v1 (F2), with exit-codes.schema.json
 ├── fixtures/spec-json/<query>/{valid,invalid}/*.json
-├── lib/schema.mjs                  # JSON Schema subset validator (Node, zero deps)
-├── run.mjs                         # validates schemas, goldens, exit codes, floors
-└── run.sh                          # entry point; also runs contracts/tests/
+└── schema.rs                       # JSON Schema subset validator, included by the tests
 ```
+
+`cargo test -p vibe --test contracts` validates schemas, goldens and exit codes.
 
 `payload`, `marker` and `provider-manifest` schemas arrive with their
 tools' rows.

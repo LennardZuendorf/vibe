@@ -5,18 +5,15 @@
       "spec/**/*.md",
       "flow/**/*.md",
       "flow/reference/templates/**",
-      "docs/roadmap/**",
       ".github/**",
       "README.md",
       "AGENTS.md"
     ],
     "exclude": [
-      "oracles/**",
       "spec/scripts/**",
       "docs/superpowers/**",
       "CHANGELOG.md",
       "target/**",
-      "tests/parity/corpus/**",
       "contracts/fixtures/**",
       "tests/openspec/**",
       "flow/reference/templates/AGENTS.md"

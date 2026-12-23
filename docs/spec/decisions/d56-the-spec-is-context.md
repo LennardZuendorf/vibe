@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-04
+updated: 2026-12-22
 ---
 
 # D56 — The spec is context; features conform to it
@@ -26,15 +26,15 @@ Seven clauses.
   and the note is deleted. `check-drift --pre-merge` fails while one remains.
 - *Direction gate.* `strategy.brainstorm>strategy.spec` is a human gate: the human
   approves the direction before rules change.
-- *No spec root.* A repo without a spec root is spec-less mode, not an error
-  ([spec-less-mode](../archive/spec-less-mode/product.md)): setup and quick run,
-  quick lessons stay in the receipt, and strategy and feature need `vibe spec init`.
+- *No spec root.* A repo without a spec root is spec-less mode, not an error: setup
+  and quick run, quick lessons stay in the receipt, and strategy and feature need
+  `vibe spec init`. **Amended by [D61](d61-a-guest-leaves-no-trace.md):** a repo that has
+  not adopted vibe is a guest repo, and its decisions and lessons live in your store.
   With a root, a design whose change no rule constrains records `Context: none`.
 - *Not a backlog.* The root plan holds milestones and current focus. Feature status
   comes from the feature layer (`vibe-spec feature status`), not from root rows.
 - *Carried.* The `check-drift` plan-row rule (every live fallback feature folder
-  named in the root plan) contradicts the backlog clause. It retires in a follow-up
-  together with its frozen oracle pin; until then fallback features keep their row.
+  named in the root plan) contradicts the backlog clause. It retires in a follow-up; until then fallback features keep their row.
   Policy guards the hubs and `decisions/`; rule notes under `concepts/` rely on
   the orders and review until a follow-up guards them.
 

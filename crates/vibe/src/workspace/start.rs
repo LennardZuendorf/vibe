@@ -127,7 +127,6 @@ pub(super) fn one_line(msg: &str) -> String {
 
 fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec<String>, Failure> {
     id::validate(&req.id).map_err(Failure::Usage)?;
-    registry::load_view(paths)?.require_owned(&req.id)?;
     let root = layout::workspace_root(env, &req.id)?;
     let projects = resolve_projects(env, cwd, &req.repos)?;
     check_names(&projects)?;
@@ -159,7 +158,6 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
     };
     // Nothing below changes anything until the registry entry is written.
     let view = registry::load_view(paths)?;
-    view.require_owned(&want.id)?;
     if view.cleanup.contains_key(&want.id) {
         return refused(format!("{} has an interrupted cleanup", want.id));
     }
@@ -181,7 +179,6 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
         .collect::<Result<Vec<_>, _>>()?;
     // Record intent before touching Git.
     let (entry, changed) = registry::update_view(paths, |view| {
-        view.require_owned(&want.id)?;
         if common.iter().any(|directory| !directory.current()) {
             return Err("a planned repository changed before reservation".into());
         }
@@ -196,18 +193,6 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
             ));
         }
         super::guard::check_destinations(view, &want.id, &destinations)?;
-        for (id, registered) in &view.registrations {
-            if view
-                .legacy
-                .find(id)
-                .is_some_and(|entry| entry.branch == planned.branch)
-                && common
-                    .iter()
-                    .any(|repo| repo.same_object(&registered.checkout.common))
-            {
-                return Err(format!("the branch is already reserved by {id}"));
-            }
-        }
         let reg = &mut view.legacy;
         let existing = reg.find(&want.id).cloned();
         let next = merge(existing.as_ref(), &want, &bases)?;
@@ -248,7 +233,7 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
                     repo.path.display()
                 ));
             }
-            super::guard::check_checkout(view, &want.id, &entry.branch, &identity)?;
+            super::guard::check_checkout(view, &want.id, &identity)?;
             let checkouts = view.owned.entry(want.id.clone()).or_default();
             if checkouts.iter().any(|previous| {
                 previous.directory.path == identity.directory.path
@@ -319,7 +304,7 @@ fn workspace_lock_file(paths: &Paths, id: &str) -> std::path::PathBuf {
 }
 
 /// Runs the embedded spec tool with an explicit cwd and environment; returns its JSON output.
-pub(super) fn spec_json(env: &Env, cwd: &Path, args: &[&str]) -> Result<Value, (u8, String)> {
+fn spec_json(env: &Env, cwd: &Path, args: &[&str]) -> Result<Value, (u8, String)> {
     let mut argv = vec![OsString::from("vibe-spec")];
     argv.extend(args.iter().map(OsString::from));
     let runtime = vibe_spec::Runtime {

@@ -25,7 +25,7 @@ assert_eq "tooling-skill-reliability/7" "all eight packaged skills covered" "8" 
 # Every card declares prerequisites in a parseable form. `vibe` is the base CLI,
 # not an extra installed by its own tooling manifest.
 for _src in $_sources; do
-  _compat="$(sed -n 's/^compatibility: //p' "$REPO_ROOT/$_src/SKILL.md")"
+  _compat="$(sed -n 's/^compatibility: "\(.*\)"$/\1/p' "$REPO_ROOT/$_src/SKILL.md")"
   _required="$(printf '%s' "$_compat" | sed -n 's/^Required: \([^.;]*\)\. Optional: .*/\1/p')"
   _optional="$(printf '%s' "$_compat" | sed -n 's/^Required: [^.;]*\. Optional: \([^.;]*\)\..*/\1/p')"
   if [[ -z "$_required" || -z "$_optional" ]]; then

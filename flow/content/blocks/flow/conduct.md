@@ -17,7 +17,7 @@ after the cursor moves and not again until it moves once more.
 
 It rides only edges whose orders dispatch a delegate (`when: dispatch`), so
 idle, setup and the root-run states never see it, and not `quick.fix`, where the
-root may fix up to 3 files itself (`except`).
+root does the work itself (`except`).
 
 In the JS renderer, a project `vibe.json` that replaces
 `user-prompt.edge.blocks` opts out of it. The Rust prompt composer does not

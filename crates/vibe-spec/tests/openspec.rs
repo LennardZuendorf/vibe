@@ -192,13 +192,13 @@ fn export_refuses_a_symlinked_destination_and_writes_nothing_outside() {
 
 #[test]
 fn export_fails_closed_on_an_unreadable_file() {
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let p = fixture("os-export-unreadable");
     let tech = p.join(".spec/features/passkeys/tech.md");
     fs::set_permissions(&tech, fs::Permissions::from_mode(0o000)).unwrap();
-    if fs::read(&tech).is_ok() {
-        return; // running as root: permissions do not bind
-    }
     let out = spec(&p, &["export", "--openspec", "out"], &[]);
     fs::set_permissions(&tech, fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(out.code, 1);

@@ -1,5 +1,5 @@
-//! Byte-level helpers that reproduce how the bash oracles read and print
-//! text. The oracles run under `LC_ALL=C`, so everything here works on
+//! Byte-level helpers that reproduce how the original scripts read and printed
+//! text. Those ran under `LC_ALL=C`, so everything here works on
 //! bytes: no Unicode case folding, byte order, byte lengths.
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -136,8 +136,7 @@ impl Fences {
 /// `\a \b \e \E \f \n \r \t \v \\`, `\0nnn` (≤3 octal digits),
 /// `\xHH` (≤2 hex digits), `\uHHHH`, `\UHHHHHHHH`; `\c` ends the output
 /// there, newline and all. Any other `\X` prints as is. A code point
-/// ≥ 0x80 from `\u`/`\U` prints as UTF-8 (bash under a UTF-8 locale); no
-/// corpus case uses one, because the oracle's bytes depend on the locale.
+/// ≥ 0x80 from `\u`/`\U` prints as UTF-8 (bash under a UTF-8 locale).
 pub fn echo_e(msg: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(msg.len() + 1);
     let mut i = 0;
@@ -263,7 +262,7 @@ fn sorted_entries(dir: &Path, keep: impl Fn(&Path, &str) -> bool) -> Vec<PathBuf
 
 /// `"$dir"/*.md` under nullglob: every non-hidden entry ending in .md, any
 /// type, in byte order; callers read with unwrap_or_default, so an unreadable
-/// entry behaves like the oracle's silenced grep/head.
+/// entry behaves like the original's silenced grep/head.
 pub fn md_files(dir: &Path) -> Vec<PathBuf> {
     sorted_entries(dir, |_, name| name.ends_with(".md"))
 }

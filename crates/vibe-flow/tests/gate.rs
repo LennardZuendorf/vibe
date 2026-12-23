@@ -7,8 +7,7 @@
 //! the machine's own numbers: a check that examines nothing must fail loudly.
 //!
 //! The Stop gate's review branch (vibe-review/11) lives here too: each class
-//! is pinned by its exact block text and diffed against the live no-node
-//! fallback (`flow/hooks-fallback/stop-gate.sh`) with and without `jq`.
+//! is pinned by its exact block text.
 
 mod support;
 
@@ -221,8 +220,8 @@ fn a_corrupt_cursor_still_degrades_to_idle_and_still_accepts_it() {
 }
 
 // ---------------------------------------------------------------------------
-// vibe-review/11 — the Stop gate reads review-bound evidence. Unix only: the
-// cases diff against the bash fallback and plant a symlink.
+// vibe-review/11 — the Stop gate reads review-bound evidence. Unix only: a case
+// plants a symlink.
 // ---------------------------------------------------------------------------
 
 #[cfg(unix)]
@@ -235,12 +234,6 @@ mod review_binding {
 
     const RUN_ID: &str = "rev-0123456789ab-1";
     const ABORT: &str = "  not verifying? abort with: vibe flow state set idle\n";
-    /// The frozen fallback still prints the retired `set-state.sh` abort hint; the
-    /// port re-pointed it to `vibe flow state set` (design 7) and the divergence is
-    /// pinned in `tests/parity/flow.json`. Normalise only that line so review
-    /// binding stays a byte-for-byte comparison.
-    const LEGACY_ABORT: &str =
-        "  not verifying? abort with: bash .agents/skills/vibe/scripts/set-state.sh idle\n";
     const RERUN: &str = "  re-run the review with: vibe-flow review --record\n";
 
     fn cand(lead: char) -> String {
@@ -277,25 +270,24 @@ mod review_binding {
         verdict_file: PathBuf,
     }
 
-    /// A legacy install (cursor, machine and the real `detect-context.sh`, which
-    /// the bash fallback's jq leg runs) with the receipt at the runtime path the
+    /// A legacy install (cursor, machine, policy) with the receipt at the runtime path the
     /// review engine writes. No git: the receipt rule is existence-only, so the
     /// binding alone decides.
     fn bound(name: &str, state: &str, receipt_body: &str, store: Store) -> Bound {
         let root = scratch(name);
         let repo = support::manifest().join("../..");
         let vibe = root.join(".agents/skills/vibe");
-        fs::create_dir_all(vibe.join("scripts")).expect("scripts");
+        fs::create_dir_all(vibe.join("content")).expect("content");
         fs::copy(
             repo.join("flow/state-machine.json"),
             vibe.join("state-machine.json"),
         )
         .expect("machine");
         fs::copy(
-            repo.join("flow/scripts/detect-context.sh"),
-            vibe.join("scripts/detect-context.sh"),
+            repo.join("flow/content/policy.json"),
+            vibe.join("content/policy.json"),
         )
-        .expect("detect");
+        .expect("policy");
         let (flow, phase) = split_target(state);
         let feature = if flow == "feature" {
             "\"demo\""
@@ -343,113 +335,11 @@ mod review_binding {
         fs::read_to_string(root.join(".agents/skills/vibe/warnings.log")).unwrap_or_default()
     }
 
-    fn stop_rust(root: &Path, stdin: &str) -> (u8, String, String) {
+    fn gate(root: &Path, stdin: &str) -> (u8, String, String) {
         let _ = fs::remove_file(root.join(".agents/skills/vibe/warnings.log"));
         let out = vibe_flow::hook::stop(&paths_for(root), stdin.as_bytes());
         assert_eq!(out.stdout, "", "the Stop gate never writes stdout");
         (out.code, out.stderr, relay(root))
-    }
-
-    /// A PATH farm of the tools the bash suites' `mkshim` links, minus `jq`.
-    fn no_jq_path() -> Scratch {
-        let dir = scratch("no-jq-farm");
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        for tool in [
-            "bash", "sh", "mkdir", "dirname", "basename", "date", "mktemp", "mv", "cp", "rm",
-            "rmdir", "sed", "grep", "head", "tail", "cat", "env", "awk", "find", "readlink", "ln",
-            "chmod", "cmp", "diff", "sort", "cksum", "git",
-        ] {
-            if let Some(found) = std::env::split_paths(&path)
-                .map(|d| d.join(tool))
-                .find(|p| p.is_file())
-            {
-                std::os::unix::fs::symlink(found, dir.join(tool)).expect("shim");
-            }
-        }
-        assert!(dir.join("bash").exists(), "no bash to shim");
-        assert!(!dir.join("jq").exists());
-        dir
-    }
-
-    /// The no-jq farm with `sed` replaced by GNU sed in `--posix` mode, which
-    /// rejects GNU-only BRE (`\|`) the way BSD sed on macOS does. `None` when the
-    /// host sed is not GNU (then the plain farm already runs a non-GNU sed).
-    fn posix_sed_farm() -> Option<Scratch> {
-        let farm = no_jq_path();
-        let real = fs::read_link(farm.join("sed")).ok()?;
-        let gnu = Command::new(&real)
-            .args(["--posix", "-n", "p"])
-            .stdin(Stdio::null())
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !gnu {
-            return None;
-        }
-        fs::remove_file(farm.join("sed")).expect("unshim sed");
-        let wrapper = format!("#!/bin/sh\nexec '{}' --posix \"$@\"\n", real.display());
-        fs::write(farm.join("sed"), wrapper).expect("posix sed");
-        let mut mode = fs::metadata(farm.join("sed")).expect("mode").permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
-        fs::set_permissions(farm.join("sed"), mode).expect("chmod");
-        Some(farm)
-    }
-
-    /// Strips the frozen predicate-3 nudge the live fallback still emits with jq;
-    /// the Rust port deleted it with the engine (R6).
-    fn without_pred3(text: &str, prefix: &str) -> String {
-        text.lines()
-            .filter(|l| {
-                !(l.starts_with(&format!("{prefix}still in ")) && l.ends_with("(warn-only)"))
-            })
-            .map(|l| format!("{l}\n"))
-            .collect()
-    }
-
-    fn stop_bash(root: &Path, stdin: &str, farm: Option<&Path>) -> (u8, String, String) {
-        let _ = fs::remove_file(root.join(".agents/skills/vibe/warnings.log"));
-        let script = support::manifest().join("../../flow/hooks-fallback/stop-gate.sh");
-        let mut command = match farm {
-            Some(farm) => {
-                let mut c = Command::new(farm.join("bash"));
-                c.env_clear().env("PATH", farm);
-                c
-            }
-            None => Command::new("bash"),
-        };
-        let mut child = command
-            .arg(&script)
-            .current_dir(root)
-            .env("CLAUDE_PROJECT_DIR", root)
-            .env("GIT_CEILING_DIRECTORIES", root.parent().expect("parent"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn bash");
-        std::io::Write::write_all(&mut child.stdin.take().expect("stdin"), stdin.as_bytes())
-            .expect("feed stdin");
-        let out = child.wait_with_output().expect("bash");
-        assert_eq!(String::from_utf8_lossy(&out.stdout), "");
-        (
-            u8::try_from(out.status.code().expect("exit code")).expect("u8 code"),
-            without_pred3(
-                &String::from_utf8_lossy(&out.stderr).replace(LEGACY_ABORT, ABORT),
-                "vibe-gate: ",
-            ),
-            without_pred3(&relay(root), "gate: "),
-        )
-    }
-
-    /// Runs the Rust gate, then the live bash fallback with and without jq, and
-    /// asserts all three answered the same bytes. Returns the Rust answer.
-    fn three_way(case: &Bound, stdin: &str) -> (u8, String, String) {
-        let rust = stop_rust(&case.root, stdin);
-        let farm = no_jq_path();
-        let with_jq = stop_bash(&case.root, stdin, None);
-        let without_jq = stop_bash(&case.root, stdin, Some(&farm));
-        assert_eq!(with_jq, rust, "bash (ambient PATH) vs rust");
-        assert_eq!(without_jq, rust, "bash (no jq) vs rust");
-        rust
     }
 
     #[test]
@@ -466,7 +356,7 @@ mod review_binding {
         {
             let case = bound(&format!("unbound-{i}"), "feature.verify", body, Store::None);
             assert_eq!(
-                three_way(&case, "{}"),
+                gate(&case.root, "{}"),
                 (0, String::new(), String::new()),
                 "{body:?}"
             );
@@ -482,27 +372,7 @@ mod review_binding {
             &front("passed", RUN_ID, &c),
             Store::File(record("passed", &c)),
         );
-        assert_eq!(three_way(&case, "{}"), (0, String::new(), String::new()));
-    }
-
-    /// macOS CI found it: without jq the fallback read `stop_hook_active` with a
-    /// GNU-only `\|`, so BSD sed never matched and every re-entrant stop blocked.
-    #[test]
-    fn the_re_entrant_stop_passes_without_jq_on_a_posix_only_sed() {
-        let c = cand('0');
-        let case = bound(
-            "posix-sed",
-            "feature.verify",
-            &front("gaps_found", RUN_ID, &c),
-            Store::File(record("gaps_found", &c)),
-        );
-        let farm = posix_sed_farm().unwrap_or_else(no_jq_path);
-        let first = stop_bash(&case.root, "{}", Some(&farm));
-        assert_eq!(first.0, 2, "the first stop blocks: {first:?}");
-        assert_eq!(
-            stop_bash(&case.root, "{\"stop_hook_active\":true}", Some(&farm)),
-            (0, String::new(), String::new())
-        );
+        assert_eq!(gate(&case.root, "{}"), (0, String::new(), String::new()));
     }
 
     #[test]
@@ -515,12 +385,12 @@ mod review_binding {
             Store::File(record("gaps_found", &c)),
         );
         let expected = format!(
-            "vibe-gate: BLOCKED — the review verdict is gaps_found, not passed.\n  receipt: {}\n  run: {RUN_ID}\n  route the findings back with set-state.sh feature.impl and fix them, or re-run the review with: vibe-flow review --record\n{ABORT}",
+            "vibe-gate: BLOCKED — the review verdict is gaps_found, not passed.\n  receipt: {}\n  run: {RUN_ID}\n  route the findings back with vibe flow state set feature.impl and fix them, or re-run the review with: vibe-flow review --record\n{ABORT}",
             case.receipt.display()
         );
-        assert_eq!(three_way(&case, "{}"), (2, expected, String::new()));
+        assert_eq!(gate(&case.root, "{}"), (2, expected, String::new()));
         assert_eq!(
-            three_way(&case, "{\"stop_hook_active\":true}"),
+            gate(&case.root, "{\"stop_hook_active\":true}"),
             (0, String::new(), String::new())
         );
 
@@ -530,7 +400,7 @@ mod review_binding {
             &front("human_needed", RUN_ID, &c),
             Store::File(record("human_needed", &c)),
         );
-        let (code, stderr, _) = three_way(&quick, "{}");
+        let (code, stderr, _) = gate(&quick.root, "{}");
         assert_eq!(code, 2);
         assert!(
             stderr.starts_with(
@@ -539,7 +409,7 @@ mod review_binding {
             "{stderr}"
         );
         assert!(
-            stderr.contains("set-state.sh quick.fix and fix them"),
+            stderr.contains("vibe flow state set quick.fix and fix them"),
             "{stderr}"
         );
     }
@@ -557,10 +427,10 @@ mod review_binding {
             case.receipt.display(),
             case.verdict_file.display()
         );
-        assert_eq!(three_way(&case, "{}"), (2, expected, String::new()));
+        assert_eq!(gate(&case.root, "{}"), (2, expected, String::new()));
         // No store at all is the same answer.
         fs::remove_dir_all(case.root.join(".vibe/run/flow/reviews")).expect("drop store");
-        assert_eq!(three_way(&case, "{}").0, 2);
+        assert_eq!(gate(&case.root, "{}").0, 2);
     }
 
     #[test]
@@ -607,7 +477,7 @@ mod review_binding {
                 case.receipt.display()
             );
             assert_eq!(
-                three_way(&case, "{}"),
+                gate(&case.root, "{}"),
                 (2, expected, String::new()),
                 "case {i}"
             );
@@ -640,7 +510,7 @@ mod review_binding {
                 case.verdict_file.display()
             );
             assert_eq!(
-                three_way(&case, "{}"),
+                gate(&case.root, "{}"),
                 (2, expected, String::new()),
                 "case {i}"
             );
@@ -661,7 +531,7 @@ mod review_binding {
                 case.receipt.display()
             );
             assert_eq!(
-                three_way(&case, "{}"),
+                gate(&case.root, "{}"),
                 (2, expected, String::new()),
                 "{run_id:?}"
             );
@@ -686,7 +556,7 @@ mod review_binding {
                 store,
             );
             assert_eq!(
-                three_way(&case, "{}"),
+                gate(&case.root, "{}"),
                 (0, format!("vibe-gate: {warn}\n"), format!("gate: {warn}\n")),
                 "case {i}"
             );
@@ -728,7 +598,7 @@ mod review_binding {
             "vibe-gate: BLOCKED — the evidence receipt is stale.\n  receipt: {}\n  changed after it was written: src.txt\n  re-run verification and rewrite the receipt with fresh commands + output.\n{ABORT}",
             case.receipt.display()
         );
-        assert_eq!(three_way(&case, "{}"), (2, expected, String::new()));
+        assert_eq!(gate(&case.root, "{}"), (2, expected, String::new()));
     }
 
     fn git(root: &Path, args: &[&str]) {

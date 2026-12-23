@@ -1,8 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![cfg(unix)]
 //! The tooling manifest end to end: what `vibe install` says about every item, and that
-//! `vibe doctor` reads the same verdict on the same machine. See
-//! `docs/spec/features/tooling-manifest/`.
+//! `vibe doctor` reads the same verdict on the same machine.
 mod cmd_support;
 mod common;
 use std::collections::BTreeMap;

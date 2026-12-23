@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # Part: spec
@@ -21,7 +21,3 @@ Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md
 
 - [Spec Framework — Tech](../../tech/spec.md) — discovery, migrate, OpenSpec, strictness, hooks, subagents
 - [Projects and Rust MCP](../../tech/spec/spec-projects-mcp.md) — shared API, context, storage and reconciliation
-
-## Plan
-
-- [Spec feature sequence](concepts/spec-feature-sequence.md) — delivered F-rows and completed local project/MCP scope; release distribution remains separate
