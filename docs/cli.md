@@ -56,13 +56,13 @@ vibe task status login-fix
 vibe task archive login-fix   # keep the spec files, remove the workspace
 ```
 
-Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names every unsaved file before it deletes anything.
+Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
 
 ## Shipped and working today
 
 The first release is `v0.4.0`, published 2026-12-02: prebuilt tarballs for macOS and Linux on x86_64 and aarch64, `SHA256SUMS` beside them, and a one-line installer verified end to end.
 
-Everything below is in that release and tested on `main`:
+These ship today:
 
 - `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
@@ -70,7 +70,7 @@ Everything below is in that release and tested on `main`:
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
-Not shipped yet: one page of house rules for every agent `[ PLANNED ]` and Windows builds. They are named here so nobody installs this expecting them.
+Not in a release yet: the house rules (on `main`, see below). Windows builds do not exist.
 
 ## Instruction delivery
 
@@ -108,7 +108,7 @@ The shared store is `~/.config/vibe`, project memory is `docs/spec/`, runtime st
 ### One line
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/v0.4.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh | sh
 vibe install
 ```
 
@@ -139,6 +139,83 @@ vibe --version           # confirms the install
 `vibe-spec --version` works once the bootstrapper has linked it.
 
 The bootstrapper can also build from source: `./install.sh --from-source`.
+
+### Hosts and scope
+
+`vibe install` takes host flags and a scope:
+
+```bash
+vibe install                          # every detected agent (CLI on PATH or config dir present), this machine's store
+vibe install --claude --codex         # only these; a named host without its CLI is an error
+vibe install --all                    # every host; a host without its CLI is a skip note
+vibe install --local                  # this repository: project config, AGENTS.md block, flow cursor
+vibe install --scope=repo             # the same as --local, resolved from the git root of cwd
+vibe install --scope=user             # this machine's store (--scope=global is the same store)
+vibe install --only=superpowers       # plan only this tooling-manifest item
+vibe install --yes                    # accept the defaults, ask nothing (the cloud path)
+vibe install --local --opencode       # scope and hosts combine
+vibe install --global --dry-run       # print the plan, write nothing
+```
+
+Host flags: `--claude --codex --droid --opencode --hermes --omp`. With no flag, `vibe install`
+selects every agent whose CLI is on `PATH` or whose config directory exists, and skips with a
+note any of those without a CLI. `--all` selects all six hosts but is not "explicit" like the
+named flags: a host without its CLI is a skip note, not an error. `--all` cannot be combined with host flags. `--local`
+writes the agent's normal project config (absolute paths are fine; vibe is
+single-user tooling) and never touches `docs/spec/` or an existing flow cursor.
+
+Choose one scope per host: Droid refuses a project install of a plugin already installed at user scope, so run `vibe uninstall --droid` before `vibe install --droid --local` (or the reverse). Codex has no project scope: `vibe install --codex --local` installs the plugin at user scope and writes only the project config block, so `vibe uninstall --codex --local` removes the block and leaves the plugin; run `vibe uninstall --codex` to remove it.
+
+Every hook is `"<absolute vibe path>" hook <event> --host <id>`; rerun `vibe install`
+after moving the binary. `vibe doctor [hosts] [--local]` checks the wiring and names
+known gaps (for example OpenCode cannot force a Stop continue); it compares the hook
+binary's major.minor with the running `vibe`.
+
+### What `vibe install` installs
+
+One manifest declares every piece of tooling the shipped skills assume, and both
+`vibe install` and `vibe doctor` read it — they cannot disagree about what is there.
+
+| Item | How it arrives | Needed by | Required |
+|---|---|---|---|
+| `vibe-spec`, `vibe-flow` | links beside the binary, by `vibe install` | every agent | yes |
+| `superpowers` | official Claude plugin marketplace, through the host's CLI | Claude, Codex, Droid, OMP | yes |
+| `feature-dev` | same marketplace | Claude | yes |
+| `bash`, `jq`, `git` | must already be on `PATH`; vibe reports the fix, never installs it | every agent | no |
+
+The set is the union of the agents you wire, deduplicated: an agent that was not
+detected contributes nothing, and the report says `not-needed — claude not detected`
+rather than installing its tooling anyway. A required item that is still missing makes
+the run exit non-zero and names itself — a half-install is never green. `vibe doctor`
+lists every item in the same words, and `--json` carries the same rows.
+
+`--only=<item>` narrows the manifest items this run plans (`--only=superpowers`), and
+`--scope=repo|user|global` names the place. `user` and `global` are the same store in
+this build — vibe keeps one user store — so `global` is accepted as the alias you may
+have read in the docs.
+
+`vibe install` also adds `feature-dev` and `superpowers` from Anthropic's `claude-plugins-official` marketplace — both on Claude, `superpowers` on Codex, Droid and OMP — because the flow delegates to them by name, and a fresh container has neither. Pick your own set with `--plugin <id>` (repeatable) or `--no-plugins`, or pin it in `store.json` as `{"plugins": {"install": ["superpowers"]}}`: the CLI wins over the store, which wins over the per-host default. `vibe doctor` names each expected plugin as installed or missing, and `vibe uninstall` removes only what it installed, never the marketplace itself. The host-by-host table, and why OpenCode and Hermes legitimately get none, are in [`docs/spec/tech/`](spec/tech/).
+
+### Uninstall
+
+`vibe uninstall` reverses only what was recorded, and refuses to claim a clean restore
+from an empty record list:
+
+```bash
+vibe uninstall [hosts] [--global|--local [DIR]] [--dry-run]
+```
+
+The global store (`~/.config/vibe`) stays, without the house rules; the `vibe-spec` / `vibe-flow` links made
+by `install.sh` are removed by hand if you want them gone.
+
+### Repositories from before 0.4
+
+`vibe install --local` on a
+repo with a legacy `.vibe/install-manifest.json` removes the wiring that manifest
+owns (the `.claude/hooks/*` scripts, their `settings.json` entries and the copied
+`.agents/skills/*`) and installs the new way. The flow cursor and `docs/spec/` are
+never touched. The old `./install.sh <repo> [--only|--platform|--uninstall]` flags are gone.
+Flow data left in the repo (`.agents/skills/vibe` or `.agents/flow`) overrides the data embedded in the binary, so a stale copy keeps old policy: `vibe doctor --local` warns about it; delete the directory to use the binary's data.
 
 ### Requirements
 

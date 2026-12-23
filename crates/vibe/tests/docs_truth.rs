@@ -252,11 +252,14 @@ fn the_docs_name_only_commands_that_exist() {
     let home = Home::new("docs-truth");
     for (file, floor) in [
         ("AGENTS.md", 10),
-        ("README.md", 40),
-        ("docs/cli.md", 10),
+        ("README.md", 5),
+        ("docs/cli.md", 30),
+        ("docs/flow.md", 5),
+        ("docs/spec-storage.md", 15),
         ("flow/README.md", 5),
-        ("spec/README.md", 10),
-        ("tasks/README.md", 1),
+        ("review/README.md", 5),
+        ("spec/README.md", 5),
+        ("tasks/README.md", 5),
     ] {
         let text = read(file);
         let n = commands(&text).len();
