@@ -236,15 +236,11 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
             super::guard::check_checkout(view, &want.id, &identity)?;
             let checkouts = view.owned.entry(want.id.clone()).or_default();
             // A folder made again behind the same Git registration is this checkout, not another
-            // one: file systems hand a freed inode out again.
-            checkouts.retain(|previous| {
-                previous == &identity
-                    || previous.directory.path != identity.directory.path
-                    || !previous.git_dir.same_object(&identity.git_dir)
-            });
+            // one. The old identity stays: it still protects a checkout that was moved away.
             if checkouts.iter().any(|previous| {
                 previous.directory.path == identity.directory.path
                     && previous != &identity
+                    && previous.git_dir != identity.git_dir
                     && previous.linked_checkout().is_some()
             }) {
                 return Err(format!(

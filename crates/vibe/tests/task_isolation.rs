@@ -548,3 +548,40 @@ fn task_to_pr_remove_missing_member_preserves_other_worktree_registrations() {
         assert_eq!(snapshot(&sibling_location), before);
     }
 }
+
+/// Starting a task again keeps the claim on its moved checkout, so removing the task the
+/// checkout was moved into still refuses.
+fn restarting_keeps_a_moved_checkout_claimed(tag: &str, prepare: impl Fn(&Path, &Path, &Path)) {
+    let fx = Fx::new(tag);
+    let main = fx.registered_unique("api", "api", true, "global-first");
+    fx.start("owned", &["--repo", "api"]);
+    fx.start("sibling", &["--repo", "api"]);
+    let sibling = fx.ws("sibling").join("api");
+    let moved = fx.ws("owned").join("api/nested");
+    fs::rename(&sibling, &moved).unwrap();
+    common::ws::put(&moved.join("README.md"), "# work not committed\n");
+    prepare(&main, &sibling, &moved);
+
+    let start = ["task", "start", "sibling", "--repo", "api"];
+    let again = fx.vibe(&fx.plain_dir(), &start);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    let remove = fx.vibe(&fx.plain_dir(), &["task", "remove", "owned"]);
+    assert_ne!(remove.code, 0, "removed a folder that holds another task");
+    assert!(remove.stderr.contains("sibling"), "{}", remove.stderr);
+    assert!(moved.join("README.md").exists());
+}
+
+#[test]
+fn restarting_after_a_prune_keeps_the_moved_checkout() {
+    restarting_keeps_a_moved_checkout_claimed("ti-prune", |main, _, _| {
+        common::git::git(main, &["worktree", "prune"]);
+    });
+}
+
+#[test]
+fn restarting_beside_a_copied_git_file_keeps_the_moved_checkout() {
+    restarting_keeps_a_moved_checkout_claimed("ti-gitfile", |_, sibling, moved| {
+        fs::create_dir(sibling).unwrap();
+        fs::copy(moved.join(".git"), sibling.join(".git")).unwrap();
+    });
+}

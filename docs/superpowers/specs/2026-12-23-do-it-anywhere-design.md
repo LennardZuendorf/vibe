@@ -14,6 +14,7 @@ nothing of vibe is left behind.
 - vibe running the checks itself, worktrees, push or pull requests (M4).
 - Lessons and decisions for guest repositories, and `vibe adopt` (M3, #46).
 - Plugins other than Superpowers in the slots.
+- Repository facts and a resume line at session start (M3, #274). `vibe go` gives the facts in M2.
 - Reading CI files to work out check commands. The agent does that; vibe names the CI files.
 
 ## 1. Three questions, three functions
@@ -35,7 +36,15 @@ A cursor in a guest therefore still switches the flow on, as today. The tests at
 1. the root `AGENTS.md` or `CLAUDE.md` has a `<!-- vibe:` block
 2. the root has `vibe.json`, `.vibe/spec.json`, or its own `state-machine.json` in `.agents/flow/` or `.agents/skills/vibe/`
 3. the spec root that `vibe-spec` discovers from the current folder has a `plan.md` whose frontmatter says `type: hub` or `type: entrypoint`; this covers `docs/spec`, `.spec` and a spec root in a monorepo folder
-4. the repository is registered as a project in the global spec space (`managed_context`)
+
+A project registered in the global spec space has no vibe file in its repository. It keeps its spec
+routing (`managed_context`), and its run state goes where a guest's goes, because `vibe task` works
+on such repositories too.
+
+**Who computes it.** Rule 3 needs `vibe-spec`, and `vibe-flow` may not depend on that crate. So
+`vibe` computes `adopted` once and passes it to `FlowPaths`, as it passes the embedded data. An
+installed `vibe-flow` is a link to `vibe`. A `vibe-flow` built on its own gets no answer and keeps
+today's place, `.vibe/run/`.
 
 A `.vibe/run/` folder, a cursor or a plain `docs/spec/` folder does not count. **This fixes a bug of
 today:** a repository with its own `docs/spec/` gets vibe's instructions at session start and errors
@@ -67,8 +76,8 @@ few commands, so `vibe repo` names the old file and nothing is moved.
 - **Store** is `~/.config/vibe`: small, durable, yours, and #118 carries it to a second machine.
 - **State dir** is `~/.local/state/vibe` (`VIBE_STATE`): local to one machine.
 
-D61 puts review records in the store. This design puts them in the state dir, because people
-version the store with Git, and records are large and change all the time. D61 gets one amended line.
+Records and cursor stay out of the store, because people version the store with Git, and records are
+large and change all the time. D61 says so.
 
 If you commit the store to Git, it holds names and commands of work repositories. `docs/cli.md`
 says so and names `repos/` as the folder to ignore.
@@ -84,8 +93,8 @@ repo:    github.com/owner/name   guest
 rules:   AGENTS.md, CONTRIBUTING.md
 ci:      .github/workflows/test.yml
 pr:      .github/pull_request_template.md
-test:    pnpm test              from package.json
-lint:    pnpm lint              from package.json
+test:    pnpm run test          from package.json
+lint:    pnpm run lint          from package.json
 build:   unknown
 ```
 
@@ -195,7 +204,7 @@ is installed for the calling host. Otherwise the `do` text is enough. The line a
 ## 7. Direct work without a cursor (#272)
 
 - At `idle`, writing `src/`, `tests/` or lessons gives no warning. The warnings stay for an active feature.
-- `vibe review` and its records work without a cursor.
+- `vibe review` works without a cursor. At `idle`, `--record` writes `evidence/direct.md` in the run directory, next to `quick.md`.
 - The quick arc stays for people who type `/quick`. No instruction sends an agent there.
 - The orders of `feature.impl` and `feature.compound` get the three fixes listed in #272.
 
@@ -203,7 +212,7 @@ is installed for the calling host. Otherwise the `do` text is enough. The line a
 diff and prints the decision. The first line that matches wins:
 
 1. **Cannot decide** when there is no base or the diff is empty. It says that nothing was reviewed, names `--base`, and exits 2. It never says "passed". The agent then reads its own diff and says in the report that no review ran.
-2. **Skip** when only docs changed: `docs/`, `*.md`, `*.txt` and `*.rst`. This is today's rule. Agent instructions are not docs: `AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `.claude/`, `.agents/`. Neither is a path in `review.sensitive_paths`. An active planned feature never skips.
+2. **Skip** when every changed file is `*.md` or `*.rst` and `sensitive_changes()` returns none of them. That function (`review/brief.rs`) already covers agent instructions, skills and the paths in your settings. A folder does not make a file a doc: `docs/conf.py` and `requirements.txt` are reviewed. An active planned feature never skips. Today only the `quick` skill says this, in prose; from now on the command decides.
 3. **Run** otherwise.
 
 **The diff** goes from the merge base to the working tree, with staged, unstaged and untracked files,
@@ -212,7 +221,8 @@ a bug of today:** on a local `main` without a remote, 200 committed lines give "
 nothing reviewed.
 
 **One review per change.** A second one runs only after a blocking finding was fixed. Some eval runs
-start two today. This is where the cost comes down, not by leaving the review out.
+start two today. The orders and skills say so, and `vibe review` already reuses the run of an identical
+change; there is no further lock. The evals count reviews. This is where the cost comes down, not by leaving the review out.
 
 A skip is recorded with its reason. The record satisfies `quick.verify` and never `feature.verify`.
 
@@ -236,7 +246,7 @@ exclusions (`candidate.rs`, `brief.rs`, `scratch.rs`), `status.rs`, and the evid
 - Golden orders for the five kinds in a guest and in an adopted repository. No order for investigate or review tells the agent to change files.
 - A guest repository stays byte-identical, ignored files and `.git/info` included, after `vibe repo`, `vibe go`, `vibe review`, `vibe flow state set`, `vibe doctor` and all five hooks.
 - `adopted` has a fixture per rule in section 1, among them a flat `.spec/`, a monorepo folder and a plain foreign `docs/spec/`.
-- The review rule has a fixture per line in section 7, among them a branch called `develop` and a folder without Git.
+- The review rule has a fixture per line in section 7, among them `requirements.txt`, `docs/conf.py`, `GEMINI.md`, a branch called `develop` and a folder without Git.
 - A repository with its own `docs/spec/` gets no vibe text and no spec errors.
 - A goal with quotes, backticks and newlines is printed as text.
 
