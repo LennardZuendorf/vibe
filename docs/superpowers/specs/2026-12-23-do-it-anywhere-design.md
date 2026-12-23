@@ -46,6 +46,10 @@ on such repositories too.
 installed `vibe-flow` is a link to `vibe`. A `vibe-flow` built on its own gets no answer and keeps
 today's place, `.vibe/run/`.
 
+Three callers build their own `FlowPaths` and must get the answer too: `vibe-flow/src/cmd/review.rs`,
+`vibe/src/workspace/status.rs`, and `mid_flow` in `vibe/src/workspace/guard.rs`. If the last one is
+missed, `vibe task remove` does not see a live cursor in the state dir and removes a task in use.
+
 A `.vibe/run/` folder, a cursor or a plain `docs/spec/` folder does not count. **This fixes a bug of
 today:** a repository with its own `docs/spec/` gets vibe's instructions at session start and errors
 on its own files.
@@ -179,6 +183,9 @@ start:   likely relevant: docs/spec/parts/cli/cli.md, docs/spec/decisions/d61-â€
 plan:    if you were asked for a plan, or spec rules change: load the `spec` skill first
 ```
 
+A project of the global spec space prints `repo: specs in <managed spec root>. Write no vibe files
+into the repository.` It also gets the `start` and `plan` lines.
+
 `start` matches words of the goal against note titles and names, at most five, always "likely". No
 match leaves the line out. If a cursor is active, the order adds `state: feature.impl, <feature>`
 and points to `vibe flow orders`, which then lead.
@@ -248,6 +255,7 @@ exclusions (`candidate.rs`, `brief.rs`, `scratch.rs`), `status.rs`, and the evid
 - `adopted` has a fixture per rule in section 1, among them a flat `.spec/`, a monorepo folder and a plain foreign `docs/spec/`.
 - The review rule has a fixture per line in section 7, among them `requirements.txt`, `docs/conf.py`, `GEMINI.md`, a branch called `develop` and a folder without Git.
 - A repository with its own `docs/spec/` gets no vibe text and no spec errors.
+- `vibe task remove` and `archive` refuse when a member without vibe files has a live cursor in the state dir.
 - A goal with quotes, backticks and newlines is printed as text.
 
 **Paid, with a real model**
