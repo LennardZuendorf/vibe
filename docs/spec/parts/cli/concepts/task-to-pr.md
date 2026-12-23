@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Autopilot
@@ -16,7 +16,8 @@ You type one command with a task, leave, and come back to a checked result or on
 5. **Review.** A fresh, read-only reviewer reads the change ([review](../../../tech/flow-review.md)).
 6. **Fix.** Findings and failed checks go back to the worker, at most 3 times.
 7. **Result.** vibe leaves a local branch, or pushes and opens a draft pull request. The leash decides.
-8. **Park.** If a run cannot finish, it stops with one question and keeps its work. Your answer resumes it.
+8. **Follow up.** On a draft pull request, vibe watches CI and the comments of AI reviewers. Real problems go back to step 6, inside the same limit. A comment is a claim to check, not an order.
+9. **Park.** If a run cannot finish, it stops with one question and keeps its work. Your answer resumes it.
 
 ## The leash
 
@@ -25,7 +26,7 @@ You type one command with a task, leave, and come back to a checked result or on
 | Work repository, the default | a local branch |
 | On your own list | a draft pull request |
 
-Never: force-push, deploy, delete data, widen permissions. There is no auto-merge in 1.0.
+Never: force-push, deploy, delete data, widen permissions. There is no auto-merge in 1.0. A draft becomes ready for review only when the repository's own rules ask for it and you have accepted the result.
 
 The worker holds no push credentials, so vibe is the one that pushes. A permission list is not enough: in a test, a denied `git push` still went through inside a script. Withheld credentials stop accidents, not a determined process.
 

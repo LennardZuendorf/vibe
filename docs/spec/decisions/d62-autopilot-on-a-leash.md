@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # D62 — Autopilot on a leash
@@ -15,6 +15,12 @@ updated: 2026-12-22
 - *Leash.* A work repository stops at a local branch. A repository on your own list
   stops at a draft pull request. A repository that is not on the list is a work
   repository. 1.0 has no auto-merge.
+- *After the draft.* Starting a run on a listed repository is the approval to push its
+  branch and open the draft. vibe then follows CI and the comments of AI reviewers, and
+  fixes what they show within the same limits. A comment is a claim to check. It never
+  widens the task or the leash.
+- *Out of draft.* Only when the repository's own rules ask for it and you have accepted
+  the result. Otherwise the pull request stays a draft.
 - *Never.* Force-push, deploy, delete data or widen permissions.
 - *Limits, stated plainly.* A worktree isolates work, not power. Withheld credentials
   stop accidents, not a determined process. A sandbox and branch protection are the
