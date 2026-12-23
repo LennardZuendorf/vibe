@@ -23,8 +23,8 @@
 #     later retry, and past MAX_ATTEMPTS the refusal is written to the log;
 #   - the annotation check is load-bearing: with it deleted, the "real failure" case above goes
 #     red. That mutation is the whole point — without it this suite would pin a stub, not a rule;
-#   - the trigger is the `ci` workflow on completion, the budget is declared, and `actions: write`
-#     is granted.
+#   - the trigger is the `ci` and `release` workflows on completion, the budget is declared, and
+#     `actions: write` is granted.
 #
 # Usage: bash tests/ci-retry.sh
 # Exit 0 = every case passed; 1 = at least one failed.
@@ -257,7 +257,7 @@ fi
 
 # --- declaration checks: the workflow must be wired to the events it claims.
 decl() { grep -qE "$2" "$WF" && pass "$1" "$3" || fail "$1" "$3"; }
-decl "trigger" '^    workflows: \[ci\]$' "retry.yml runs on completion of the ci workflow"
+decl "trigger" '^    workflows: \[ci, release\]$' "retry.yml runs on completion of the ci AND release workflows"
 decl "bound" "^      MAX_ATTEMPTS: '3'$" "the retry budget is declared"
 decl "no-job-if-attempt" '^    if: github\.event\.workflow_run\.conclusion == .failure.$' \
   "the attempt budget is judged in the step, where a refusal is logged, not silently skipped"

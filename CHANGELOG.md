@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [0.9.0] — 2026-12-22
 
 ### Added
@@ -39,13 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   started nothing, and the opt-in macOS bash-3.2 shards (#242) appeared only on the next push while
   reading like the label worked. The trigger now declares `labeled` explicitly, pinned by
   `tests/ci-triggers.sh`. Cost, stated rather than hidden: any label change restarts that PR's run.
-
 - **A capacity miss no longer reddens `main`.** GitHub's macOS arm64 pool sometimes never starts a
   job — zero steps, "not acquired by Runner of type hosted" — and the run went red having executed
   no test. `.github/workflows/retry.yml` now re-runs the failed jobs once, and only when every
   failed job was one GitHub never started; one real failure blocks the retry. `tests/ci-retry.sh`
   extracts the step's own body and pins all five cases plus a mutation.
-
 
 ## [0.8.0] — 2026-12-19
 
@@ -964,6 +964,15 @@ First public release of vibe — a self-hosting bash/Markdown/JSON workflow harn
 - **Install tooling** — `install.sh` with `--only`, `--dry-run`, and
   `--uninstall`, a `doctor.sh` health check, and a `deps.json` manifest.
 
-[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.0
+[0.8.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.8.0
+[0.7.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.7.1
+[0.7.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.7.0
+[0.6.3]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.6.3
+[0.6.2]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.6.2
+[0.6.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.6.1
+[0.6.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.6.0
+[0.5.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.5.0
 [0.4.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.4.0
 [0.1.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.1.0
