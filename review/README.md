@@ -1,85 +1,64 @@
-# Independent review
+# Review
 
-> **For humans.** This README describes the capability. Agents that act as reviewers or
-> verifiers read [SKILL.md](SKILL.md) — the skill the engine slices into every brief.
+**A second opinion from an agent that did not write the code.**
 
-`vibe-flow review` reviews a change independently of the agent that wrote it. It runs in an
-isolated scratch copy, spawns headless reviewer agents against a fixed branch point, verifies
-every finding with a fresh agent, and derives one verdict. It never moves the flow cursor and
-never writes source.
+`vibe review` starts fresh, headless reviewers on your change. They work in a scratch copy, a
+separate agent checks every finding, and you get one verdict. It never edits your source and never
+moves the flow.
 
-The normative design is [docs/spec/tech/flow-review.md](../docs/spec/tech/flow-review.md).
+Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
-## Commands
+**Requires Claude Code.** Codex, OpenCode and Droid have profiles, but their headless modes are not
+verified yet, so a review there does not run and ends as `human_needed`. Hermes and OMP have no profile.
+
+## Quickstart
 
 ```bash
-vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... \
-                 [--feature <name>] [--record] [--continue]
-vibe-flow review start [same flags]
-vibe-flow review fetch <run_id> [--wait <seconds>]
-vibe-flow review dismiss <finding_id>... [--feature <name>]
+vibe review                          # review the current change
+vibe review --base main              # choose the branch point
+vibe review --feature csv-export     # also check it against the feature's requirement
+vibe review --record                 # in a verify step: save the verdict as evidence
+vibe review --continue               # force a new run; an unchanged change reuses its last one
 ```
 
-`vibe review …` is the optional front door in the `vibe` binary; it execs `vibe-flow review`
-unchanged and relays its exit code. `start` prints the run id and returns; `fetch` polls
-`status.json` for up to 120 seconds. `--record` writes the verdict into the flow evidence
-receipt (`evidence/feature-<feature>.md` or `quick.md`) so the Stop gate can bind to it.
+Inside a Claude Code session that is all. From a plain shell, add `--host claude`.
 
-## The three stages
+For a long run, `vibe review start` prints a run id and `vibe review fetch <run_id>` collects the
+result. `vibe review dismiss <finding_id>` stops a finding from coming back, unless the code got worse. It
+needs a feature, from `--feature` or the flow.
 
-| Stage | Question | Input |
+To review several worktrees together, pass `--worktree <path>` once for each.
+
+## What it checks
+
+| Stage | Question | Skipped when |
 |---|---|---|
-| S-1 | Does the change meet the feature's requirement? | The requirement resolved through `vibe-spec` |
-| S-2 | Does each worktree's change contain defects? | The diff against the branch point, per worktree |
-| S-3 | Do the worktrees still agree on shared contracts? | The S-1 and S-2 stage reports, as data |
+| S-1 | Does the change meet the requirement? | there is no feature, by flag or in the flow; or its requirement cannot be found and `skip_without_requirements` is on |
+| S-2 | Does the change contain defects? | never |
+| S-3 | Do several worktrees still agree on shared contracts? | there is one worktree |
 
-S-3 is skipped for a single worktree. S-1 is skipped when the review has no feature, or when
-requirements cannot be resolved and the settings allow that skip. A stage that cannot run is
-`could_not_run`, never "nothing found". Each finding then gets a fresh verifier answering
-`confirmed`, `rejected` or `disputed`; rejected findings leave the report, and an unverified
-finding is `disputed`.
+Each finding is then confirmed, disputed or rejected. Rejected findings leave the report. A stage
+that could not run is reported as such, never as "nothing found".
 
-The reviewer and verifier instructions — roles, stage definitions, the severity rubric and the
-JSON answer contract — live in [SKILL.md](SKILL.md). The engine embeds that file at build time
-(`include_str!`) and slices the `<!-- vibe:review:* -->` fences when it builds a brief; it does
-not keep a second copy. That is why the skill ships with the binary and why a missing or empty
-fence is a build/test failure rather than an empty prompt.
+## The verdict
 
-## Run store
+| Exit | Verdict | Meaning |
+|---|---|---|
+| `0` | `passed` | Complete, current and nothing that blocks |
+| `1` | `gaps_found` | At least one confirmed finding that blocks |
+| `2` | | Usage error |
+| `3` | `human_needed` | Incomplete, stale or for you to decide |
 
-Every run lives under `.vibe/run/flow/reviews/<run>/`:
+If the code changes during a run, the result is stale and cannot pass.
 
-| Path | Contents |
-|---|---|
-| `status.json` | Live run state, read by `fetch` |
-| `stages/` | One immutable report per stage |
-| `latest.json` | The latest stage/finding snapshot |
-| `report.md` | The human-readable report |
-| `verdict.json` | One line `{"verdict","candidate"}` for every closed run |
-| `run.lock` | The per-run lock (never the runtime lock) |
+## Settings and results
 
-Per-feature dismissals live beside the runs as `dismissed-<feature>.json`. Run ids are
-`rev-<12 hex of candidate>-<n>`. The candidate digest skips nested Git repositories,
-`.vibe/run/flow` and `target`; a stale digest makes the run `human_needed`.
+Set defaults in the `review` object of `~/.config/vibe/store.json`. A `review` key in a
+repository's `vibe.json` can make them stricter, never looser. It is read at the branch point, so
+a change cannot relax its own review.
 
-## Verdicts and exit codes
+Reports are in `.vibe/run/flow/reviews/<run>/`; open `report.md` first.
 
-The verdict is a pure function of what the run observed (`review/gate.rs`); no caller supplies
-it.
+Reviewers get read-only tools and a scratch copy. That is not an operating-system sandbox.
 
-| Exit | Meaning |
-|---|---|
-| `0` | `passed`: current, complete and clean |
-| `1` | `gaps_found`: a confirmed, non-pre-existing, unacknowledged finding in a blocking tier |
-| `2` | Usage error |
-| `3` | `human_needed`, or the run is stale, incomplete or failed |
-
-`human_needed` also covers a pending finding, a stage that could not run, or a requirement only
-a human can settle. Exit codes are pinned in `contracts/exit-codes.json` and the result shape
-in `contracts/review.schema.json`.
-
-## Settings
-
-The global `review` object in `<store>/store.json` sets the defaults; a `review` key in
-`vibe.json` read at the branch point may tighten them (blocking tiers, extra rubric checks,
-instruction files, sensitive paths). Loosening is ignored and reported in `settings_ignored`.
+Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).

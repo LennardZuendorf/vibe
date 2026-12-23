@@ -6,7 +6,7 @@ code:
   - "crates/vibe/src/cmd/install.rs"
   - "crates/vibe/src/payload.rs"
   - "crates/vibe/build.rs"
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Installer
@@ -16,7 +16,7 @@ updated: 2026-12-22
 | Piece | What It Owns | Lives In |
 |---|---|---|
 | bootstrapper | Installs the prebuilt `vibe` binary only | `install.sh` |
-| `vibe install`, `uninstall`, `doctor` | Wires, reverses, checks six hosts, three of them [frozen](../decisions/d52-one-product-four-concerns.md); the tooling manifest and its one verdict live in `crates/vibe/src/tooling.rs` | `crates/vibe/src/cmd/` |
+| `vibe install`, `uninstall`, `doctor` | Wires, reverses, checks the six [supported hosts](../decisions/d52-one-product-four-concerns.md); the tooling manifest and its one verdict live in `crates/vibe/src/tooling.rs` | `crates/vibe/src/cmd/` |
 | release | One tag, four tarballs, `SHA256SUMS` | [CI](../tech/rust/rust-distribution-ci.md) |
 
 ## Bootstrapper
