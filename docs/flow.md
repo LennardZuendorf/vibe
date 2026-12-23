@@ -1,0 +1,153 @@
+# Flow reference
+
+How to configure what the flow injects, how the write policy works, and where runtime state lives.
+Start with the [flow guide](../flow/README.md).
+
+## Injection config (`vibe.json`)
+
+The per-turn orders are the *flow's* words. Everything else vibe injects — the
+per-turn style rule, session-start rules, and the standing rules rendered into
+`AGENTS.md` — is **content**: blocks authored once, composed into channels,
+configured as data. Shipped defaults live in
+[`content/vibe.default.json`](../flow/content/vibe.default.json) +
+[`content/blocks/**`](../flow/content/blocks); a project overrides any of it from a root
+`vibe.json` that install never rewrites.
+
+Every channel declares a **trigger** — the cadence that decides whether it is
+injected on *this* turn. Three classes, and a channel that declares none is
+`level` (nothing silently stops being injected because a field was misspelled):
+
+| Trigger | Fires | Why |
+|---|---|---|
+| `level` | **every turn** | standing facts. This is the only payload that pays prompt-cache rent on every turn, so it stays tiny and byte-stable |
+| `edge` | only on the turn **after the flow cursor moves** | the expensive payload — the full orders. The cursor key of the last inject is recorded in `.vibe/run/last-inject`; a missing or unreadable marker means "everything is an edge", so a first inject after install still carries the orders |
+| `event` | only on a turn where **something happened** | a drift nudge or queued warnings. Worth saying when it occurred, worth nothing when it did not |
+
+| Channel | Trigger | Form | Default blocks |
+|---|---|---|---|
+| `user-prompt.level` | `level` | summary, ≤2 lines | `flow.level` — `state=<state> · transition: <command>` |
+| `user-prompt.edge` | `edge` | summary, ≤15 lines | `flow.edge` — `{{orders}}`, delegates, matching lessons |
+| `user-prompt.event` | `event` | summary, ≤10 lines | — (empty by default) |
+| `user-prompt` | `level` | summary, ≤6 lines | `style.ste100` — brief technical English (ASD-STE100) |
+| `session-start` | `level` | summary, ≤15 lines | — (no live state: this output replays stale after `--resume`) |
+| `agents-md` | — | prose body, ≤80 lines | `flow.invariants` (write policy, rendered from `content/policy.json`), `delegation.subagents` (model tiers), `delegation.workflows` (dynamic workflows) |
+
+The flow composes `user-prompt.level` and `user-prompt.edge` itself; a project
+configures the other channels.
+
+```bash
+vibe flow render agents-md --check  # exit 1 when the AGENTS.md write invariants are missing or drifted
+vibe flow render agents-md --write  # sync its write invariants
+vibe flow render active-rules --write  # sync the pinned lessons
+```
+
+```jsonc
+// vibe.json — project layer, merged over the shipped defaults
+{
+  "channels": {
+    "user-prompt": { "remove": ["style.ste100"], "add": ["team.review"] },
+    "session-start": { "add": ["team.review"] },
+    "team.oncall": { "trigger": "event", "budget": 4, "blocks": ["team.pager"] }
+  },
+  "blocks": {
+    "team.review": {
+      "title": "Review rules",
+      "summary": "review: name the failing case before proposing a fix"
+    }
+  },
+  "placeholders": { "team": "platform" }
+}
+```
+
+Text may interpolate `{{state}}`, `{{flow}}`, `{{phase}}`, `{{feature}}`, `{{next}}`,
+`{{transition}}` (the commands that cross those edges) and any name under
+`placeholders`. An unknown placeholder stays literal.
+
+Degrade: a malformed `vibe.json` means less injected text — never a failed hook. Edge detection fails **open**: an absent, unreadable,
+empty or corrupt `.vibe/run/last-inject` reads as "the cursor moved", so the worst
+case is one extra turn of the full orders. `vibe install --local` gitignores `.vibe/run/`,
+which holds the cursor, the receipts, the warnings log and that marker.
+
+On a host without hooks `AGENTS.md` is the only carrier. So
+[the instructions template](../flow/reference/templates/AGENTS.md) ships the rules block
+already rendered; tests hold it against the policy and the blocks it comes from.
+
+## Write invariants (`content/policy.json`)
+
+The write policy is **data**, not code and not prose:
+[`content/policy.json`](../flow/content/policy.json) holds one rule per guarded path;
+each rule's arms say allow, warn or block per state. Both halves of the harness read that one
+file: `vibe flow policy decide` (the same call the `PreToolUse` guard makes) and the
+`{{invariants}}` placeholder that renders the rules as prose into `AGENTS.md`.
+Neither restates the other, so the shipped text cannot drift from the enforcer.
+
+```jsonc
+{
+  "id": "lessons",
+  "match": "docs/spec/lessons.md",              // a literal path or a glob; an array is allowed
+  "arms": [                                  // read top to bottom, first match wins
+    { "states": ["feature.compound", "setup.apply", "strategy.spec", "quick.verify"],
+      "verdict": "allow", "reason": "" },
+    { "states": "*",                         // "*" is the else arm
+      "verdict": "block", "reason": "…lessons are written at flow end… (current: {state})" }
+  ]
+}
+```
+
+Ask the policy anything, without a hook in the loop:
+
+```bash
+vibe flow policy decide docs/spec/lessons.md          # verdict for the CURRENT cursor
+vibe flow policy decide docs/spec/product.md feature.impl  # …or for a named state
+vibe flow policy list                             # the loaded rules, one per line
+vibe flow policy render                           # the {{invariants}} prose
+```
+
+`policy decide` prints `allow` / `warn:<reason>` / `block:<reason>` and exits 0
+for **every answered verdict** — the verdict is never the exit code; translating
+it is the caller's job. It exits **2** only when the policy could not be loaded
+as a usable rule set (malformed file, unknown version, zero rules), because a
+policy that degraded to "no rules" would answer `allow` for every path on earth.
+The guard treats that refusal as a block, so a broken `policy.json` never opens it.
+
+The shipped rules, in one sentence each:
+
+1. **`.vibe/run/flow/state.json`** and its older locations — blocked in every state; the cursor is
+   written only through the writer (`vibe flow state set`).
+2. **Lessons under `docs/spec/` and the legacy dot-spec root** — blocked outside the
+   flow-end states that carry the conditional lesson step.
+3. **Root specs under `docs/spec/` and the legacy dot-spec root** — blocked outside the
+   states that own the root specs.
+4. **Feature specs under `docs/spec/` and the legacy dot-spec root**, plus
+   **`docs/superpowers/specs/*`**, **`CLAUDE.md` / `AGENTS.md`**, and
+   **`src/*` + `tests/*`** — warn-only bands.
+5. **`.planning/*`** — GSD's read-only state store; writes block except at idle.
+
+The *authoritative* state lists are in the file, and `policy render` prints them;
+this page deliberately does not copy them.
+
+**What the guard reaches:**
+
+1. **File tools only, plus a Bash warn.** The hard blocks intercept
+   `Edit` / `Write` / `MultiEdit` / `NotebookEdit`. A raw shell write (`echo >> docs/spec/lessons.md`,
+   `sed -i`, `tee`, `mv`/`cp`/`rm`) does **not** hit that path, so the guard also
+   runs a warn-only Bash **sniffer**: it text-scans the command for a write-shaped
+   op aimed at a guarded path and nudges. It never blocks (false positives are
+   certain), a pure read like `grep docs/spec/lessons.md` never warns, and a
+   `state set` command is never warned about `state.json`.
+2. **The writer is the gate.** `state set` refuses an unknown target, a target
+   outside `next`, and a gated edge without `--confirm`, and appends one ledger
+   line per accepted write.
+
+## Projects from before the cursor moved
+
+Rust `state set` writes `.vibe/run/flow/state.json`. Every reader
+prefers that cursor once present. An older project keeps its
+existing `.agents/skills/vibe/state.json` until the first `state set` moves it.
+Migration leaves the legacy file untouched. Cursor writers refuse symlinks
+whose physical target leaves the project.
+
+Stop prefers `.vibe/run/flow/evidence/feature-<feature>.md` or `quick.md`.
+It uses the corresponding legacy receipt only when the new receipt is absent.
+A present stale or invalid new receipt cannot fall back to an older location.
+Legacy-only projects retain legacy missing-receipt diagnostics.

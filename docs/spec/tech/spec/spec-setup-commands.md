@@ -4,7 +4,7 @@ applies:
   - "crates/vibe-spec/**"
   - ".opencode/**"
   - ".git/hooks/**"
-updated: 2026-11-12
+updated: 2026-12-23
 ---
 
 # Setup
@@ -57,4 +57,4 @@ Known limits:
 Legacy groups: `root`, `init`, `validate`, `check-drift`, `promote`, `scan-merges`,
 `lessons-for`, `list-specs`, `trace`, `migrate --to docs/spec`,
 `export|import --openspec DIR`, `hook {session-start,guard,validate}`, `setup`.
-Detailed flags and the storage walkthrough live in the spec README.
+Flags and storage: [storage reference](../../../spec-storage.md).

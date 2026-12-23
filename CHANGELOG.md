@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Shorter READMEs.** The root README and the guides for spec, flow, review and tasks now say what each
+  part does and how to start. The reference text moved to `docs/cli.md`, `docs/flow.md` and
+  `docs/spec-storage.md`, and claims that no longer held were corrected.
+
 - **A new strategy for 1.0** (D58 to D63). Your request is the approval, the agent gets one work order,
   a repository that has not adopted vibe is left untouched, and one task on autopilot is 1.0. This is a
   direction, not a release: each milestone builds its part.
