@@ -3,6 +3,7 @@
 A SetupError means the setup is broken. It is never a score.
 """
 import hashlib
+import http.client
 import http.server
 import inspect
 import json
@@ -71,7 +72,7 @@ def old_release(cache=CACHE / "release", base=RELEASES):
         try:
             with urllib.request.urlopen(f"{base}/{asset}", timeout=120) as response:
                 data = response.read()
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             raise SetupError(f"cannot fetch {asset}: {error}")
     else:
         data = archive.read_bytes()

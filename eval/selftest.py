@@ -5,11 +5,13 @@ Every scorer accepts the good reference and rejects each bad one for the stated 
 every check is rejected at least once, and a broken setup is an error, never a score.
 """
 import hashlib
+import http.server
 import os
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import types
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -162,6 +164,27 @@ def upgrades(tmp):
     check("release: fetched and unpacked", fetch("cache", good).read_bytes() == (tmp / "old").read_bytes())
     check("release: kept for the next run", fetch("cache", good, "file:///nowhere").exists())
     check("release: unreachable", "cannot fetch" in error_of(lambda: fetch("none", good, "file:///nowhere")))
+
+    class CutShort(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("content-length", "100")
+            self.end_headers()
+            self.wfile.write(b"half")
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), CutShort)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1"
+    try:
+        found = error_of(lambda: fetch("cut", good, f"http://127.0.0.1:{server.server_port}"))
+    except Exception as error:
+        found = repr(error)
+    server.shutdown()
+    server.server_close()
+    check("release: a download cut short is a setup error", "cannot fetch" in found, found)
 
 
 def crowds(tmp):
