@@ -59,6 +59,39 @@ macos_reads_label() {
   grep -qF "contains(github.event.pull_request.labels.*.name, 'macos')" "$1"
 }
 
+# Job structure, read by indentation rather than by name so a rename cannot
+# hide from the rules below. Comments are excluded by construction: a prose line
+# can never sit at exactly the `name:` indent.
+job_ids() { # <workflow> — one job id per line, in file order
+  awk '
+    /^jobs:[[:space:]]*$/ { jobs = 1; next }
+    !jobs { next }
+    /^[^ #]/ { jobs = 0; next }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { id = $1; sub(/:$/, "", id); print id }
+  ' "$1"
+}
+job_names() { # <workflow> — "job-id<TAB>name" for every job that declares one
+  awk '
+    /^jobs:[[:space:]]*$/ { jobs = 1; next }
+    !jobs { next }
+    /^[^ #]/ { jobs = 0; next }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { id = $1; sub(/:$/, "", id); next }
+    /^    name:/ { line = $0; sub(/^    name:[[:space:]]*/, "", line); print id "\t" line }
+  ' "$1"
+}
+# 5. A job name must be a literal. GitHub prints a skipped job's name raw, so a
+#    matrix expression leaks as `macOS (bash 3.2) — suites (${{ matrix.shard }})`
+#    and no reader can tell which leg did not run (#280).
+# shellcheck disable=SC2016 # the literal ${{ is the string being searched for
+no_matrix_names() { ! job_names "$1" | cut -f2- | grep -qF '${{'; }
+# 6. Every job declares one, so no check run ever reports under a bare job id.
+every_job_named() {
+  local ids named
+  ids="$(job_ids "$1" | sort)"
+  named="$(job_names "$1" | cut -f1 | sort)"
+  [[ -n "$ids" && "$ids" == "$named" ]]
+}
+
 check() { # <workflow> — one violation tag per broken rule, non-zero if any
   local f="$1" bad=0
   declares_labeled "$f" || {
@@ -77,6 +110,14 @@ check() { # <workflow> — one violation tag per broken rule, non-zero if any
     echo "[macos-label] no job reads the macos label, so the opt-in macOS shards can never run on a PR"
     bad=1
   }
+  no_matrix_names "$f" || {
+    echo "[plain-name] a job name contains a matrix expression, which GitHub prints raw when that job is skipped"
+    bad=1
+  }
+  every_job_named "$f" || {
+    echo "[job-names] a job declares no fixed name: $(comm -23 <(job_ids "$f" | sort) <(job_names "$f" | cut -f1 | sort) | tr '\n' ' ')"
+    bad=1
+  }
   return "$bad"
 }
 
@@ -84,7 +125,7 @@ check() { # <workflow> — one violation tag per broken rule, non-zero if any
 OUT="$(check "$WF" 2>&1)"
 RC=$?
 if [[ $RC -eq 0 ]]; then
-  pass "live" "ci.yml declares labeled + its types, keeps merge_group, and the macOS gate reads the label"
+  pass "live" "ci.yml declares labeled + its types, keeps merge_group, the macOS gate reads the label, and every job name is a literal"
 else
   fail "live" "$OUT"
 fi
@@ -139,6 +180,17 @@ OUT="$(check "$SCRATCH/pristine.yml" 2>&1)"
 RC=$?
 [[ $RC -eq 0 ]] && pass "copy-green" "a copy of ci.yml passes the same checks" ||
   fail "copy-green" "a pristine copy was rejected: $OUT"
+
+# A matrix expression comes back into a job name: a skipped leg then reports under
+# raw YAML instead of a name a reader can map to a check.
+cp "$WF" "$SCRATCH/matrix-name.yml"
+sed -i.bak 's|^    name: Script tests (macOS)$|    name: macOS — suites (${{ matrix.shard }})|' "$SCRATCH/matrix-name.yml"
+expect_fail "matrix-name" "plain-name" "$SCRATCH/matrix-name.yml"
+
+# A job loses its name: its check run falls back to the bare job id.
+cp "$WF" "$SCRATCH/name-gone.yml"
+sed -i.bak '/^    name: Rust lint$/d' "$SCRATCH/name-gone.yml"
+expect_fail "name-gone" "job-names" "$SCRATCH/name-gone.yml"
 
 echo "=== results: $PASS passed, $FAIL failed ==="
 [[ $FAIL -eq 0 ]] || exit 1
