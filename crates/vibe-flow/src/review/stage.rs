@@ -141,6 +141,7 @@ fn host_run<'a>(sh: &Shared, ws: &'a Workspace, prompt: &'a str) -> HostRun<'a> 
         turns: sh.settings.limits.turns,
         cwd: &ws.cwd,
         private: ws.private.path(),
+        repos: &ws.repos,
         deadline: Duration::from_secs(sh.settings.limits.wall_seconds),
         parent_env: sh.vars.to_vec(),
     }
@@ -177,8 +178,14 @@ pub(crate) fn ask<T>(
             let code = answer
                 .code
                 .map_or("a signal".to_string(), |c| format!("status {c}"));
+            // Some hosts say why only in their event stream.
+            let stream = (sh.profile.answer)(&answer.stdout)
+                .err()
+                .filter(|_| !answer.stdout.trim().is_empty())
+                .map(|e| format!("; {}", head(&e.replace('\n', " "), STDERR_CHARS)))
+                .unwrap_or_default();
             return Err(format!(
-                "the host exited with {code}: {}",
+                "the host exited with {code}: {}{stream}",
                 tail(&answer.stderr, STDERR_CHARS)
             ));
         }
@@ -323,6 +330,8 @@ pub(crate) struct Workspace {
     scratches: Vec<Scratch>,
     /// This agent's own directory, outside every working directory.
     private: Private,
+    /// The reviewed worktrees, not the copies.
+    repos: Vec<PathBuf>,
     pub cwd: PathBuf,
     /// Lines that tell the agent where each worktree is; empty for one.
     pub layout: String,
@@ -391,9 +400,11 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
     let roots: Vec<&Path> = sh.wts.iter().map(|w| w.root.as_path()).collect();
     let agent = format!("{tag}-{}", idxs[0]);
     let private = Private::create(&roots, sh.run_id, &agent, sh.venv)?;
+    let repos = sh.wts.iter().map(|w| w.root.clone()).collect();
     let ws = Workspace {
         scratches,
         private,
+        repos,
         cwd,
         layout,
     };

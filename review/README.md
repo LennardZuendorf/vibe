@@ -8,8 +8,11 @@ moves the flow.
 
 Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
-**Requires Claude Code.** Codex, OpenCode and Droid have profiles, but their headless modes are not
-verified yet, so a review there does not run and ends as `human_needed`. Hermes and OMP have no profile.
+**Requires Claude Code or Codex.** Codex needs an API key in `CODEX_API_KEY` (a ChatGPT login is not
+used). Its sandbox is probed on Linux, not on macOS; before any model call the review checks that the
+sandbox blocks reading outside the copy, writing and the network, and otherwise does not run.
+OpenCode and Droid have profiles, but their headless modes are not verified yet, so a review there
+does not run and ends as `human_needed`. Hermes and OMP have no profile.
 
 ## Quickstart
 
@@ -21,7 +24,8 @@ vibe review --record                 # in a verify step: save the verdict as evi
 vibe review --continue               # force a new run; an unchanged change reuses its last one
 ```
 
-Inside a Claude Code session that is all. From a plain shell, add `--host claude`.
+Inside a Claude Code or Codex session that is all. From a plain shell, add `--host claude` or
+`--host codex`. Add it too when one of the two was started inside the other.
 
 For a long run, `vibe review start` prints a run id and `vibe review fetch <run_id>` collects the
 result. `vibe review dismiss <finding_id>` stops a finding from coming back, unless the code got worse. It
@@ -59,6 +63,8 @@ a change cannot relax its own review.
 
 Reports are in `.vibe/run/flow/reviews/<run>/`; open `report.md` first.
 
-Reviewers get read-only tools and a scratch copy. That is not an operating-system sandbox.
+On Claude Code, reviewers get read-only tools and a scratch copy. That is not an operating-system
+sandbox. On Codex, their shell runs in the Codex sandbox, which can read only the copy, the platform
+files and the Codex install.
 
 Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).

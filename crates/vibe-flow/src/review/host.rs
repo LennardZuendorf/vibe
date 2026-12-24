@@ -1,9 +1,11 @@
-//! Host profiles: one per id in `flow/reference/host-surfaces.json`.
+//! Host profiles: one per host id.
 //!
-//! A profile claims a capability only when a documented flag provides it.
+//! A profile claims a capability only when a documented flag or the engine
+//! enforces it, and a probe saw it.
 //! Anything unverified stays unclaimed, and a profile missing a required
 //! capability makes the run `could_not_run` naming it, before any process
 //! starts.
+use super::codex;
 use super::spawn::{Answer, SpawnError, SpawnRequest, StepCap, resolve_program, scrubbed, spawn};
 use crate::paths::Env;
 use serde_json::Value;
@@ -55,6 +57,8 @@ pub struct RunContext<'a> {
     /// This agent's own directory (mode 0700), outside every agent's working
     /// directory and removed when the agent ends.
     pub private: &'a Path,
+    /// The reviewed worktrees themselves, which no agent may be given.
+    pub repos: &'a [PathBuf],
     /// The host program resolved against `PATH`.
     pub binary: &'a Path,
     /// A model name or tier alias; `None` keeps the host default. A host
@@ -213,15 +217,19 @@ static PROFILES: [Profile; 4] = [
     Profile {
         id: "codex",
         binary: "codex",
-        capabilities: &[],
-        markers: &[],
-        auth_env: &["OPENAI_API_KEY"],
-        verified_against: "unverified: https://developers.openai.com/codex/skills (headless flags not confirmed)",
-        prompt_via: PromptVia::Arg,
-        prepare: exec_prepare,
-        answer: plain_answer,
-        is_step: None,
-        preflight: None,
+        // Probed against a mock model on Linux (`review_providers_4_canary`):
+        // a deny-all permission profile (ToolRestriction), `--json`
+        // (StructuredAnswer), the engine's step count (TurnLimit, as codex has
+        // no flag) and an empty CODEX_HOME (NoAutoloadedInstructions).
+        capabilities: &REQUIRED,
+        markers: &["CODEX_THREAD_ID"],
+        auth_env: &["CODEX_API_KEY"],
+        verified_against: "codex 0.180.0 (Linux, API key, mock model); macOS unverified",
+        prompt_via: PromptVia::Stdin,
+        prepare: codex::prepare,
+        answer: codex::answer,
+        is_step: Some(codex::is_step),
+        preflight: Some(codex::preflight),
         stderr_refusals: &[],
     },
     Profile {
@@ -277,7 +285,8 @@ impl std::fmt::Display for ResolveError {
 
 impl std::error::Error for ResolveError {}
 
-/// `--host` wins; otherwise the first profile whose marker is set.
+/// `--host` wins; otherwise the one profile whose marker is set. Markers of two
+/// hosts (one CLI started inside another) infer nothing.
 pub fn resolve(flag: Option<&str>, env: &dyn Env) -> Result<&'static Profile, ResolveError> {
     if let Some(id) = flag {
         return PROFILES
@@ -288,10 +297,13 @@ pub fn resolve(flag: Option<&str>, env: &dyn Env) -> Result<&'static Profile, Re
                 ids: ids(),
             });
     }
-    PROFILES
+    let mut set = PROFILES
         .iter()
-        .find(|p| p.markers.iter().any(|m| env.get(m).is_some()))
-        .ok_or(ResolveError::Undetermined { ids: ids() })
+        .filter(|p| p.markers.iter().any(|m| env.get(m).is_some()));
+    match (set.next(), set.next()) {
+        (Some(only), None) => Ok(only),
+        _ => Err(ResolveError::Undetermined { ids: ids() }),
+    }
 }
 
 /// `Err` names the first required capability the profile does not claim.
@@ -314,6 +326,7 @@ pub struct HostRun<'a> {
     pub turns: u64,
     pub cwd: &'a Path,
     pub private: &'a Path,
+    pub repos: &'a [PathBuf],
     pub deadline: Duration,
     pub parent_env: Vec<(String, String)>,
 }
@@ -362,6 +375,7 @@ fn context<'a>(run: &HostRun<'a>, binary: &'a Path, env: &'a dyn Env) -> RunCont
     RunContext {
         cwd: run.cwd,
         private: run.private,
+        repos: run.repos,
         binary,
         model: run.model,
         turns: run.turns,

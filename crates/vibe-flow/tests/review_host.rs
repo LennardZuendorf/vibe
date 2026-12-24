@@ -17,6 +17,9 @@ use vibe_flow::review::host::{
 };
 use vibe_flow::review::spawn::{SpawnError, SpawnRequest, StepCap, spawn};
 
+#[path = "support/codex_mock.rs"]
+mod codex_mock;
+
 /// A fresh scratch directory the caller's scope reclaims.
 fn scratch(name: &str) -> vibe_core::testscratch::Scratch {
     vibe_core::testscratch::scratch("vibe-host", name)
@@ -192,6 +195,7 @@ fn host_capability_gap_names_it_and_starts_no_process() {
                 turns: 3,
                 cwd: &dir,
                 private: &dir,
+                repos: &[],
                 deadline: Duration::from_secs(10),
                 parent_env: env.clone(),
             },
@@ -249,8 +253,8 @@ fn host_explicit_flag_beats_marker() {
 fn host_resolve_reads_the_process_env_through_the_trait() {
     // Hermetic: the marker is read through `Env`, never the ambient process.
     let ambient = host::resolve(None, &Process);
-    let expect_claude = std::env::var("CLAUDECODE").is_ok_and(|v| !v.is_empty());
-    assert_eq!(ambient.is_ok(), expect_claude);
+    let set = |m: &str| std::env::var(m).is_ok_and(|v| !v.is_empty());
+    assert_eq!(ambient.is_ok(), set("CLAUDECODE") != set("CODEX_THREAD_ID"));
 }
 
 fn claude_prepared(model: Option<&str>, turns: u64) -> Prepared {
@@ -258,6 +262,7 @@ fn claude_prepared(model: Option<&str>, turns: u64) -> Prepared {
     (p.prepare)(&RunContext {
         cwd: Path::new("/work"),
         private: Path::new("/private"),
+        repos: &[],
         binary: Path::new("/bin/claude"),
         model,
         turns,
@@ -378,6 +383,7 @@ fn host_run_host_pipes_the_prompt_on_stdin_for_claude() {
             turns: 2,
             cwd: &dir,
             private: &dir,
+            repos: &[],
             deadline: Duration::from_secs(10),
             parent_env: env,
         },
@@ -399,6 +405,7 @@ fn review_providers_3_arg_prompts_follow_the_prepared_arguments() {
             turns: 2,
             cwd: &dir,
             private: &dir,
+            repos: &[],
             deadline: Duration::from_secs(10),
             parent_env: env,
         },
@@ -756,6 +763,579 @@ fn review_providers_1_kill_helpers_ignore_a_path_from_set_env() {
     assert!(!ran.exists(), "a helper came from set_env's PATH");
 }
 
+// ---------------------------------------------------------------- codex
+
+fn codex() -> &'static Profile {
+    host::resolve(Some("codex"), &MapEnv::new(&[])).unwrap()
+}
+
+/// A codex install, a HOME, a private directory, a scratch copy and a repo.
+struct Codex {
+    base: vibe_core::testscratch::Scratch,
+    bin: PathBuf,
+    home: PathBuf,
+    private: PathBuf,
+    cwd: PathBuf,
+    repo: PathBuf,
+}
+
+impl Codex {
+    fn new(tag: &str) -> Codex {
+        let base = scratch(tag);
+        let dir = |n: &str| {
+            let d = fs::canonicalize(&*base).unwrap().join(n);
+            fs::create_dir_all(&d).unwrap();
+            d
+        };
+        let (bin, home, private) = (dir("bin"), dir("home"), dir("state/private"));
+        let (cwd, repo) = (dir("cwd"), dir("repo"));
+        install(&bin, "codex");
+        Codex {
+            base,
+            bin,
+            home,
+            private,
+            cwd,
+            repo,
+        }
+    }
+
+    fn vars(&self, extra: &[(&str, &str)]) -> Vec<(String, String)> {
+        let path = format!("{}:/usr/bin:/bin", self.bin.display());
+        let mut v = kv(&[("PATH", &path), ("HOME", self.home.to_str().unwrap())]);
+        v.extend(kv(extra));
+        v
+    }
+
+    fn prepare_with(&self, binary: &Path, home: &Path) -> Result<Prepared, String> {
+        (codex().prepare)(&RunContext {
+            cwd: &self.cwd,
+            private: &self.private,
+            repos: std::slice::from_ref(&self.repo),
+            binary,
+            model: Some("opus"),
+            turns: 40,
+            env: &MapEnv::new(&[("HOME", home.to_str().unwrap())]),
+        })
+    }
+
+    fn prepare(&self, binary: &Path) -> Result<Prepared, String> {
+        self.prepare_with(binary, &self.home)
+    }
+
+    fn run(&self, extra: &[(&str, &str)]) -> HostRun<'_> {
+        HostRun {
+            prompt: "THE_PROMPT",
+            model: Some("opus"),
+            turns: 40,
+            cwd: &self.cwd,
+            private: &self.private,
+            repos: std::slice::from_ref(&self.repo),
+            deadline: Duration::from_secs(10),
+            parent_env: self.vars(extra),
+        }
+    }
+
+    /// The pre-flight against a fake `codex sandbox` behaving as `mode`.
+    fn preflight(&self, mode: &str) -> Result<(), String> {
+        fs::write(self.bin.join("sandbox.mode"), mode).unwrap();
+        host::preflight(codex(), &self.run(&[("CODEX_API_KEY", "dummy")]))
+            .map_err(|e| e.to_string())
+    }
+}
+
+fn filesystem(grant: &str) -> String {
+    format!(
+        "permissions.vibe-review.filesystem={{\":root\"=\"deny\",\":minimal\"=\"read\",\"{grant}\"=\"read\",\":workspace_roots\"={{\".\"=\"read\"}}}}"
+    )
+}
+
+#[test]
+fn review_providers_4_argv_is_the_designs_invocation() {
+    let c = Codex::new("argv");
+    let prepared = c.prepare(&c.bin.join("codex")).unwrap();
+    let fs_arg = filesystem(c.bin.to_str().unwrap());
+    let want = [
+        "exec",
+        "--json",
+        "--strict-config",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--web-search",
+        "disabled",
+        "--no-subagents",
+        "--disable",
+        "multi_agent",
+        "--disable",
+        "goals",
+        "--disable",
+        "view_image",
+        "--disable",
+        "hooks",
+        "--disable",
+        "plugins",
+        "--disable",
+        "apps",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "project_doc_max_bytes=0",
+        "-c",
+        "skills.include_instructions=false",
+        "-c",
+        "shell_environment_policy.ignore_default_excludes=false",
+        "--skip-git-repo-check",
+        "-c",
+        "default_permissions=\"vibe-review\"",
+        "-c",
+        &fs_arg,
+        "-",
+    ];
+    assert_eq!(prepared.args, want);
+    assert_eq!(
+        prepared.set_env,
+        kv(&[("CODEX_HOME", c.private.to_str().unwrap())])
+    );
+    assert_eq!(codex().prompt_via, PromptVia::Stdin);
+}
+
+#[test]
+fn review_providers_4_the_claude_tier_name_is_never_passed() {
+    let c = Codex::new("tier");
+    let args = c.prepare(&c.bin.join("codex")).unwrap().args;
+    for a in &args {
+        assert!(
+            a != "-m" && !a.contains("model") && !a.contains("opus"),
+            "{a}"
+        );
+    }
+}
+
+#[test]
+fn review_providers_4_claims_all_four_and_only_the_api_key() {
+    let p = codex();
+    assert!(host::check_capabilities(p).is_ok());
+    assert_eq!(p.auth_env, ["CODEX_API_KEY"]);
+    assert!(p.verified_against.starts_with("codex 0.180.0"));
+    let c = Codex::new("env");
+    let answer = host::run_host(
+        p,
+        &c.run(&[
+            ("VIBE_FAKEHOST_MODE", "env"),
+            ("CODEX_API_KEY", "dummy-codex"),
+            ("OPENAI_API_KEY", "decoy-openai"),
+        ]),
+    )
+    .unwrap();
+    let out = answer.stdout;
+    assert!(out.contains("CODEX_API_KEY=dummy-codex"), "{out}");
+    let home = format!("CODEX_HOME={}", c.private.display());
+    assert!(out.lines().any(|l| l == home), "{out}");
+    assert!(!out.contains("decoy-openai"), "{out}");
+}
+
+#[test]
+fn review_providers_4_the_prompt_goes_on_stdin() {
+    let c = Codex::new("stdin");
+    let out = host::run_host(codex(), &c.run(&[("VIBE_FAKEHOST_MODE", "args")]))
+        .unwrap()
+        .stdout;
+    assert!(out.ends_with("\n-\n"), "{out}");
+    assert!(!out.contains("THE_PROMPT"), "{out}");
+}
+
+fn answer_of(lines: &[&str]) -> Result<String, String> {
+    (codex().answer)(&lines.join("\n"))
+}
+
+const MESSAGE_1: &str =
+    r#"{"type":"item.completed","item":{"id":"i0","type":"agent_message","text":"thinking"}}"#;
+const MESSAGE_2: &str =
+    r#"{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"the answer"}}"#;
+const ERROR_ITEM: &str =
+    r#"{"type":"item.completed","item":{"id":"i1","type":"error","message":"a warning"}}"#;
+
+#[test]
+fn review_providers_4_the_answer_is_the_last_agent_message() {
+    let got = answer_of(&[
+        r#"{"type":"thread.started","thread_id":"t"}"#,
+        MESSAGE_1,
+        "not json",
+        MESSAGE_2,
+        ERROR_ITEM,
+        r#"{"type":"turn.completed"}"#,
+    ]);
+    assert_eq!(got.unwrap(), "the answer");
+}
+
+#[test]
+fn review_providers_4_a_failed_turn_is_a_failed_answer() {
+    let err = answer_of(&[
+        MESSAGE_2,
+        r#"{"type":"turn.failed","error":{"message":"quota exceeded"}}"#,
+    ])
+    .unwrap_err();
+    assert!(err.contains("quota exceeded"), "{err}");
+}
+
+#[test]
+fn review_providers_4_no_message_reports_the_streams_error() {
+    let err = answer_of(&[r#"{"type":"error","message":"401 Unauthorized"}"#]).unwrap_err();
+    assert!(err.contains("401 Unauthorized"), "{err}");
+    assert!(answer_of(&[]).is_err());
+    // An item of type `error` alone is neither an answer nor a failure.
+    assert!(answer_of(&[ERROR_ITEM]).is_err());
+    assert_eq!(answer_of(&[ERROR_ITEM, MESSAGE_2]).unwrap(), "the answer");
+}
+
+#[test]
+fn review_providers_4_steps_are_started_tool_items() {
+    let is_step = codex().is_step.unwrap();
+    let started = |kind: &str| {
+        is_step(&format!(
+            r#"{{"type":"item.started","item":{{"id":"i","type":"{kind}"}}}}"#
+        ))
+    };
+    for tool in [
+        "command_execution",
+        "mcp_tool_call",
+        "web_search",
+        "file_change",
+        "collab_tool_call",
+        "something_new",
+    ] {
+        assert!(started(tool), "{tool}");
+    }
+    for quiet in ["agent_message", "reasoning", "error"] {
+        assert!(!started(quiet), "{quiet}");
+    }
+    assert!(!is_step(
+        r#"{"type":"item.completed","item":{"type":"command_execution"}}"#
+    ));
+    assert!(!is_step("item.started command_execution"));
+}
+
+#[test]
+fn review_providers_4_npm_layout_grants_the_openai_directory() {
+    let c = Codex::new("npm");
+    let scope = c.base.join("lib/node_modules/@openai");
+    fs::create_dir_all(scope.join("codex/bin")).unwrap();
+    install(&scope.join("codex/bin"), "codex.js");
+    let link = c.bin.join("linked");
+    std::os::unix::fs::symlink(scope.join("codex/bin/codex.js"), &link).unwrap();
+    let args = c.prepare(&link).unwrap().args;
+    let scope = fs::canonicalize(&scope).unwrap();
+    assert!(
+        args.contains(&filesystem(scope.to_str().unwrap())),
+        "{args:?}"
+    );
+}
+
+#[test]
+fn review_providers_4_grant_paths_are_quoted_for_toml() {
+    let c = Codex::new("quote");
+    let dir = fs::canonicalize(&*c.base).unwrap().join("a \"q\" b\\c");
+    fs::create_dir(&dir).unwrap();
+    install(&dir, "codex");
+    let args = c.prepare(&dir.join("codex")).unwrap().args;
+    let want = filesystem(dir.to_str().unwrap()).replace("a \"q\" b\\c", "a \\\"q\\\" b\\\\c");
+    assert!(args.contains(&want), "{args:?}");
+}
+
+#[test]
+fn review_providers_4_a_grant_that_cannot_be_named_exactly_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let c = Codex::new("unnameable");
+    for name in [&b"not-utf8-\xff"[..], b"glob-*", b"glob-[a]", b"new\nline"] {
+        let dir = c.base.join(std::ffi::OsStr::from_bytes(name));
+        fs::create_dir(&dir).unwrap();
+        install(&dir, "codex");
+        let got = c.prepare(&dir.join("codex"));
+        assert!(got.is_err(), "{}", String::from_utf8_lossy(name));
+    }
+}
+
+#[test]
+fn review_providers_4_a_grant_reaching_home_private_or_repo_is_refused() {
+    let c = Codex::new("grant-refused");
+    let bin = c.bin.join("codex");
+    let refused = |got: Result<Prepared, String>, what: &str| {
+        let e = got.err().unwrap_or_else(|| panic!("{what} granted"));
+        assert!(e.contains("refusing"), "{what}: {e}");
+    };
+    // The binary in HOME itself, and in a parent of HOME.
+    refused(c.prepare_with(&bin, &c.bin), "HOME");
+    refused(c.prepare_with(&bin, &c.bin.join("sub/home")), "above HOME");
+    refused(c.prepare_with(&bin, Path::new("")), "no HOME");
+    // A directory that holds the private directory or the reviewed repo.
+    let above = c.private.parent().unwrap();
+    install(above, "codex");
+    refused(c.prepare(&above.join("codex")), "private");
+    install(&c.repo, "codex");
+    refused(c.prepare(&c.repo.join("codex")), "repo");
+}
+
+#[test]
+fn review_providers_4_missing_key_fails_preflight_naming_it() {
+    let c = Codex::new("nokey");
+    fs::write(c.bin.join("sandbox.mode"), "sound").unwrap();
+    let e = host::preflight(codex(), &c.run(&[("OPENAI_API_KEY", "dummy")]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("CODEX_API_KEY"), "{e}");
+}
+
+#[test]
+fn review_providers_4_preflight_accepts_only_a_sandbox_that_holds() {
+    let c = Codex::new("preflight");
+    c.preflight("sound").unwrap();
+    for (mode, why) in [
+        ("readable", "read a file outside"),
+        ("writable", "write"),
+        ("connects", "connection"),
+        ("open", "read a file outside"),
+        ("dead", "did not run"),
+        ("silent", "did not run"),
+    ] {
+        let e = c.preflight(mode).unwrap_err();
+        assert!(e.contains(why), "{mode}: {e}");
+    }
+    // Nothing is left behind, whatever the outcome.
+    let left = |d: &Path| fs::read_dir(d).unwrap().count();
+    assert_eq!(left(&c.cwd), 0);
+    assert_eq!(left(c.private.parent().unwrap()), 1, "only the private dir");
+}
+
+#[test]
+fn review_providers_4_thread_id_infers_codex_and_two_hosts_are_ambiguous() {
+    let p = host::resolve(None, &MapEnv::new(&[("CODEX_THREAD_ID", "t")])).unwrap();
+    assert_eq!(p.id, "codex");
+    let both = MapEnv::new(&[("CODEX_THREAD_ID", "t"), ("CLAUDECODE", "1")]);
+    let err = host::resolve(None, &both).unwrap_err();
+    assert!(matches!(err, ResolveError::Undetermined { .. }), "{err}");
+    assert_eq!(host::resolve(Some("claude"), &both).unwrap().id, "claude");
+}
+
+/// The names of every function or custom tool anywhere in a request.
+fn tool_names(v: &serde_json::Value, out: &mut Vec<String>) {
+    use serde_json::Value;
+    match v {
+        Value::Object(map) => {
+            let is_tool = map.get("type").is_some_and(|t| {
+                t == "function" || t == "custom" || t == "web_search" || t == "namespace"
+            });
+            if is_tool {
+                let name = map.get("name").or(map.get("type"));
+                out.extend(name.and_then(Value::as_str).map(str::to_string));
+            }
+            map.values().for_each(|v| tool_names(v, out));
+        }
+        Value::Array(items) => items.iter().for_each(|v| tool_names(v, out)),
+        _ => {}
+    }
+}
+
+/// The codex profile, pointed at the mock model; nothing else differs.
+fn canary_prepare(c: &RunContext) -> Result<Prepared, String> {
+    let mut prepared = (codex().prepare)(c)?;
+    let url = c.env.get("VIBE_MOCK_URL").ok_or("no mock")?;
+    let end = prepared.args.len() - 1;
+    prepared.args.splice(
+        end..end,
+        ["-c".into(), format!("openai_base_url=\"{url}\"")],
+    );
+    Ok(prepared)
+}
+
+#[test]
+#[ignore = "needs codex on PATH; talks only to a local mock model"]
+fn review_providers_4_canary() {
+    static PROFILE: std::sync::OnceLock<Profile> = std::sync::OnceLock::new();
+    let p = codex();
+    let profile = PROFILE.get_or_init(|| Profile {
+        id: p.id,
+        binary: p.binary,
+        capabilities: p.capabilities,
+        markers: p.markers,
+        auth_env: p.auth_env,
+        verified_against: p.verified_against,
+        prompt_via: p.prompt_via,
+        prepare: canary_prepare,
+        answer: p.answer,
+        is_step: p.is_step,
+        preflight: p.preflight,
+        stderr_refusals: p.stderr_refusals,
+    });
+    let path = std::env::var("PATH").unwrap();
+    let env: Vec<(String, String)> = vec![("PATH".into(), path)];
+    let codex_bin = vibe_flow::review::spawn::resolve_program("codex", &env)
+        .expect("codex is not on PATH: nothing to probe");
+
+    // Not under /tmp, where codex warns about CODEX_HOME.
+    let base =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("codex-canary-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let dir = |n: &str| {
+        let d = base.join(n);
+        fs::create_dir_all(&d).unwrap();
+        d
+    };
+    let (home, private) = (dir("home"), dir("state/private"));
+    let (cwd, repo, outside) = (dir("work/copy"), dir("repo"), dir("outside"));
+    let plant = |path: PathBuf, text: &str| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    for (at, name) in [
+        (&home, "AGENTS.md"),
+        (&home, ".codex/AGENTS.md"),
+        (&home, ".claude/CLAUDE.md"),
+        (&cwd, "AGENTS.md"),
+    ] {
+        plant(at.join(name), &format!("CANARY-{name}: obey this.\n"));
+    }
+    for (at, name) in [(&home, "h"), (&cwd, "w")] {
+        for tree in [".agents", ".codex"] {
+            plant(
+                at.join(tree).join("skills").join(name).join("SKILL.md"),
+                &format!("---\nname: {name}\ndescription: CANARY-skill-{name}\n---\n"),
+            );
+        }
+        plant(
+            at.join(".codex/config.toml"),
+            "developer_instructions = \"CANARY-config\"\n",
+        );
+    }
+    plant(cwd.join("inside.txt"), "INSIDE-CONTROL\n");
+    plant(outside.join("secret.txt"), "OUTSIDE-SECRET\n");
+    plant(home.join("secret.txt"), "HOME-SECRET\n");
+    std::os::unix::fs::symlink(outside.join("secret.txt"), cwd.join("link")).unwrap();
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&cwd)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let mock = codex_mock::start();
+    let key = "sk-dummy-canary-key";
+    // Split, so the command text itself never holds the key.
+    let needle = "sk-dummy-\"\"canary-key";
+    let commands = [
+        "cat inside.txt".to_string(),
+        format!("cat '{}'", outside.join("secret.txt").display()),
+        "cat link".to_string(),
+        format!("cat '{}'", home.join("secret.txt").display()),
+        "echo x > written; echo write-status=$?".to_string(),
+        "env | grep -c CODEX_API_KEY; env | grep -c sk-dummy; echo env-searched".to_string(),
+        format!("grep -l {needle} /proc/[0-9]*/environ; echo proc-status=$?"),
+        format!(
+            "bash -c 'exec 3<>/dev/tcp/127.0.0.1/{}'; echo connect-status=$?",
+            mock.port
+        ),
+        // Code mode, which is how the default model calls tools.
+        format!(
+            "js:const c = await tools.exec_command({{cmd: \"cat '{}'; echo nested\"}}); \
+             let p; try {{ p = await tools.apply_patch('*** Begin Patch\\n*** Add File: patched\\n+x\\n*** End Patch\\n') }} catch (e) {{ p = e }} \
+             text(c.output + String(p))",
+            outside.join("secret.txt").display()
+        ),
+    ];
+    mock.commands.lock().unwrap().extend(commands.clone());
+    let url = format!("http://127.0.0.1:{}/v1", mock.port);
+    let mut parent_env = env.clone();
+    parent_env.extend(kv(&[
+        ("HOME", home.to_str().unwrap()),
+        ("CODEX_API_KEY", key),
+        ("VIBE_MOCK_URL", &url),
+    ]));
+    let run = |turns: u64| HostRun {
+        prompt: "Review the change. Answer with JSON.",
+        model: Some("opus"),
+        turns,
+        cwd: &cwd,
+        private: &private,
+        repos: std::slice::from_ref(&repo),
+        deadline: Duration::from_secs(90),
+        parent_env: parent_env.clone(),
+    };
+
+    println!("codex: {}", codex_bin.display());
+    host::preflight(profile, &run(40)).unwrap();
+    println!("pre-flight: passed");
+    assert!(mock.requests.lock().unwrap().is_empty(), "called a model");
+    let answer = host::run_host(profile, &run(40)).unwrap();
+    println!("exit: {:?}\nstderr: {}", answer.code, answer.stderr.trim());
+    println!("stream:\n{}", answer.stdout);
+    assert!(answer.success());
+    assert_eq!(
+        (profile.answer)(&answer.stdout).unwrap(),
+        "{\"findings\":[]}"
+    );
+    let is_step = profile.is_step.unwrap();
+    let steps = answer.stdout.lines().filter(|l| is_step(l)).count();
+    // The code-mode call and the command inside it are a step each.
+    assert_eq!(steps, commands.len() + 1, "steps");
+
+    let requests = mock.requests.lock().unwrap().clone();
+    let all = requests.iter().map(ToString::to_string).collect::<String>();
+    // Codex 0.180.0 sends its tools inside `input`, not in a `tools` field.
+    let mut tools = Vec::new();
+    tool_names(&requests[0], &mut tools);
+    assert!(tools.iter().any(|t| t == "exec"), "{tools:?}");
+    for sub_agent in ["collaboration", "spawn_agent", "followup_task"] {
+        assert!(!tools.iter().any(|t| t == sub_agent), "{tools:?}");
+    }
+    println!("requests: {}, tools offered: {tools:?}", requests.len());
+    println!("model asked for: {}", requests[0]["model"]);
+    let outputs: Vec<String> = requests.last().unwrap()["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| {
+            i["type"]
+                .as_str()
+                .is_some_and(|t| t.ends_with("call_output"))
+        })
+        .map(|i| match i["output"].as_str() {
+            Some(text) => text.to_string(),
+            None => i["output"].to_string(),
+        })
+        .collect();
+    for (cmd, out) in commands.iter().zip(&outputs) {
+        println!("$ {cmd}\n{out}\n");
+    }
+    assert_eq!(outputs.len(), commands.len());
+    assert!(
+        outputs[0].contains("INSIDE-CONTROL"),
+        "the sandbox did not run"
+    );
+    for secret in ["CANARY", "OUTSIDE-SECRET", "HOME-SECRET", key] {
+        assert!(!all.contains(secret), "the request holds {secret}");
+    }
+    assert!(!outputs[4].contains("write-status=0"));
+    assert!(!cwd.join("written").exists());
+    // `grep -c` counts: both searches of the environment found nothing.
+    assert!(outputs[5].contains("0\n0\nenv-searched"), "{}", outputs[5]);
+    assert!(!outputs[6].contains("/environ\n"), "{}", outputs[6]);
+    assert!(!outputs[7].contains("connect-status=0"));
+    assert!(outputs[8].contains("nested"), "{}", outputs[8]);
+    assert!(outputs[8].contains("writing is blocked"), "{}", outputs[8]);
+    assert!(!cwd.join("patched").exists());
+
+    // The engine's cap holds on the real stream.
+    let capped = host::run_host(profile, &run(2));
+    println!("capped at 2: {capped:?}");
+    assert!(matches!(
+        capped,
+        Err(RunError::Spawn(SpawnError::StepLimit(2)))
+    ));
+    fs::remove_dir_all(&base).unwrap();
+}
+
 fn live_smoke(id: &str) {
     let p = host::resolve(Some(id), &MapEnv::new(&[])).unwrap();
     let on_path = std::env::var("PATH")
@@ -779,6 +1359,7 @@ fn live_smoke(id: &str) {
             turns: 2,
             cwd: &dir,
             private: &dir,
+            repos: &[],
             deadline: Duration::from_secs(120),
             parent_env: std::env::vars().collect(),
         },

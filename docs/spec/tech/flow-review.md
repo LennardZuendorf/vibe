@@ -1,7 +1,7 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/cmd/review.rs", "crates/vibe-flow/src/hook.rs", "contracts/review.schema.json", "contracts/exit-codes.json"]
-updated: 2026-12-04
+updated: 2026-12-24
 ---
 # Independent review (`vibe-flow review`)
 Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-trusted-verification.md).
@@ -20,10 +20,16 @@ Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-truste
 - Each agent works in a scratch copy under the vibe state directory, never in the builder's tree: `git worktree add --detach` at HEAD plus an overlay of modified and untracked, non-ignored files. A mismatch of the tracked-and-untracked digest refuses the run.
 - The candidate digest skips nested Git repositories, `.vibe/run/flow` and `target`. `current` compares the digest before and after the run.
 - Instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `REVIEW.md`, capped) are read with `git show` at the branch point, not from the change. The diff is shown verbatim, in a data fence. Prompts go on stdin.
-- The child gets an allowlisted environment: `PATH`, `HOME`, the host's auth variables, `VIBE_*`; `GITHUB_*` and `GH_*` never cross. Confinement is procedural: tool restriction and the scratch copy, no OS sandbox.
+- The child gets an allowlisted environment: `PATH`, `HOME`, the host's auth variables, `VIBE_*`; `GITHUB_*` and `GH_*` never cross. For `claude`, confinement is procedural: tool restriction and the scratch copy, no OS sandbox. `codex` adds its own OS sandbox (below).
 
 ## Hosts
-Profiles for `claude`, `opencode`, `codex`, `droid` live in `review/host.rs`. Only `claude` claims capabilities (tool restriction, structured answer, turn limit, no auto-loaded instructions). A host missing one is `could_not_run`, naming it. Inference order: `--host`, host environment marker, usage error listing the ids.
+Profiles for `claude`, `opencode`, `codex`, `droid` live in `review/host.rs`. A profile claims a capability (tool restriction, structured answer, turn limit, no auto-loaded instructions) only when a documented flag or the engine enforces it and a probe saw it. A host missing one is `could_not_run`, naming it. `claude` and `codex` claim all four.
+
+- `codex` (probed: 0.180.0, Linux; macOS not): API key only, `CODEX_API_KEY`; no `-m`, so the CLI's default model. `CODEX_HOME` is an empty per-agent directory. A permission profile denies `:root` and allows `:minimal`, the codex install (`node_modules/@openai`, else the binary's directory) and the workspace, all read-only; an install directory that is or contains `HOME`, the private directory or a reviewed repository is refused. `shell_environment_policy.ignore_default_excludes=false` keeps the key from the reviewer's shell. `--no-subagents` is required: `--disable multi_agent` alone leaves sub-agent tools whose commands the parent stream does not show.
+- Turn limit for `codex`: the engine counts each started item that is not a message or reasoning, so a code-mode call and each command in it count separately.
+- Pre-flight for `codex`, once per run, no model: under the same profile `codex sandbox` must read a file in the workspace and must fail to read a file outside it, write, and open a local connection; else `could_not_run`.
+- Inference: `--host`, else the one host whose environment marker is set (`CLAUDECODE`, `CODEX_THREAD_ID`); none, or two hosts' markers, is a usage error listing the ids.
+- Proof: the ignored test `review_providers_4_canary` runs the installed `codex` against a local mock model.
 
 ## Stages, findings, verdict
 - S-1 checks requirements (through `vibe-spec`), S-2 reviews each worktree, S-3 checks shared contracts across two or more worktrees; S-3 may be skipped only for one worktree, S-1 when no feature is given (reason `no feature`) or, for unresolvable requirements, when settings allow.

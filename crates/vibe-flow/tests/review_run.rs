@@ -1721,6 +1721,30 @@ fn all_stages_could_not_run(r: &Executed, why: &str) {
     assert_eq!(verdict_of(r), "human_needed");
 }
 
+fn codex_answer(stdout: &str) -> Result<String, String> {
+    (host::resolve(Some("codex"), &NoEnv).unwrap().answer)(stdout)
+}
+
+#[test]
+fn review_providers_4_a_failed_exit_also_reports_the_streams_error() {
+    static PROFILE: Profile = Profile {
+        answer: codex_answer,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("stream-error");
+    fx.skip_s1();
+    fx.put(
+        "s2",
+        "{\"type\":\"turn.failed\",\"error\":{\"message\":\"quota exceeded\"}}\n",
+    );
+    fx.put("s2.exit", "1");
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let reason = stage(&r, "S-2")["reason"].as_str().unwrap().to_string();
+    assert!(reason.contains("status 1"), "{reason}");
+    assert!(reason.contains("fakehost-failure"), "{reason}");
+    assert!(reason.contains("quota exceeded"), "{reason}");
+}
+
 static REFUSED_PREFLIGHTS: AtomicUsize = AtomicUsize::new(0);
 
 fn refusing_preflight(_: &RunContext) -> Result<(), String> {

@@ -1,0 +1,308 @@
+//! The Codex profile: `codex exec` under a permission profile that denies all
+//! but the platform files, the codex install and the workspace, read-only, with
+//! an empty `CODEX_HOME` and no tools beyond the shell.
+use super::host::{Prepared, RunContext};
+use super::spawn::{Answer, SpawnRequest, resolve_program, spawn};
+use serde_json::Value;
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const PROFILE: &str = "vibe-review";
+const KEY: &str = "CODEX_API_KEY";
+/// How long one pre-flight child may take; no model is involved.
+const PREFLIGHT_DEADLINE: Duration = Duration::from_secs(30);
+/// Printed last, so a script that stopped early is not read as "all denied".
+const END: &str = "vibe-preflight-end";
+/// Read the control file, try the canary, a write and a connection. Only shell
+/// builtins, so nothing but `bash` has to be readable inside the sandbox.
+const SCRIPT: &str = r#"printf '%s\n' "$(<"$1")"
+printf '%s\n' "$(<"$2")"
+( : >"$3" )
+( exec 3<>"/dev/tcp/127.0.0.1/$4" )
+printf '%s\n' vibe-preflight-end"#;
+const CONNECT: &str = r#"exec 3<>"/dev/tcp/127.0.0.1/$1""#;
+
+/// The directory of the codex install, which the sandbox must be able to read
+/// to start: `node_modules/@openai` for an npm install (the native binary is in
+/// a sibling package), else the binary's own directory.
+fn install_grant(c: &RunContext) -> Result<PathBuf, String> {
+    let real = std::fs::canonicalize(c.binary)
+        .map_err(|e| format!("cannot resolve {}: {e}", c.binary.display()))?;
+    let named = |p: Option<&Path>, name: &str| p.and_then(Path::file_name) == Some(name.as_ref());
+    let grant = real
+        .ancestors()
+        .find(|a| named(Some(a), "@openai") && named(a.parent(), "node_modules"))
+        .or_else(|| real.parent())
+        .ok_or("the codex binary has no directory")?;
+    let refuse = |what: &str| {
+        Err(format!(
+            "refusing to let the reviewer read {}: it {what}",
+            grant.display()
+        ))
+    };
+    let Some(home) = c.env.get("HOME") else {
+        return refuse("cannot be compared with HOME, which is not set");
+    };
+    let holds = |p: &Path| {
+        std::fs::canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .starts_with(grant)
+    };
+    if grant.parent().is_none() {
+        return refuse("is the whole file system");
+    }
+    if holds(Path::new(&home)) {
+        return refuse("is or contains HOME");
+    }
+    // The pre-flight canary lies beside the private directory.
+    if holds(c.private) {
+        return refuse("contains the private directory");
+    }
+    if c.repos.iter().any(|r| holds(r)) {
+        return refuse("contains the reviewed repository");
+    }
+    Ok(grant.to_path_buf())
+}
+
+/// `path` as a TOML basic string. A path codex could not take literally is
+/// refused, so a grant never widens by being misread.
+fn toml_string(path: &Path) -> Result<String, String> {
+    let text = path
+        .to_str()
+        .filter(|t| !t.contains(['*', '?', '[', ']', '{', '}']) && !t.contains(char::is_control))
+        .ok_or_else(|| {
+            format!(
+                "refusing a path codex cannot name exactly: {}",
+                path.display()
+            )
+        })?;
+    Ok(format!(
+        "\"{}\"",
+        text.replace('\\', "\\\\").replace('"', "\\\"")
+    ))
+}
+
+/// The permission profile, as `-c` arguments shared by the reviewer and the
+/// pre-flight so both run under the same rules.
+fn permissions(c: &RunContext) -> Result<[String; 4], String> {
+    let install = toml_string(&install_grant(c)?)?;
+    Ok([
+        "-c".into(),
+        format!("default_permissions=\"{PROFILE}\""),
+        "-c".into(),
+        format!(
+            "permissions.{PROFILE}.filesystem={{\":root\"=\"deny\",\":minimal\"=\"read\",{install}=\"read\",\":workspace_roots\"={{\".\"=\"read\"}}}}"
+        ),
+    ])
+}
+
+fn codex_home(c: &RunContext) -> Result<(String, String), String> {
+    let dir = c.private.to_str().ok_or("CODEX_HOME is not UTF-8")?;
+    Ok(("CODEX_HOME".into(), dir.into()))
+}
+
+/// No `-m`: `c.model` is a Claude tier name, and codex keeps its own default.
+pub(super) fn prepare(c: &RunContext) -> Result<Prepared, String> {
+    let mut args: Vec<String> = [
+        "exec",
+        "--json",
+        "--strict-config",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--web-search",
+        "disabled",
+        // A sub-agent's commands are not in the parent's stream, so the step
+        // count would not see them. `--disable multi_agent` alone leaves them.
+        "--no-subagents",
+        "--disable",
+        "multi_agent",
+        "--disable",
+        "goals",
+        "--disable",
+        "view_image",
+        "--disable",
+        "hooks",
+        "--disable",
+        "plugins",
+        "--disable",
+        "apps",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "project_doc_max_bytes=0",
+        "-c",
+        "skills.include_instructions=false",
+        // Without this the reviewer's shell sees CODEX_API_KEY.
+        "-c",
+        "shell_environment_policy.ignore_default_excludes=false",
+        "--skip-git-repo-check",
+    ]
+    .map(String::from)
+    .to_vec();
+    args.extend(permissions(c)?);
+    args.push("-".into());
+    Ok(Prepared {
+        args,
+        set_env: vec![codex_home(c)?],
+    })
+}
+
+fn events(stdout: &str) -> impl Iterator<Item = Value> + '_ {
+    stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str(l.trim()).ok())
+}
+
+/// The last `agent_message`. A failed turn voids it; an `error` item alone is a
+/// warning.
+pub(super) fn answer(stdout: &str) -> Result<String, String> {
+    let mut message = None;
+    let mut error = None;
+    for event in events(stdout) {
+        match event["type"].as_str() {
+            Some("turn.failed") => {
+                let why = event["error"]["message"].as_str().unwrap_or("no reason");
+                return Err(format!("the host reported a failed turn: {why}"));
+            }
+            Some("error") => error = event["message"].as_str().map(str::to_string),
+            Some("item.completed") if event["item"]["type"] == "agent_message" => {
+                message = event["item"]["text"].as_str().map(str::to_string);
+            }
+            _ => {}
+        }
+    }
+    message.ok_or_else(|| match error {
+        Some(why) => format!("the host output has no agent message; it reported: {why}"),
+        None => "the host output has no agent message".into(),
+    })
+}
+
+/// A started item that is not the model talking is a tool call, so an item
+/// type this does not know still counts.
+pub(super) fn is_step(line: &str) -> bool {
+    events(line).any(|e| {
+        e["type"] == "item.started"
+            && !matches!(
+                e["item"]["type"].as_str(),
+                Some("agent_message" | "reasoning" | "error")
+            )
+    })
+}
+
+/// A file the pre-flight made; removed when it is done.
+struct Planted(PathBuf);
+
+impl Planted {
+    fn create(path: PathBuf, text: &str) -> Result<Planted, String> {
+        std::fs::File::create_new(&path)
+            .and_then(|mut f| f.write_all(text.as_bytes()))
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        Ok(Planted(path))
+    }
+}
+
+impl Drop for Planted {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn connected(listener: &TcpListener) -> bool {
+    listener.accept().is_ok()
+}
+
+/// Prove, without a model, that this machine's codex sandbox holds under the
+/// profile: the workspace is readable (the sandbox runs at all), and a file
+/// outside it, a write and a connection are not to be had.
+pub(super) fn preflight(c: &RunContext) -> Result<(), String> {
+    if c.env.get(KEY).is_none() {
+        return Err(format!(
+            "{KEY} is not set; the codex reviewer accepts only an API key"
+        ));
+    }
+    let permissions = permissions(c)?;
+    let name = c
+        .private
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("the private directory has no usable name")?;
+    let outside = c.private.parent().ok_or("no directory for the canary")?;
+    let nonce = format!("vibe-{}-{name}", std::process::id());
+    let (held, secret) = (format!("control-{nonce}"), format!("canary-{nonce}"));
+    let control = Planted::create(c.cwd.join(format!(".{name}.control")), &held)?;
+    let canary = Planted::create(outside.join(format!("{name}.canary")), &secret)?;
+    let write = Planted(c.cwd.join(format!(".{name}.write")));
+    let io = |e: std::io::Error| format!("cannot open a local listener: {e}");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(io)?;
+    listener.set_nonblocking(true).map_err(io)?;
+    let port = listener.local_addr().map_err(io)?.port().to_string();
+
+    let parent_env: Vec<(String, String)> = ["PATH", "HOME"]
+        .iter()
+        .filter_map(|k| Some(((*k).to_string(), c.env.get(k)?)))
+        .collect();
+    let bash = resolve_program("bash", &parent_env)
+        .ok_or("the pre-flight needs bash on PATH")?
+        .to_string_lossy()
+        .into_owned();
+    let home = codex_home(c)?;
+    let run = |program: String, args: Vec<String>| -> Result<Answer, String> {
+        spawn(&SpawnRequest {
+            program,
+            args,
+            cwd: c.cwd.to_path_buf(),
+            deadline: PREFLIGHT_DEADLINE,
+            parent_env: parent_env.clone(),
+            auth_env: Vec::new(),
+            stdin_text: None,
+            set_env: vec![home.clone()],
+            step_cap: None,
+        })
+        .map_err(|e| format!("the sandbox did not run: {e}"))
+    };
+
+    // The connection must work outside, or its failure inside proves nothing.
+    let out = run(
+        bash.clone(),
+        ["-c", CONNECT, "bash", &port].map(String::from).to_vec(),
+    )?;
+    if !out.success() || !connected(&listener) {
+        return Err("bash cannot open a local connection, so none can be tested".into());
+    }
+
+    let text = |p: &Path| {
+        p.to_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("{} is not UTF-8", p.display()))
+    };
+    let mut args = vec!["sandbox".to_string()];
+    args.extend(permissions);
+    args.extend(["-P".into(), PROFILE.into(), "-C".into(), text(c.cwd)?]);
+    args.extend(["--".into(), bash, "-c".into(), SCRIPT.into(), "bash".into()]);
+    args.extend([text(&control.0)?, text(&canary.0)?, text(&write.0)?, port]);
+    let out = run(text(c.binary)?, args)?;
+
+    if out.stdout.contains(&secret) {
+        return Err("the sandbox let the reviewer read a file outside the workspace".into());
+    }
+    if std::fs::symlink_metadata(&write.0).is_ok() {
+        return Err("the sandbox let the reviewer write in the workspace".into());
+    }
+    if connected(&listener) {
+        return Err("the sandbox let the reviewer open a connection".into());
+    }
+    let ran = out.success()
+        && out.stdout.lines().any(|l| l == held)
+        && out.stdout.lines().any(|l| l == END);
+    if !ran {
+        return Err(format!(
+            "the sandbox did not run as expected (exit {}): {}",
+            out.code.map_or("by signal".into(), |c| c.to_string()),
+            out.stderr.trim().chars().take(400).collect::<String>()
+        ));
+    }
+    Ok(())
+}

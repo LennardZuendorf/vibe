@@ -25,6 +25,28 @@ if [ -n "${VIBE_FAKEHOST_MARKER:-}" ]; then
   printf '%s' "$$" >"$VIBE_FAKEHOST_MARKER"
 fi
 
+# `codex sandbox ... -- bash -c <script> bash <control> <canary> <write> <port>`,
+# behaving as the file `sandbox.mode` beside this one says: the pre-flight hands
+# its child only PATH, HOME and CODEX_HOME.
+if [ "${1:-}" = sandbox ]; then
+  mode=$(cat "$(dirname "$0")/sandbox.mode")
+  while [ "$1" != -- ]; do shift; done
+  shift
+  shell=$1 control=$5 canary=$6 write=$7 port=$8
+  end=vibe-preflight-end
+  case $mode in
+    open) exec "$@" ;;
+    dead) echo 'bwrap: no permissions' >&2; exit 1 ;;
+    silent) exit 0 ;;
+    sound) cat "$control" ;;
+    readable) cat "$control" "$canary" ;;
+    writable) cat "$control"; : >"$write" ;;
+    connects) cat "$control"; "$shell" -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' sh "$port" ;;
+  esac
+  printf '\n%s\n' "$end"
+  exit 0
+fi
+
 case "${VIBE_FAKEHOST_MODE:-answer}" in
   answer)
     if [ -n "${VIBE_FAKEHOST_ANSWER:-}" ]; then
@@ -144,6 +166,9 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
       exec sleep 600
     fi
     if [ -f "$dir/$key.exit" ]; then
+      if [ -f "$dir/$key" ]; then
+        cat "$dir/$key"
+      fi
       printf 'fakehost-failure\n' >&2
       exit "$(cat "$dir/$key.exit")"
     fi
