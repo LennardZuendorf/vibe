@@ -4,8 +4,8 @@
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** draft. **Not approved.** The design's open questions change tasks: 2 (step cap) →
-tasks 1, 4, 7; 3 (fallback) → task 6; 4 and 7 (credentials) → tasks 4, 7.
+**Status:** approved by the owner on 2026-12-24, with the design's recommended answers. #272 was
+still open at approval, so this work merges it in when it lands.
 
 **Goal:** `vibe review` runs on Codex and OpenCode, and the spec, skills, orders and code agree
 about review.

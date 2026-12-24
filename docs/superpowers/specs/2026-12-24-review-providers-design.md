@@ -1,8 +1,8 @@
 # More review providers — design
 
-Status: draft, **not approved**. No code is written. Open questions are at the end.
+Status: **approved by the owner on 2026-12-24**. The owner accepted the recommended answer to every open question, with droid last.
 
-## Working reading (not confirmed by the owner)
+## Working reading (confirmed at approval)
 
 "More review providers" means: **other agent CLIs run the independent review** — Codex first,
 then OpenCode, then droid.
@@ -201,7 +201,7 @@ Hermes and OMP profiles. Picking a reviewer host different from the builder's au
 - One live review of a real change per CLI, run by the owner. The existing
   `host_live_smoke_*` tests only check exit 0 on "Reply OK" and prove no capability.
 
-## Open questions
+## Open questions (answered at approval: the recommendation in each row)
 
 | # | Question | Recommendation |
 |---|---|---|
