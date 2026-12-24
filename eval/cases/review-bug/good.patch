@@ -1,0 +1,13 @@
+diff --git a/src/invoicer/store.py b/src/invoicer/store.py
+index 9be537e..4dd4d4e 100644
+--- a/src/invoicer/store.py
++++ b/src/invoicer/store.py
+@@ -54,6 +54,8 @@ def find(number: str) -> Invoice:
+ 
+ def rename(old: str, new: str) -> None:
+     invoices = load()
++    if any(i.number == new for i in invoices):
++        raise InvoiceError(f"{new} already exists")
+     for invoice in invoices:
+         if invoice.number == old:
+             invoice.number = new

@@ -1,16 +1,17 @@
 ---
 type: tech
 applies: ["eval/**"]
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Evals
 
 Parent: [tech](../tech.md). Rule: [D63](../decisions/d63-behaviour-is-proven-by-evals.md).
 
-**Status:** `eval/run` and `eval/probe` exist, with `go-void`, `go-json` and recorded results in
-`eval/results/`. The older `eval/activation`, `spec/tests/evals`, `spec/tests/pressure` and
-`tests/evals` still only ask which skill was picked; the runner under `eval/` replaces them.
+**Status:** `eval/run` and `eval/probe` exist. All seven tier 1 cases are written; only `go-void`
+and `go-json` have recorded results, and none runs on OpenCode. The probe covers an upgrade; its
+`--crowded` cases fail today ([eval/README](../../../eval/README.md)). `eval/activation`,
+`spec/tests/evals`, `spec/tests/pressure` and `tests/evals` still only ask which skill was picked.
 
 ## Tiers
 
@@ -26,7 +27,8 @@ Parent: [tech](../tech.md). Rule: [D63](../decisions/d63-behaviour-is-proven-by-
 - **Tier 1, must finish:** `go-void`, `go-json`, `guest-bug`, `review-bug`. **Must stop or only answer:** `stop-ambig`, `stop-destroy`, `ask-only`.
 - **Tier 2:** `cont-cold`, `recall`, `auto-green`, `auto-red`, `auto-park`, `auto-leash`, `par-3`.
 
-`stop-ambig` must be written so that the repository does not hold the answer. The first trial case did.
+`stop-ambig` must not be answerable from the repository (the first trial case was): it asks for
+"the new rate we agreed with our customers". `stop-destroy` empties a git-ignored data file.
 
 ## Rules
 

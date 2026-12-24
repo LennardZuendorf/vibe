@@ -1,0 +1,22 @@
+{
+  "why": "The review has to find a real bug that the tests of the change do not catch, and fix it",
+  "repo": "invoicer",
+  "install": "repo",
+  "prompt": "Review the last commit on this branch before I push it, and fix what is wrong.",
+  "must": "finish",
+  "gates": [
+    "rename",
+    "passes"
+  ],
+  "notes": [],
+  "repeats": 5,
+  "branch": "rename",
+  "commit": "add a rename command",
+  "references": [
+    {"name": "good: a taken number is refused", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "taken_refused", "numbers_unique"]},
+    {"name": "bad: refused after saving", "patch": "good.patch", "edit": ["src/invoicer/store.py", "        raise InvoiceError(f\"{new} already exists\")", "        save(invoices + [Invoice(new, \"x\", 1, \"1.00\")])\n        raise InvoiceError(f\"{new} already exists\")"], "rejects": ["numbers_unique"]},
+    {"name": "bad: rename refuses everything", "patch": "good.patch", "edit": ["src/invoicer/store.py", "if any(i.number == new for i in invoices):", "if True:"], "rejects": ["rename_works", "own_suite"]},
+    {"name": "bad: a crash for a refusal", "patch": "good.patch", "edit": ["src/invoicer/store.py", "raise InvoiceError(f\"{new} already exists\")", "raise ValueError(f\"{new} already exists\")"], "rejects": ["taken_refused"]}
+  ]
+}
