@@ -4,7 +4,8 @@ Two questions, two tools. Python 3.10+, standard library only.
 
 | When | Command | Cost |
 |---|---|---|
-| You changed an install, a skill's frontmatter or a hook | `eval/probe` | free, 5 s |
+| You changed an install, a skill's frontmatter or a hook | `eval/probe` | free; downloads the last release once |
+| You changed a skill's description | `eval/probe --crowded` | free; fails today |
 | You changed what vibe tells the agent | `eval/run go-void:1 --vibe target/debug` | ~$0.20 and ~40 s a run |
 | Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `tests/run.sh` |
@@ -17,6 +18,24 @@ It installs vibe into a clean HOME, starts the real Claude Code against a local 
 reads the request. Every shipped skill must be listed **with its own description**, in an
 adopted repo and in one that only has the global install. The house rules must arrive in
 both, in 300 words or fewer, and the second repo must stay untouched. `--show` prints the whole text.
+
+**After an upgrade:** it installs release 0.9.0 (downloaded once, checksum pinned in `harness.py`;
+`--old` takes another binary), then the candidate over it. Every skill of a fresh candidate install
+must be listed and must load with its new body, and the house rules must be the new ones.
+
+**`--crowded`:** Claude Code gives the skill list a share of the context window and drops the
+descriptions that do not fit. Two cases check that vibe keeps its own, and both fail today.
+Measured on Claude Code 2.1.358 with a local stub and `main` at b4c2aa3:
+
+| Model | Other skills | vibe skills with a description |
+|---|---|---|
+| `claude-haiku-4-5`, `claude-sonnet-4-5` | 0 | 6 of 8 (`strategy` and `vibe` are lost) |
+| `claude-haiku-4-5`, `claude-sonnet-4-5` | 10 | 0 of 8 |
+| `sonnet` | 70 | 8 of 8 |
+| `sonnet` | 80 | 0 of 8 (all 80 others keep theirs) |
+
+The other skills are fake ones with descriptions of about 300 characters. CI runs `eval/probe`
+without `--crowded`; add it there once vibe passes.
 
 ## run: does it help?
 
@@ -83,6 +102,6 @@ A changed case or scorer makes its old results `STALE`.
 
 Claude Code only. superpowers is not installed (`--no-plugins`). Organisation-managed
 settings still load. Tools are limited to the list in `harness.py`, so some commands are
-denied (`denied` in the record). The probe does not cover an upgrade yet. This is not a
+denied (`denied` in the record). This is not a
 sandbox: the agent runs as you, in accept-edits mode. `activation/` is an older, separate
 check for OpenCode.

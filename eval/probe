@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Shows what Claude Code really receives after a vibe install. Free: no model, no login.
 
-Usage: eval/probe [--vibe PATH] [--show]
-Exit 0: every shipped skill and the house rules arrive, and a guest repository is untouched.
+Usage: eval/probe [--vibe PATH] [--old PATH] [--crowded] [--show]
+--crowded adds two cases where Claude Code cuts descriptions to fit its skill list.
+vibe fails both today, so CI does not pass it.
+Exit 0: every shipped skill and the house rules arrive, a guest repository is untouched,
+and an upgrade from the released vibe delivers the new text.
 1: something does not. 2: the setup is broken.
 """
 import argparse
@@ -32,14 +35,65 @@ def probe(label, install, vibe, show):
     return ok and 150 <= rules <= 300 and not left
 
 
+def upgraded(vibe, old, show):
+    """Old release, then the candidate over it. What is shipped comes from a fresh install."""
+    case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README."}
+    fresh = harness.Sandbox(harness.CACHE / "probe" / "fresh", case, vibe)
+    box = harness.Sandbox(harness.CACHE / "probe" / "upgrade", case, vibe, old)
+    names = sorted(path.parent.name for path in fresh.plugin.glob("skills/*/SKILL.md"))
+    text = box.received("sonnet", box.home, load=names)
+    if show:
+        print(text)
+    box.canary(text)
+    ok = True
+    for what, seen in (("listed with their description", box.skills(text, fresh.plugin)),
+                       ("loaded with their new body", box.bodies(text, fresh.plugin))):
+        bad = [name for name, arrived in seen.items() if not arrived]
+        ok &= bool(seen) and not bad
+        print(f"{'PASS' if seen and not bad else 'FAIL'}  after upgrade: {len(seen) - len(bad)} of {len(seen)} skills "
+              f"{what}{'; missing: ' + ', '.join(bad) if bad else ''}")
+    page = harness.rules_page(fresh.received("sonnet", fresh.home))
+    same = bool(page) and harness.rules_page(text) == page
+    print(f"{'PASS' if same else 'FAIL'}  after upgrade: the house rules are those of a fresh install")
+    return ok and same
+
+
+def crowded(label, model, count, vibe, show):
+    """Many skills, or a small context window: the host drops descriptions that do not fit."""
+    case = {"name": "probe", "repo": "invoicer", "install": "global", "prompt": "Fix the typo in the README."}
+    box = harness.Sandbox(harness.CACHE / "probe" / f"crowded-{count}", case, vibe)
+    harness.crowd(box.home, count)
+    text = box.received(model, box.home)
+    if show:
+        print(text)
+    listed, described = harness.others(text)
+    if listed != count:
+        raise harness.SetupError(f"{label}: {listed} of {count} other skills were listed")
+    skills = box.skills(text)
+    bad = [name for name, seen in skills.items() if not seen]
+    ok = bool(skills) and not bad
+    print(f"{'PASS' if ok else 'FAIL'}  {label}: {len(skills) - len(bad)} of {len(skills)} shipped skills listed with "
+          f"their description{'; missing: ' + ', '.join(bad) if bad else ''}"
+          f"{f'; {described} of {count} other skills kept theirs' if count else ''}")
+    return ok
+
+
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--vibe", help="the vibe binary, or its directory (default: target/debug)")
+parser.add_argument("--old", help=f"the vibe to upgrade from (default: release {harness.OLD}, downloaded once)")
+parser.add_argument("--crowded", action="store_true", help="also probe 100 other skills and a 200k window")
 parser.add_argument("--show", action="store_true", help="also print the text the agent receives")
 args = parser.parse_args()
 try:
     vibe = harness.find_vibe(args.vibe)
     print(f"{harness.version(vibe)}, claude {harness.version('claude')}")
-    results = [probe("adopted repo", "repo", vibe, args.show), probe("guest repo", "global", vibe, args.show)]
+    old = harness.find_vibe(args.old) if args.old else harness.old_release()
+    print(f"upgrading from {harness.version(old)}")
+    results = [probe("adopted repo", "repo", vibe, args.show), probe("guest repo", "global", vibe, args.show),
+               upgraded(vibe, old, args.show)]
+    if args.crowded:
+        results += [crowded("100 other skills", "sonnet", 100, vibe, args.show),
+                    crowded("200k window", "claude-haiku-4-5-20251001", 0, vibe, args.show)]
 except harness.SetupError as error:
     harness.fail(error)
 sys.exit(0 if all(results) else 1)

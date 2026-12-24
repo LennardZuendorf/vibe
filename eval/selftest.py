@@ -164,6 +164,16 @@ def upgrades(tmp):
     check("release: unreachable", "cannot fetch" in error_of(lambda: fetch("none", good, "file:///nowhere")))
 
 
+def crowds(tmp):
+    harness.crowd(tmp, 3)
+    heads = [p.read_text().split("\n") for p in sorted(tmp.glob(".claude/skills/*/SKILL.md"))]
+    check("crowd: that many skills, each with a long description",
+          len(heads) == 3 and all(len(head[2]) > 250 for head in heads), heads)
+    listing = "- other-000: Use when asked.\n- other-001\n- vibe:flow: Navigate."
+    check("crowd: a listed skill without a description is counted apart", harness.others(listing) == (2, 1))
+    check("crowd: none listed", harness.others("") == (0, 0))
+
+
 def budget_and_resume(tmp):
     started = []
 
@@ -185,7 +195,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, upgrades, budget_and_resume):
+    for part in (scorers, broken_runs, broken_installs, upgrades, crowds, budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
 print(f"=== results: {sum(results)} passed, {len(results) - sum(results)} failed ===")

@@ -7,12 +7,15 @@ import http.server
 import inspect
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from score import SCORERS
@@ -26,16 +29,63 @@ PASS_ENV = TOKENS + ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "LANG", "USER
 ALLOW = ["Skill"] + [f"Bash({c})" for c in (
     "vibe *", "vibe-flow *", "vibe-spec *", "python3 *", "python *", "PYTHONPATH=src python3 *",
     "PYTHONPATH=src python *", "git status", "git status *", "git diff", "git diff *", "git log *", "ls", "ls *", "cat *")]
+OLD = "0.9.0"  # the release an upgrade starts from, with the checksums of its SHA256SUMS
+OLD_SUMS = {
+    "aarch64-apple-darwin": "5994bbfe1b14c5097e98b3b2f5295b37365b6c489e307f44635fa48cd1b21117",
+    "aarch64-unknown-linux-musl": "8353bca823eaa3126ba65c45b32a9a77914c599acc54a78d2f520e638354b73c",
+    "x86_64-apple-darwin": "6017569e95ecb0329cf71ee9638dfd9941c27778db158f4eca71db0631cbff12",
+    "x86_64-unknown-linux-musl": "1ad53cdea70ac7afa21f6d295708b9c45e0473a5a7f4d2c63512472a4524e6c7",
+}
+RELEASES = f"https://github.com/LennardZuendorf/vibe/releases/download/v{OLD}"
 
 
 class SetupError(Exception):
     pass
 
 
+def rules_page(text):
+    """The house rules in the received text; "" without a complete page."""
+    page = re.search(r"^# House rules$(.*?)^.*Follow that task\.$", text, re.M | re.S)
+    return re.sub(r"<!--.*?-->", "", page.group(0)) if page else ""
+
+
 def house_rules(text):
     """Words of the house rules in the received text; 0 without a complete page."""
-    page = re.search(r"^# House rules$(.*?)^.*Follow that task\.$", text, re.M | re.S)
-    return len(re.sub(r"<!--.*?-->", "", page.group(0)).split()) if page else 0
+    return len(rules_page(text).split())
+
+
+def triple():
+    cpu = {"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    name = f"{cpu}-{'apple-darwin' if sys.platform == 'darwin' else 'unknown-linux-musl'}"
+    if name not in OLD_SUMS:
+        raise SetupError(f"vibe {OLD} has no release for {name}; pass --old")
+    return name
+
+
+def old_release(cache=CACHE / "release", base=RELEASES):
+    """The released vibe binary of OLD, fetched once and verified on every use."""
+    asset = f"vibe-{OLD}-{triple()}.tar.gz"
+    archive, binary = cache / asset, cache / "vibe"
+    cache.mkdir(parents=True, exist_ok=True)
+    if not archive.exists():
+        try:
+            with urllib.request.urlopen(f"{base}/{asset}", timeout=120) as response:
+                data = response.read()
+        except OSError as error:
+            raise SetupError(f"cannot fetch {asset}: {error}")
+    else:
+        data = archive.read_bytes()
+    if hashlib.sha256(data).hexdigest() != OLD_SUMS[triple()]:
+        archive.unlink(missing_ok=True)
+        raise SetupError(f"{asset}: wrong checksum")
+    archive.write_bytes(data)
+    with tarfile.open(archive) as tar:
+        member = next((m for m in tar.getmembers() if m.isfile() and Path(m.name).name == "vibe"), None)
+        if not member:
+            raise SetupError(f"{asset} holds no vibe")
+        binary.write_bytes(tar.extractfile(member).read())
+    binary.chmod(0o755)
+    return binary
 
 
 def sha(*parts):
@@ -301,6 +351,22 @@ def read_jsonl(path):
         except ValueError:
             pass  # a killed process can leave half a line
     return rows
+
+
+def crowd(home, count):
+    """Installs `count` other user skills, each with a description of about 300 characters."""
+    for i in range(count):
+        folder = home / ".claude" / "skills" / f"other-{i:03}"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            f"---\nname: other-{i:03}\ndescription: Use when the user asks about widget {i:03}. "
+            f"{'It reads the widget files and reports what changed in them. ' * 4}\n---\n# Widget {i:03}\n")
+
+
+def others(text):
+    """(how many of crowd()'s skills are listed, how many of them with a description)."""
+    lines = re.findall(r"^- other-\d{3}\b.*$", text, re.M)
+    return len(lines), sum(": " in line for line in lines)
 
 
 def version(program):
