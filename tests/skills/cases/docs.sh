@@ -149,3 +149,74 @@ assert_contains "skill-revision/27" "Spec layout names kind folders" "$_sl" 'kin
 assert_contains "skill-revision/27" "Boundaries name the real done-check" "$(_flat "$_AGENTS")" 'Run `vibe-spec validate --strict` before claiming work is done'
 _cl="$(grep -c 'Track E (shipped instructions and repo docs): pending' "$REPO_ROOT/CHANGELOG.md" || true)"
 assert_eq "skill-revision/27" "CHANGELOG Track E line is rewritten" "0" "$_cl"
+
+# --- review-providers/6 — skills, orders, notes and code agree about review ---
+_flow="$REPO_ROOT/flow/SKILL.md"
+_quick="$REPO_ROOT/quick/SKILL.md"
+_review="$REPO_ROOT/review/SKILL.md"
+_fallback='Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.'
+# Each skill states the sentence once, on its own line, so the copies cannot drift.
+for _f in "$_flow" "$_quick" "$_review"; do
+  assert_eq "review_providers_6_fallback" "${_f#"$REPO_ROOT"/} states the fallback sentence" "1" "$(grep -cxF "$_fallback" "$_f" || true)"
+done
+for _s in feature.verify quick.verify; do
+  _o="$(awk -v s="<!-- vibe:orders:$_s -->" '$0 == s { f = 1; next } f { print; exit }' "$_flow")"
+  assert_contains "review_providers_6_orders" "$_s orders pass --host and bound the fallback" "$_o" \
+    'vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus))'
+done
+
+# A "Done means" paragraph never counts gaps_found or human_needed as done.
+_done="$(awk 'FNR == 1 { p = 0 } /^Done means/ { p = 1 } /^$/ { p = 0 } p' "$REPO_ROOT"/*/SKILL.md)"
+assert_contains "review_providers_6_done" "a Done means paragraph was examined" "$_done" 'Done means'
+if [[ "$_done" == *gaps_found* || "$_done" == *human_needed* ]]; then
+  fail "review_providers_6_done" "no skill counts gaps_found or human_needed as done"
+else pass "review_providers_6_done" "no skill counts gaps_found or human_needed as done"; fi
+
+_running="$(_section "$_review" '## Running it')"
+_flags="$(grep '^const USAGE' "$REPO_ROOT/crates/vibe-flow/src/cmd/review.rs" | grep -Eo -- '--[a-z-]+' | sort -u)"
+assert_population "review_providers_6_flags" "USAGE flags examined" "$(printf '%s\n' "$_flags" | grep -c .)" 8
+_miss=""
+for _w in $_flags; do [[ "$_running" == *"$_w"* ]] || _miss="$_miss $_w"; done
+assert_eq "review_providers_6_flags" "review skill lists every flag of USAGE" "" "$_miss"
+for _c in 0 1 2 3; do
+  assert_contains "review_providers_6_exit" "review skill lists exit $_c" "$_running" "| $_c |"
+done
+
+# _missing_paths FILE... — repo paths with an extension cited in FILE that git does not track.
+_missing_paths() {
+  local _p _top
+  _top="$(git -C "$REPO_ROOT" ls-files | cut -d/ -f1 -s | sort -u | grep -v '^\.' | paste -sd'|' -)"
+  grep -ohE "(^|[^A-Za-z0-9_./-])($_top)/[A-Za-z0-9_./-]*\.[a-z]+" "$@" \
+    | sed -E 's/^[^A-Za-z]//' | sort -u \
+    | while IFS= read -r _p; do
+      git -C "$REPO_ROOT" ls-files --error-unmatch -- "$_p" >/dev/null 2>&1 || printf '%s\n' "$_p"
+    done
+}
+_canary="$(mktemp)"
+printf '//! mirrors `flow/reference/host-surfaces.json`.\n' > "$_canary"
+assert_eq "review_providers_6_paths" "the path check reports a missing path" "flow/reference/host-surfaces.json" "$(_missing_paths "$_canary")"
+rm -f "$_canary"
+assert_population "review_providers_6_paths" "review sources citing a repo path" \
+  "$(grep -lE '(crates|contracts|review|flow|docs)/[A-Za-z0-9_./-]*\.[a-z]+' "$REPO_ROOT"/crates/vibe-flow/src/review/*.rs | grep -c .)" 2
+assert_eq "review_providers_6_paths" "no review source cites a path git does not track" "" \
+  "$(_missing_paths "$REPO_ROOT"/crates/vibe-flow/src/review/*.rs)"
+
+assert_contains "review_providers_6_arc" "flow arc names the engine as the verify review" "$(_flat "$_flow")" \
+  'Verify review is `vibe-flow review`'
+assert_contains "review_providers_6_lifecycle" "spec feature lifecycle points at vibe review" \
+  "$(_section "$REPO_ROOT/spec/feature.md" '## Lifecycle')" 'vibe review'
+assert_contains "review_providers_6_note" "flow-review says only the prose names start and fetch" \
+  "$(_flat "$REPO_ROOT/docs/spec/tech/flow-review.md")" 'the orders call only `vibe-flow review --record`'
+assert_contains "review_providers_6_headless" "headless note points at flow-review.md" \
+  "$(_flat "$REPO_ROOT/docs/spec/tech/flow-headless-review.md")" 'Status: not built as written.'
+
+_host_note='A request for `--host` alone is not "no host is named": pass the host you run on.'
+for _f in "$_flow" "$_quick" "$_review"; do
+  assert_contains "review_providers_6_host" "${_f#"$REPO_ROOT"/} says a --host request is not the fallback" "$(_flat "$_f")" "$_host_note"
+done
+assert_contains "review_providers_6_exit" "review skill limits the exit table to the blocking run" "$(printf '%s' "$_running" | tr -s '[:space:]' ' ')" \
+  '`start` and `fetch` exit 0 on success'
+assert_contains "review_providers_6_rules" "flow gives the fallback reviewer the cited rules" "$(_flat "$_flow")" \
+  'Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point.'
+assert_contains "review_providers_6_done" "quick routes human_needed back unless the fallback applies" "$(_flat "$_quick")" \
+  'unless the fallback applies'

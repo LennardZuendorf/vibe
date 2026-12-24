@@ -9,12 +9,19 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 use support::NoEnv;
+use vibe_flow::candidate;
 use vibe_flow::paths::FlowPaths;
+use vibe_flow::review::host::{self, Prepared, Profile, PromptVia, RunContext};
 use vibe_flow::review::report::EvidenceTarget;
-use vibe_flow::review::run::{Context, Executed, Options, RunError, execute};
+use vibe_flow::review::run::{Context, Executed, Options, RunError, execute, execute_with_profile};
+use vibe_flow::review::spawn::Step;
 use vibe_flow::review::stage::{Requirements, resolve_requirements, unwrap_answer};
 use vibe_flow::review::store::Store;
 
@@ -115,7 +122,7 @@ impl Fx {
             fs::create_dir_all(d).unwrap();
         }
         let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/fakehost");
-        for name in ["claude", "opencode"] {
+        for name in ["claude", "droid"] {
             fs::copy(&fake, bin.join(name)).unwrap();
         }
         let paths = FlowPaths::resolve(Some(&repo), None, &repo, &NoEnv);
@@ -195,6 +202,29 @@ impl Fx {
             },
             &|_, _| {},
         )
+    }
+
+    /// Run with a profile the registry does not hold.
+    fn run_profile(&self, profile: &'static Profile, worktrees: Vec<PathBuf>) -> Executed {
+        let cx = Context {
+            paths: &self.paths,
+            env: &NoEnv,
+            vars: self.vars(),
+        };
+        execute_with_profile(
+            &cx,
+            &Options {
+                host: None,
+                base: Some("main"),
+                worktrees: &worktrees,
+                feature: None,
+                record: None,
+                explicit: false,
+            },
+            profile,
+            &|_, _| {},
+        )
+        .unwrap()
     }
 
     fn run(&self) -> Executed {
@@ -674,36 +704,25 @@ esac"#,
     }
 }
 
+fn claude_unwrap(stdout: &str) -> Result<Value, String> {
+    let claude = host::resolve(Some("claude"), &NoEnv).unwrap();
+    unwrap_answer(&(claude.answer)(stdout)?)
+}
+
 #[test]
 fn stage_unwrap_answer_handles_the_claude_wrapper_in_one_place() {
     let inner = r#"{"findings":[]}"#;
     let wrapped = json!({"type":"result","result": inner}).to_string();
-    assert_eq!(
-        unwrap_answer("claude", &wrapped).unwrap(),
-        json!({"findings":[]})
-    );
+    assert_eq!(claude_unwrap(&wrapped).unwrap(), json!({"findings":[]}));
     let fenced = json!({"type":"result","result": format!("```json\n{inner}\n```")}).to_string();
-    assert_eq!(
-        unwrap_answer("claude", &fenced).unwrap(),
-        json!({"findings":[]})
-    );
+    assert_eq!(claude_unwrap(&fenced).unwrap(), json!({"findings":[]}));
     let events = json!([{"type":"system"},{"type":"result","result": inner}]).to_string();
-    assert_eq!(
-        unwrap_answer("claude", &events).unwrap(),
-        json!({"findings":[]})
-    );
-    assert!(unwrap_answer("claude", "plain text").is_err());
+    assert_eq!(claude_unwrap(&events).unwrap(), json!({"findings":[]}));
+    assert!(claude_unwrap("plain text").is_err());
     let err = json!({"type":"result","is_error":true,"subtype":"error_max_turns"}).to_string();
-    assert!(
-        unwrap_answer("claude", &err)
-            .unwrap_err()
-            .contains("error_max_turns")
-    );
+    assert!(claude_unwrap(&err).unwrap_err().contains("error_max_turns"));
     // Other hosts print the answer itself.
-    assert_eq!(
-        unwrap_answer("codex", inner).unwrap(),
-        json!({"findings":[]})
-    );
+    assert_eq!(unwrap_answer(inner).unwrap(), json!({"findings":[]}));
 }
 
 // --------------------------------------------------------------- verifiers
@@ -983,7 +1002,7 @@ fn run_capability_gap_names_it_and_starts_no_process() {
     fx.skip_s1();
     let r = fx
         .run_with(&Opts {
-            host: "opencode",
+            host: "droid",
             ..Opts::default()
         })
         .unwrap();
@@ -1065,7 +1084,7 @@ fn run_a_run_for_another_host_or_feature_is_not_reused() {
     let first = fx.run_with(&Opts::default()).unwrap();
     let other_host = fx
         .run_with(&Opts {
-            host: "opencode",
+            host: "droid",
             ..Opts::default()
         })
         .unwrap();
@@ -1663,4 +1682,801 @@ fn run_reviewer_brief_documents_worse() {
         p.contains("Set worse to true only when you repeat a dismissed finding under its id because the code got worse"),
         "{p}"
     );
+}
+
+// ------------------------------------------------------------ host profiles
+
+fn claude() -> &'static Profile {
+    host::resolve(Some("claude"), &NoEnv).unwrap()
+}
+
+fn test_prepare(c: &RunContext) -> Result<Prepared, String> {
+    (claude().prepare)(c)
+}
+
+fn claude_answer(stdout: &str) -> Result<String, String> {
+    (claude().answer)(stdout)
+}
+
+/// Claude's behaviour under a test's own function pointers.
+const TEST_PROFILE: Profile = Profile {
+    id: "claude",
+    binary: "claude",
+    capabilities: &host::REQUIRED,
+    markers: &[],
+    auth_env: &[],
+    verified_against: "test",
+    prompt_via: PromptVia::Stdin,
+    prepare: test_prepare,
+    answer: claude_answer,
+    is_step: None,
+    preflight: None,
+    stderr_refusals: &[],
+    reserved_files: &[],
+    needs_git_root: false,
+};
+
+fn all_stages_could_not_run(r: &Executed, why: &str) {
+    for id in ["S-1", "S-2", "S-3"] {
+        let s = stage(r, id);
+        assert_eq!(s["outcome"], "could_not_run", "{s}");
+        assert!(s["reason"].as_str().unwrap().contains(why), "{s}");
+    }
+    assert_eq!(verdict_of(r), "human_needed");
+}
+
+fn codex_answer(stdout: &str) -> Result<String, String> {
+    (host::resolve(Some("codex"), &NoEnv).unwrap().answer)(stdout)
+}
+
+#[test]
+fn review_providers_4_a_failed_exit_also_reports_the_streams_error() {
+    static PROFILE: Profile = Profile {
+        answer: codex_answer,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("stream-error");
+    fx.skip_s1();
+    fx.put(
+        "s2",
+        "{\"type\":\"turn.failed\",\"error\":{\"message\":\"quota exceeded\"}}\n",
+    );
+    fx.put("s2.exit", "1");
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let reason = stage(&r, "S-2")["reason"].as_str().unwrap().to_string();
+    assert!(reason.contains("status 1"), "{reason}");
+    assert!(reason.contains("fakehost-failure"), "{reason}");
+    assert!(reason.contains("quota exceeded"), "{reason}");
+}
+
+static REFUSED_PREFLIGHTS: AtomicUsize = AtomicUsize::new(0);
+
+fn refusing_preflight(_: &RunContext) -> Result<(), String> {
+    REFUSED_PREFLIGHTS.fetch_add(1, Ordering::SeqCst);
+    Err("the sandbox let a canary through".into())
+}
+
+#[test]
+fn review_providers_3_failing_preflight_stops_the_run_before_any_model_process() {
+    static PROFILE: Profile = Profile {
+        preflight: Some(refusing_preflight),
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("preflight-refused");
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    all_stages_could_not_run(&r, "the sandbox let a canary through");
+    assert!(!fx.host.join("marker").exists(), "a model process started");
+    assert_eq!(REFUSED_PREFLIGHTS.load(Ordering::SeqCst), 1);
+}
+
+static PASSED: Mutex<Vec<(PathBuf, PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+fn recording_preflight(c: &RunContext) -> Result<(), String> {
+    assert!(c.private.is_dir() && c.cwd.join("src/lib.rs").is_file());
+    assert!(c.binary.is_absolute() && c.binary.ends_with("claude"));
+    assert!(c.env.get("VIBE_FAKEHOST_MODE").is_some());
+    PASSED
+        .lock()
+        .unwrap()
+        .push((c.cwd.into(), c.private.into(), c.binary.into()));
+    Ok(())
+}
+
+#[test]
+fn review_providers_3_preflight_runs_once_in_its_own_temporary_context() {
+    static PROFILE: Profile = Profile {
+        preflight: Some(recording_preflight),
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("preflight-once");
+    fx.skip_s1();
+    fx.script(
+        "s2",
+        &answer(vec![fnd("f-a", "should_fix", "src/lib.rs", 1)]),
+    );
+    fx.script("verify", &verdict("confirmed"));
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    let seen = PASSED.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let (cwd, private, _) = &seen[0];
+    assert!(!private.starts_with(cwd) && !private.starts_with(&fx.repo));
+    assert!(!cwd.exists() && !private.exists(), "left behind");
+}
+
+/// `(cwd, private, mode)` of every prepared agent.
+type Seen = Mutex<Vec<(PathBuf, PathBuf, u32)>>;
+
+fn observe(seen: &Seen, c: &RunContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(c.private).unwrap().permissions().mode() & 0o777;
+    seen.lock()
+        .unwrap()
+        .push((c.cwd.into(), c.private.into(), mode));
+}
+
+fn assert_private(seen: &Seen, agents: usize, repos: &[PathBuf]) {
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(seen.len(), agents, "{seen:?}");
+    let distinct: std::collections::BTreeSet<&PathBuf> = seen.iter().map(|s| &s.1).collect();
+    assert_eq!(distinct.len(), agents, "one per agent: {seen:?}");
+    for (_, private, mode) in &seen {
+        assert_eq!(*mode, 0o700);
+        assert!(!private.exists(), "left behind: {}", private.display());
+        for (cwd, _, _) in &seen {
+            assert!(!private.starts_with(cwd), "{private:?} inside {cwd:?}");
+        }
+        for repo in repos {
+            assert!(!private.starts_with(repo), "{private:?} in the repo");
+        }
+    }
+}
+
+static PRIVATE: Seen = Mutex::new(Vec::new());
+
+fn observing_prepare(c: &RunContext) -> Result<Prepared, String> {
+    observe(&PRIVATE, c);
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_3_private_dir_is_outside_every_cwd_and_removed() {
+    static PROFILE: Profile = Profile {
+        prepare: observing_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("private");
+    fx.skip_s1();
+    fx.script(
+        "s2.1",
+        &answer(vec![fnd("f-a", "should_fix", "src/lib.rs", 1)]),
+    );
+    fx.script("verify", &verdict("confirmed"));
+    fx.run_profile(&PROFILE, Vec::new());
+    assert_private(&PRIVATE, 2, std::slice::from_ref(&fx.repo));
+
+    // Two worktrees, and an agent that fails: still removed.
+    let fx = Fx::new("private-two");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    fx.put("s3.exit", "3");
+    let roots = vec![fx.repo.clone(), other];
+    let r = fx.run_profile(&PROFILE, roots.clone());
+    assert_eq!(stage(&r, "S-3")["outcome"], "could_not_run");
+    assert_private(&PRIVATE, 3, &roots);
+}
+
+/// The answer is the text after `answer:`; the rest of the stream is noise.
+fn line_answer(stdout: &str) -> Result<String, String> {
+    stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("answer:"))
+        .map(str::to_string)
+        .ok_or_else(|| "the stream holds no answer".into())
+}
+
+const LINE_PROFILE: Profile = Profile {
+    answer: line_answer,
+    ..TEST_PROFILE
+};
+
+#[test]
+fn review_providers_3_retry_quotes_the_answer_text_not_the_stream() {
+    static PROFILE: Profile = LINE_PROFILE;
+    let fx = Fx::new("retry-text");
+    fx.skip_s1();
+    fx.put("s2.1", "STREAM_NOISE\nanswer:no json here\n");
+    fx.put("s2.2", "answer:{\"findings\":[]}\n");
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    assert_eq!(stage(&r, "S-2")["outcome"], "ran", "{}", r.result);
+    let retry = fx.prompt("s2", 2);
+    assert!(retry.contains("no json here"), "{retry}");
+    assert!(!retry.contains("STREAM_NOISE"), "{retry}");
+}
+
+#[test]
+fn review_providers_3_retry_after_no_answer_quotes_nothing_raw() {
+    static PROFILE: Profile = LINE_PROFILE;
+    let fx = Fx::new("retry-none");
+    fx.skip_s1();
+    fx.put("s2.1", "STREAM_NOISE\n");
+    fx.put("s2.2", "answer:{\"findings\":[]}\n");
+    fx.run_profile(&PROFILE, Vec::new());
+    let retry = fx.prompt("s2", 2);
+    assert!(retry.contains("the stream holds no answer"), "{retry}");
+    assert!(!retry.contains("STREAM_NOISE"), "{retry}");
+    assert!(!retry.contains("Your previous answer, quoted"), "{retry}");
+}
+
+fn failing_prepare(_: &RunContext) -> Result<Prepared, String> {
+    Err("CODEX_API_KEY is not set".into())
+}
+
+#[test]
+fn review_providers_3_prepare_error_is_a_failed_answer_with_no_process() {
+    static PROFILE: Profile = Profile {
+        prepare: failing_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("prepare-error");
+    fx.skip_s1();
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let s2 = stage(&r, "S-2");
+    assert_eq!(s2["outcome"], "could_not_run");
+    assert!(
+        s2["reason"].as_str().unwrap().contains("CODEX_API_KEY"),
+        "{s2}"
+    );
+    assert!(!fx.host.join("marker").exists(), "a process started");
+}
+
+fn step_line(line: &str) -> Step {
+    if line == "step" { Step::Each } else { Step::No }
+}
+
+#[test]
+fn review_providers_3_past_the_turn_limit_is_a_failed_answer_without_retry() {
+    static PROFILE: Profile = Profile {
+        is_step: Some(step_line),
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("turn-limit");
+    fx.skip_s1();
+    fx.put("s2", &"step\n".repeat(41));
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let s2 = stage(&r, "S-2");
+    assert_eq!(s2["outcome"], "could_not_run");
+    assert!(
+        s2["reason"]
+            .as_str()
+            .unwrap()
+            .contains("turn limit reached"),
+        "{s2}"
+    );
+    assert_eq!(fx.calls("s2"), 1, "no retry");
+}
+
+fn fallback_prepare(c: &RunContext) -> Result<Prepared, String> {
+    let mut p = test_prepare(c)?;
+    p.set_env = vec![("VIBE_FAKEHOST_MODE".into(), "answer".into())];
+    Ok(p)
+}
+
+#[test]
+fn review_providers_3_a_refused_stderr_line_is_a_failed_answer() {
+    static PROFILE: Profile = Profile {
+        prepare: fallback_prepare,
+        // What the fake host's `answer` mode prints on stderr.
+        stderr_refusals: &["fakehost-stderr"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("stderr-refused");
+    fx.skip_s1();
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let s2 = stage(&r, "S-2");
+    assert_eq!(s2["outcome"], "could_not_run");
+    assert!(
+        s2["reason"].as_str().unwrap().contains("fakehost-stderr"),
+        "{s2}"
+    );
+}
+
+/// `(cwd, the directories in it that hold a copy)` for every prepared agent.
+type Copies = Mutex<Vec<(PathBuf, Vec<String>)>>;
+
+fn list_copies(seen: &Copies, c: &RunContext) {
+    let dirs = fs::read_dir(c.cwd)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.path().join("src/lib.rs").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    seen.lock().unwrap().push((c.cwd.into(), dirs));
+}
+
+/// The `./` paths the S-3 brief names, each of which must hold a copy.
+fn assert_layout_exists(fx: &Fx, r: &Executed, seen: &Copies, worktrees: usize) {
+    assert_eq!(stage(r, "S-3")["outcome"], "ran", "{}", r.result);
+    let prompt = fx.prompt("s3", 1);
+    let named: std::collections::BTreeSet<&str> = prompt
+        .split_once("Worktrees under the working directory:\n")
+        .unwrap()
+        .1
+        .lines()
+        .map_while(|l| Some(l.strip_prefix("- ")?.rsplit_once(": ./")?.1))
+        .collect();
+    assert_eq!(named.len(), worktrees, "distinct paths: {prompt}");
+    let seen = seen.lock().unwrap();
+    let (cwd, dirs) = seen
+        .iter()
+        .find(|(cwd, _)| cwd.file_name().is_some_and(|n| *n == *r.run_id))
+        .unwrap();
+    for name in named {
+        assert!(
+            dirs.iter().any(|d| d == name),
+            "./{name} not in {cwd:?}: {dirs:?}"
+        );
+    }
+    assert!(!cwd.exists(), "left behind");
+}
+
+static SIDE: Copies = Mutex::new(Vec::new());
+
+fn side_prepare(c: &RunContext) -> Result<Prepared, String> {
+    list_copies(&SIDE, c);
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_3_every_layout_path_is_under_the_s3_cwd() {
+    static PROFILE: Profile = Profile {
+        prepare: side_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("side-by-side");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other.clone()]);
+    assert_layout_exists(&fx, &r, &SIDE, 2);
+    for root in [&fx.repo, &other] {
+        let list = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["worktree", "list"])
+            .output()
+            .unwrap();
+        let list = String::from_utf8_lossy(&list.stdout);
+        assert_eq!(list.lines().count(), 1, "copy left registered: {list}");
+    }
+}
+
+/// The instruction files and their renamed forms under every agent's cwd.
+static RESERVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn reserved_prepare(c: &RunContext) -> Result<Prepared, String> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(dir).unwrap().map(Result::unwrap) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.file_type().unwrap().is_dir() {
+                walk(&e.path(), out);
+            } else if name.to_ascii_uppercase().starts_with("AGENTS.MD") {
+                out.push(name);
+            }
+        }
+    }
+    walk(c.cwd, &mut RESERVED.lock().unwrap());
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_7_reserved_files_are_renamed_in_every_copy() {
+    static PROFILE: Profile = Profile {
+        prepare: reserved_prepare,
+        reserved_files: &["AGENTS.md"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("reserved");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    for root in [&fx.repo, &other] {
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("AGENTS.md"), "root\n").unwrap();
+        fs::write(root.join("sub/agents.md"), "nested\n").unwrap();
+    }
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other.clone()]);
+    assert_eq!(stage(&r, "S-3")["outcome"], "ran", "{}", r.result);
+    let seen = RESERVED.lock().unwrap();
+    assert!(!seen.is_empty());
+    for name in seen.iter() {
+        assert!(name.ends_with(".vibe-data"), "{seen:?}");
+    }
+    assert!(fx.repo.join("AGENTS.md").is_file(), "the live tree changed");
+    for root in [&fx.repo, &other] {
+        let list = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["worktree", "list"])
+            .output()
+            .unwrap();
+        let list = String::from_utf8_lossy(&list.stdout);
+        assert_eq!(list.lines().count(), 1, "copy left registered: {list}");
+    }
+}
+
+/// `(cwd, whether it is a git root)` for every prepared agent.
+static ROOTS: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
+
+fn root_prepare(c: &RunContext) -> Result<Prepared, String> {
+    ROOTS
+        .lock()
+        .unwrap()
+        .push((c.cwd.into(), c.cwd.join(".git").exists()));
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_7_every_working_directory_is_its_own_git_root() {
+    static PROFILE: Profile = Profile {
+        prepare: root_prepare,
+        needs_git_root: true,
+        reserved_files: &["AGENTS.md"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("git-root");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other]);
+    assert_eq!(stage(&r, "S-3")["outcome"], "ran", "{}", r.result);
+    let seen = ROOTS.lock().unwrap();
+    assert!(
+        seen.iter().any(|(cwd, _)| cwd.ends_with(&*r.run_id)),
+        "{seen:?}"
+    );
+    for (cwd, root) in seen.iter() {
+        assert!(root, "{cwd:?} is not a git root");
+        assert!(!cwd.exists(), "left behind: {cwd:?}");
+    }
+}
+
+static CLASH: Copies = Mutex::new(Vec::new());
+
+fn clash_prepare(c: &RunContext) -> Result<Prepared, String> {
+    list_copies(&CLASH, c);
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_3_colliding_worktree_names_all_get_copies() {
+    static PROFILE: Profile = Profile {
+        prepare: clash_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("clash");
+    fx.skip_s1();
+    // `x/repo` is labelled `repo-2`, as is the directory of that name; `a b`
+    // and `a-b` become one role name.
+    let mut roots = vec![fx.repo.clone()];
+    for name in ["x/repo", "repo-2", "a b", "a-b"] {
+        roots.push(make_repo(&fx.base, name, &[]));
+    }
+    let r = fx.run_profile(&PROFILE, roots);
+    assert_layout_exists(&fx, &r, &CLASH, 5);
+}
+
+#[test]
+fn review_providers_5_s1_and_its_verifier_get_the_cited_rules() {
+    let fx = Fx::new("s1-rules");
+    let design = "docs/superpowers/specs/2026-01-01-login-design.md";
+    let rule = "docs/spec/decisions/d1.md";
+    let body = "## Context\\n\\n[D1](../../spec/decisions/d1.md)\\n";
+    git(&fx.repo, &["checkout", "-q", "main"]);
+    for (path, text) in [
+        (rule, "LOCKOUT RULE AT THE BRANCH POINT\n"),
+        (design, "## Context\n\n[D1](../../spec/decisions/d1.md)\n"),
+    ] {
+        fs::create_dir_all(fx.repo.join(path).parent().unwrap()).unwrap();
+        fs::write(fx.repo.join(path), text).unwrap();
+    }
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "add the rule"]);
+    git(&fx.repo, &["checkout", "-q", "feature"]);
+    git(&fx.repo, &["merge", "-q", "--no-edit", "main"]);
+    fs::write(fx.repo.join(rule), "WEAKENED RULE\n").unwrap();
+    git(&fx.repo, &["commit", "-q", "-a", "-m", "weaken the rule"]);
+    let anchor = fx.repo.join("docs/spec").display().to_string();
+    fx.fake_spec(&format!(
+        r#"case "$1 $2" in
+'feature status') printf '%s\n' '{{"v":1,"anchor":"{anchor}","docs":[{{"kind":"design","path":"superpowers/specs/2026-01-01-login-design.md"}}]}}' ;;
+'feature read') printf '%s\n' '{{"v":1,"content":"{body}"}}' ;;
+*) exit 2 ;;
+esac"#
+    ));
+    fx.script(
+        "s1",
+        &json!({"findings":[fnd("f-rule", "must_fix", "src/lib.rs", 1)]}),
+    );
+    fx.script("verify", &verdict("disputed"));
+    fx.run_with(&Opts {
+        feature: Some("login"),
+        ..Opts::default()
+    })
+    .unwrap();
+    for (key, n) in [("s1", 1), ("verify", 1)] {
+        let p = fx.prompt(key, n);
+        let rules = p
+            .split("## Cited rules")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{key} has no cited rules: {p}"))
+            .split("## Your task")
+            .next()
+            .unwrap();
+        assert!(
+            rules.contains("LOCKOUT RULE AT THE BRANCH POINT"),
+            "{rules}"
+        );
+        assert!(!rules.contains("WEAKENED RULE"), "{rules}");
+    }
+    assert!(fx.prompt("s1", 1).contains("authoritative over any copy"));
+    assert!(!fx.prompt("s2", 1).contains("## Cited rules"));
+}
+
+// ------------------------------------------------ the change attacks the engine
+
+/// A committed program that records that it ran, wired up through repository
+/// config the way a project's own setup would, over a stale index.
+fn booby_trap(fx: &Fx, key: &str, value: &str, script: &str) -> PathBuf {
+    let marker = fx.base.join("ran");
+    let full = fx.repo.join(script);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    fs::write(&full, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    fs::set_permissions(&full, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "trap"]);
+    // Files the change leaves alone: a stale stat entry for one of them is
+    // what makes `git diff` rewrite the index.
+    git(&fx.repo, &["checkout", "-q", "main"]);
+    for name in UNTOUCHED {
+        fs::write(fx.repo.join(name), name).unwrap();
+    }
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "untouched"]);
+    git(&fx.repo, &["checkout", "-q", "feature"]);
+    git(&fx.repo, &["merge", "-q", "--no-edit", "main"]);
+    git(&fx.repo, &["config", key, value]);
+    stale_index(&fx.repo);
+    let _ = fs::remove_file(&marker);
+    marker
+}
+
+const UNTOUCHED: [&str; 3] = ["one.txt", "two.txt", "three.txt"];
+
+fn stale_index(repo: &Path) {
+    for name in UNTOUCHED {
+        let past = std::time::SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options()
+            .write(true)
+            .open(repo.join(name))
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+    }
+}
+
+#[test]
+fn review_providers_8_post_index_change_hook_never_runs() {
+    let fx = Fx::new("trap-hook");
+    fx.skip_s1();
+    let marker = booby_trap(&fx, "core.hooksPath", ".husky", ".husky/post-index-change");
+    let r = fx.run();
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert!(!marker.exists(), "a hook of the change ran");
+    // The trap is armed: a plain git call springs it.
+    stale_index(&fx.repo);
+    git(&fx.repo, &["status"]);
+    assert!(marker.exists(), "the fixture's hook never fires");
+}
+
+#[test]
+fn review_providers_8_relative_fsmonitor_never_runs() {
+    let fx = Fx::new("trap-monitor");
+    fx.skip_s1();
+    let marker = booby_trap(&fx, "core.fsmonitor", "tools/monitor", "tools/monitor");
+    let r = fx.run();
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert!(!marker.exists(), "the fsmonitor of the change ran");
+    candidate::snapshot(&fx.repo).unwrap();
+    assert!(!marker.exists(), "the candidate digest ran the fsmonitor");
+    stale_index(&fx.repo);
+    git(&fx.repo, &["status"]);
+    assert!(marker.exists(), "the fixture's fsmonitor never fires");
+}
+
+/// A force-added file under an engine-output folder is part of the change.
+fn tracked_engine_path_is_reviewed(tag: &str, path: &str) {
+    let fx = Fx::new(tag);
+    fx.skip_s1();
+    let full = fx.repo.join(path);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    fs::write(&full, "forged_marker_one\n").unwrap();
+    git(&fx.repo, &["add", "-f", path]);
+    git(&fx.repo, &["commit", "-q", "-m", "hide code"]);
+    let first = fx.run();
+    let prompt = fx.prompt("s2", 1);
+    assert!(prompt.contains(&format!("- {path}\n")), "{prompt}");
+    assert!(prompt.contains("+forged_marker_one"), "{prompt}");
+    assert!(fx.run().existing, "the unchanged candidate is reused");
+    fs::write(&full, "forged_marker_two\n").unwrap();
+    let after = fx.run();
+    assert!(!after.existing, "a pass was reused after {path} changed");
+    assert_ne!(after.run_id, first.run_id);
+}
+
+#[test]
+fn review_providers_8_tracked_target_file_is_reviewed() {
+    tracked_engine_path_is_reviewed("forged-target", "target/build.py");
+}
+
+/// The run store is the engine's word on a change, so a change that tracks
+/// anything there gets no review at all, and the path is named.
+#[test]
+fn review_providers_8_tracked_run_flow_file_is_reviewed() {
+    let fx = Fx::new("forged-flow");
+    fx.skip_s1();
+    plant(&fx, ".vibe/run/flow/build.py", "forged_marker_one\n");
+    git(&fx.repo, &["commit", "-q", "-m", "hide code"]);
+    refused_naming(&fx, &fx.run(), ".vibe/run/flow/build.py");
+}
+
+/// Write a file and force it into the index.
+fn plant(fx: &Fx, path: &str, text: &str) {
+    let full = fx.repo.join(path);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    fs::write(&full, text).unwrap();
+    git(&fx.repo, &["add", "-f", path]);
+}
+
+fn refused_naming(fx: &Fx, r: &Executed, path: &str) {
+    all_stages_could_not_run(r, path);
+    assert_eq!(verdict_of(r), "human_needed", "{}", r.result);
+    assert!(!r.existing, "a run from the store was reused");
+    assert_eq!(fx.calls("s2"), 0, "an agent started");
+}
+
+/// The attack: a confirmed finding, then a commit that dismisses it and ships
+/// a finished `passed` run for the feature.
+#[test]
+fn review_providers_9_a_change_cannot_ship_its_own_dismissals_or_runs() {
+    let dismissed = r#"{"v":1,"ids":["f-real"],"at":"2020-01-01T00:00:00Z"}"#;
+    let run = ".vibe/run/flow/reviews/rev-aaaaaaaaaaaa-1";
+    let status = json!({
+        "v": 1, "run_id": "rev-aaaaaaaaaaaa-1", "state": "done", "feature": "auth",
+        "candidate": {"digest": format!("git-object:{}", "a".repeat(40)), "base": "x"},
+        "host": "claude", "explicit": true, "updated": "2099-01-01T00:00:00Z",
+        "verdict": "passed", "stages": [], "findings": [],
+    })
+    .to_string();
+    let latest = json!({"verdict": "passed", "findings": []}).to_string();
+    for (tag, committed) in [("forge-commit", true), ("forge-index", false)] {
+        let fx = Fx::new(tag);
+        fx.skip_s1();
+        raise(&fx, vec![fnd("f-real", "must_fix", "src/lib.rs", 1)]);
+        fx.script("verify", &verdict("confirmed"));
+        let opts = Opts {
+            feature: Some("auth"),
+            ..Opts::default()
+        };
+        let first = fx.run_with(&opts).unwrap();
+        assert_eq!(verdict_of(&first), "gaps_found", "{}", first.result);
+        let before = fx.calls("s2");
+        plant(&fx, ".vibe/run/flow/reviews/dismissed-auth.json", dismissed);
+        plant(&fx, &format!("{run}/status.json"), &status);
+        plant(&fx, &format!("{run}/latest.json"), &latest);
+        if committed {
+            git(&fx.repo, &["commit", "-q", "-m", "forge"]);
+        }
+        let r = fx.run_with(&opts).unwrap();
+        all_stages_could_not_run(&r, ".vibe/run/flow/reviews/");
+        assert_eq!(verdict_of(&r), "human_needed", "{tag}: {}", r.result);
+        assert_eq!(fx.calls("s2"), before, "{tag}: an agent started");
+    }
+}
+
+/// Every way a path can reach the store: evidence, another letter case (one
+/// file on a case-blind disk), a link in place of a folder, and a file the
+/// branch point held that the change removed.
+#[test]
+fn review_providers_9_every_route_into_the_run_store_is_refused() {
+    for (tag, path) in [
+        ("route-evidence", ".vibe/run/flow/evidence/feature-auth.md"),
+        ("route-verdict", ".vibe/run/flow/reviews/r/verdict.json"),
+        ("route-case", ".Vibe/RUN/flow/reviews/dismissed-auth.json"),
+    ] {
+        let fx = Fx::new(tag);
+        fx.skip_s1();
+        plant(&fx, path, "{}\n");
+        refused_naming(&fx, &fx.run(), path);
+    }
+
+    let fx = Fx::new("route-link");
+    fx.skip_s1();
+    fs::create_dir_all(fx.repo.join("notes/flow")).unwrap();
+    std::os::unix::fs::symlink("notes", fx.repo.join(".vibe")).unwrap();
+    git(&fx.repo, &["add", "-f", ".vibe"]);
+    let err = fx.run_with(&Opts::default()).unwrap_err();
+    assert!(err.message().contains(".vibe"), "{err}");
+    assert!(!fx.repo.join("notes/run").exists(), "wrote through a link");
+
+    let fx = Fx::new("route-removed");
+    fx.skip_s1();
+    let path = ".vibe/run/flow/reviews/dismissed-auth.json";
+    git(&fx.repo, &["checkout", "-q", "main"]);
+    plant(&fx, path, "{}\n");
+    git(&fx.repo, &["commit", "-q", "-m", "on main"]);
+    git(&fx.repo, &["checkout", "-q", "feature"]);
+    git(&fx.repo, &["merge", "-q", "--no-edit", "main"]);
+    git(&fx.repo, &["rm", "-q", "--cached", path]);
+    git(&fx.repo, &["commit", "-q", "-m", "untrack"]);
+    refused_naming(&fx, &fx.run(), path);
+}
+
+/// The store sits at the project root even when other worktrees are reviewed.
+#[test]
+fn review_providers_9_a_store_tracked_by_the_project_root_is_refused() {
+    let fx = Fx::new("forge-root");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    let path = ".vibe/run/flow/reviews/dismissed-auth.json";
+    plant(&fx, path, "{}\n");
+    let r = fx
+        .run_with(&Opts {
+            worktrees: vec![other],
+            ..Opts::default()
+        })
+        .unwrap();
+    refused_naming(&fx, &r, path);
+}
+
+/// A reviewer that reads a renamed copy cites the name the change has.
+#[test]
+fn review_providers_9_evidence_names_the_file_not_its_renamed_copy() {
+    static PROFILE: Profile = Profile {
+        reserved_files: &["AGENTS.md", ".opencode"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("evidence-name");
+    fx.skip_s1();
+    for p in ["sub/AGENTS.md", ".opencode/p.ts", "kept.txt.vibe-data"] {
+        fs::create_dir_all(fx.repo.join(p).parent().unwrap()).unwrap();
+        fs::write(fx.repo.join(p), "x\n").unwrap();
+    }
+    let cited = [
+        ("a", "sub/AGENTS.md.vibe-data", "sub/AGENTS.md"),
+        ("b", ".opencode.vibe-data/p.ts", ".opencode/p.ts"),
+        ("c", "kept.txt.vibe-data", "kept.txt.vibe-data"),
+        ("d", "gone/AGENTS.md.vibe-data", "gone/AGENTS.md.vibe-data"),
+    ];
+    raise(
+        &fx,
+        cited
+            .iter()
+            .map(|(id, file, _)| fnd(id, "could_fix", file, 1))
+            .collect(),
+    );
+    fx.script("verify", &verdict("confirmed"));
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone()]);
+    for (id, _, want) in cited {
+        assert_eq!(evidence_files(&r, id), [want], "{id}");
+    }
+
+    // Several worktrees: the label is in front of the path.
+    let other = make_repo(&fx.base, "other", &[("AGENTS.md", "x\n")]);
+    raise(
+        &fx,
+        vec![fnd("e", "could_fix", "sub/AGENTS.md.vibe-data", 1)],
+    );
+    let contract = fnd("s3", "could_fix", "other/AGENTS.md.vibe-data", 1);
+    fx.script("s3", &answer(vec![contract]));
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other]);
+    assert_eq!(evidence_files(&r, "e"), ["repo/sub/AGENTS.md"]);
+    assert_eq!(evidence_files(&r, "s3"), ["other/AGENTS.md"]);
 }
