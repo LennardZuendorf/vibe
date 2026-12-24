@@ -307,3 +307,173 @@ fn scratch_leaves_nested_repositories_out_and_still_reproduces() {
         candidate::snapshot_tracked_untracked(s.path()).unwrap()
     );
 }
+
+#[cfg(unix)]
+mod links {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn outside(sb: &Sandbox) -> PathBuf {
+        let dir = sb._base.join("outside");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("secret.txt"), "secret\n").unwrap();
+        dir
+    }
+
+    fn link(sb: &Sandbox, target: impl AsRef<Path>, name: &str) {
+        symlink(target, sb.root.join(name)).unwrap();
+    }
+
+    fn commit(sb: &Sandbox) {
+        git(&sb.root, &["add", "-A"]);
+        git(&sb.root, &["commit", "-q", "-m", "links"]);
+    }
+
+    fn assert_replaced(copy: &Path, name: &str, target: impl AsRef<Path>) {
+        let at = copy.join(name);
+        assert!(fs::symlink_metadata(&at).unwrap().is_file(), "{name}");
+        assert_eq!(
+            fs::read_to_string(&at).unwrap(),
+            format!(
+                "symlink to {} (not followed by review)",
+                target.as_ref().display()
+            ),
+            "{name}"
+        );
+    }
+
+    fn assert_kept(copy: &Path, name: &str, target: &str) {
+        assert_eq!(
+            fs::read_link(copy.join(name)).unwrap(),
+            Path::new(target),
+            "{name}"
+        );
+    }
+
+    #[test]
+    fn review_providers_2_links_leaving_the_copy_become_plain_files() {
+        let sb = sandbox();
+        let out = outside(&sb);
+        let secret = out.join("secret.txt");
+        link(&sb, &secret, "abs");
+        link(&sb, "../../../../../../../../etc/hostname", "up");
+        link(&sb, "abs", "chain");
+        link(&sb, &out, "dirlink");
+        link(&sb, "dirlink/secret.txt", "through");
+        commit(&sb);
+        // The overlay carries untracked links too.
+        link(&sb, &secret, "untracked");
+        let before = candidate::snapshot(&sb.root).unwrap();
+        let mut s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+        assert_replaced(s.path(), "abs", &secret);
+        assert_replaced(s.path(), "up", "../../../../../../../../etc/hostname");
+        assert_replaced(s.path(), "chain", "abs");
+        assert_replaced(s.path(), "dirlink", &out);
+        assert_replaced(s.path(), "through", "dirlink/secret.txt");
+        assert_replaced(s.path(), "untracked", &secret);
+        assert_eq!(before, candidate::snapshot(&sb.root).unwrap());
+        assert_eq!(fs::read_link(sb.root.join("abs")).unwrap(), secret);
+        let p = s.path().to_path_buf();
+        s.remove();
+        assert!(!p.exists());
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "secret\n");
+    }
+
+    #[test]
+    fn review_providers_2_links_inside_the_copy_stay() {
+        let sb = sandbox();
+        fs::create_dir_all(sb.root.join("sub/deep")).unwrap();
+        fs::write(sb.root.join("sub/deep/f"), "f\n").unwrap();
+        link(&sb, "keep.txt", "file");
+        link(&sb, "sub", "dir");
+        link(&sb, "dir/deep/f", "through");
+        link(&sb, "../../keep.txt", "sub/deep/up");
+        commit(&sb);
+        let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+        assert_kept(s.path(), "file", "keep.txt");
+        assert_kept(s.path(), "dir", "sub");
+        assert_kept(s.path(), "through", "dir/deep/f");
+        assert_kept(s.path(), "sub/deep/up", "../../keep.txt");
+    }
+
+    #[test]
+    fn review_providers_2_dangling_and_looping_links_are_replaced() {
+        let sb = sandbox();
+        link(&sb, "nothing-here", "dangling");
+        link(&sb, "loop-b", "loop-a");
+        link(&sb, "loop-a", "loop-b");
+        link(&sb, "self", "self");
+        link(&sb, "keep.txt/..", "notdir");
+        commit(&sb);
+        let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+        for (name, target) in [
+            ("dangling", "nothing-here"),
+            ("loop-a", "loop-b"),
+            ("loop-b", "loop-a"),
+            ("self", "self"),
+            ("notdir", "keep.txt/.."),
+        ] {
+            assert_replaced(s.path(), name, target);
+        }
+    }
+
+    #[test]
+    fn review_providers_2_chain_passing_outside_is_replaced() {
+        let sb = sandbox();
+        let out = outside(&sb);
+        // Learn where the copy will sit, then plant a hop that leads back into it.
+        let copy = Scratch::create(&sb.root, "run1", "r", &sb.env)
+            .unwrap()
+            .path()
+            .to_path_buf();
+        symlink(copy.join("keep.txt"), out.join("hop")).unwrap();
+        link(&sb, out.join("hop"), "via");
+        link(&sb, "../r/keep.txt", "out-and-back");
+        commit(&sb);
+        let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+        assert_replaced(s.path(), "via", out.join("hop"));
+        assert_replaced(s.path(), "out-and-back", "../r/keep.txt");
+    }
+
+    #[test]
+    fn review_providers_2_symlinked_state_parent_keeps_inside_links() {
+        let sb = sandbox();
+        let alias = sb._base.join("alias");
+        symlink(&sb.state, &alias).unwrap();
+        let env = Env::new(
+            [("VIBE_STATE".to_string(), alias.display().to_string())],
+            false,
+        );
+        link(&sb, "keep.txt", "file");
+        commit(&sb);
+        let s = Scratch::create(&sb.root, "run1", "r", &env).unwrap();
+        assert_kept(s.path(), "file", "keep.txt");
+    }
+
+    /// The overlay must not reach through a link: here it would delete the
+    /// outside file that shares a name with a file the change removed.
+    #[test]
+    fn review_providers_2_directory_turned_link_leaves_outside_files_alone() {
+        for staged in [true, false] {
+            let sb = sandbox();
+            let out = outside(&sb);
+            fs::create_dir_all(sb.root.join("d")).unwrap();
+            fs::write(sb.root.join("d/secret.txt"), "tracked\n").unwrap();
+            commit(&sb);
+            fs::remove_dir_all(sb.root.join("d")).unwrap();
+            link(&sb, &out, "d");
+            if staged {
+                git(&sb.root, &["add", "-A"]);
+            }
+            let made = Scratch::create(&sb.root, "run1", "r", &sb.env);
+            assert_eq!(
+                fs::read_to_string(out.join("secret.txt")).unwrap(),
+                "secret\n",
+                "staged={staged}"
+            );
+            // The digest refuses a tracked path below a link: no copy is handed out.
+            let err = made.expect_err("must refuse");
+            assert!(err.contains("ancestor is not a directory"), "{err}");
+        }
+    }
+}

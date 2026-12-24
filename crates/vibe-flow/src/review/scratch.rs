@@ -3,8 +3,11 @@
 //!
 //! It lives under the vibe state directory, never inside the builder's tree, and
 //! is only handed out after its tracked-and-untracked digest equals the live one.
+//! Then every symlink that leads out of it is replaced: the diff under review is
+//! untrusted, and a review agent may follow a link.
 use crate::candidate::{is_nested_repository, snapshot_tracked_untracked};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use vibe_core::dirs::{Env, Kind};
@@ -92,6 +95,113 @@ fn clear(path: &Path) -> Result<(), String> {
     }
 }
 
+/// True when a directory above `rel` is a symlink, so `base.join(rel)` is not inside `base`.
+fn through_link(base: &Path, rel: &str) -> bool {
+    Path::new(rel)
+        .ancestors()
+        .skip(1)
+        .filter(|p| !p.as_os_str().is_empty())
+        .any(|p| fs::symlink_metadata(base.join(p)).is_ok_and(|m| m.file_type().is_symlink()))
+}
+
+/// Linux follows 40 links in one lookup; a longer chain counts as a loop.
+const MAX_HOPS: usize = 40;
+
+/// Whether every step of following the link stays under `root` and ends at an
+/// existing entry. `root` is canonical and `link` is under it with real parents.
+/// A chain that leaves and comes back counts as leaving, as does a dangling or
+/// looping one.
+fn stays_inside(root: &Path, link: &Path) -> bool {
+    let mut at = link.to_path_buf();
+    let mut todo: Vec<std::ffi::OsString> = Vec::new();
+    let mut hops = 0;
+    loop {
+        let Ok(meta) = fs::symlink_metadata(&at) else {
+            return false;
+        };
+        if meta.file_type().is_symlink() {
+            hops += 1;
+            let Ok(target) = fs::read_link(&at) else {
+                return false;
+            };
+            if hops > MAX_HOPS {
+                return false;
+            }
+            let rest = if target.is_absolute() {
+                let Ok(rest) = target.strip_prefix(root) else {
+                    return false;
+                };
+                at = root.to_path_buf();
+                rest
+            } else {
+                at.pop();
+                target.as_path()
+            };
+            todo.extend(rest.components().rev().map(|c| c.as_os_str().to_owned()));
+            continue;
+        }
+        let Some(next) = todo.pop() else {
+            return true;
+        };
+        if !meta.is_dir() {
+            return false;
+        }
+        if next == ".." {
+            if at == root {
+                return false;
+            }
+            at.pop();
+        } else if next != "." {
+            at.push(next);
+        }
+    }
+}
+
+/// Every symlink under `dir`, without following any. The `.git` of `root` is skipped.
+fn find_links(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("scan {}: {e}", dir.display());
+    for entry in fs::read_dir(dir).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        if dir == root && entry.file_name() == ".git" {
+            continue;
+        }
+        let kind = entry.file_type().map_err(failed)?;
+        if kind.is_symlink() {
+            out.push(entry.path());
+        } else if kind.is_dir() {
+            find_links(root, &entry.path(), out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Replace each symlink under `root` that does not stay inside it with a plain
+/// file naming its target. Returns the replaced paths, relative and sorted.
+fn neutralise_links(root: &Path) -> Result<Vec<String>, String> {
+    let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let mut links = Vec::new();
+    find_links(&root, &root, &mut links)?;
+    // Judge all links before changing any, so the order cannot change a verdict.
+    links.retain(|link| !stays_inside(&root, link));
+    links.sort_unstable();
+    let mut replaced = Vec::new();
+    for link in links {
+        let rel = link.strip_prefix(&root).map_err(|e| e.to_string())?;
+        let failed = |e: std::io::Error| format!("replace link {}: {e}", rel.display());
+        let target = fs::read_link(&link).map_err(failed)?;
+        let mut text = b"symlink to ".to_vec();
+        text.extend_from_slice(target.as_os_str().as_encoded_bytes());
+        text.extend_from_slice(b" (not followed by review)");
+        fs::remove_file(&link).map_err(failed)?;
+        // `create_new` never writes through anything already at the path.
+        fs::File::create_new(&link)
+            .and_then(|mut f| f.write_all(&text))
+            .map_err(failed)?;
+        replaced.push(rel.display().to_string());
+    }
+    Ok(replaced)
+}
+
 fn copy_entry(from: &Path, to: &Path) -> Result<(), String> {
     clear(to)?;
     if let Some(parent) = to.parent() {
@@ -168,8 +278,11 @@ impl Scratch {
             if excluded(Path::new(name)) || is_nested_repository(root, name.as_bytes()) {
                 continue;
             }
-            if fs::symlink_metadata(root.join(name)).is_err() {
-                clear(&self.path.join(name))?;
+            // A live path behind a symlink is, to Git, a deleted one.
+            if through_link(root, name) || fs::symlink_metadata(root.join(name)).is_err() {
+                if !through_link(&self.path, name) {
+                    clear(&self.path.join(name))?;
+                }
             } else {
                 writes.push(name);
             }
@@ -177,6 +290,9 @@ impl Scratch {
         for name in writes {
             if skip(name) {
                 continue;
+            }
+            if through_link(&self.path, name) {
+                return Err(format!("{name:?} would be written through a link"));
             }
             copy_entry(&root.join(name), &self.path.join(name))?;
         }
@@ -200,6 +316,8 @@ impl Scratch {
         if snapshot_tracked_untracked(root)? != snapshot_tracked_untracked(&self.path)? {
             return Err("scratch not reproducible: the copy differs from the live tree".into());
         }
+        // After the comparison: the replaced files differ from the live links on purpose.
+        neutralise_links(&self.path)?;
         Ok(())
     }
 }
@@ -249,4 +367,31 @@ pub fn create_with_overlay_filter(
     };
     scratch.fill(&root, skip)?;
     Ok(scratch)
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn review_providers_2_neutralise_reports_once_and_skips_git() {
+        let base = vibe_core::testscratch::scratch("vibe-scratch", "links");
+        let root = base.join("copy");
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        symlink("/", root.join(".git/kept")).unwrap();
+        symlink("/", root.join("sub/out")).unwrap();
+        symlink("sub", root.join("in")).unwrap();
+        symlink("in/out", root.join("chain")).unwrap();
+        assert_eq!(neutralise_links(&root).unwrap(), ["chain", "sub/out"]);
+        assert!(neutralise_links(&root).unwrap().is_empty());
+        assert!(fs::read_link(root.join(".git/kept")).is_ok());
+    }
+
+    #[test]
+    fn review_providers_2_neutralise_fails_when_it_cannot_scan() {
+        assert!(neutralise_links(Path::new("/nonexistent-scratch-root")).is_err());
+    }
 }
