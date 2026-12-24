@@ -10,6 +10,7 @@
 //! terminal Ctrl-C reaches it too (the detached review run has a group of its
 //! own). A group per child would need signal forwarding, which the workspace
 //! cannot do without `unsafe`. A step cap or deadline kills its descendants one by one.
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -46,11 +47,22 @@ pub struct SpawnRequest {
     pub step_cap: Option<StepCap>,
 }
 
-/// Stop the child once stdout holds more than `max` lines that `is_step` accepts.
+/// What one stdout line counts towards the step cap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    No,
+    /// A step of its own.
+    Each,
+    /// A step counted once however many lines carry this identity, for a
+    /// stream that reports a step when it starts, when it ends, or both.
+    Once(String),
+}
+
+/// Stop the child once stdout holds more than `max` steps.
 #[derive(Debug, Clone, Copy)]
 pub struct StepCap {
     pub max: u64,
-    pub is_step: fn(&str) -> bool,
+    pub is_step: fn(&str) -> Step,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,13 +156,34 @@ pub fn resolve_program(program: &str, env: &[(String, String)]) -> Option<PathBu
 
 type Pipe = (Arc<Mutex<Vec<u8>>>, JoinHandle<()>);
 
-fn count_steps(text: &str, is_step: fn(&str) -> bool) -> u64 {
-    text.lines().filter(|l| is_step(l)).count() as u64
+#[derive(Default)]
+struct Steps {
+    seen: HashSet<String>,
+    each: u64,
+}
+
+impl Steps {
+    fn add(&mut self, text: &str, is_step: fn(&str) -> Step) {
+        for line in text.lines() {
+            match is_step(line) {
+                Step::No => {}
+                Step::Each => self.each += 1,
+                Step::Once(id) => {
+                    self.seen.insert(id);
+                }
+            }
+        }
+    }
+
+    fn total(&self) -> u64 {
+        self.each + self.seen.len() as u64
+    }
 }
 
 /// Counts the complete lines seen so far, so a running child can be capped.
 struct LineCounter {
-    is_step: fn(&str) -> bool,
+    is_step: fn(&str) -> Step,
+    counted: Steps,
     steps: Arc<AtomicU64>,
     partial: Vec<u8>,
 }
@@ -161,8 +194,8 @@ impl LineCounter {
             self.partial.extend_from_slice(piece);
             if piece.ends_with(b"\n") {
                 let line = String::from_utf8_lossy(&self.partial);
-                self.steps
-                    .fetch_add(count_steps(&line, self.is_step), Ordering::Relaxed);
+                self.counted.add(&line, self.is_step);
+                self.steps.store(self.counted.total(), Ordering::Relaxed);
                 self.partial.clear();
             }
         }
@@ -324,6 +357,7 @@ pub fn spawn(req: &SpawnRequest) -> Result<Answer, SpawnError> {
     let out = child.stdout.take().map(|pipe| {
         let counter = req.step_cap.map(|cap| LineCounter {
             is_step: cap.is_step,
+            counted: Steps::default(),
             steps: Arc::clone(&steps),
             partial: Vec::new(),
         });
@@ -358,10 +392,12 @@ pub fn spawn(req: &SpawnRequest) -> Result<Answer, SpawnError> {
     let stdout = collect(out.as_ref());
     // Recounted whole: the child may have exited before the loop saw the excess,
     // and a last line without a newline counts too.
-    if let Some(cap) = req.step_cap
-        && count_steps(&stdout, cap.is_step) > cap.max
-    {
-        return Err(SpawnError::StepLimit(cap.max));
+    if let Some(cap) = req.step_cap {
+        let mut counted = Steps::default();
+        counted.add(&stdout, cap.is_step);
+        if counted.total() > cap.max {
+            return Err(SpawnError::StepLimit(cap.max));
+        }
     }
     Ok(Answer {
         stdout,

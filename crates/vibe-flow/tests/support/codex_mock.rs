@@ -1,5 +1,5 @@
 //! A local stand-in for the model API: it asks codex to run each command in
-//! turn (`js:` marks a code-mode script), then answers with no findings. Every request body is kept.
+//! turn (`js:` marks a code-mode script, `call:<name> <arguments>` any other call), then answers with no findings. Every request body is kept.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -25,6 +25,16 @@ fn reply(commands: &[String], request: &Value) -> String {
             .count()
     });
     let next = commands.get(done);
+    let call = next
+        .and_then(|c| c.strip_prefix("call:"))
+        .and_then(|c| c.split_once(' '));
+    if let Some((name, arguments)) = call {
+        return events(&json!({
+            "type": "function_call", "id": format!("f{done}"),
+            "call_id": format!("c{done}"), "name": name,
+            "arguments": arguments, "status": "completed",
+        }));
+    }
     let item = match (next.and_then(|c| c.strip_prefix("js:")), next) {
         (Some(script), _) => json!({
             "type": "custom_tool_call", "id": format!("f{done}"),
@@ -41,6 +51,11 @@ fn reply(commands: &[String], request: &Value) -> String {
             "content": [{"type": "output_text", "text": "{\"findings\":[]}", "annotations": []}],
         }),
     };
+    events(&item)
+}
+
+/// The event stream of a response holding one item.
+fn events(item: &Value) -> String {
     let usage = json!({"input_tokens": 1, "output_tokens": 1, "total_tokens": 2});
     [
         json!({"type": "response.created", "response": {"id": "r"}}),

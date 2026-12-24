@@ -15,7 +15,7 @@ use vibe_flow::paths::{Env, Process};
 use vibe_flow::review::host::{
     self, Capability, HostRun, Prepared, Profile, PromptVia, ResolveError, RunContext, RunError,
 };
-use vibe_flow::review::spawn::{SpawnError, SpawnRequest, StepCap, spawn};
+use vibe_flow::review::spawn::{SpawnError, SpawnRequest, Step, StepCap, spawn};
 
 #[path = "support/codex_mock.rs"]
 mod codex_mock;
@@ -593,8 +593,12 @@ fn review_providers_1_set_env_refuses_github_names() {
     assert!(!out.contains("decoy"), "{out}");
 }
 
-fn is_step(line: &str) -> bool {
-    line.starts_with("step ")
+fn is_step(line: &str) -> Step {
+    if line.starts_with("step ") {
+        Step::Each
+    } else {
+        Step::No
+    }
 }
 
 fn capped(dir: &Path, deadline: Duration, extra: &[(&str, &str)]) -> SpawnRequest {
@@ -769,6 +773,23 @@ fn codex() -> &'static Profile {
     host::resolve(Some("codex"), &MapEnv::new(&[])).unwrap()
 }
 
+const SYSTEM_VAR: &str = "VIBE_TEST_SYSTEM_DIR";
+
+fn injected_preflight(c: &RunContext) -> Result<(), String> {
+    let dir = c
+        .env
+        .get(SYSTEM_VAR)
+        .ok_or("the test names no system dir")?;
+    vibe_flow::review::codex::preflight_in(Path::new(&dir), c)
+}
+
+static INJECTED: Profile = Profile {
+    preflight: Some(injected_preflight),
+    id: "codex",
+    binary: "codex",
+    ..GAPPED_BASE
+};
+
 /// A codex install, a HOME, a private directory, a scratch copy and a repo.
 struct Codex {
     base: vibe_core::testscratch::Scratch,
@@ -836,11 +857,21 @@ impl Codex {
         }
     }
 
-    /// The pre-flight against a fake `codex sandbox` behaving as `mode`.
-    fn preflight(&self, mode: &str) -> Result<(), String> {
+    /// The pre-flight against a fake `codex sandbox` behaving as `mode`, with
+    /// this test's own system directory in place of `/etc/codex`.
+    fn preflight_with(&self, mode: &str, key: &str) -> Result<(), String> {
         fs::write(self.bin.join("sandbox.mode"), mode).unwrap();
-        host::preflight(codex(), &self.run(&[("CODEX_API_KEY", "dummy")]))
-            .map_err(|e| e.to_string())
+        let system = self.system();
+        let run = self.run(&[(key, "dummy"), (SYSTEM_VAR, system.to_str().unwrap())]);
+        host::preflight(&INJECTED, &run).map_err(|e| e.to_string())
+    }
+
+    fn preflight(&self, mode: &str) -> Result<(), String> {
+        self.preflight_with(mode, "CODEX_API_KEY")
+    }
+
+    fn system(&self) -> PathBuf {
+        self.base.join("etc-codex")
     }
 }
 
@@ -877,6 +908,28 @@ fn review_providers_4_argv_is_the_designs_invocation() {
         "plugins",
         "--disable",
         "apps",
+        "--disable",
+        "image_generation",
+        "--disable",
+        "computer_use",
+        "--disable",
+        "browser_use",
+        "--disable",
+        "browser_use_external",
+        "--disable",
+        "browser_use_full_cdp_access",
+        "--disable",
+        "in_app_browser",
+        "--disable",
+        "tool_suggest",
+        "--disable",
+        "shell_snapshot",
+        "--disable",
+        "remote_plugin",
+        "--disable",
+        "skill_mcp_dependency_install",
+        "--disable",
+        "workspace_dependencies",
         "-c",
         "approval_policy=\"never\"",
         "-c",
@@ -990,30 +1043,74 @@ fn review_providers_4_no_message_reports_the_streams_error() {
 }
 
 #[test]
-fn review_providers_4_steps_are_started_tool_items() {
+fn review_providers_4_tool_items_are_steps_started_or_completed() {
     let is_step = codex().is_step.unwrap();
-    let started = |kind: &str| {
+    let event = |event: &str, kind: &str| {
         is_step(&format!(
-            r#"{{"type":"item.started","item":{{"id":"i","type":"{kind}"}}}}"#
+            r#"{{"type":"{event}","item":{{"id":"item_7","type":"{kind}"}}}}"#
         ))
     };
+    let once = Step::Once("item_7".to_string());
     for tool in [
         "command_execution",
+        "tool_call",
         "mcp_tool_call",
         "web_search",
         "file_change",
         "collab_tool_call",
         "something_new",
     ] {
-        assert!(started(tool), "{tool}");
+        for phase in ["item.started", "item.updated", "item.completed"] {
+            assert_eq!(event(phase, tool), once, "{phase} {tool}");
+        }
     }
     for quiet in ["agent_message", "reasoning", "error"] {
-        assert!(!started(quiet), "{quiet}");
+        assert_eq!(event("item.started", quiet), Step::No, "{quiet}");
+        assert_eq!(event("item.completed", quiet), Step::No, "{quiet}");
     }
-    assert!(!is_step(
-        r#"{"type":"item.completed","item":{"type":"command_execution"}}"#
-    ));
-    assert!(!is_step("item.started command_execution"));
+    assert_eq!(event("turn.completed", "tool_call"), Step::No);
+    assert_eq!(is_step("item.started command_execution"), Step::No);
+}
+
+/// Items as codex 0.180.0 prints them for rejected and polling calls
+/// (completed only), and a command (started, then completed).
+fn codex_stream(refused: u64, commands: u64) -> String {
+    let item = |phase: &str, id: u64, kind: &str| {
+        format!(
+            "{{\"type\":\"item.{phase}\",\"item\":{{\"id\":\"item_{id}\",\"type\":\"{kind}\"}}}}\n"
+        )
+    };
+    let mut out = String::new();
+    for id in 0..refused {
+        out += &item("completed", id, "tool_call");
+    }
+    for id in refused..refused + commands {
+        out += &item("started", id, "command_execution");
+        out += &item("completed", id, "command_execution");
+    }
+    out
+}
+
+#[test]
+fn review_providers_4_the_cap_counts_completed_only_items_and_each_item_once() {
+    let dir = scratch("codex-cap");
+    install(&dir, "fakehost");
+    let run = |stream: String| {
+        let env = parent(&dir, &[("VIBE_FAKEHOST_ANSWER", &stream)]);
+        let mut req = request(&dir, "fakehost", Duration::from_secs(10), env);
+        req.step_cap = Some(StepCap {
+            max: 40,
+            is_step: codex().is_step.unwrap(),
+        });
+        spawn(&req)
+    };
+    for (refused, commands) in [(40, 0), (0, 40), (20, 20)] {
+        run(codex_stream(refused, commands)).unwrap();
+    }
+    for (refused, commands) in [(41, 0), (0, 41), (21, 20)] {
+        let err = run(codex_stream(refused, commands)).unwrap_err();
+        assert!(matches!(err, SpawnError::StepLimit(40)), "{err}");
+    }
 }
 
 #[test]
@@ -1079,11 +1176,74 @@ fn review_providers_4_a_grant_reaching_home_private_or_repo_is_refused() {
 #[test]
 fn review_providers_4_missing_key_fails_preflight_naming_it() {
     let c = Codex::new("nokey");
-    fs::write(c.bin.join("sandbox.mode"), "sound").unwrap();
-    let e = host::preflight(codex(), &c.run(&[("OPENAI_API_KEY", "dummy")]))
-        .unwrap_err()
-        .to_string();
+    let e = c.preflight_with("sound", "OPENAI_API_KEY").unwrap_err();
     assert!(e.contains("CODEX_API_KEY"), "{e}");
+}
+
+#[test]
+fn review_providers_4_a_system_codex_config_is_refused_naming_it() {
+    for name in [
+        "config.toml",
+        "managed_config.toml",
+        "requirements.toml",
+        "rules",
+    ] {
+        let c = Codex::new("system");
+        fs::create_dir(c.system()).unwrap();
+        // An empty directory configures nothing.
+        c.preflight("sound").unwrap();
+        fs::write(c.system().join(name), "").unwrap();
+        let e = c.preflight("sound").unwrap_err();
+        assert!(e.contains(c.system().join(name).to_str().unwrap()), "{e}");
+    }
+    // Something that cannot be listed is not proof of absence.
+    let c = Codex::new("system-file");
+    fs::write(c.system(), "").unwrap();
+    let e = c.preflight("sound").unwrap_err();
+    assert!(e.contains("cannot rule out"), "{e}");
+}
+
+#[test]
+fn review_providers_4_a_grant_holding_the_codex_home_is_refused() {
+    let c = Codex::new("codex-home");
+    let real = c.base.join("tools");
+    fs::create_dir(&real).unwrap();
+    install(&real, "codex");
+    let bin = real.join("codex");
+    c.prepare(&bin).unwrap();
+    // ~/.codex, here a link into the install directory.
+    std::os::unix::fs::symlink(&real, c.home.join(".codex")).unwrap();
+    assert!(c.prepare(&bin).err().unwrap().contains("codex home"));
+    fs::remove_file(c.home.join(".codex")).unwrap();
+    for home in [real.clone(), real.join("state")] {
+        let got = (codex().prepare)(&RunContext {
+            cwd: &c.cwd,
+            private: &c.private,
+            repos: &[],
+            binary: &bin,
+            model: None,
+            turns: 40,
+            env: &MapEnv::new(&[
+                ("HOME", c.home.to_str().unwrap()),
+                ("CODEX_HOME", home.to_str().unwrap()),
+            ]),
+        });
+        assert!(got.err().unwrap().contains("codex home"), "{home:?}");
+    }
+}
+
+#[test]
+fn review_providers_4_a_binary_inside_the_reviewed_repo_is_refused() {
+    let c = Codex::new("in-repo");
+    let dir = c.repo.join("node_modules/.bin");
+    fs::create_dir_all(&dir).unwrap();
+    install(&dir, "codex");
+    let e = c.prepare(&dir.join("codex")).err().unwrap();
+    assert!(e.contains("inside the reviewed repository"), "{e}");
+    // Also through a link from outside.
+    let link = c.bin.join("linked");
+    std::os::unix::fs::symlink(dir.join("codex"), &link).unwrap();
+    assert!(c.prepare(&link).is_err());
 }
 
 #[test]
@@ -1114,7 +1274,25 @@ fn review_providers_4_thread_id_infers_codex_and_two_hosts_are_ambiguous() {
     let both = MapEnv::new(&[("CODEX_THREAD_ID", "t"), ("CLAUDECODE", "1")]);
     let err = host::resolve(None, &both).unwrap_err();
     assert!(matches!(err, ResolveError::Undetermined { .. }), "{err}");
+    let message = err.to_string();
+    for named in ["CLAUDECODE", "CODEX_THREAD_ID", "--host"] {
+        assert!(message.contains(named), "{message}");
+    }
+    assert!(!message.contains("none inferred"), "{message}");
     assert_eq!(host::resolve(Some("claude"), &both).unwrap().id, "claude");
+}
+
+/// The items of a real stream, counted the way the cap counts them.
+fn distinct_steps(stdout: &str) -> usize {
+    let is_step = codex().is_step.unwrap();
+    let ids: std::collections::BTreeSet<String> = stdout
+        .lines()
+        .filter_map(|l| match is_step(l) {
+            Step::Once(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    ids.len()
 }
 
 /// The names of every function or custom tool anywhere in a request.
@@ -1275,8 +1453,7 @@ fn review_providers_4_canary() {
         (profile.answer)(&answer.stdout).unwrap(),
         "{\"findings\":[]}"
     );
-    let is_step = profile.is_step.unwrap();
-    let steps = answer.stdout.lines().filter(|l| is_step(l)).count();
+    let steps = distinct_steps(&answer.stdout);
     // The code-mode call and the command inside it are a step each.
     assert_eq!(steps, commands.len() + 1, "steps");
 
@@ -1332,6 +1509,32 @@ fn review_providers_4_canary() {
     assert!(matches!(
         capped,
         Err(RunError::Spawn(SpawnError::StepLimit(2)))
+    ));
+
+    // Calls codex refuses or that only poll: reported completed, never started.
+    let calls = [
+        r#"call:exec_command {"cmd":"true","sandbox_permissions":"require_escalated","justification":"x"}"#,
+        r#"call:write_stdin {"session_id":999,"chars":""}"#,
+        r#"call:nonsense {}"#,
+        r#"call:wait {"cell_id":"999"}"#,
+    ];
+    let many: Vec<String> = (0..80)
+        .map(|i| calls[i % calls.len()].to_string())
+        .collect();
+    *mock.commands.lock().unwrap() = many.clone();
+    let all_run = host::run_host(profile, &run(1000)).unwrap();
+    assert_eq!(distinct_steps(&all_run.stdout), many.len());
+    assert!(
+        !all_run.stdout.contains("item.started"),
+        "{}",
+        all_run.stdout
+    );
+    println!("80 refused or polling calls: {} steps", many.len());
+    let capped = host::run_host(profile, &run(10));
+    println!("the same calls capped at 10: {capped:?}");
+    assert!(matches!(
+        capped,
+        Err(RunError::Spawn(SpawnError::StepLimit(10)))
     ));
     fs::remove_dir_all(&base).unwrap();
 }

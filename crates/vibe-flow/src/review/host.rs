@@ -6,7 +6,9 @@
 //! capability makes the run `could_not_run` naming it, before any process
 //! starts.
 use super::codex;
-use super::spawn::{Answer, SpawnError, SpawnRequest, StepCap, resolve_program, scrubbed, spawn};
+use super::spawn::{
+    Answer, SpawnError, SpawnRequest, Step, StepCap, resolve_program, scrubbed, spawn,
+};
 use crate::paths::Env;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -96,7 +98,7 @@ pub struct Profile {
     pub answer: fn(stdout: &str) -> Result<String, String>,
     /// Counts one step of the stream, so the engine stops the child past
     /// `turns`; `None` when the host limits turns itself.
-    pub is_step: Option<fn(&str) -> bool>,
+    pub is_step: Option<fn(&str) -> Step>,
     /// Proves the restriction holds, once per run and before any model call.
     pub preflight: Option<Preflight>,
     /// Text on stderr that voids an answer, such as a fallback to another agent.
@@ -265,6 +267,8 @@ pub enum ResolveError {
     },
     Undetermined {
         ids: Vec<&'static str>,
+        /// The markers of different hosts that are set; empty when none is.
+        markers: Vec<&'static str>,
     },
 }
 
@@ -274,11 +278,17 @@ impl std::fmt::Display for ResolveError {
             Self::Unknown { given, ids } => {
                 write!(f, "unknown host '{given}'; hosts: {}", ids.join(", "))
             }
-            Self::Undetermined { ids } => write!(
-                f,
-                "no host given and none inferred; pass --host <{}>",
-                ids.join("|")
-            ),
+            Self::Undetermined { ids, markers } => {
+                let why = if markers.is_empty() {
+                    "no host given and none inferred".to_string()
+                } else {
+                    format!(
+                        "no host given and markers of several hosts are set ({})",
+                        markers.join(", ")
+                    )
+                };
+                write!(f, "{why}; pass --host <{}>", ids.join("|"))
+            }
         }
     }
 }
@@ -297,12 +307,19 @@ pub fn resolve(flag: Option<&str>, env: &dyn Env) -> Result<&'static Profile, Re
                 ids: ids(),
             });
     }
-    let mut set = PROFILES
+    let set: Vec<(&'static Profile, &'static str)> = PROFILES
         .iter()
-        .filter(|p| p.markers.iter().any(|m| env.get(m).is_some()));
-    match (set.next(), set.next()) {
-        (Some(only), None) => Ok(only),
-        _ => Err(ResolveError::Undetermined { ids: ids() }),
+        .filter_map(|p| {
+            let marker = p.markers.iter().find(|m| env.get(m).is_some())?;
+            Some((p, *marker))
+        })
+        .collect();
+    match set.as_slice() {
+        [(only, _)] => Ok(only),
+        _ => Err(ResolveError::Undetermined {
+            ids: ids(),
+            markers: set.iter().map(|(_, marker)| *marker).collect(),
+        }),
     }
 }
 

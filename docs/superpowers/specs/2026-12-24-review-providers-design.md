@@ -60,8 +60,12 @@ Invocation, prompt on stdin:
 
 ```
 codex exec --json --strict-config --ephemeral --ignore-user-config --ignore-rules
-  --web-search disabled --disable multi_agent --disable goals --disable view_image
-  --disable hooks --disable plugins --disable apps
+  --web-search disabled --no-subagents --disable multi_agent --disable goals --disable view_image
+  --disable hooks --disable plugins --disable apps --disable image_generation
+  --disable computer_use --disable browser_use --disable browser_use_external
+  --disable browser_use_full_cdp_access --disable in_app_browser --disable tool_suggest
+  --disable shell_snapshot --disable remote_plugin --disable skill_mcp_dependency_install
+  --disable workspace_dependencies
   -c approval_policy="never" -c project_doc_max_bytes=0 -c skills.include_instructions=false
   -c shell_environment_policy.ignore_default_excludes=false --skip-git-repo-check
   -c default_permissions="vibe-review"
@@ -84,6 +88,8 @@ env: CODEX_HOME=<private empty dir>  CODEX_API_KEY
 - `git` inside the sandbox cannot reach the main repository's git directory. The brief already
   carries the diff.
 - Permission profiles are documented as beta.
+- A system codex config is refused: any entry in `/etc/codex` makes the host `could_not_run`,
+  because no flag switches it off.
 
 ### OpenCode — three hold, the turn limit is replaced
 

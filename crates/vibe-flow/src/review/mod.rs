@@ -5,7 +5,8 @@
 //! module accepts a verdict from a caller.
 
 pub mod brief;
-mod codex;
+#[doc(hidden)]
+pub mod codex;
 pub mod finding;
 pub mod gate;
 pub mod host;

@@ -65,6 +65,8 @@ Reports are in `.vibe/run/flow/reviews/<run>/`; open `report.md` first.
 
 On Claude Code, reviewers get read-only tools and a scratch copy. That is not an operating-system
 sandbox. On Codex, their shell runs in the Codex sandbox, which can read only the copy, the platform
-files and the Codex install.
+files (`/etc` included) and the Codex install. Do not run vibe as root: the reviewer could then read
+what root can. A machine with a Codex config in `/etc/codex` cannot run the review, because Codex
+would apply it to the reviewer.
 
 Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).

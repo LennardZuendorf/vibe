@@ -2,7 +2,7 @@
 //! but the platform files, the codex install and the workspace, read-only, with
 //! an empty `CODEX_HOME` and no tools beyond the shell.
 use super::host::{Prepared, RunContext};
-use super::spawn::{Answer, SpawnRequest, resolve_program, spawn};
+use super::spawn::{Answer, SpawnRequest, Step, resolve_program, spawn};
 use serde_json::Value;
 use std::io::Write;
 use std::net::TcpListener;
@@ -11,6 +11,10 @@ use std::time::Duration;
 
 const PROFILE: &str = "vibe-review";
 const KEY: &str = "CODEX_API_KEY";
+/// Where codex reads machine-wide config, which no flag switches off: 0.180.0
+/// reads `config.toml`, `managed_config.toml`, `requirements.toml`, `agents`,
+/// `rules` and `skills` there. No variable redirects this path.
+const SYSTEM_DIR: &str = "/etc/codex";
 /// How long one pre-flight child may take; no model is involved.
 const PREFLIGHT_DEADLINE: Duration = Duration::from_secs(30);
 /// Printed last, so a script that stopped early is not read as "all denied".
@@ -36,6 +40,14 @@ fn install_grant(c: &RunContext) -> Result<PathBuf, String> {
         .find(|a| named(Some(a), "@openai") && named(a.parent(), "node_modules"))
         .or_else(|| real.parent())
         .ok_or("the codex binary has no directory")?;
+    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if let Some(repo) = c.repos.iter().find(|r| real.starts_with(canonical(r))) {
+        return Err(format!(
+            "refusing to run {}: it lies inside the reviewed repository {}",
+            real.display(),
+            repo.display()
+        ));
+    }
     let refuse = |what: &str| {
         Err(format!(
             "refusing to let the reviewer read {}: it {what}",
@@ -45,16 +57,20 @@ fn install_grant(c: &RunContext) -> Result<PathBuf, String> {
     let Some(home) = c.env.get("HOME") else {
         return refuse("cannot be compared with HOME, which is not set");
     };
-    let holds = |p: &Path| {
-        std::fs::canonicalize(p)
-            .unwrap_or_else(|_| p.to_path_buf())
-            .starts_with(grant)
-    };
+    let holds = |p: &Path| canonical(p).starts_with(grant);
     if grant.parent().is_none() {
         return refuse("is the whole file system");
     }
     if holds(Path::new(&home)) {
         return refuse("is or contains HOME");
+    }
+    // The user's own codex state: login, history, config.
+    let state = [
+        Some(canonical(Path::new(&home)).join(".codex")),
+        c.env.get("CODEX_HOME").map(PathBuf::from),
+    ];
+    if state.iter().flatten().any(|p| holds(p)) {
+        return refuse("is or contains the codex home");
     }
     // The pre-flight canary lies beside the private directory.
     if holds(c.private) {
@@ -129,6 +145,29 @@ pub(super) fn prepare(c: &RunContext) -> Result<Prepared, String> {
         "plugins",
         "--disable",
         "apps",
+        // On by default and of no use to a reviewer.
+        "--disable",
+        "image_generation",
+        "--disable",
+        "computer_use",
+        "--disable",
+        "browser_use",
+        "--disable",
+        "browser_use_external",
+        "--disable",
+        "browser_use_full_cdp_access",
+        "--disable",
+        "in_app_browser",
+        "--disable",
+        "tool_suggest",
+        "--disable",
+        "shell_snapshot",
+        "--disable",
+        "remote_plugin",
+        "--disable",
+        "skill_mcp_dependency_install",
+        "--disable",
+        "workspace_dependencies",
         "-c",
         "approval_policy=\"never\"",
         "-c",
@@ -180,16 +219,29 @@ pub(super) fn answer(stdout: &str) -> Result<String, String> {
     })
 }
 
-/// A started item that is not the model talking is a tool call, so an item
-/// type this does not know still counts.
-pub(super) fn is_step(line: &str) -> bool {
-    events(line).any(|e| {
-        e["type"] == "item.started"
-            && !matches!(
-                e["item"]["type"].as_str(),
-                Some("agent_message" | "reasoning" | "error")
-            )
-    })
+/// An item that is not the model talking is a tool call, so an item type this
+/// does not know still counts. A rejected or instant call is only ever reported
+/// completed and a running one is first reported started, so each item counts
+/// once, by its id.
+pub(super) fn is_step(line: &str) -> Step {
+    let Some(event) = events(line).next() else {
+        return Step::No;
+    };
+    let item = &event["item"];
+    let quiet = matches!(
+        item["type"].as_str(),
+        Some("agent_message" | "reasoning" | "error")
+    );
+    if quiet
+        || !event["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("item."))
+    {
+        return Step::No;
+    }
+    item["id"]
+        .as_str()
+        .map_or(Step::Each, |id| Step::Once(id.to_string()))
 }
 
 /// A file the pre-flight made; removed when it is done.
@@ -214,10 +266,39 @@ fn connected(listener: &TcpListener) -> bool {
     listener.accept().is_ok()
 }
 
+/// A system config reaches the model, runs its MCP servers outside the sandbox
+/// and merges into the permission profile, so any entry there refuses the run.
+fn refuse_system_config(dir: &Path) -> Result<(), String> {
+    let cannot = |e: std::io::Error| format!("cannot rule out a system codex config: {e}");
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {}", dir.display(), cannot(e))),
+    };
+    let mut found = entries
+        .map(|e| e.map(|e| e.path()).map_err(cannot))
+        .collect::<Result<Vec<_>, _>>()?;
+    found.sort_unstable();
+    match found.first() {
+        Some(path) => Err(format!(
+            "a system codex config exists ({}); codex applies it to the reviewer and vibe cannot switch it off",
+            path.display()
+        )),
+        None => Ok(()),
+    }
+}
+
+pub(super) fn preflight(c: &RunContext) -> Result<(), String> {
+    preflight_in(Path::new(SYSTEM_DIR), c)
+}
+
 /// Prove, without a model, that this machine's codex sandbox holds under the
 /// profile: the workspace is readable (the sandbox runs at all), and a file
-/// outside it, a write and a connection are not to be had.
-pub(super) fn preflight(c: &RunContext) -> Result<(), String> {
+/// outside it, a write and a connection are not to be had. Public so that tests
+/// can name the system directory; the profile always passes [`SYSTEM_DIR`].
+#[doc(hidden)]
+pub fn preflight_in(system_dir: &Path, c: &RunContext) -> Result<(), String> {
+    refuse_system_config(system_dir)?;
     if c.env.get(KEY).is_none() {
         return Err(format!(
             "{KEY} is not set; the codex reviewer accepts only an API key"

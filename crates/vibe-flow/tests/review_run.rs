@@ -20,6 +20,7 @@ use vibe_flow::paths::FlowPaths;
 use vibe_flow::review::host::{self, Prepared, Profile, PromptVia, RunContext};
 use vibe_flow::review::report::EvidenceTarget;
 use vibe_flow::review::run::{Context, Executed, Options, RunError, execute, execute_with_profile};
+use vibe_flow::review::spawn::Step;
 use vibe_flow::review::stage::{Requirements, resolve_requirements, unwrap_answer};
 use vibe_flow::review::store::Store;
 
@@ -1926,8 +1927,8 @@ fn review_providers_3_prepare_error_is_a_failed_answer_with_no_process() {
     assert!(!fx.host.join("marker").exists(), "a process started");
 }
 
-fn step_line(line: &str) -> bool {
-    line == "step"
+fn step_line(line: &str) -> Step {
+    if line == "step" { Step::Each } else { Step::No }
 }
 
 #[test]
