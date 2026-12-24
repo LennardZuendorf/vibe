@@ -1,7 +1,7 @@
 ---
 name: review
 description: >-
-  Use when asked to review or verify a change or branch, or before calling code work done.
+  Use when asked to review or verify a change, branch or pull request, or when a flow reaches its verify step.
 compatibility: "Required: none. Optional: none."
 ---
 

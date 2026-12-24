@@ -1,7 +1,7 @@
 ---
 name: quick
 description: >-
-  Use when asked to change something now: a bug, typo, rename, flag, command or small feature.
+  Use when asked to change something now: a bug, typo, rename, flag or feature, to triage a bug, or on /quick.
 user-invocable: true
 argument-hint: "[triage|fix|verify]"
 compatibility: "Required: vibe. Optional: bash, jq."

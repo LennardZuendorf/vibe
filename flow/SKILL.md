@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Use when asked to plan and build a feature, on /flow, or when a flow is active: next step, approve, abort.
+  Use on /flow, to plan then build a feature, to continue, approve or abort a flow, or to set up or repair vibe.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."

@@ -312,28 +312,31 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         .collect();
     for (request, capability) in [
         (
-            "A flow is already active (`vibe flow status` is not `idle`)",
+            "About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository",
             "`flow`",
         ),
         (
-            "Resume a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions",
+            "List, resume, archive or remove a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions",
             "`task`",
         ),
         (
-            "Change direction, principles, requirements, decisions, milestones or other spec rules",
+            "Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note",
             "`strategy`",
         ),
         (
-            "Write or edit a requirement, design or plan, or anything under the spec root or `docs/superpowers/`",
+            "Plan a feature before it is built: a wanted plan, or a brief or issue to be planned first",
+            "`flow`",
+        ),
+        (
+            "Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/`",
             "`spec`",
         ),
         (
-            "\"Plan this\", or a feature brief or issue the user wants planned before it is built",
-            "`flow`",
+            "Review or verify a change, branch or pull request",
+            "`review`",
         ),
-        ("Review or verify a change or branch", "`review`"),
         (
-            "Change vibe's install, sync, agents, MCP servers, skills or shared instructions",
+            "Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions",
             "`config`",
         ),
         (

@@ -1,7 +1,7 @@
 ---
 name: strategy
 description: >-
-  Use when product direction, principles, requirements, decisions or milestones must change.
+  Use when direction, principles, requirements, decisions or milestones must change, or on /strategy or a tension.
 user-invocable: true
 argument-hint: "[brainstorm|spec]"
 compatibility: "Required: vibe. Optional: bash, jq."
