@@ -16,7 +16,7 @@ use vibe_flow::review::host::{
     self, ArgvRequest, Capability, HostRun, OutputFormat, Profile, PromptVia, ResolveError,
     RunError,
 };
-use vibe_flow::review::spawn::{SpawnError, SpawnRequest, spawn};
+use vibe_flow::review::spawn::{SpawnError, SpawnRequest, StepCap, spawn};
 
 /// A fresh scratch directory the caller's scope reclaims.
 fn scratch(name: &str) -> vibe_core::testscratch::Scratch {
@@ -63,6 +63,8 @@ fn request(
         parent_env: env,
         auth_env: Vec::new(),
         stdin_text: None,
+        set_env: Vec::new(),
+        step_cap: None,
     }
 }
 
@@ -525,6 +527,163 @@ fn host_program_resolves_from_the_provided_path_only() {
     let env = kv(&[("PATH", "/usr/bin:/bin")]);
     let err = spawn(&request(&dir, "fakehost", Duration::from_secs(10), env)).unwrap_err();
     assert!(matches!(err, SpawnError::NotFound(_)), "{err}");
+}
+
+#[test]
+fn review_providers_1_set_env_reaches_the_child_and_overrides_inherited() {
+    let dir = scratch("set-env");
+    install(&dir, "fakehost");
+    let env = parent(
+        &dir,
+        &[("VIBE_FAKEHOST_MODE", "env"), ("VIBE_FLAG", "inherited")],
+    );
+    let mut req = request(&dir, "fakehost", Duration::from_secs(10), env);
+    req.set_env = kv(&[("HOST_SETTING", "on"), ("VIBE_FLAG", "set")]);
+    let out = spawn(&req).unwrap().stdout;
+    assert!(out.lines().any(|l| l == "HOST_SETTING=on"), "{out}");
+    assert!(out.lines().any(|l| l == "VIBE_FLAG=set"), "{out}");
+    assert!(!out.contains("VIBE_FLAG=inherited"), "{out}");
+}
+
+#[test]
+fn review_providers_1_set_env_refuses_github_names() {
+    let dir = scratch("set-env-denied");
+    install(&dir, "fakehost");
+    let env = parent(&dir, &[("VIBE_FAKEHOST_MODE", "env")]);
+    let mut req = request(&dir, "fakehost", Duration::from_secs(10), env);
+    req.set_env = kv(&[("GITHUB_TOKEN", "decoy-1"), ("GH_TOKEN", "decoy-2")]);
+    let out = spawn(&req).unwrap().stdout;
+    assert!(out.contains("PATH="), "{out}");
+    assert!(!out.contains("decoy"), "{out}");
+}
+
+fn is_step(line: &str) -> bool {
+    line.starts_with("step ")
+}
+
+fn capped(dir: &Path, deadline: Duration, extra: &[(&str, &str)]) -> SpawnRequest {
+    let mut env = vec![("VIBE_FAKEHOST_MODE", "steps")];
+    env.extend_from_slice(extra);
+    let mut req = request(dir, "fakehost", deadline, parent(dir, &env));
+    req.step_cap = Some(StepCap { max: 40, is_step });
+    req
+}
+
+#[test]
+fn review_providers_1_step_cap_stops_a_running_child() {
+    let dir = scratch("cap-running");
+    install(&dir, "fakehost");
+    let req = capped(
+        &dir,
+        Duration::from_secs(30),
+        &[("VIBE_FAKEHOST_STEPS", "41"), ("VIBE_FAKEHOST_HANG", "1")],
+    );
+    let started = Instant::now();
+    let err = spawn(&req).unwrap_err();
+    assert!(matches!(err, SpawnError::StepLimit(40)), "{err}");
+    assert!(started.elapsed() < Duration::from_secs(10), "not live");
+}
+
+#[test]
+fn review_providers_1_exactly_the_cap_succeeds_with_full_stdout() {
+    let dir = scratch("cap-exact");
+    install(&dir, "fakehost");
+    let req = capped(
+        &dir,
+        Duration::from_secs(10),
+        &[("VIBE_FAKEHOST_STEPS", "40")],
+    );
+    let a = spawn(&req).unwrap();
+    assert!(a.success());
+    assert_eq!(a.stdout.lines().count(), 80);
+    assert!(a.stdout.ends_with("step 40\nnoise\n"), "{}", a.stdout);
+}
+
+#[test]
+fn review_providers_1_child_that_exits_past_the_cap_is_still_step_limit() {
+    let dir = scratch("cap-exit");
+    install(&dir, "fakehost");
+    let req = capped(
+        &dir,
+        Duration::from_secs(10),
+        &[("VIBE_FAKEHOST_STEPS", "41")],
+    );
+    let err = spawn(&req).unwrap_err();
+    assert!(matches!(err, SpawnError::StepLimit(40)), "{err}");
+}
+
+#[test]
+fn review_providers_1_a_final_line_without_newline_counts() {
+    let dir = scratch("cap-tail");
+    install(&dir, "fakehost");
+    let run = |steps: &str| {
+        spawn(&capped(
+            &dir,
+            Duration::from_secs(10),
+            &[("VIBE_FAKEHOST_STEPS", steps), ("VIBE_FAKEHOST_TAIL", "1")],
+        ))
+    };
+    assert!(run("39").unwrap().stdout.ends_with("step tail"));
+    let err = run("40").unwrap_err();
+    assert!(matches!(err, SpawnError::StepLimit(40)), "{err}");
+}
+
+/// Gone, or a zombie that only waits for init to reap it.
+fn dead(pid: &str) -> bool {
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    stat.trim().is_empty() || stat.trim().starts_with('Z')
+}
+
+fn assert_no_survivors(pids: &Path) {
+    let text = fs::read_to_string(pids).unwrap();
+    let pids: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!(pids.len(), 3, "the fake host did not fork: {text}");
+    let until = Instant::now() + Duration::from_secs(3);
+    while !pids.iter().all(|p| dead(p)) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let alive: Vec<&&str> = pids.iter().filter(|p| !dead(p)).collect();
+    assert!(alive.is_empty(), "descendants survived: {alive:?}");
+}
+
+#[test]
+fn review_providers_1_step_cap_leaves_no_descendants() {
+    let dir = scratch("cap-tree");
+    install(&dir, "fakehost");
+    let pids = dir.join("pids");
+    let mut req = capped(
+        &dir,
+        Duration::from_secs(30),
+        &[
+            ("VIBE_FAKEHOST_STEPS", "41"),
+            ("VIBE_FAKEHOST_PIDS", pids.to_str().unwrap()),
+        ],
+    );
+    req.set_env = kv(&[("VIBE_FAKEHOST_MODE", "fork")]);
+    let err = spawn(&req).unwrap_err();
+    assert!(matches!(err, SpawnError::StepLimit(40)), "{err}");
+    assert_no_survivors(&pids);
+}
+
+#[test]
+fn review_providers_1_deadline_leaves_no_descendants() {
+    let dir = scratch("deadline-tree");
+    install(&dir, "fakehost");
+    let pids = dir.join("pids");
+    let env = parent(
+        &dir,
+        &[
+            ("VIBE_FAKEHOST_MODE", "fork"),
+            ("VIBE_FAKEHOST_PIDS", pids.to_str().unwrap()),
+        ],
+    );
+    let err = spawn(&request(&dir, "fakehost", Duration::from_secs(2), env)).unwrap_err();
+    assert!(matches!(err, SpawnError::Timeout(_)), "{err}");
+    assert_no_survivors(&pids);
 }
 
 fn live_smoke(id: &str) {

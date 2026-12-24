@@ -279,6 +279,8 @@ pub fn run_host(profile: &Profile, run: &HostRun<'_>) -> Result<Answer, RunError
         parent_env: run.parent_env.clone(),
         auth_env: profile.auth_env.iter().map(|s| (*s).to_string()).collect(),
         stdin_text: (profile.prompt_via == PromptVia::Stdin).then(|| run.prompt.to_string()),
+        set_env: Vec::new(),
+        step_cap: None,
     })
     .map_err(RunError::Spawn)
 }

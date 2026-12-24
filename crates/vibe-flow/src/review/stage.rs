@@ -436,6 +436,8 @@ fn ask_spec(root: &Path, args: &[&str], vars: &[(String, String)]) -> Result<Val
         parent_env: vars.to_vec(),
         auth_env: Vec::new(),
         stdin_text: None,
+        set_env: Vec::new(),
+        step_cap: None,
     })
     .map_err(|e| format!("vibe-spec did not answer: {e}"))?;
     if !answer.success() {

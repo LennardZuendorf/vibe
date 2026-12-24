@@ -2,6 +2,11 @@
 # Fake agent host for tests. Behaviour comes from VIBE_FAKEHOST_* variables.
 #   VIBE_FAKEHOST_MARKER  file to write the pid to on start (proves a process ran)
 #   VIBE_FAKEHOST_MODE    answer (default) | sleep | env | stdin | args | exit | script
+#     | steps | fork
+#   VIBE_FAKEHOST_STEPS   steps and fork modes: how many `step` lines to print
+#   VIBE_FAKEHOST_TAIL    steps mode: also print one `step` with no newline
+#   VIBE_FAKEHOST_HANG    steps mode: keep running after printing
+#   VIBE_FAKEHOST_PIDS    fork mode: file that collects the descendants' pids
 #   VIBE_FAKEHOST_ANSWER  stdout for answer mode
 #   VIBE_FAKEHOST_CODE    exit code for exit mode (default 3)
 #   VIBE_FAKEHOST_DIR     script mode: a directory that scripts the answers.
@@ -37,6 +42,36 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
     ;;
   stdin)
     cat
+    ;;
+  steps)
+    i=0
+    while [ "$i" -lt "${VIBE_FAKEHOST_STEPS:-0}" ]; do
+      i=$((i + 1))
+      printf 'step %s\nnoise\n' "$i"
+    done
+    if [ -n "${VIBE_FAKEHOST_TAIL:-}" ]; then
+      printf 'step tail'
+    fi
+    if [ -n "${VIBE_FAKEHOST_HANG:-}" ]; then
+      exec sleep 60
+    fi
+    ;;
+  fork)
+    pids=${VIBE_FAKEHOST_PIDS:?}
+    # A child and a grandchild; short sleeps so a failing test leaks nothing for long.
+    sleep 60 &
+    printf '%s\n' "$!" >>"$pids"
+    sh -c 'sleep 60 & printf "%s\n" "$!" >>"$1"; wait' sh "$pids" &
+    printf '%s\n' "$!" >>"$pids"
+    while [ "$(wc -l <"$pids")" -lt 3 ]; do
+      sleep 0.05
+    done
+    i=0
+    while [ "$i" -lt "${VIBE_FAKEHOST_STEPS:-0}" ]; do
+      i=$((i + 1))
+      printf 'step %s\n' "$i"
+    done
+    wait
     ;;
   args)
     for a in "$@"; do
