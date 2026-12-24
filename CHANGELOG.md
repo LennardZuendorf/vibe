@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux, with your
   `codex login` or `CODEX_API_KEY`. `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Each run
-  first proves, without a model, that the reviewer can only read its copy of the change. If it cannot, the
-  review ends as `could_not_run` and says why. Droid is still not supported.
+  first checks, without a model, that the reviewer cannot read a file outside its copy, write or connect.
+  A Codex reviewer can still read platform files (`/etc` included) and the Codex install, so do not run
+  vibe as root. If the check fails, the review ends as `could_not_run` and says why. Droid is still not supported.
 
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
   and `ask-only`, each checked against good and bad references. No paid run has scored them yet.
@@ -78,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A change can no longer pass its own review.** These ways around `vibe review` are closed:
   - Committed files under `.vibe/run/flow/` could dismiss findings or pose as a passed run. The review now
     refuses such a change, and the Stop gate does not accept a receipt that Git tracks. Untrack them with
-    `git rm -r --cached .vibe/run/flow`.
+    `git rm -r .vibe/run/flow`, then delete `.vibe/run/flow/reviews`. The base branch has to drop the
+    path too: while it tracks it, the review is still refused.
   - The change's own `.gitattributes`, a rename, an untracked link or a crafted file name could hide code
     from the reviewer or add text to its instructions.
   - Links in the change could lead a reviewer out of its copy, and a hook or `core.fsmonitor` program in the

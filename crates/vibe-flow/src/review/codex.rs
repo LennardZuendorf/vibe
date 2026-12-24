@@ -2,7 +2,7 @@
 //! but the platform files, the codex install and the workspace, read-only, with
 //! an empty `CODEX_HOME` and no tools beyond the shell.
 use super::host::{Prepared, RunContext};
-use super::spawn::{Answer, SpawnRequest, Step, resolve_program, spawn};
+use super::spawn::{Answer, SpawnRequest, Step, spawn, system_tool};
 use serde_json::Value;
 use std::io::Write;
 use std::net::TcpListener;
@@ -368,8 +368,9 @@ pub fn preflight_in(system_dir: &Path, c: &RunContext) -> Result<(), String> {
         .iter()
         .filter_map(|k| Some(((*k).to_string(), c.env.get(k)?)))
         .collect();
-    let bash = resolve_program("bash", &parent_env)
-        .ok_or("the pre-flight needs bash on PATH")?
+    // It runs outside the sandbox, so never one that `PATH` offers.
+    let bash = system_tool("bash")
+        .ok_or("the pre-flight needs a system bash")?
         .to_string_lossy()
         .into_owned();
     let home = codex_home(c)?;

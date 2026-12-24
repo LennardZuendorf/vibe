@@ -641,7 +641,7 @@ mod review_binding {
                 git(&case.root, &["commit", "-qm", "ship a receipt"]);
             }
             let expected = format!(
-                "vibe-gate: BLOCKED — Git tracks the engine's own state, so the receipt may come from the change.\n  receipt: {}\n  tracked: {}\n  untrack it (git rm -r --cached <path>, then commit), re-run verification and rewrite the receipt.\n{ABORT}",
+                "vibe-gate: BLOCKED — Git tracks the engine's own state, so the receipt may come from the change.\n  receipt: {}\n  tracked: {}\n  delete it (git rm -r <path>, then commit), delete .vibe/run/flow/reviews, and re-run verification.\n{ABORT}",
                 case.receipt.display(),
                 add[0]
             );

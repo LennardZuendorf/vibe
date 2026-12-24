@@ -924,7 +924,7 @@ fn tracked_state_check(paths: &FlowPaths, receipt: &Path, shown: &str) -> Option
             "Git tracks the engine's own state, so the receipt may come from the change.",
             line(&format!("  tracked: {}", diagnostic_value(&name)))
                 + &line(
-                    "  untrack it (git rm -r --cached <path>, then commit), re-run verification and rewrite the receipt.",
+                    "  delete it (git rm -r <path>, then commit), delete .vibe/run/flow/reviews, and re-run verification.",
                 ),
         ),
         Err(why) => (

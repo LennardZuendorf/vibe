@@ -2650,6 +2650,15 @@ fn live_smoke(id: &str) {
         return;
     }
     let dir = scratch("live");
+    // OpenCode wants a working directory that is its own Git root.
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&*dir)
+            .status()
+            .unwrap()
+            .success()
+    );
     let answer = host::run_host(
         p,
         &HostRun {

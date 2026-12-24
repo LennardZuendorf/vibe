@@ -195,14 +195,24 @@ const HIDDEN: &str = ".vibe-data";
 /// has, or that names nothing in `root`, is returned as it is.
 pub(crate) fn original_name(root: &Path, reserved: &[&str], file: &str) -> String {
     let there = |rel: &str| fs::symlink_metadata(root.join(rel)).is_ok();
-    let original: Vec<&str> = file
-        .split('/')
-        .map(|part| match part.strip_suffix(HIDDEN) {
-            Some(name) if reserved.iter().any(|r| name.eq_ignore_ascii_case(r)) => name,
-            _ => part,
-        })
-        .collect();
-    let original = original.join("/");
+    // Part by part against the real tree, so a suffix the source already had
+    // stays.
+    let mut original = String::new();
+    for part in file.split('/') {
+        let kept = format!("{original}{part}");
+        let next = match part.strip_suffix(HIDDEN) {
+            Some(name)
+                if reserved.iter().any(|r| name.eq_ignore_ascii_case(r))
+                    && safe_rel(&kept).is_ok()
+                    && !there(&kept) =>
+            {
+                format!("{original}{name}")
+            }
+            _ => kept,
+        };
+        original = format!("{next}/");
+    }
+    original.pop();
     if original != file && safe_rel(&original).is_ok() && !there(file) && there(&original) {
         original
     } else {
@@ -612,6 +622,20 @@ fn create_at(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_providers_12_a_suffix_the_source_had_is_kept() {
+        let dir = vibe_core::testscratch::scratch("vibe-scratch", "own-suffix");
+        let kept = dir.join(".opencode.vibe-data");
+        fs::create_dir_all(&kept).unwrap();
+        fs::write(kept.join("AGENTS.md"), "x\n").unwrap();
+        let got = original_name(
+            &dir,
+            &[".opencode", "AGENTS.md"],
+            ".opencode.vibe-data/AGENTS.md.vibe-data",
+        );
+        assert_eq!(got, ".opencode.vibe-data/AGENTS.md");
+    }
     use std::os::unix::fs::symlink;
 
     #[test]

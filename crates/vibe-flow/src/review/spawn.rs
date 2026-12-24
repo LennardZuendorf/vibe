@@ -259,8 +259,20 @@ fn descendants(root: u32, table: &str) -> Vec<u32> {
 }
 
 /// A `ps` or `kill` call with nothing in its environment but `PATH`.
+/// Where the engine's own tools live. They run outside every sandbox, so they
+/// are never taken from `PATH`, which may lead into the change.
+const SYSTEM_BINS: [&str; 3] = ["/bin", "/usr/bin", "/run/current-system/sw/bin"];
+
+/// `ps`, `kill` or `bash` from a system directory.
+pub(crate) fn system_tool(name: &str) -> Option<PathBuf> {
+    SYSTEM_BINS
+        .iter()
+        .map(|d| Path::new(d).join(name))
+        .find(|p| is_executable(p))
+}
+
 fn helper(name: &str, args: &[String], env: &[(String, String)]) -> Option<String> {
-    let program = resolve_program(name, env)?;
+    let program = system_tool(name)?;
     let out = Command::new(program)
         .args(args)
         .env_clear()

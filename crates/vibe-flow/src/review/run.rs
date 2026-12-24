@@ -376,7 +376,9 @@ pub fn execute_with_profile(
             candidate: &candidate,
             base: &loaded.branch_point,
             host: profile.id,
-            feature: opts.feature,
+            // A refused run is none of the feature's reviews: it counts
+            // against no cap and carries nothing forward.
+            feature,
             explicit: opts.explicit,
         })
         .map_err(RunError::Failed)?;
