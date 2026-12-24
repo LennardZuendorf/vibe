@@ -1,4 +1,4 @@
-//! `vibe-spec check-drift` — port of `spec/scripts/check-drift.sh` (F18,
+//! `vibe-spec check-drift` — port of the former `check-drift.sh` (F18,
 //! P3c-R3). For a `.spec` root the output is the original script's, byte for byte: // literal
 //! stdout carries only the final OK line, everything else goes to stderr.
 //! Paths print relative to the project through `Root::display()`.

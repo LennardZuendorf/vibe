@@ -289,10 +289,10 @@ jobs:
   # `WAIT_SECONDS`. That wait cannot be won: the tap merges its formula through a human-approved
   # `Verify tap` run, so it carries a tag tens of minutes after `publish` (v0.6.3: published
   # 11:22:13Z, formula on tap main 11:58:12Z; v0.6.2 the same), and every release run went red on
-  # both brew legs for a race no vibe change fixes. The gate now runs on its own, daily, against
-  # `releases/latest` (`.github/workflows/brew-install.yml`), where the tap's pace is the schedule
+  # both brew legs for a race no vibe change fixes. The gate now runs on its own, weekly, against
+  # `releases/latest` (`.github/workflows/weekly.yml`), where the tap's pace is the schedule
   # instead of a guess. Do not reintroduce it here: a job of this run can only be as fast as the
   # tap's approval, and a run that is red on every correct release reports nothing.
   #
   # What this run still proves about installing: `clean-install` (both hosts, from the published
-  # assets) and `notify-tap` (the tap was told). `scripts/check-release-gates.sh` pins both facts.
+  # assets) and `notify-tap` (the tap was told).

@@ -54,14 +54,12 @@ Write the changelog section by hand in the existing style (`### Added`, `### Cha
 
 ```bash
 cargo test -p vibe --test workspace_graph   # exact package/version/edge graph
-bash tests/release-gates.sh                        # gates stay wired the way they are
 bash tests/release-publish-immutable.sh            # publish refuses a published release
 bash tests/release-homebrew.sh                     # renders the formula from a fixture dist
 ```
 
-`release-gates.sh` fails if `clean-install` stops being a job of the release run, or if
-`brew-install` is made one again. `release-publish-immutable.sh` extracts the real `publish` step
-and runs it against a stub `gh`. `release-homebrew.sh` renders the formula from a fixture dist.
+`release-publish-immutable.sh` extracts the real `publish` step and runs it against a stub `gh`.
+`release-homebrew.sh` renders the formula from a fixture dist.
 
 ## 3. Open and merge the release PR
 
@@ -171,8 +169,7 @@ An earlier `vibe` on `PATH` shadows the Homebrew one: usually `~/.cargo/bin/vibe
   its own auto-merge PR, and merges once `Verify tap` passes.
 - **The Homebrew check is not a release job.** It lives in `weekly.yml`, a schedule plus dispatch against
   `releases/latest`, because the tap trails `publish` by tens of minutes (v0.6.3 was published at
-  11:22Z; its formula reached tap main at 11:58Z). `scripts/check-release-gates.sh` fails if it is
-  wired back into `release.yml`.
+  11:22Z; its formula reached tap main at 11:58Z).
 - **The renderer refuses a formula line over 118 characters** (`url` lines exempt) because
   `brew style` rejects it. The guard lives in `scripts/release/homebrew.sh`; the tap renders from
   the tag, so a bad line cannot be fixed after the tag exists — only cut again.

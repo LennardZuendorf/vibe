@@ -449,16 +449,6 @@ fn skills_copied_not_symlinked() {
             "{shipped} differs from {source}"
         );
     }
-    // The scripts the spec skill still names keep their executable bit.
-    #[cfg(unix)]
-    for script in ["validate", "check-drift", "list-specs"] {
-        let Some(Entry::File { exec, .. }) =
-            tree.get(&format!("claude/skills/spec/scripts/{script}.sh"))
-        else {
-            panic!("spec/scripts/{script}.sh missing");
-        };
-        assert!(exec, "{script}.sh lost its executable bit");
-    }
 }
 
 #[test]
@@ -578,7 +568,6 @@ fn no_tests_or_source_only_artifacts_are_embedded() {
         "skills/flow/state-machine.json",
         "skills/flow/content/policy.json",
         "skills/spec/reference/layered.md",
-        "skills/spec/scripts/validate.sh",
         "skills/review/SKILL.md",
         "skills/task/SKILL.md",
     ] {

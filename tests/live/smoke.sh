@@ -3,7 +3,7 @@
 #
 # Runs the BUILT vibe binary against the REAL host CLI inside a disposable HOME and prints one
 # PASS / FAIL / SKIP line per step. It is an owner- or agent-run tool: it is not wired into
-# tests/run.sh and it never calls a model.
+# scripts/check.sh and it never calls a model.
 #
 # Usage: bash tests/live/smoke.sh <claude|codex|droid|opencode|hermes|omp|all> [--keep]
 #   VIBE_BIN=<path>   the vibe binary (default: cargo build -p vibe, then target/debug|release/vibe)

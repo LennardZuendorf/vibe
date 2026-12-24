@@ -1,4 +1,4 @@
-//! `vibe-spec scan-merges` — port of `spec/scripts/scan-merges.sh`.
+//! `vibe-spec scan-merges` — port of the former `scan-merges.sh`.
 //!
 //! Byte-identical, including its `while read` loop, which drops a final
 //! line without a newline, and its 60-byte preview cut. Deliberate

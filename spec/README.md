@@ -73,7 +73,6 @@ reconciliation and MCP limits are in the
 | [feature.md](feature.md) | How to write a feature without superpowers |
 | [reference/](reference/) | Writing guides and templates |
 | [agents/](agents/) | `spec-promoter` and `spec-health` |
-| `scripts/` | Bash scripts, legacy (flat root only) |
 
 ## Codex guarded writes
 

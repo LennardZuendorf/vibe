@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The spec skill no longer ships its legacy bash scripts** (`validate.sh`, `check-drift.sh`,
+  `list-specs.sh`). A flat legacy root needs `vibe-spec`, which `vibe install` links, like any other root.
+
 ### Added
 
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
