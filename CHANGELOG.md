@@ -21,12 +21,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requirement cites, as committed at the branch point, so a change cannot weaken its own rule.
 
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
-  and `ask-only`, each checked against good and bad references. No paid run has scored them yet.
+  and `ask-only`, each checked against good and bad references. Three more record whether the agent used vibe: `own-claude-md`,
+  `second-request` and `vague-bug`.
 
 - **The probe covers an upgrade** (#260): release 0.9.0, then the candidate over it. `eval/probe --crowded`
   shows that many installed skills or a 200k context window drop vibe's skill descriptions.
 
 ### Changed
+
+- **Agents find vibe in an adopted repository.** The managed `AGENTS.md` block is short, sits at
+  the top (an install moves an older one there) and says what to do without vibe. `vibe install --local` imports it from `CLAUDE.md`,
+  which Claude Code reads instead of `AGENTS.md`, and no longer writes the `instructionFiles`
+  setting that Claude Code ignores there. Session start names the `vibe` skill in every adopted
+  repository, with or without a spec root. Each skill description now says only when to use it, and
+  the router takes the first matching row.
 
 - **`vibe review` asks for `--host` when it cannot tell.** If Claude Code, Codex or OpenCode was started
   inside another one, the markers of two hosts are set, and the review no longer picks one.

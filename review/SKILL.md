@@ -1,7 +1,7 @@
 ---
 name: review
 description: >-
-  Review or verify a change and identify merge blockers. Use this ALWAYS for vibe review and verify work. Findings in a blocking tier require independent confirmation. Use spec or flow to implement a fix; passing tests alone are not a verdict.
+  Use when asked to review or verify a change, branch or pull request, or when a flow reaches its verify step.
 compatibility: "Required: none. Optional: none."
 ---
 

@@ -14,8 +14,8 @@ use vibe_core::markers::{self, Style};
 
 use super::find_on_path;
 use crate::adapters::claude::{
-    AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, claude_md_reaches_agents,
-    current_setting,
+    AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, ParentBlock,
+    claude_md_reaches_agents, current_setting, has_import, parent_block,
 };
 use crate::adapters::marketplace::{self, Observation, SetChoice, entries, lists};
 use crate::adapters::{hermes, opencode};
@@ -1178,15 +1178,13 @@ enum Reach {
     Fine,
     /// A `CLAUDE.md` that does not reach `AGENTS.md`, and the option is not set.
     Unreached,
-    /// A text import and the option both load `AGENTS.md`.
-    DoubleLoad,
     /// The option or its plugin is not what this vibe knows: the answer cannot be given.
     Unknown(String),
 }
 
 /// The other documented `instructionFiles` values. None loads `AGENTS.md` beside `CLAUDE.md`
 /// (only [`INSTRUCTION_FILES_VALUE`] does), so each leaves a `CLAUDE.md` that does not reach
-/// `AGENTS.md` unreached and can never double-load one that imports it.
+/// `AGENTS.md` unreached.
 const KNOWN_INSTRUCTION_FILES: [&str; 4] = [
     "claude-md-or-agents-md",
     "claude-md",
@@ -1194,43 +1192,8 @@ const KNOWN_INSTRUCTION_FILES: [&str; 4] = [
     "managed-only",
 ];
 
-/// What the checkout parent's `CLAUDE.md` says about a repo (D-6).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ParentBlock {
-    /// The parent is not a checkout parent, or holds no vibe block.
-    None,
-    /// The vibe block imports this repo's `AGENTS.md`.
-    Imports,
-    /// The vibe block exists and omits this repo.
-    Omits,
-}
-
-/// Reads the vibe block of `<repo>/../CLAUDE.md`, one level up only, when that directory is a
-/// checkout parent (neither `.git` nor `.vibe`). Read-only.
-fn parent_block(repo: &Path) -> ParentBlock {
-    let (Some(parent), Some(name)) = (repo.parent(), repo.file_name().and_then(|n| n.to_str()))
-    else {
-        return ParentBlock::None;
-    };
-    if parent.join(".git").exists() || parent.join(".vibe").exists() {
-        return ParentBlock::None;
-    }
-    let Ok(text) = fs::read_to_string(parent.join("CLAUDE.md")) else {
-        return ParentBlock::None;
-    };
-    let Ok(Some(block)) = markers::find(&text, markers::Style::Html, "store") else {
-        return ParentBlock::None;
-    };
-    let line = format!("@{name}/AGENTS.md");
-    if block.body.lines().any(|l| l.trim() == line) {
-        ParentBlock::Imports
-    } else {
-        ParentBlock::Omits
-    }
-}
-
-/// Classifies `repo` from its files and the option values found in `settings` (the repo's
-/// `.claude/settings{,.local}.json` and the user's `settings.json`). Pure reads.
+/// Classifies `repo` from its files and the option values found in `settings` (the user's
+/// `settings.json`). Pure reads.
 fn classify_reach(repo: &Path, settings: &[PathBuf], parent: ParentBlock) -> Reach {
     let mut set = false;
     for file in settings {
@@ -1262,38 +1225,37 @@ fn classify_reach(repo: &Path, settings: &[PathBuf], parent: ParentBlock) -> Rea
             _ => {}
         }
     }
-    let claude = repo.join("CLAUDE.md");
-    if fs::symlink_metadata(&claude).is_err() {
+    // Claude Code takes `.claude/CLAUDE.md` for a repository's own file too.
+    let root = fs::symlink_metadata(repo.join("CLAUDE.md")).is_ok();
+    let nested = repo.join(".claude").join("CLAUDE.md");
+    if !root && fs::symlink_metadata(&nested).is_err() {
         return Reach::Fine;
     }
-    if parent == ParentBlock::Imports {
-        // The checkout parent's vibe block already loads this repo's `AGENTS.md`.
-        return if set { Reach::DoubleLoad } else { Reach::Fine };
-    }
-    let symlinked = matches!(
-        (fs::canonicalize(&claude), fs::canonicalize(repo.join("AGENTS.md"))),
-        (Ok(c), Ok(a)) if c == a
+    // An import loads once beside the option or the parent block (measured on 2.1.358).
+    let linked = matches!(
+        (fs::canonicalize(&nested), fs::canonicalize(repo.join("AGENTS.md"))),
+        (Ok(n), Ok(a)) if n == a
     );
-    match (claude_md_reaches_agents(repo), symlinked, set) {
-        (true, false, true) => Reach::DoubleLoad,
-        (false, _, false) => Reach::Unreached,
-        _ => Reach::Fine,
+    let imported =
+        linked || fs::read_to_string(&nested).is_ok_and(|t| has_import(&t, &["@../AGENTS.md"]));
+    if set || parent == ParentBlock::Imports || claude_md_reaches_agents(repo) || imported {
+        Reach::Fine
+    } else {
+        Reach::Unreached
     }
 }
 
 /// Do the instructions reach Claude: the repository doctor looks at (`--local`, else the
 /// working directory) when its `AGENTS.md` holds the vibe block. Settings are read from the
-/// repo and from the user's Claude directory (`HOME` / `CLAUDE_CONFIG_DIR`, as pinned in `Paths`).
+/// user's Claude directory (`HOME` / `CLAUDE_CONFIG_DIR`, as pinned in `Paths`).
 fn instruction_reach_checks(c: &Inputs, o: &mut Out) {
     let Some(repo) = c.repo.or(c.cwd) else { return };
     if !crate::cmd::install::holds_vibe_block(repo) {
         return;
     }
-    let settings = [
-        repo.join(".claude").join("settings.json"),
-        repo.join(".claude").join("settings.local.json"),
-        c.paths.claude_dir.join("settings.json"),
-    ];
+    // Claude Code honours `instructionFiles` in the user's settings only; the same key in a
+    // repository's `.claude/settings{,.local}.json` loads nothing (measured on 2.1.358).
+    let settings = [c.paths.claude_dir.join("settings.json")];
     let h = Harness::Claude;
     let parent = parent_block(repo);
     match classify_reach(repo, &settings, parent) {
@@ -1313,22 +1275,6 @@ fn instruction_reach_checks(c: &Inputs, o: &mut Out) {
                 ),
             );
         }
-        Reach::DoubleLoad if parent == ParentBlock::Imports => o.warn(
-            "instructions-double-load",
-            h,
-            format!(
-                "the checkout parent's vibe block imports {0}/AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop the option, or the parent block",
-                repo.display()
-            ),
-        ),
-        Reach::DoubleLoad => o.warn(
-            "instructions-double-load",
-            h,
-            format!(
-                "{}/CLAUDE.md imports @AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop one of them",
-                repo.display()
-            ),
-        ),
         Reach::Unknown(why) => o.warn(
             "instruction-option-unknown",
             h,

@@ -4,11 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vibe_core::json::{self, Object, Value};
-use vibe_core::markers::{Style, hash_bytes};
+use vibe_core::markers::{self, Style, hash_bytes};
 
 use super::{Ctx, Mode, shared};
-use crate::localstate::Record;
-use crate::paths::{Harness, Paths};
+use crate::paths::Harness;
 use crate::plan::{CliOp, Note, OwnedEdit, PlanItem, Projection, block_item};
 use crate::state::{BlockRecord, SettingRecord};
 use crate::translate::{Translated, claude as translate_claude};
@@ -231,11 +230,66 @@ pub fn claude_md_reaches_agents(repo: &Path) -> bool {
     {
         return true;
     }
-    fs::read_to_string(&claude).is_ok_and(|text| {
-        text.lines()
-            .map(str::trim)
-            .any(|l| l == "@AGENTS.md" || l == "@./AGENTS.md")
+    fs::read_to_string(&claude).is_ok_and(|text| has_import(&text, &["@AGENTS.md", "@./AGENTS.md"]))
+}
+
+/// One of `imports` on a line of its own, outside comments, indented code and code fences.
+pub fn has_import(text: &str, imports: &[&str]) -> bool {
+    let (mut fence, mut comment): (Option<&str>, bool) = (None, false);
+    text.lines().any(|raw| {
+        let l = raw.trim();
+        if comment {
+            comment = !l.contains("-->");
+            return false;
+        }
+        if let Some(open) = fence {
+            if l.starts_with(open) {
+                fence = None;
+            }
+            return false;
+        }
+        if raw.starts_with("    ") || raw.starts_with('\t') {
+            return false;
+        }
+        fence = ["```", "~~~"].into_iter().find(|f| l.starts_with(f));
+        comment = l.rfind("<!--").is_some_and(|at| !l[at..].contains("-->"));
+        imports.contains(&l)
     })
+}
+
+/// What the checkout parent's `CLAUDE.md` says about a repo (D-6).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ParentBlock {
+    /// The parent is not a checkout parent, or holds no vibe block.
+    None,
+    /// The vibe block imports this repo's `AGENTS.md`.
+    Imports,
+    /// The vibe block exists and omits this repo.
+    Omits,
+}
+
+/// Reads the vibe block of `<repo>/../CLAUDE.md`, one level up only, when that directory is a
+/// checkout parent (neither `.git` nor `.vibe`). Read-only.
+pub fn parent_block(repo: &Path) -> ParentBlock {
+    let (Some(parent), Some(name)) = (repo.parent(), repo.file_name().and_then(|n| n.to_str()))
+    else {
+        return ParentBlock::None;
+    };
+    if parent.join(".git").exists() || parent.join(".vibe").exists() {
+        return ParentBlock::None;
+    }
+    let Ok(text) = fs::read_to_string(parent.join("CLAUDE.md")) else {
+        return ParentBlock::None;
+    };
+    let Ok(Some(block)) = markers::find(&text, markers::Style::Html, "store") else {
+        return ParentBlock::None;
+    };
+    let line = format!("@{name}/AGENTS.md");
+    if block.body.lines().any(|l| l.trim() == line) {
+        ParentBlock::Imports
+    } else {
+        ParentBlock::Omits
+    }
 }
 
 fn pointer_segments(pointer: &str) -> Result<Vec<String>, String> {
@@ -401,7 +455,7 @@ pub fn plan_instruction_files(ctx: &Ctx, repos: &[PathBuf]) -> Projection {
     let mut p = Projection::default();
     if !repos.is_empty() && repos.iter().all(|r| claude_md_reaches_agents(r)) {
         p.notes.push(Note::Info(
-            "claude: every vibe repo reaches AGENTS.md through CLAUDE.md \u{2014} instructionFiles not set"
+            "claude: each vibe repo's CLAUDE.md imports AGENTS.md \u{2014} instructionFiles not set; a session started above them loads neither"
                 .to_string(),
         ));
         return p;
@@ -588,79 +642,4 @@ pub fn plan_block_reversal(ctx: &Ctx, key: &str) -> Projection {
         },
     ));
     p
-}
-
-/// Plans the repo-scope `instructionFiles` key in `<repo>/.claude/settings.json` by a direct
-/// owned-key edit (the plugin CLI writes user scope only). Written only when the repo has a
-/// `CLAUDE.md` that does not already reach `AGENTS.md`: with no `CLAUDE.md` the default mode
-/// loads `AGENTS.md`, and a symlink or an import would load it twice. A present value is the
-/// user's and stays, with a Note. The returned record is the one to keep once the write holds
-/// on disk; `created` says vibe made the file.
-pub fn plan_local_instruction_files(paths: &Paths, repo: &Path) -> (Projection, Option<Record>) {
-    let mut p = Projection::default();
-    let none = |p| (p, None);
-    if fs::symlink_metadata(repo.join("CLAUDE.md")).is_err() || claude_md_reaches_agents(repo) {
-        return none(p);
-    }
-    let file = repo.join(".claude").join("settings.json");
-    if let Err(e) = paths.guard_parent(&file) {
-        p.notes.push(Note::Skipped(format!(
-            "claude: instructionFiles not set ({e})"
-        )));
-        return none(p);
-    }
-    if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
-        p.notes.push(Note::Skipped(format!(
-            "claude: instructionFiles not set ({} is a symlink)",
-            file.display()
-        )));
-        return none(p);
-    }
-    let existing = match read_settings(&file) {
-        Ok(o) => o,
-        Err(e) => {
-            p.notes.push(Note::Skipped(format!(
-                "claude: instructionFiles not set ({e})"
-            )));
-            return none(p);
-        }
-    };
-    let created = existing.is_none();
-    let mut doc = Value::Object(existing.unwrap_or_default());
-    let segs = pointer_segments(INSTRUCTION_FILES_POINTER).unwrap_or_default();
-    let keys: Vec<&str> = segs.iter().map(String::as_str).collect();
-    if let Some(now) = doc.path(&keys) {
-        if now.as_str() != Some(INSTRUCTION_FILES_VALUE) {
-            p.notes.push(Note::Kept(format!(
-                "claude: instructionFiles is {} in {} \u{2014} kept",
-                json::to_compact(now),
-                file.display()
-            )));
-        }
-        return none(p);
-    }
-    if let Err(e) = doc.set_path(&keys, Value::str(INSTRUCTION_FILES_VALUE)) {
-        p.notes.push(Note::Skipped(format!(
-            "claude: instructionFiles not set ({}: {e})",
-            file.display()
-        )));
-        return none(p);
-    }
-    let mut text = json::to_pretty(&doc);
-    if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    p.items.push(PlanItem::FileWrite {
-        harness: Harness::Claude,
-        show: ".claude/settings.json".to_string(),
-        path: file,
-        bytes: text.into_bytes(),
-    });
-    let record = Record::setting(
-        ".claude/settings.json",
-        INSTRUCTION_FILES_POINTER,
-        INSTRUCTION_FILES_VALUE,
-        created,
-    );
-    (p, Some(record))
 }

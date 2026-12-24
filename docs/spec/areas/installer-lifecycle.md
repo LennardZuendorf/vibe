@@ -5,7 +5,7 @@ code:
   - "crates/vibe/src/cmd/doctor.rs"
   - "crates/vibe/src/localstate.rs"
   - "crates/vibe/src/legacy.rs"
-updated: 2026-12-04
+updated: 2026-12-24
 ---
 
 # Installer lifecycle
@@ -51,6 +51,8 @@ It registers the marketplace at user scope, installs the plugin at project scope
 sets Claude's `instructionFiles` option to `claude-md-and-agents-md` unless every scanned
 repo already reaches `AGENTS.md`. At a checkout parent it writes one marked block of
 `@<repo>/AGENTS.md` imports into `<cwd>/CLAUDE.md`. `vibe uninstall --claude` reverses it
-from the records. `vibe doctor` reports the cloud and instruction-reach checks. The README
+from the records. Claude Code honours that option in user settings only, so `--local` imports
+`AGENTS.md` from a marked block in `CLAUDE.md`, and `vibe doctor` warns when nothing loads it.
+`vibe doctor` reports the cloud and instruction-reach checks. The README
 recipe tries the release, then a git build, and exits 0 either way. Hook roots at a
 checkout parent follow the event target; see D57.

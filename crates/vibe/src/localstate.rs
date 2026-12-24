@@ -9,7 +9,7 @@
 //!   global state under `key`.
 //! - `config`: a marked block in a host's project config (Codex), recorded in the global
 //!   state under `key`.
-//! - `block`: the managed `vibe:instructions` block of `AGENTS.md`; `created` says vibe made
+//! - `block`: a managed `vibe:instructions` block, of `AGENTS.md` or `CLAUDE.md`; `created` says vibe made
 //!   the file.
 //! - `lines`: the exact lines vibe appended to `.gitignore`.
 //! - `setting`: a key vibe set in a repository settings file (`path` relative to the repo, JSON
@@ -56,7 +56,7 @@ pub enum Kind {
     File,
     /// A block in a host's project config.
     Config,
-    /// The managed block of `AGENTS.md`.
+    /// A managed block of `AGENTS.md` or `CLAUDE.md`.
     Block,
     /// Lines appended to `.gitignore`.
     Lines,
@@ -142,7 +142,7 @@ impl Record {
         }
     }
 
-    /// The managed `AGENTS.md` block at `path`.
+    /// The managed block of the file at `path`.
     pub fn block(path: &str, created: bool) -> Record {
         Record {
             path: Some(path.to_string()),

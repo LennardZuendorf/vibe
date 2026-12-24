@@ -430,7 +430,7 @@ fn codex_trust_notice() {
     assert_eq!(
         trust,
         vec![&Note::Info(
-            "codex: trust the new hook with /hooks".to_string()
+            "codex: ACTION NEEDED \u{2014} new or changed vibe hooks do not run until you trust them: open /hooks in Codex".to_string()
         )]
     );
     let q = project(&home, &State::default());

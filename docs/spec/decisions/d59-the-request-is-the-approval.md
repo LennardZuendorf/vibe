@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # D59 — The request is the approval
@@ -28,6 +28,9 @@ Replaces D17. Amends [D27](d27-the-writer-is-the-gate.md): the writer still refu
 illegal edges, and still wants `--confirm` for planned features and strategy. The
 strategy gate of [D56](d56-the-spec-is-context.md) stays as it is.
 
+**Amended 2026-12-24 (owner).** The managed `AGENTS.md` block is short and holds a short form of
+this rule, so that the routing line above it is read. The full rule stays where an agent works.
+
 **Status:** in force for direct requests. One `vibe:request` block in the `quick` skill
-holds the rule, and both shipped templates carry its bytes. Direct work without a cursor
+holds the rule, and the house rules carry its bytes. Direct work without a cursor
 is planned for M2.

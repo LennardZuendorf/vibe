@@ -1,7 +1,7 @@
 ---
 name: spec
 description: >-
-  Write requirements, plans, designs, decisions or roadmap notes. Use this ALWAYS for the spec layer and edits under the spec root or docs/superpowers. Route through vibe first; skip it for explaining unchanged code.
+  Use when writing or editing a requirement, PRD, design, plan, decision, roadmap or anything in the spec root.
 user-invocable: true
 argument-hint: "[strategy|feature [<feature>]|interview [<feature>]|promote <feature>|diff <feature>|health|research <feature>|lessons-for <tag>|product|tech|design|plan|lessons|setup|validate]"
 compatibility: "Required: vibe-spec. Optional: none."

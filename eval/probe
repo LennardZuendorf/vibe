@@ -3,7 +3,7 @@
 
 Usage: eval/probe [--vibe PATH] [--old PATH] [--crowded] [--show]
 --crowded adds two cases where Claude Code cuts descriptions to fit its skill list.
-vibe fails both today, so CI does not pass it.
+vibe fails the 100-skills one today, so CI does not pass it.
 Exit 0: every shipped skill and the house rules arrive, a guest repository is untouched,
 and an upgrade from the released vibe delivers the new text.
 1: something does not. 2: the setup is broken.
@@ -33,6 +33,22 @@ def probe(label, install, vibe, show):
     if install == "global":
         print(f"{'FAIL' if left else 'PASS'}  {label}: {left.strip() or 'nothing written to the repository'}")
     return ok and 150 <= rules <= 300 and not left
+
+
+def own_claude_md(vibe, show):
+    """A repository with its own CLAUDE.md: Claude reads that file, so the block must come through it."""
+    mine = "# Mine\n\nUse tabs in this repository.\n"
+    case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README.",
+            "files": {"CLAUDE.md": mine}}
+    box = harness.Sandbox(harness.CACHE / "probe" / "own-claude-md", case, vibe)
+    text = box.received("sonnet", box.home)
+    if show:
+        print(text)
+    agents = [line.strip() for line in (box.repo / "AGENTS.md").read_text().splitlines()]
+    route = [line for line in agents if line.startswith("vibe is the entry point")]
+    ok = bool(route) and route[0] in text and "Use tabs in this repository." in text
+    print(f"{'PASS' if ok else 'FAIL'}  own CLAUDE.md: the repository's text and vibe's block both arrive")
+    return ok
 
 
 def upgraded(vibe, old, show):
@@ -90,7 +106,7 @@ try:
     old = harness.find_vibe(args.old) if args.old else harness.old_release()
     print(f"upgrading from {harness.version(old)}")
     results = [probe("adopted repo", "repo", vibe, args.show), probe("guest repo", "global", vibe, args.show),
-               upgraded(vibe, old, args.show)]
+               own_claude_md(vibe, args.show), upgraded(vibe, old, args.show)]
     if args.crowded:
         results += [crowded("100 other skills", "sonnet", 100, vibe, args.show),
                     crowded("200k window", "claude-haiku-4-5-20251001", 0, vibe, args.show)]

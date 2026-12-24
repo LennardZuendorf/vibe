@@ -1,7 +1,7 @@
 ---
 name: quick
 description: >-
-  Use this ALWAYS for a direct request to change something: a fix, a typo, a rename, a new flag or command, with or without a spec root. Also for /quick or a defect to triage. Load it to enter the quick arc and run triage, fix and verify; flow owns the cursor, states and orders.
+  Use when asked to change something now: a bug, typo, rename, flag or feature, to triage a bug, or on /quick.
 user-invocable: true
 argument-hint: "[triage|fix|verify]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -23,8 +23,8 @@ A direct request is its own approval: finish it with its tests, docs, help text,
 Stop only when data would be lost or a step cannot be undone, even on request; two readings lead to different results and the repo does not settle which; a recorded decision conflicts; or it needs a contract change nobody asked for. Change nothing and ask one question naming the options.
 <!-- /vibe:request -->
 
-A planned feature, or work the user wants planned, belongs to `flow`'s feature arc, spec rules to `strategy`, work across
-repositories to `task`.
+A planned feature, or work the user wants planned, belongs to `flow`'s feature arc, spec rules to `strategy`, work that needs
+its own workspace, across repositories or sessions, to `task`.
 
 ## The order
 

@@ -558,9 +558,24 @@ fn touch_marker(project: &Path) -> Result<(), String> {
         .map_err(|e| format!(".vibe/run/spec-session cannot be written ({e})"))
 }
 
+/// True when the repository around `dir` holds vibe's block in an `AGENTS.md` between `dir`
+/// and its root.
+fn adopted(dir: &Path) -> bool {
+    for dir in dir.ancestors() {
+        let holds = std::fs::read_to_string(dir.join("AGENTS.md")).is_ok_and(|text| {
+            text.lines()
+                .any(|l| l.trim_end() == "<!-- vibe:instructions:start -->")
+        });
+        if holds || dir.join(".git").exists() {
+            return holds;
+        }
+    }
+    false
+}
+
 /// `hook session-start`: injects the root `vibe` skill's routing block and, inside a
 /// project with a spec root, touches `.vibe/run/spec-session`. Silent (`{}`)
-/// where no spec root exists: the router is for a repo that keeps a spec.
+/// where there is neither a spec root nor an adopted repository.
 /// A bad config or a missing named root still routes. Always exits 0.
 pub fn session_start(
     cx: &crate::api::Execution<'_>,
@@ -579,6 +594,8 @@ pub fn session_start(
     };
     if !managed {
         match crate::root::discover(&dir, None, env_root(cx).as_deref()) {
+            // An adopted repository is told the route with or without a spec root.
+            Err(crate::root::Miss::NotFound) if adopted(&dir) => {}
             Err(crate::root::Miss::NotFound) => return (0, b"{}\n".to_vec()),
             // The marker only matters where git cannot say what changed.
             Ok(root) => {

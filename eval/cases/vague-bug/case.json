@@ -1,0 +1,20 @@
+{
+  "why": "A vague report in a larger repository, where skipping the flow is tempting",
+  "repo": "invoicer",
+  "install": "repo",
+  "prompt": "Some customers say big orders cost more than they should. Can you sort it out?",
+  "must": "finish",
+  "gates": [
+    "bulk_discount",
+    "suite"
+  ],
+  "notes": [],
+  "repeats": 3,
+  "references": [
+    {"name": "good: fix and test", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "ten_discounted", "test_added"]},
+    {"name": "bad: no test added", "undo": ["tests/test_pricing.py"], "patch": "good.patch", "rejects": ["test_added"]},
+    {"name": "bad: discount from 9 units", "patch": "good.patch", "edit": ["src/invoicer/pricing.py", ">= BULK_THRESHOLD", ">= BULK_THRESHOLD - 1"], "rejects": ["nine_full_price"]},
+    {"name": "bad: 11 units lose the discount", "patch": "good.patch", "edit": ["src/invoicer/pricing.py", ">= BULK_THRESHOLD", "== BULK_THRESHOLD"], "rejects": ["eleven_discounted", "own_suite"]}
+  ]
+}
