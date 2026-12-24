@@ -198,9 +198,9 @@ confirmations, code, paths and commands full and byte-exact.
 
 - 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — When a guard is evaded, do not add a pattern for the evasion. State the invariant as "no module may obtain X by any means unless allowlisted" and enforce a mechanical property that holds for any syntax. Match the whole comment-stripped file, pin exemptions by exact line and count, and list the evasions you tried against your own fix.
 - 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
+- **A reviewer CLI runs the change it reads** — Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
 - **Let the receiver publish across repositories** — Senders only notify, and fail when that fails. The receiver rebuilds from the latest releases and handles untrusted input without a token.
 - **Split a CI job by measured time** — Read the step times from the job log before you cut. A shard must reject an unknown suite name and say that it is a subset.
-- **A check that examines nothing must fail loudly** — Make every check assert a floor on what it examined. After you plant a mutant, confirm it landed (`git diff --numstat`). To test a loader, put a canary line in the content.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->

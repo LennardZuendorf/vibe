@@ -151,3 +151,7 @@ Stop prefers `.vibe/run/flow/evidence/feature-<feature>.md` or `quick.md`.
 It uses the corresponding legacy receipt only when the new receipt is absent.
 A present stale or invalid new receipt cannot fall back to an older location.
 Legacy-only projects retain legacy missing-receipt diagnostics.
+
+Stop also blocks when Git tracks anything under `.vibe/run/flow`, or the receipt itself, because it
+may have come with the change. A receipt that names a review run (`run:`) must match that run and
+have the verdict `passed` ([review](../review/README.md)).

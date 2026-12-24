@@ -385,3 +385,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** Put the smallest trigger in the description, in the user's words. The agent chooses from that text alone; the body cannot repair a miss.
 **Tags:** skills, docs
 **Date:** 2026-10-14
+
+### A reviewer CLI runs the change it reads
+**Pattern:** With the documented disable flags set, a reviewer CLI still loaded files and config from the hostile copy, and one ran the change's code and read the stored login.
+**Rule:** Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
+**Tags:** review, hosts, guards
+**Date:** 2026-12-24
