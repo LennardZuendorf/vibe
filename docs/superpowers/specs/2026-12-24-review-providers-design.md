@@ -209,6 +209,6 @@ Hermes and OMP profiles. Picking a reviewer host different from the builder's au
 | 2 | Is an engine-enforced step cap an acceptable turn limit for Codex and OpenCode? | Yes (approach A). B weakens every host |
 | 3 | May a self-recorded fallback verdict still cross the ship gate? | Yes, **only** when no host can run (a capability gap), never after a timeout, login or pre-flight failure. `independent: false` is text shown at the gate; no code reads it, and the Stop hook already accepts an unbound receipt. Refusing it blocks ship on every unsupported host |
 | 4 | Codex with a ChatGPT login and no API key? | API key first. Add the stored login later, after a live check that a token refresh in a private `CODEX_HOME` cannot break the real login |
-| 5 | droid: spend a live run to verify it? | Ship Codex and OpenCode first; run droid's check when a key is at hand |
+| 5 | droid: spend a live run to verify it? | **Owner: droid is probably the least important.** It stays out of the plan; Codex and OpenCode ship first |
 | 6 | Order against M2 (`cmd/review.rs` changes in #272)? | Let #272 land first; this work sits mainly in `host.rs`, `spawn.rs` and `stage.rs` |
 | 7 | OpenCode's model and keys under an isolated config? | Stored login only, no key variables, no model setting. Add a per-host model setting when someone needs it |
