@@ -1,7 +1,7 @@
 ---
 name: strategy
 description: >-
-  Use for principles, requirements, decisions, milestones, spec rules, tension notes and /strategy. Needs a spec root.
+  Use when product direction, principles, requirements, decisions or milestones must change.
 user-invocable: true
 argument-hint: "[brainstorm|spec]"
 compatibility: "Required: vibe. Optional: bash, jq."

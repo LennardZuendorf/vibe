@@ -299,7 +299,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         .split_once("## Which skill loads when\n")
         .unwrap()
         .1
-        .split_once("\n\nUse the standalone Feature route")
+        .split_once("\n\nChoose the workspace before design")
         .unwrap()
         .0
         .lines()
@@ -312,34 +312,34 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         .collect();
     for (request, capability) in [
         (
-            "Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/`",
-            "`spec`",
-        ),
-        (
-            "Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules",
-            "`strategy`",
-        ),
-        (
-            "A direct request: a fix, a typo, a small feature, with or without a spec root",
-            "`quick`",
-        ),
-        (
-            "Running the machine — setup, feature, verify, compound — or reading/moving the cursor",
+            "A flow is already active (`vibe flow status` is not `idle`)",
             "`flow`",
         ),
         (
-            "Reviewing or verifying a change: the rubric, the three stages, the verdict",
-            "`review`",
-        ),
-        (
-            "Work that spans repositories or needs its own folder, branch and cursor",
+            "Resume a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions",
             "`task`",
         ),
         (
-            "End-to-end single-checkout Feature brief or issue",
+            "Change direction, principles, requirements, decisions, milestones or other spec rules",
+            "`strategy`",
+        ),
+        (
+            "Write or edit a requirement, design or plan, or anything under the spec root or `docs/superpowers/`",
+            "`spec`",
+        ),
+        (
+            "\"Plan this\", or a feature brief or issue the user wants planned before it is built",
             "`flow`",
         ),
-        ("Agent configuration, store, sync, installation", "`config`"),
+        ("Review or verify a change or branch", "`review`"),
+        (
+            "Change vibe's install, sync, agents, MCP servers, skills or shared instructions",
+            "`config`",
+        ),
+        (
+            "Any other change to code or docs: a bug, a typo, a rename, a flag, a command, a feature asked for outright",
+            "`quick`",
+        ),
     ] {
         let found: Vec<_> = routes
             .iter()

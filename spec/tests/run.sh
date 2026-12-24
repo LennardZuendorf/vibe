@@ -1571,7 +1571,7 @@ test_sf17_description_budget() {
   desc="$(awk '/^description:/{f=1; sub(/^description:[[:space:]]*[|>][-+]?[[:space:]]*/,""); if(length) print; next} f && /^[a-z_-]+:/{exit} f{sub(/^[[:space:]]+/,""); print}' "$SPEC_SKILL/SKILL.md" | tr '\n' ' ' | sed 's/^"//; s/"$//' | sed 's/[[:space:]]*$//')"
   chars="${#desc}"
   # Lead with the actual requirements and design intent, before workflow mechanics.
-  if [[ $chars -gt 20 && $chars -le 500 ]] && grep -qE '^Write requirements, plans, designs, decisions or roadmap notes\.' <<<"$desc" \
+  if [[ $chars -gt 20 && $chars -le 500 ]] && grep -qE '^Use when writing or changing requirements' <<<"$desc" \
     && ! grep -qF 'Maintains' <<<"$desc" && ! grep -q '[<>]' <<<"$desc"; then
     pass SF17 "description is trigger-first, within 500 chars, no angle brackets ($chars chars)"
   else

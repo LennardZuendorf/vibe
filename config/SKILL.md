@@ -1,7 +1,7 @@
 ---
 name: config
 description: >-
-  Use for agent configuration, host setup, install, MCP servers, skills, shared instructions, sync or drift.
+  Use when changing agent setup: vibe install or sync, MCP servers, skills or shared instructions.
 user-invocable: true
 argument-hint: "[init|import-mcp|status|sync]"
 compatibility: "Required: vibe. Optional: none."

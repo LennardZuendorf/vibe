@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Use ALWAYS for /flow, a flow state, a gate, what to do next, or advancing setup, feature, verify or compound.
+  Use when asked to plan and build a feature, on /flow, or when a flow is active: next step, approve, abort.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."

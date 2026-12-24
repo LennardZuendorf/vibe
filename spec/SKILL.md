@@ -1,7 +1,7 @@
 ---
 name: spec
 description: >-
-  Write requirements, plans, designs, decisions or roadmap notes. Use ALWAYS for edits under the spec root or docs/superpowers.
+  Use when writing or changing requirements, designs, plans or decisions, or anything under docs/spec.
 user-invocable: true
 argument-hint: "[strategy|feature [<feature>]|interview [<feature>]|promote <feature>|diff <feature>|health|research <feature>|lessons-for <tag>|product|tech|design|plan|lessons|setup|validate]"
 compatibility: "Required: vibe-spec. Optional: none."

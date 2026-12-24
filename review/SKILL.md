@@ -1,7 +1,7 @@
 ---
 name: review
 description: >-
-  Use ALWAYS to review or verify a change and name merge blockers. Passing tests alone are not a verdict.
+  Use when asked to review or verify a change or branch, or before calling code work done.
 compatibility: "Required: none. Optional: none."
 ---
 

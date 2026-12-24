@@ -1,7 +1,7 @@
 ---
 name: task
 description: >-
-  Use before design for isolated, parallel, multi-repo or multi-session work, and to resume or remove a task.
+  Use when work needs its own workspace (parallel, multi-repo, many sessions) or a task is resumed.
 user-invocable: true
 argument-hint: "[start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
 compatibility: "Required: vibe. Optional: none."

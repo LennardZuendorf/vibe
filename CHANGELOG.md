@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the top (an install moves an older one there) and says what to do without vibe. `vibe install --local` imports it from `CLAUDE.md`,
   which Claude Code reads instead of `AGENTS.md`, and no longer writes the `instructionFiles`
   setting that Claude Code ignores there. Session start names the `vibe` skill in every adopted
-  repository, with or without a spec root. Skill descriptions are shorter.
+  repository, with or without a spec root. Each skill description now says only when to use it, and
+  the router takes the first matching row.
 
 - **`vibe review` asks for `--host` when it cannot tell.** If Claude Code, Codex or OpenCode was started
   inside another one, the markers of two hosts are set, and the review no longer picks one.

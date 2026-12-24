@@ -1,7 +1,7 @@
 ---
 name: vibe
 description: >-
-  Use ALWAYS first in a vibe repository to build, fix, refactor, plan, review, set up or repair, and for /flow.
+  Use when starting any work in a vibe repository: a fix, feature, review, plan, resume or setup. Load it first.
 user-invocable: true
 argument-hint: "[spec|flow|strategy|quick|review|task|config]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -51,22 +51,22 @@ finish, and `vibe doctor` is what checks it:
 
 ## Which skill loads when
 
-| The work | Load | It owns |
-|---|---|---|
-| Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
-| Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules | `strategy` | the strategy track and the two `strategy.*` states |
-| A direct request: a fix, a typo, a small feature, with or without a spec root | `quick` | the quick track, its states and the request rule |
-| Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
-| Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
-| Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
-| End-to-end single-checkout Feature brief or issue | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
-| Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+Take the first row that matches.
 
-Use the standalone Feature route for single-repo work in the current checkout. Use `task` when
-the work needs isolation, runs in parallel, spans repositories or continues across sessions, for
-one repository too, and choose it before design. Before new work, check `vibe task list --json`
-and resume matching work from its `flow_root`. Honor an active cursor when selecting a route.
-An unregistered repository stays on the standalone route unless the user asks to register it.
+| The request | Load | It owns |
+|---|---|---|
+| A flow is already active (`vibe flow status` is not `idle`) | `flow` | the cursor, the state machine, the gates and the per-turn orders |
+| Resume a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions | `task` | task workspaces and their five verbs |
+| Change direction, principles, requirements, decisions, milestones or other spec rules | `strategy` | the strategy track and the two `strategy.*` states |
+| Write or edit a requirement, design or plan, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
+| "Plan this", or a feature brief or issue the user wants planned before it is built | `flow` | the feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
+| Review or verify a change or branch | `review` | the review contract, severity and the evidence rule |
+| Change vibe's install, sync, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+| Any other change to code or docs: a bug, a typo, a rename, a flag, a command, a feature asked for outright | `quick` | the quick track, its states and the request rule |
+
+Choose the workspace before design: before new work, check `vibe task list --json` and resume
+matching work from its `flow_root`. A single-repository change otherwise stays in the current
+checkout. An unregistered repository stays there unless the user asks to register it.
 Outside Git, explicitly invoke the installed Task skill with the workspace ID to resume.
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
