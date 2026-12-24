@@ -2666,7 +2666,7 @@ fn live_smoke(id: &str) {
             model: None,
             turns: 2,
             cwd: &dir,
-            private: &dir,
+            private: &scratch("live-private"),
             repos: &[],
             deadline: Duration::from_secs(120),
             parent_env: std::env::vars().collect(),

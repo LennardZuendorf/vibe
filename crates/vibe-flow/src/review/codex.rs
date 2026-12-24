@@ -84,6 +84,21 @@ fn install_grant(c: &RunContext) -> Result<PathBuf, String> {
     Ok(grant.to_path_buf())
 }
 
+/// Refuse a program that resolves into a reviewed repository: it would run
+/// unsandboxed, as whatever the change put there.
+fn outside_repos(program: &Path, repos: &[PathBuf]) -> Result<(), String> {
+    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let real = canonical(program);
+    match repos.iter().find(|r| real.starts_with(canonical(r))) {
+        Some(repo) => Err(format!(
+            "refusing to run {}: it lies inside the reviewed repository {}",
+            program.display(),
+            repo.display()
+        )),
+        None => Ok(()),
+    }
+}
+
 /// `path` as a TOML basic string. A path codex could not take literally is
 /// refused, so a grant never widens by being misread.
 fn toml_string(path: &Path) -> Result<String, String> {
@@ -369,10 +384,9 @@ pub fn preflight_in(system_dir: &Path, c: &RunContext) -> Result<(), String> {
         .filter_map(|k| Some(((*k).to_string(), c.env.get(k)?)))
         .collect();
     // It runs outside the sandbox, so never one that `PATH` offers.
-    let bash = system_tool("bash")
-        .ok_or("the pre-flight needs a system bash")?
-        .to_string_lossy()
-        .into_owned();
+    let bash = system_tool("bash").ok_or("the pre-flight needs a system bash")?;
+    outside_repos(&bash, c.repos)?;
+    let bash = bash.to_string_lossy().into_owned();
     let home = codex_home(c)?;
     let run = |program: String, args: Vec<String>| -> Result<Answer, String> {
         spawn(&SpawnRequest {
@@ -430,4 +444,24 @@ pub fn preflight_in(system_dir: &Path, c: &RunContext) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_providers_12_a_shell_linked_into_the_change_is_refused() {
+        let dir = vibe_core::testscratch::scratch("vibe-codex", "linked-shell");
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("sh"), "x").unwrap();
+        let link = dir.join("bash");
+        std::os::unix::fs::symlink(repo.join("sh"), &link).unwrap();
+        let repos = [repo];
+        let e = outside_repos(&link, &repos).unwrap_err();
+        assert!(e.contains("reviewed repository"), "{e}");
+        outside_repos(Path::new("/bin/sh"), &repos).unwrap();
+    }
 }
