@@ -477,6 +477,32 @@ mod links {
             assert!(err.contains("ancestor is not a directory"), "{err}");
         }
     }
+
+    /// The change commits a link to an outside folder, then has a real folder
+    /// there: writing its file into the copy would go through the link.
+    #[test]
+    fn review_providers_9_an_overlay_write_through_a_link_is_refused() {
+        for hidden in [true, false] {
+            let sb = sandbox();
+            let out = outside(&sb);
+            link(&sb, &out, "d");
+            commit(&sb);
+            if hidden {
+                git(&sb.root, &["update-index", "--assume-unchanged", "d"]);
+            }
+            fs::remove_file(sb.root.join("d")).unwrap();
+            fs::create_dir(sb.root.join("d")).unwrap();
+            fs::write(sb.root.join("d/secret.txt"), "from the change\n").unwrap();
+            let err = create_with_overlay_filter(&sb.root, "run1", "r", &sb.env, &|p| p == "d")
+                .expect_err("must refuse");
+            assert!(err.contains("through a link"), "hidden={hidden}: {err}");
+            assert_eq!(
+                fs::read_to_string(out.join("secret.txt")).unwrap(),
+                "secret\n",
+                "hidden={hidden}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -568,6 +594,32 @@ fn review_providers_8_tracked_engine_paths_reach_digest_diff_and_copy() {
     assert_eq!(read("target/debug/big.o"), None);
 }
 
+/// Committing the tree that was reviewed must not make its verdict stale.
+#[test]
+fn review_providers_9_committing_a_staged_deletion_keeps_the_digest() {
+    let sb = sandbox();
+    fs::create_dir(sb.root.join("dir")).unwrap();
+    fs::write(sb.root.join("dir/a.txt"), "a\n").unwrap();
+    git(&sb.root, &["add", "-A"]);
+    git(&sb.root, &["commit", "-q", "-m", "more"]);
+    let both = || {
+        (
+            candidate::snapshot(&sb.root).unwrap(),
+            candidate::snapshot_tracked_untracked(&sb.root).unwrap(),
+        )
+    };
+    let whole = both();
+    git(&sb.root, &["rm", "-q", "gone.txt", "dir/a.txt"]);
+    let staged = both();
+    assert_ne!(whole.0, staged.0);
+    assert_ne!(whole.1, staged.1);
+    let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+    assert!(!s.path().join("gone.txt").exists());
+    drop(s);
+    git(&sb.root, &["commit", "-q", "-m", "remove"]);
+    assert_eq!(staged, both());
+}
+
 #[test]
 fn review_providers_8_reserved_name_collision_refuses_the_copy() {
     let base = tmp("collide");
@@ -581,13 +633,13 @@ fn review_providers_8_reserved_name_collision_refuses_the_copy() {
     assert_eq!(decoy, "decoy\n");
 }
 
-/// No review or candidate code may start git except through the one helper that
+/// No review, candidate or hook code may start git except through the one helper that
 /// turns hooks and the fsmonitor off. Every mention of `Command` or `"git"` is
 /// pinned by file and line, whatever the spelling around it.
 #[test]
 fn review_providers_8_git_runs_only_through_the_hardened_helper() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![src.join("candidate.rs")];
+    let mut files = vec![src.join("candidate.rs"), src.join("hook.rs")];
     files.extend(
         fs::read_dir(src.join("review"))
             .unwrap()
@@ -615,6 +667,8 @@ fn review_providers_8_git_runs_only_through_the_hardened_helper() {
             "candidate.rs: process::{Command, Stdio},",
             "candidate.rs: pub(crate) fn git_command(root: &Path) -> Command {",
             "candidate.rs: let mut command = Command::new(\"git\");",
+            "hook.rs: use std::process::{Command, Stdio};",
+            "hook.rs: let output = Command::new(\"bash\")",
             "review/spawn.rs: use std::process::{Child, Command, Stdio};",
             "review/spawn.rs: let out = Command::new(program)",
             "review/spawn.rs: let spawned = Command::new(&program)",

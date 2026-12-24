@@ -601,6 +601,105 @@ mod review_binding {
         assert_eq!(gate(&case.root, "{}"), (2, expected, String::new()));
     }
 
+    fn init(root: &Path) {
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.email", "t@t"],
+            &["config", "user.name", "t"],
+            &["config", "commit.gpgsign", "false"],
+        ] {
+            git(root, args);
+        }
+    }
+
+    /// A receipt that arrives with the change is not proof of anything here.
+    #[test]
+    fn review_providers_9_a_tracked_receipt_or_run_never_satisfies_the_gate() {
+        let c = cand('0');
+        let receipt = ".vibe/run/flow/evidence/feature-demo.md";
+        let verdict = format!(".vibe/run/flow/reviews/{RUN_ID}/verdict.json");
+        for (i, (add, commit)) in [
+            (vec![receipt, verdict.as_str()], true),
+            (vec![receipt], false),
+            (vec![verdict.as_str()], true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let case = bound(
+                &format!("tracked-{i}"),
+                "feature.verify",
+                &front("passed", RUN_ID, &c),
+                Store::File(record("passed", &c)),
+            );
+            init(&case.root);
+            assert_eq!(gate(&case.root, "{}").0, 0, "case {i}: untracked passes");
+            for path in &add {
+                git(&case.root, &["add", "-f", path]);
+            }
+            if commit {
+                git(&case.root, &["commit", "-qm", "ship a receipt"]);
+            }
+            let expected = format!(
+                "vibe-gate: BLOCKED — Git tracks the engine's own state, so the receipt may come from the change.\n  receipt: {}\n  tracked: {}\n  untrack it (git rm -r --cached <path>, then commit), re-run verification and rewrite the receipt.\n{ABORT}",
+                case.receipt.display(),
+                add[0]
+            );
+            assert_eq!(
+                gate(&case.root, "{}"),
+                (2, expected, String::new()),
+                "case {i}"
+            );
+            if commit {
+                // Out of the index is not enough: HEAD still ships it.
+                git(&case.root, &["rm", "-rq", "--cached", ".vibe"]);
+                assert_eq!(gate(&case.root, "{}").0, 2, "case {i}: HEAD holds it");
+                git(&case.root, &["commit", "-qm", "untrack"]);
+                assert_eq!(gate(&case.root, "{}").0, 0, "case {i}: untracked again");
+            }
+        }
+    }
+
+    /// The old receipt location, reached through the link an install may use.
+    #[test]
+    fn review_providers_9_a_tracked_legacy_receipt_never_satisfies_the_gate() {
+        let case = bound("legacy", "quick.verify", "x\n", Store::None);
+        fs::remove_file(&case.receipt).expect("receipt");
+        fs::rename(
+            case.root.join(".agents/skills/vibe"),
+            case.root.join("flow"),
+        )
+        .expect("move");
+        std::os::unix::fs::symlink("../../flow", case.root.join(".agents/skills/vibe"))
+            .expect("link");
+        fs::create_dir_all(case.root.join("flow/evidence")).expect("evidence");
+        fs::write(case.root.join("flow/evidence/quick.md"), "x\n").expect("receipt");
+        init(&case.root);
+        assert_eq!(gate(&case.root, "{}").0, 0);
+        git(&case.root, &["add", "-f", "flow/evidence/quick.md"]);
+        let (code, err, _) = gate(&case.root, "{}");
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("tracked: flow/evidence/quick.md"), "{err}");
+    }
+
+    /// A project's fsmonitor can be a file of the change.
+    #[test]
+    fn review_providers_9_the_gate_runs_no_program_of_the_change() {
+        let case = bound("monitor", "feature.verify", "x\n", Store::None);
+        let marker = case.root.join("ran");
+        let tool = case.root.join("monitor");
+        fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).expect("tool");
+        fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .expect("mode");
+        init(&case.root);
+        git(&case.root, &["add", "monitor"]);
+        git(&case.root, &["config", "core.fsmonitor", "./monitor"]);
+        let _ = gate(&case.root, "{}");
+        assert!(!marker.exists(), "the fsmonitor of the change ran");
+        git(&case.root, &["status"]);
+        assert!(marker.exists(), "the fixture's fsmonitor never fires");
+    }
+
     fn git(root: &Path, args: &[&str]) {
         let status = Command::new("git")
             .arg("-C")

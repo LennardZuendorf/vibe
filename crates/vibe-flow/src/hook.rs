@@ -19,7 +19,8 @@
 //!   translated to exit codes; a `Bash` call gets the warn-only text sniffer.
 //! - [`STOP`] (`Stop`) — the re-entry guard, the warn-only TDD nudge, and the
 //!   one promoted tooth: a fresh evidence receipt in a `*.verify` state, and
-//!   for a review-bound receipt a matching `passed` run (vibe-review/11).
+//!   for a review-bound receipt a matching `passed` run (vibe-review/11). A
+//!   receipt or run that Git tracks counts as none.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -707,11 +708,8 @@ pub(crate) fn porcelain_rows(root: &Path) -> Option<String> {
 /// exclude this harness's own markers without excluding the project's files
 /// sitting beside them.
 fn git_porcelain(root: &Path) -> Tree {
-    let check = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let check = crate::candidate::git_command(root)
         .args(["rev-parse", "--is-inside-work-tree", "--show-prefix"])
-        .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
     let check = match check {
@@ -722,11 +720,8 @@ fn git_porcelain(root: &Path) -> Tree {
     let prefix = check_text
         .split_once('\n')
         .map_or("", |(_, tail)| tail.strip_suffix('\n').unwrap_or(tail));
-    let spawned = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let spawned = crate::candidate::git_command(root)
         .args(["status", "--porcelain", "-z", "-uall", "--", "."])
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn();
@@ -910,10 +905,39 @@ fn evidence_receipt_check(
                 + &line(ABORT_HINT),
         );
     };
+    if let Some(blocked) = tracked_state_check(paths, &receipt, &shown) {
+        return Some(blocked);
+    }
     if let Some(blocked) = receipt_staleness(paths, &receipt_stat, &shown, tree) {
         return Some(blocked);
     }
     review_binding_check(paths, state, &receipt, &shown, warn)
+}
+
+/// The receipt and the review runs are this machine's word on the change. One
+/// that Git tracks may have come with the change, so it proves nothing.
+fn tracked_state_check(paths: &FlowPaths, receipt: &Path, shown: &str) -> Option<String> {
+    let (title, detail) = match crate::candidate::tracked_engine_state(paths.root(), Some(receipt))
+    {
+        Ok(None) => return None,
+        Ok(Some(name)) => (
+            "Git tracks the engine's own state, so the receipt may come from the change.",
+            line(&format!("  tracked: {}", diagnostic_value(&name)))
+                + &line(
+                    "  untrack it (git rm -r --cached <path>, then commit), re-run verification and rewrite the receipt.",
+                ),
+        ),
+        Err(why) => (
+            "the tracked files could not be listed, so the receipt cannot be trusted.",
+            line(&format!("  git: {}", diagnostic_value(&why))),
+        ),
+    };
+    Some(
+        line(&format!("vibe-gate: BLOCKED — {title}"))
+            + &line(&format!("  receipt: {shown}"))
+            + &detail
+            + &line(ABORT_HINT),
+    )
 }
 
 /// Today's rule after existence: the receipt must be newer than every changed

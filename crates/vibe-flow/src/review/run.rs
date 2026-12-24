@@ -169,6 +169,61 @@ fn prepare(roots: &[PathBuf], base: &str, loaded: &Loaded) -> Result<Vec<Worktre
     Ok(out)
 }
 
+/// Why the run store cannot be trusted: a path under it that Git tracks came,
+/// or may have come, with the change. The run store lies at the project root,
+/// which need not be a reviewed worktree.
+fn forged_store(
+    project: &Path,
+    roots: &[PathBuf],
+    base: &str,
+    loaded: &Loaded,
+) -> Result<Option<String>, RunError> {
+    let mut found = candidate::tracked_engine_state(project, None).map_err(RunError::Failed)?;
+    for (i, root) in roots.iter().enumerate() {
+        if found.is_some() {
+            break;
+        }
+        found = candidate::tracked_engine_state(root, None).map_err(RunError::Failed)?;
+        if found.is_some() {
+            break;
+        }
+        let point = if i == 0 {
+            loaded.branch_point.clone()
+        } else {
+            settings::branch_point(root, base).map_err(RunError::Usage)?
+        };
+        let args = [
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &point,
+            "HEAD",
+            "--",
+        ];
+        found = git(root, &args)
+            .map_err(RunError::Failed)?
+            .split('\0')
+            .find(|name| !name.is_empty() && candidate::is_engine_state(name))
+            .map(str::to_string);
+    }
+    Ok(found.map(|name| {
+        format!(
+            "Git tracks {}, which belongs to the engine's own state under .vibe/run/flow; a change could ship its own dismissals, runs or receipts there",
+            brief::shown_path(&name)
+        )
+    }))
+}
+
+/// Whether a link stands anywhere on the way to the run store.
+fn store_through_link(paths: &FlowPaths) -> bool {
+    paths
+        .reviews_dir()
+        .ancestors()
+        .take_while(|p| *p != paths.root())
+        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()))
+}
+
 fn existing(
     cx: &Context,
     store: &Store,
@@ -278,8 +333,17 @@ pub fn execute_with_profile(
         Ok(c) => c,
         Err(e) => return failed(e),
     };
+    let forged = forged_store(cx.paths.root(), &roots, &base, &loaded)?;
+    if let Some(why) = &forged
+        && store_through_link(cx.paths)
+    {
+        return failed(why);
+    }
+    // Nothing the store says about earlier runs counts once it is forged.
+    let trusted = forged.is_none();
+    let feature = opts.feature.filter(|_| trusted);
     let store = Store::new(cx.paths);
-    if !opts.explicit {
+    if trusted && !opts.explicit {
         match store.existing_run(&candidate, &loaded.branch_point, profile.id, opts.feature) {
             Ok(Some(id)) => {
                 on_run(&id, true);
@@ -289,7 +353,7 @@ pub fn execute_with_profile(
             Err(e) => return failed(e),
         }
     }
-    if let Some(feature) = opts.feature {
+    if let Some(feature) = feature {
         store
             .check_cap(
                 feature,
@@ -299,11 +363,11 @@ pub fn execute_with_profile(
             .map_err(RunError::Stopped)?;
     }
     let wts = prepare(&roots, &base, &loaded)?;
-    let prior = match opts.feature {
+    let prior = match feature {
         Some(f) => store.prior(f, &candidate).map_err(RunError::Failed)?,
         None => Vec::new(),
     };
-    let dismissed = match opts.feature {
+    let dismissed = match feature {
         Some(f) => store.dismissed(f).map_err(RunError::Failed)?,
         None => Vec::new(),
     };
@@ -344,7 +408,11 @@ pub fn execute_with_profile(
             human.extend(r.human_checks.iter().cloned());
             handle.progress(&stages, &raised_findings(&raised))
         };
-        match host::check_capabilities(profile).and_then(|()| stage::preflight(&sh)) {
+        let ready = match forged {
+            Some(why) => Err(why),
+            None => host::check_capabilities(profile).and_then(|()| stage::preflight(&sh)),
+        };
+        match ready {
             Err(gap) => {
                 for r in stage::all_could_not_run(&gap) {
                     record_stage(&r)?;

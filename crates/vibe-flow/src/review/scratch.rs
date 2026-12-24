@@ -5,7 +5,9 @@
 //! is only handed out after its tracked-and-untracked digest equals the live one.
 //! Then every symlink that leads out of it is replaced: the diff under review is
 //! untrusted, and a review agent may follow a link.
-use crate::candidate::{excluded, git_command, is_nested_repository, snapshot_tracked_untracked};
+use crate::candidate::{
+    excluded, git_command, is_nested_repository, snapshot_tracked_untracked, staged_removals,
+};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -185,6 +187,29 @@ pub fn finish_copy(root: &Path, reserved: &[&str]) -> Result<(), String> {
     hide_reserved(root, reserved)
 }
 
+/// What [`hide_reserved`] adds to a name.
+const HIDDEN: &str = ".vibe-data";
+
+/// The path in the change of a file an agent read in its copy: each component
+/// [`hide_reserved`] renamed gets its own name back. A path the change itself
+/// has, or that names nothing in `root`, is returned as it is.
+pub(crate) fn original_name(root: &Path, reserved: &[&str], file: &str) -> String {
+    let there = |rel: &str| fs::symlink_metadata(root.join(rel)).is_ok();
+    let original: Vec<&str> = file
+        .split('/')
+        .map(|part| match part.strip_suffix(HIDDEN) {
+            Some(name) if reserved.iter().any(|r| name.eq_ignore_ascii_case(r)) => name,
+            _ => part,
+        })
+        .collect();
+    let original = original.join("/");
+    if original != file && safe_rel(&original).is_ok() && !there(file) && there(&original) {
+        original
+    } else {
+        file.to_string()
+    }
+}
+
 /// Rename every entry named in `reserved`, in any letter case, to
 /// `<name>.vibe-data`, so a host that loads that name finds none. A copy that
 /// already holds that name is refused: the reviewer is told to read it.
@@ -202,7 +227,7 @@ fn hide_reserved(root: &Path, reserved: &[&str]) -> Result<(), String> {
     for path in found.into_iter().rev() {
         let failed = |e: std::io::Error| format!("rename {}: {e}", path.display());
         let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(".vibe-data");
+        name.push(HIDDEN);
         let to = path.with_file_name(&name);
         if fs::symlink_metadata(&to).is_ok() {
             let taken = to.strip_prefix(root).unwrap_or(&to);
@@ -393,6 +418,18 @@ impl Scratch {
         remove_run_dir(&self.run_dir);
     }
 
+    /// Take what the live index removed out of the copy's index, or the copy
+    /// would count as missing files that the live tree no longer has.
+    fn mark_staged_removals(&self, root: &Path) -> Result<(), String> {
+        let removed = split(&staged_removals(root)?.join(&0));
+        for some in removed.chunks(200) {
+            let mut args = vec!["update-index", "--force-remove", "--"];
+            args.extend(some.iter().map(String::as_str));
+            git(&self.path, &args)?;
+        }
+        Ok(())
+    }
+
     /// Tell the copy's index which files the live index added. Without that a
     /// copy of one under an output tree or a `.gitignore` rule counts as
     /// untracked or ignored there, and the comparison below would miss it.
@@ -473,6 +510,7 @@ impl Scratch {
             }
             copy_entry(&root.join(name), &self.path.join(name))?;
         }
+        self.mark_staged_removals(root)?;
         self.mark_staged_additions(root)?;
         let ignored = split(&git(
             root,

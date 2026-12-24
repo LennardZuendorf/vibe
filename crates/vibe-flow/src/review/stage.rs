@@ -269,6 +269,36 @@ fn prefix_evidence(v: &Value, prefix: &str) -> Value {
     out
 }
 
+/// Name each cited file as the change does, not as the copy the agent read.
+fn name_originals(sh: &Shared, idxs: &[usize], v: &Value) -> Value {
+    let mut out = v.clone();
+    let reserved = sh.profile.reserved_files;
+    let findings = out.get_mut("findings").and_then(Value::as_array_mut);
+    for e in findings
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.get_mut("evidence")?.as_array_mut())
+        .flatten()
+    {
+        let Some(file) = e.get("file").and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        let named = if let [i] = idxs {
+            Some(scratch::original_name(&sh.wts[*i].root, reserved, file))
+        } else {
+            idxs.iter().map(|i| &sh.wts[*i]).find_map(|wt| {
+                let rel = file.strip_prefix(&wt.label)?.strip_prefix('/')?;
+                let rel = scratch::original_name(&wt.root, reserved, rel);
+                Some(format!("{}/{rel}", wt.label))
+            })
+        };
+        if let Some(named) = named {
+            e["file"] = json!(named);
+        }
+    }
+    out
+}
+
 fn parse_reviewer(v: &Value, stage: StageId, prefix: Option<&str>) -> Result<Parsed, Vec<String>> {
     let Some(list) = v.get("findings").and_then(Value::as_array) else {
         return Err(vec!["findings must be a JSON array".into()]);
@@ -408,7 +438,8 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            layout.push_str(&format!("- {}: ./{dir}\n", sh.wts[*i].label));
+            let label = brief::shown_path(&sh.wts[*i].label);
+            layout.push_str(&format!("- {label}: ./{dir}\n"));
         }
         (parent, layout)
     };
@@ -647,7 +678,7 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
     let stage = r.stage;
     let prefix = r.prefix.as_deref();
     let (mut parsed, retried) = ask(sh, &ws, &prompt, Some("opus"), &|v| {
-        parse_reviewer(v, stage, prefix)
+        parse_reviewer(&name_originals(sh, &r.idxs, v), stage, prefix)
     })?;
     let skip = dismissed(sh);
     let before = parsed.findings.len();

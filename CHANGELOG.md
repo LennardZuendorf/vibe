@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux and an API key
+  (`CODEX_API_KEY`). `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Each run
+  first proves, without a model, that the reviewer can only read its copy of the change. If it cannot, the
+  review ends as `could_not_run` and says why. Droid is still not supported.
+
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
   and `ask-only`, each checked against good and bad references. No paid run has scored them yet.
 
@@ -17,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows that many installed skills or a 200k context window drop vibe's skill descriptions.
 
 ### Changed
+
+- **`vibe review` asks for `--host` when it cannot tell.** If Claude Code, Codex or OpenCode was started
+  inside another one, the markers of two hosts are set, and the review no longer picks one.
+
+- **Tracked files under `target/` are reviewed.** They used to be left out of the diff and the candidate
+  digest. Committing a staged deletion no longer makes a passed review stale. The first review after the
+  upgrade may run again, because digests can differ.
 
 - **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
   skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
@@ -63,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A change can no longer pass its own review.** These ways around `vibe review` are closed:
+  - Committed files under `.vibe/run/flow/` could dismiss findings or pose as a passed run. The review now
+    refuses such a change, and the Stop gate does not accept a receipt that Git tracks. Untrack them with
+    `git rm -r --cached .vibe/run/flow`.
+  - The change's own `.gitattributes`, a rename, an untracked link or a crafted file name could hide code
+    from the reviewer or add text to its instructions.
+  - Links in the change could lead a reviewer out of its copy, and a hook or `core.fsmonitor` program in the
+    change could run.
 - **OpenCode 1.x loads vibe's plugin** (#269). It refused the file ("must default export an object with
   server()"), so hooks, instructions and MCP servers were missing without a word. One file now serves 1.x and
   the V2 plugin API.

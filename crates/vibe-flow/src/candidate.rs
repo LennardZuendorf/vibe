@@ -76,7 +76,7 @@ const NOT_IGNORED: &[&str] = &[
     "--exclude-standard",
     "-z",
 ];
-/// Include tracked deletions, file modes, symlink targets and every untracked path, including ignored paths.
+/// Include files the index holds and the disk does not, file modes, symlink targets and every untracked path, including ignored paths.
 /// Only untracked or ignored files of the `.vibe/run/flow` and Cargo `target` output trees, and nested Git
 /// repositories, are excluded.
 pub fn snapshot(root: &Path) -> Result<String, String> {
@@ -174,17 +174,71 @@ fn head_files(root: &Path) -> Result<BTreeSet<Vec<u8>>, String> {
         }
     }
 }
-/// Whether a path only HEAD holds is now absent, or a file reached through
-/// real directories. A change of type is left to the entries that replaced it.
-fn gone_or_file(root: &Path, rel: &Path) -> bool {
+/// The engine's own state: the cursor, the evidence and the review runs.
+const RUN_FLOW: [&str; 3] = [".vibe", "run", "flow"];
+
+/// Whether a tracked path is engine state, or stands where a folder above it
+/// belongs. Letter case is folded: on a case-blind disk both spellings are one.
+pub(crate) fn is_engine_state(name: &str) -> bool {
+    name.split('/')
+        .zip(RUN_FLOW)
+        .all(|(part, want)| part.to_uppercase() == want.to_uppercase())
+}
+/// The first path in the index or HEAD that is engine state, or that is `file`.
+/// Whatever Git tracks there may have come with the change, so nothing in the
+/// state can be trusted. `None` outside a work tree. Names are relative to `root`.
+pub(crate) fn tracked_engine_state(
+    root: &Path,
+    file: Option<&Path>,
+) -> Result<Option<String>, String> {
+    let inside = git_command(root)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !inside.status.success() {
+        return Ok(None);
+    }
+    let file = file.and_then(|f| {
+        let root = fs::canonicalize(root).ok()?;
+        let rel = fs::canonicalize(f)
+            .ok()?
+            .strip_prefix(root)
+            .ok()?
+            .to_owned();
+        Some(rel.to_string_lossy().to_uppercase())
+    });
+    let mut names = head_files(root)?;
+    names.extend(listed(root, &["ls-files", "--cached", "-z"])?);
+    Ok(names
+        .iter()
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .find(|name| is_engine_state(name) || file.as_ref() == Some(&name.to_uppercase())))
+}
+/// Whether every folder above `rel` is a real directory, or absent.
+fn under_directories(root: &Path, rel: &Path) -> bool {
     rel.ancestors()
         .skip(1)
         .filter(|p| !p.as_os_str().is_empty())
         .all(|p| fs::symlink_metadata(root.join(p)).map_or(true, |m| m.is_dir()))
-        && !fs::symlink_metadata(root.join(rel)).is_ok_and(|m| m.is_dir())
 }
-/// What the identity covers: `args` and the files staged for removal, without
-/// the untracked and ignored files of the output trees.
+/// Files staged for removal that are gone from the disk too. Committing them
+/// must not change the identity, so it leaves them out.
+pub(crate) fn staged_removals(root: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let index: BTreeSet<Vec<u8>> = listed(root, &["ls-files", "--cached", "-z"])?
+        .into_iter()
+        .collect();
+    let mut out = Vec::new();
+    for name in head_files(root)?.difference(&index) {
+        let rel = path(name)?;
+        if under_directories(root, &rel) && fs::symlink_metadata(root.join(&rel)).is_err() {
+            out.push(name.clone());
+        }
+    }
+    Ok(out)
+}
+/// What the identity covers: `args` and the files taken out of the index but
+/// still on disk, without the untracked and ignored files of the output trees.
+/// A change of type is left to the entries that replaced it.
 fn entries(root: &Path, args: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     let mut names = listing(root, args)?;
     let index: BTreeSet<Vec<u8>> = listed(root, &["ls-files", "--cached", "-z"])?
@@ -192,7 +246,10 @@ fn entries(root: &Path, args: &[&str]) -> Result<Vec<Vec<u8>>, String> {
         .collect();
     let head = head_files(root)?;
     for name in head.difference(&index) {
-        if gone_or_file(root, &path(name)?) {
+        let rel = path(name)?;
+        if under_directories(root, &rel)
+            && fs::symlink_metadata(root.join(&rel)).is_ok_and(|m| !m.is_dir())
+        {
             names.push(name.clone());
         }
     }
