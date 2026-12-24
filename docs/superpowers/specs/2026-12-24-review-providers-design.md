@@ -53,7 +53,7 @@ Evidence: **probe** = observed against a local mock model (no paid call); **help
 |---|---|---|---|
 | Tool restriction | **Holds** | A permission profile: `:root` deny, `:minimal` read, the workspace read. Writing, reading outside the workspace, and reading through a symlink that leaves it all failed inside `codex exec`; `curl` failed under `codex sandbox`. `--web-search disabled`, `--disable multi_agent goals view_image hooks plugins apps` | probe |
 | Structured answer | **Holds** | `--json`: the last `item.completed` of type `agent_message`. `--output-schema` exists and is not used (the engine validates and retries, as for Claude) | probe, help |
-| Turn limit | **Missing; replaced** | No flag or setting. 16 tool calls ran unchecked. Replacement: the engine counts `command_execution` items in the stream and kills the child at `limits.turns` | probe, help, docs |
+| Turn limit | **Missing; replaced** | No flag or setting. 16 tool calls ran unchecked. Replacement: the engine counts every tool item in the stream once, by id, and kills the child at `limits.turns` | probe, help, docs |
 | No auto-loaded instructions | **Holds, with an empty `CODEX_HOME`** | `project_doc_max_bytes=0` removes the repo `AGENTS.md` but **not** the global one; an empty `CODEX_HOME` removes it. `--ignore-user-config`, `--ignore-rules`, `skills.include_instructions=false`; an untrusted project's `.codex/` is not loaded | probe |
 
 Invocation, prompt on stdin:

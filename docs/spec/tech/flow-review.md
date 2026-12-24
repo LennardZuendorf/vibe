@@ -43,4 +43,4 @@ Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). `--
 - No `run:` key: the receipt rule alone. Unbound evidence is not caught.
 - Blocks: invalid run id; `verdict.json` absent; not the one-line record; verdict or candidate differs from the frontmatter; verdict is not `passed`.
 - An OS read error on the store warns and applies the receipt rule only.
-- The verify orders in `flow/SKILL.md` call `vibe-flow review --record`, with `review start` and `review fetch <run> --wait 60` for long runs.
+- In `flow/SKILL.md` the orders call only `vibe-flow review --record`; the `## verify` prose names `review start` and `review fetch <run> --wait 60` for long runs.

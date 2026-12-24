@@ -21,6 +21,26 @@ Instructions come from the branch point, never from the change under review, and
 untrusted text reaches the agent only inside a data fence.
 <!-- /vibe:review:invariant -->
 
+## Running it
+
+`vibe review` is the front door to `vibe-flow review`.
+
+- `vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--json]` runs to the end.
+- `vibe-flow review start` takes the same flags and prints a run id. `vibe-flow review fetch <run> --wait <seconds>` polls it.
+- `vibe-flow review dismiss <finding_id>... [--feature <name>]` stops a finding being raised again.
+
+`--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
+a fresh run. Pass `--host` when the run asks for it.
+
+| Exit | Meaning |
+|---|---|
+| 0 | clean |
+| 1 | blocking finding |
+| 2 | usage error |
+| 3 | incomplete |
+
+Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.
+
 ## Roles
 
 A reviewer sees the change, the project instructions read at the branch point and, for S-1,
