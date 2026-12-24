@@ -8,8 +8,8 @@ moves the flow.
 
 Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
-**Requires Claude Code, Codex or OpenCode 1.19.6.** Codex needs an API key in `CODEX_API_KEY` (a
-ChatGPT login is not used). Its sandbox is probed on Linux, not on macOS; before any model call the
+**Requires Claude Code, Codex or OpenCode 1.19.6.** Codex uses your `codex login`, or `CODEX_API_KEY` when
+set (a login kept in the system keyring is not read). Its sandbox is probed on Linux, not on macOS; before any model call the
 review checks that the sandbox blocks reading outside the copy, writing and the network, and
 otherwise does not run.
 

@@ -181,7 +181,9 @@ and ask for `--host`. OpenCode sets `OPENCODE` (probed); droid's marker is unver
 **Models.** Claude keeps its tier names. Other hosts use their own default model. An isolated
 config directory also drops a user's custom providers and default model.
 
-**Credentials.** Slice 1 supports API keys only for Codex (`CODEX_API_KEY`). OpenCode gets a private
+**Credentials.** Codex uses `CODEX_API_KEY` when set, else the `codex login` file linked into
+its private `CODEX_HOME` (changed on 2026-12-24 at the owner's request; this replaces the answer
+to question 4). OpenCode gets a private
 `HOME`; `XDG_DATA_HOME` points at the user's, so its stored login works. No provider key variable
 passes in this slice (question 7).
 

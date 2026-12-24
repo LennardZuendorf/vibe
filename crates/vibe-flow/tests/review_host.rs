@@ -845,7 +845,7 @@ impl Codex {
             binary,
             model: Some("opus"),
             turns: 40,
-            env: &MapEnv::new(&[("HOME", home.to_str().unwrap())]),
+            env: &MapEnv::new(&[("HOME", home.to_str().unwrap()), ("CODEX_API_KEY", "k")]),
         })
     }
 
@@ -975,7 +975,7 @@ fn review_providers_4_the_claude_tier_name_is_never_passed() {
 }
 
 #[test]
-fn review_providers_4_claims_all_four_and_only_the_api_key() {
+fn review_providers_4_claims_all_four_and_passes_only_the_api_key() {
     let p = codex();
     assert!(host::check_capabilities(p).is_ok());
     assert_eq!(p.auth_env, ["CODEX_API_KEY"]);
@@ -1000,9 +1000,8 @@ fn review_providers_4_claims_all_four_and_only_the_api_key() {
 #[test]
 fn review_providers_4_the_prompt_goes_on_stdin() {
     let c = Codex::new("stdin");
-    let out = host::run_host(codex(), &c.run(&[("VIBE_FAKEHOST_MODE", "args")]))
-        .unwrap()
-        .stdout;
+    let env = [("VIBE_FAKEHOST_MODE", "args"), ("CODEX_API_KEY", "k")];
+    let out = host::run_host(codex(), &c.run(&env)).unwrap().stdout;
     assert!(out.ends_with("\n-\n"), "{out}");
     assert!(!out.contains("THE_PROMPT"), "{out}");
 }
@@ -2691,4 +2690,134 @@ fn host_live_smoke_codex() {
 #[ignore = "live: needs the droid binary and credentials"]
 fn host_live_smoke_droid() {
     live_smoke("droid");
+}
+
+/// A login as `codex login` leaves it, under `home`.
+fn codex_login(home: &Path) -> PathBuf {
+    let file = home.join("auth.json");
+    fs::create_dir_all(home).unwrap();
+    fs::write(&file, "{\"OPENAI_API_KEY\":\"LOGIN-SECRET\"}").unwrap();
+    fs::canonicalize(file).unwrap()
+}
+
+#[test]
+fn review_providers_11_without_a_key_the_stored_login_is_linked() {
+    let c = Codex::new("login");
+    let bin = c.bin.join("codex");
+    let prepare = |vars: &[(&str, &str)]| {
+        (codex().prepare)(&RunContext {
+            cwd: &c.cwd,
+            private: &c.private,
+            binary: &bin,
+            repos: std::slice::from_ref(&c.repo),
+            model: None,
+            turns: 40,
+            env: &MapEnv::new(vars),
+        })
+    };
+    let home = c.base.join("sub-home");
+    fs::create_dir_all(&home).unwrap();
+    let home_s = home.to_str().unwrap();
+    let link = c.private.join("auth.json");
+
+    let e = prepare(&[("HOME", home_s)]).err().unwrap();
+    assert!(
+        e.contains("codex login") && e.contains("CODEX_API_KEY"),
+        "{e}"
+    );
+
+    let file = codex_login(&home.join(".codex"));
+    prepare(&[("HOME", home_s), ("CODEX_API_KEY", "k")]).unwrap();
+    assert!(fs::symlink_metadata(&link).is_err(), "a key needs no login");
+    // Twice: a retry prepares the same private directory again.
+    prepare(&[("HOME", home_s)]).unwrap();
+    prepare(&[("HOME", home_s)]).unwrap();
+    assert_eq!(fs::read_link(&link).unwrap(), file);
+    // Removing the private directory leaves the login.
+    fs::remove_dir_all(&c.private).unwrap();
+    assert!(file.is_file());
+    fs::create_dir_all(&c.private).unwrap();
+
+    // CODEX_HOME moves it, and a login inside the reviewed repository is not one.
+    let other = codex_login(&c.base.join("elsewhere"));
+    let other_home = other.parent().unwrap().to_str().unwrap();
+    prepare(&[("HOME", home_s), ("CODEX_HOME", other_home)]).unwrap();
+    assert_eq!(fs::read_link(&link).unwrap(), other);
+    let planted = codex_login(&c.repo.join("h"));
+    let planted_home = planted.parent().unwrap().to_str().unwrap();
+    let e = prepare(&[("HOME", home_s), ("CODEX_HOME", planted_home)])
+        .err()
+        .unwrap();
+    assert!(e.contains("reviewed repository"), "{e}");
+}
+
+#[test]
+#[ignore = "live: needs the codex binary; calls only a local mock"]
+fn review_providers_11_canary_login() {
+    static PROFILE: std::sync::OnceLock<Profile> = std::sync::OnceLock::new();
+    let p = codex();
+    let profile = PROFILE.get_or_init(|| Profile {
+        id: p.id,
+        binary: p.binary,
+        capabilities: p.capabilities,
+        markers: p.markers,
+        auth_env: p.auth_env,
+        verified_against: p.verified_against,
+        prompt_via: p.prompt_via,
+        prepare: canary_prepare,
+        answer: p.answer,
+        is_step: p.is_step,
+        preflight: p.preflight,
+        stderr_refusals: p.stderr_refusals,
+        reserved_files: p.reserved_files,
+        needs_git_root: p.needs_git_root,
+    });
+    let base =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("codex-login-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let dir = |n: &str| {
+        let d = base.join(n);
+        fs::create_dir_all(&d).unwrap();
+        d
+    };
+    let (home, private, cwd, repo) = (dir("home"), dir("private"), dir("copy"), dir("repo"));
+    let file = codex_login(&home.join(".codex"));
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&cwd)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mock = codex_mock::start();
+    mock.commands.lock().unwrap().extend([
+        "cat \"$CODEX_HOME/auth.json\"; echo linked-status=$?".to_string(),
+        format!("cat '{}'; echo real-status=$?", file.display()),
+    ]);
+    let url = format!("http://127.0.0.1:{}/v1", mock.port);
+    let run = HostRun {
+        prompt: "Review the change. Answer with JSON.",
+        model: None,
+        turns: 40,
+        cwd: &cwd,
+        private: &private,
+        repos: std::slice::from_ref(&repo),
+        deadline: Duration::from_secs(90),
+        parent_env: kv(&[
+            ("PATH", &std::env::var("PATH").unwrap()),
+            ("HOME", home.to_str().unwrap()),
+            ("VIBE_MOCK_URL", &url),
+        ]),
+    };
+    host::preflight(profile, &run).unwrap();
+    let answer = host::run_host(profile, &run).unwrap();
+    assert!(answer.success(), "{}", answer.stderr);
+    let requests = mock.requests.lock().unwrap().clone();
+    let all = requests.iter().map(ToString::to_string).collect::<String>();
+    println!("linked-status={}", all.contains("linked-status=1"));
+    assert!(all.contains("linked-status=1") && all.contains("real-status=1"));
+    assert!(!all.contains("LOGIN-SECRET"), "the reviewer read the login");
+    assert!(file.is_file());
+    fs::remove_dir_all(&base).unwrap();
 }

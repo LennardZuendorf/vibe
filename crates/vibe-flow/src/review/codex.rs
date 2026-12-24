@@ -11,6 +11,8 @@ use std::time::Duration;
 
 const PROFILE: &str = "vibe-review";
 const KEY: &str = "CODEX_API_KEY";
+/// What `codex login` writes in the codex home.
+const LOGIN: &str = "auth.json";
 /// Where codex reads machine-wide config, which no flag switches off: 0.180.0
 /// reads `config.toml`, `managed_config.toml`, `requirements.toml`, `agents`,
 /// `rules` and `skills` there. No variable redirects this path.
@@ -119,6 +121,49 @@ fn codex_home(c: &RunContext) -> Result<(String, String), String> {
     Ok(("CODEX_HOME".into(), dir.into()))
 }
 
+/// The stored login to link into the private `CODEX_HOME`, or `None` when an
+/// API key is set. It is linked, not copied: codex saves a refreshed token
+/// through the link, so the user's own login stays valid.
+fn login(c: &RunContext) -> Result<Option<PathBuf>, String> {
+    if c.env.get(KEY).is_some() {
+        return Ok(None);
+    }
+    let none = || {
+        format!(
+            "no codex login: run `codex login` (file credential store, not the keyring) or set {KEY}"
+        )
+    };
+    let home = match c.env.get("CODEX_HOME") {
+        Some(dir) => PathBuf::from(dir),
+        None => Path::new(&c.env.get("HOME").ok_or_else(none)?).join(".codex"),
+    };
+    let file = std::fs::canonicalize(home.join(LOGIN)).map_err(|_| none())?;
+    if !file.is_file() {
+        return Err(none());
+    }
+    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if c.repos.iter().any(|r| file.starts_with(canonical(r))) {
+        return Err(format!(
+            "refusing the codex login {}: it lies inside the reviewed repository",
+            file.display()
+        ));
+    }
+    Ok(Some(file))
+}
+
+/// Link the login into the private directory; a retry finds it there already.
+fn link_login(c: &RunContext) -> Result<(), String> {
+    let Some(file) = login(c)? else {
+        return Ok(());
+    };
+    let link = c.private.join(LOGIN);
+    if std::fs::read_link(&link).is_ok_and(|to| to == file) {
+        return Ok(());
+    }
+    std::os::unix::fs::symlink(&file, &link)
+        .map_err(|e| format!("cannot link the codex login: {e}"))
+}
+
 /// No `-m`: `c.model` is a Claude tier name, and codex keeps its own default.
 pub(super) fn prepare(c: &RunContext) -> Result<Prepared, String> {
     let mut args: Vec<String> = [
@@ -183,6 +228,7 @@ pub(super) fn prepare(c: &RunContext) -> Result<Prepared, String> {
     .to_vec();
     args.extend(permissions(c)?);
     args.push("-".into());
+    link_login(c)?;
     Ok(Prepared {
         args,
         set_env: vec![codex_home(c)?],
@@ -300,11 +346,7 @@ pub(super) fn preflight(c: &RunContext) -> Result<(), String> {
 #[doc(hidden)]
 pub fn preflight_in(system_dir: &Path, c: &RunContext) -> Result<(), String> {
     refuse_system_config("codex", system_dir)?;
-    if c.env.get(KEY).is_none() {
-        return Err(format!(
-            "{KEY} is not set; the codex reviewer accepts only an API key"
-        ));
-    }
+    login(c)?;
     let permissions = permissions(c)?;
     let name = c
         .private

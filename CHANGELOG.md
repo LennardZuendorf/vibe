@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux and an API key
-  (`CODEX_API_KEY`). `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Each run
+- **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux, with your
+  `codex login` or `CODEX_API_KEY`. `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Each run
   first proves, without a model, that the reviewer can only read its copy of the change. If it cannot, the
   review ends as `could_not_run` and says why. Droid is still not supported.
 
