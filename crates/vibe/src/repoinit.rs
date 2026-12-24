@@ -156,7 +156,13 @@ pub fn claude_md_block(paths: &Paths, repo: &Path, out: &mut Init) {
     // vibe's own block, say in a fresh clone, is taken on again so uninstall removes it.
     let managed = link.is_none()
         && read(&path).is_some_and(|t| matches!(region(&t, START, END), Ok(Some(_))));
-    if to_agents || (!managed && claude_md_reaches_agents(repo)) {
+    // One file under two names, whichever is the link: an import would import itself.
+    let agents = repo.join("AGENTS.md");
+    let same = matches!(
+        (fs::canonicalize(&path), fs::canonicalize(agents)),
+        (Ok(c), Ok(a)) if c == a
+    );
+    if to_agents || same || (!managed && claude_md_reaches_agents(repo)) {
         return;
     }
     if link.is_some() {

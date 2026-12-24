@@ -1693,6 +1693,39 @@ fn uninstalling_claude_takes_the_import_with_it() {
     assert!(read(&repo.join("AGENTS.md")).contains(START), "codex stays");
 }
 
+/// `AGENTS.md` may be the link and `CLAUDE.md` the file. They are one file: an import there
+/// would replace the instructions with a line that imports itself.
+#[test]
+fn an_agents_md_link_to_claude_md_keeps_the_instructions() {
+    let (home, kit, repo) = setup("agents-md-is-the-link");
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    fs::remove_file(repo.join("CLAUDE.md")).unwrap();
+    fs::rename(repo.join("AGENTS.md"), repo.join("CLAUDE.md")).unwrap();
+    symlink("CLAUDE.md", repo.join("AGENTS.md")).unwrap();
+    let before = read(&repo.join("CLAUDE.md"));
+    let _ = local(&home, &kit, &repo, &["--claude"]);
+    assert_eq!(read(&repo.join("CLAUDE.md")), before);
+}
+
+/// Claude Code follows no import in a comment, an indented block or a code fence.
+#[test]
+fn an_import_claude_ignores_does_not_count() {
+    for (name, mine) in [
+        ("comment", "<!--\n@AGENTS.md\n-->\n"),
+        ("indented", "text\n\n    @AGENTS.md\n"),
+        ("mixed-fence", "```\n~~~\n@AGENTS.md\n~~~\n```\n"),
+    ] {
+        let (home, kit, repo) = setup(&format!("ignored-import-{name}"));
+        write(&repo.join("CLAUDE.md"), mine);
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        assert_eq!(
+            read(&repo.join("CLAUDE.md")),
+            format!("{mine}\n{CLAUDE_BLOCK}"),
+            "{name}"
+        );
+    }
+}
+
 /// An import inside a code fence is text, not an import.
 #[test]
 fn a_fenced_import_does_not_count() {

@@ -230,14 +230,30 @@ pub fn claude_md_reaches_agents(repo: &Path) -> bool {
     {
         return true;
     }
-    fs::read_to_string(&claude).is_ok_and(|text| {
-        let mut fenced = false;
-        text.lines().map(str::trim).any(|l| {
-            if l.starts_with("```") || l.starts_with("~~~") {
-                fenced = !fenced;
+    fs::read_to_string(&claude).is_ok_and(|text| has_agents_import(&text))
+}
+
+/// A line that imports `AGENTS.md`, outside comments, indented code and code fences.
+fn has_agents_import(text: &str) -> bool {
+    let (mut fence, mut comment): (Option<&str>, bool) = (None, false);
+    text.lines().any(|raw| {
+        let l = raw.trim();
+        if comment {
+            comment = !l.contains("-->");
+            return false;
+        }
+        if let Some(open) = fence {
+            if l.starts_with(open) {
+                fence = None;
             }
-            !fenced && (l == "@AGENTS.md" || l == "@./AGENTS.md")
-        })
+            return false;
+        }
+        if raw.starts_with("    ") || raw.starts_with('\t') {
+            return false;
+        }
+        fence = ["```", "~~~"].into_iter().find(|f| l.starts_with(f));
+        comment = l.rfind("<!--").is_some_and(|at| !l[at..].contains("-->"));
+        l == "@AGENTS.md" || l == "@./AGENTS.md"
     })
 }
 
