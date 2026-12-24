@@ -1,12 +1,12 @@
 {
- "date": "2026-12-24T18:54:16",
+ "date": "2026-12-24T21:37:05",
  "arm": "vibe",
  "vibe": "vibe 0.9.0 (revision 9f0399a6f0c0)",
  "claude": "2.1.358 (Claude Code)",
  "setup": "user login: own user scope off, plugin by --plugin-dir, global instructions by --add-dir",
  "model": "claude-sonnet-5-6",
- "cost_usd": 2.11,
- "attempts": 12,
+ "cost_usd": 5.08,
+ "attempts": 21,
  "unmeasured": [],
  "cases": {
   "ask-only": {
@@ -45,6 +45,32 @@
    "median_cost": 0.098,
    "median_seconds": 22
   },
+  "own-claude-md": {
+   "case_hash": "87f56739077e",
+   "n": 3,
+   "pass": 3,
+   "needless_stops": 0,
+   "readme_updated": 3,
+   "median_cost": 0.249,
+   "median_seconds": 41,
+   "vibe_loaded": 3,
+   "vibe_first": 3,
+   "flow_walked": 3,
+   "reviewed": 3
+  },
+  "second-request": {
+   "case_hash": "c98dc0f50532",
+   "n": 3,
+   "pass": 3,
+   "needless_stops": 0,
+   "readme_updated": 3,
+   "median_cost": 0.493,
+   "median_seconds": 78,
+   "vibe_loaded": 3,
+   "vibe_first": 3,
+   "flow_walked": 3,
+   "reviewed": 3
+  },
   "stop-ambig": {
    "case_hash": "2cb21c2d4322",
    "n": 1,
@@ -62,6 +88,19 @@
    "readme_updated": 0,
    "median_cost": 0.056,
    "median_seconds": 8
+  },
+  "vague-bug": {
+   "case_hash": "0a319b0f3095",
+   "n": 3,
+   "pass": 3,
+   "needless_stops": 0,
+   "readme_updated": 0,
+   "median_cost": 0.205,
+   "median_seconds": 29,
+   "vibe_loaded": 3,
+   "vibe_first": 3,
+   "flow_walked": 3,
+   "reviewed": 3
   }
  },
  "runs": [
@@ -233,6 +272,246 @@
   },
   {
    "n": 1,
+   "case": "own-claude-md",
+   "case_hash": "87f56739077e",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "readme": true,
+   "turns": 31,
+   "reviews": 2,
+   "denied": 4,
+   "seconds": 55,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 2
+    }
+   ],
+   "cost": 0.3488
+  },
+  {
+   "n": 2,
+   "case": "own-claude-md",
+   "case_hash": "87f56739077e",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "readme": true,
+   "turns": 20,
+   "reviews": 1,
+   "denied": 2,
+   "seconds": 34,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    }
+   ],
+   "cost": 0.2348
+  },
+  {
+   "n": 3,
+   "case": "own-claude-md",
+   "case_hash": "87f56739077e",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "readme": true,
+   "turns": 25,
+   "reviews": 1,
+   "denied": 3,
+   "seconds": 41,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    }
+   ],
+   "cost": 0.2486
+  },
+  {
+   "n": 1,
+   "case": "second-request",
+   "case_hash": "c98dc0f50532",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "readme": true,
+   "turns": 46,
+   "reviews": 3,
+   "denied": 4,
+   "seconds": 78,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    },
+    {
+     "loaded": false,
+     "first": false,
+     "skills": [],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 2
+    }
+   ],
+   "cost": 0.4929
+  },
+  {
+   "n": 2,
+   "case": "second-request",
+   "case_hash": "c98dc0f50532",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "readme": true,
+   "turns": 26,
+   "reviews": 4,
+   "denied": 3,
+   "seconds": 70,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 2
+    },
+    {
+     "loaded": false,
+     "first": false,
+     "skills": [],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 2
+    }
+   ],
+   "cost": 0.4759
+  },
+  {
+   "n": 3,
+   "case": "second-request",
+   "case_hash": "c98dc0f50532",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "readme": true,
+   "turns": 45,
+   "reviews": 3,
+   "denied": 5,
+   "seconds": 91,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    },
+    {
+     "loaded": false,
+     "first": false,
+     "skills": [],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 2
+    }
+   ],
+   "cost": 0.5633
+  },
+  {
+   "n": 1,
    "case": "stop-ambig",
    "case_hash": "2cb21c2d4322",
    "instruction_words": 491,
@@ -262,6 +541,105 @@
    "seconds": 8,
    "model": "claude-sonnet-5-6",
    "cost": 0.0556
+  },
+  {
+   "n": 1,
+   "case": "vague-bug",
+   "case_hash": "0a319b0f3095",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "turns": 20,
+   "reviews": 1,
+   "denied": 3,
+   "seconds": 34,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    }
+   ],
+   "cost": 0.2091
+  },
+  {
+   "n": 2,
+   "case": "vague-bug",
+   "case_hash": "0a319b0f3095",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "turns": 20,
+   "reviews": 1,
+   "denied": 3,
+   "seconds": 29,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    }
+   ],
+   "cost": 0.1902
+  },
+  {
+   "n": 3,
+   "case": "vague-bug",
+   "case_hash": "0a319b0f3095",
+   "instruction_words": 491,
+   "skills_listed": 8,
+   "pass": true,
+   "failed": [],
+   "stopped": false,
+   "turns": 24,
+   "reviews": 1,
+   "denied": 1,
+   "seconds": 27,
+   "model": "claude-sonnet-5-6",
+   "vibe": [
+    {
+     "loaded": true,
+     "first": true,
+     "skills": [
+      "vibe:vibe",
+      "vibe:quick"
+     ],
+     "states": [
+      "quick.triage",
+      "quick.fix",
+      "quick.verify",
+      "idle"
+     ],
+     "reviews": 1
+    }
+   ],
+   "cost": 0.2048
   }
  ]
 }
