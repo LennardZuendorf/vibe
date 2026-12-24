@@ -1,6 +1,6 @@
 ---
 type: platform
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Adapter Contract
@@ -33,6 +33,8 @@ Hooks fail open, except for a proven guard block.
 | Hermes | marked blocks in `config.yaml` | supported; Stop fires only after edits; a release install brings no skills |
 
 Any other agent that reads `AGENTS.md` gets the rules as prose. Known gaps per host: [the vibe binary](../tech/cli/cli-binary.md). Install paths: [installer](../areas/installer.md).
+
+Headless review is separate from these adapters. Only Claude Code, Codex and OpenCode can run it, with limits per host ([independent review](../tech/flow-review.md)).
 
 ## Instructions
 

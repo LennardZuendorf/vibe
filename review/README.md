@@ -23,7 +23,8 @@ stored in your own OpenCode database (`opencode.db` in its data directory), and 
 its project id to `.git/opencode` in your repository.
 
 Droid has a profile, but its headless mode is not verified yet, so a review there does not run and
-ends as `human_needed`. Hermes and OMP have no profile.
+ends as `human_needed`. Hermes and OMP have no profile ([OMP is tracked in
+#286](https://github.com/LennardZuendorf/vibe/issues/286)).
 
 ## Quickstart
 
@@ -32,7 +33,7 @@ vibe review                          # review the current change
 vibe review --base main              # choose the branch point
 vibe review --feature csv-export     # also check it against the feature's requirement
 vibe review --record                 # in a verify step: save the verdict as evidence
-vibe review --continue               # force a new run; an unchanged change reuses its last one
+vibe review --continue               # force a new run; else an unchanged passed or gaps_found run is reused
 ```
 
 Inside a Claude Code, Codex or OpenCode session that is all. From a plain shell, add
@@ -74,6 +75,11 @@ repository's `vibe.json` can make them stricter, never looser. It is read at the
 a change cannot relax its own review.
 
 Reports are in `.vibe/run/flow/reviews/<run>/`; open `report.md` first.
+
+`.vibe/run/flow` must stay out of Git. When Git tracks anything there, a change could bring its own
+verdict, so the review does not run and the flow's Stop check refuses the receipt. Remove it with
+`git rm -r .vibe/run/flow`, commit, and delete `.vibe/run/flow/reviews`. If the base branch tracks
+the path too, it has to drop it first.
 
 On Claude Code, reviewers get read-only tools and a scratch copy. That is not an operating-system
 sandbox. On Codex, their shell runs in the Codex sandbox, which can read only the copy, the platform

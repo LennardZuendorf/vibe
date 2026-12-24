@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Vibe Flow Contract
@@ -35,8 +35,10 @@ invalid new receipt or ancestor cannot fall back to an older location. Only
 established absence below valid searchable ancestors selects legacy evidence.
 Receipts need regular-file metadata, not read permission or parsed contents.
 Every producer preserves the same relative `feature-${feature}.md` or `quick.md`
-name, including accepted feature path components. This is the existing
-receipt freshness contract; it does not enforce a verdict field.
+name, including accepted feature path components. Stop also blocks when Git
+tracks anything under `.vibe/run/flow`, or the receipt itself. A receipt with a
+`run:` key must match that review run and be `passed`; without one, only the
+freshness rule applies ([review](../../../tech/flow-review.md)).
 
 `vibe-flow state set` enforces legal `next` edges and requires `--confirm` at
 human gates; `/flow` is a thin wrapper over that check. The ledger records

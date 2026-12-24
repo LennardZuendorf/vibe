@@ -38,7 +38,7 @@ The script downloads the newest release for macOS or Linux (x86_64 and arm64), c
 
 `vibe install` does that part. It finds the agents on your machine, shows what it will add and, in a terminal, asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave them out.
 
-> **Release 0.9.0:** its skills do not load in Claude Code, and its plugin does not load in OpenCode 1.x. Both are fixed on `main`. Until the next release, [install from source](#install).
+> **Release 0.9.0:** its skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, and its review runs on Claude Code only. All three are fixed on `main`. Until the next release, [install from source](#install).
 
 <details>
 <summary>Homebrew, from source, uninstall</summary>
@@ -88,7 +88,7 @@ Not everything needs a plan. Ask for a fix or a small change directly, and the r
 |---|---|---|
 | **Spec** | Project memory in four short hubs, tagged lessons and linked notes. Strict validation and a local MCP server. | [spec/](spec/README.md) |
 | **Flow** | A small state machine with tracks for strategy, features and quick requests. The agent gets the orders for the current step only. | [flow/](flow/README.md) |
-| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code, Codex and OpenCode. | [review/](review/README.md) |
+| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code, Codex and OpenCode 1.19.6 (Linux). | [review/](review/README.md) |
 | **Tasks** | Isolated workspaces across one or more repositories, each with its own branch and state. | [tasks/](tasks/README.md) |
 | **Config** | One store for instructions, MCP servers and skills. Secrets it detects on import become `${PLACEHOLDERS}`. | [CLI reference](docs/cli.md) |
 
