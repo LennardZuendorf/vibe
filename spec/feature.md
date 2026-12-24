@@ -136,7 +136,7 @@ Created  →  Consumed  →  Merged  →  Archived  →  Deleted (before merge)
 1. **Created during design.** Steps 1–4 of the authoring flow → `product.md`, `tech.md`, optional `design.md`.
 2. **Planned before implementation.** Step 5 → `plan.md` with stable IDs; your human partner confirms the units.
 3. **Consumed during implementation.** Read feature specs; cite unit IDs in commits and tests; revise with targeted fixes if reality diverges.
-4. **Verified against plan.** Evidence checked per unit verification table — not agent assertions alone.
+4. **Verified against plan.** Evidence checked per unit verification table — not agent assertions alone. Every code change also gets an independent review: `vibe review` (see the `review` skill).
 5. **Merged, archived, deleted at wrap-up.** Cross-cutting blocks from `features/<feature>/tech.md` promote into root `tech.md` (or topic docs). Feature-only detail does not promote. The folder is gone **before the branch merges**. Never read `archive/` for active work (CODE IS TRUTH).
 
 Wrap-up: spec SKILL.md § Wrap-up.

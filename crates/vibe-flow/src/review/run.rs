@@ -139,8 +139,7 @@ fn prepare(roots: &[PathBuf], base: &str, loaded: &Loaded) -> Result<Vec<Worktre
         } else {
             settings::branch_point(root, base).map_err(RunError::Usage)?
         };
-        let mut changed = brief::changed_files(root, &bp).map_err(RunError::Failed)?;
-        changed.retain(|p| !brief::engine_output(p));
+        let changed = brief::changed_files(root, &bp).map_err(RunError::Failed)?;
         let instructions = brief::collect_instructions(root, &bp, &changed, &loaded.settings)
             .map_err(RunError::Failed)?;
         let sensitive = brief::sensitive_changes(&changed, &loaded.settings);
@@ -168,6 +167,61 @@ fn prepare(roots: &[PathBuf], base: &str, loaded: &Loaded) -> Result<Vec<Worktre
         });
     }
     Ok(out)
+}
+
+/// Why the run store cannot be trusted: a path under it that Git tracks came,
+/// or may have come, with the change. The run store lies at the project root,
+/// which need not be a reviewed worktree.
+fn forged_store(
+    project: &Path,
+    roots: &[PathBuf],
+    base: &str,
+    loaded: &Loaded,
+) -> Result<Option<String>, RunError> {
+    let mut found = candidate::tracked_engine_state(project, None).map_err(RunError::Failed)?;
+    for (i, root) in roots.iter().enumerate() {
+        if found.is_some() {
+            break;
+        }
+        found = candidate::tracked_engine_state(root, None).map_err(RunError::Failed)?;
+        if found.is_some() {
+            break;
+        }
+        let point = if i == 0 {
+            loaded.branch_point.clone()
+        } else {
+            settings::branch_point(root, base).map_err(RunError::Usage)?
+        };
+        let args = [
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &point,
+            "HEAD",
+            "--",
+        ];
+        found = git(root, &args)
+            .map_err(RunError::Failed)?
+            .split('\0')
+            .find(|name| !name.is_empty() && candidate::is_engine_state(name))
+            .map(str::to_string);
+    }
+    Ok(found.map(|name| {
+        format!(
+            "Git tracks {}, which belongs to the engine's own state under .vibe/run/flow; a change could ship its own dismissals, runs or receipts there",
+            brief::shown_path(&name)
+        )
+    }))
+}
+
+/// Whether a link stands anywhere on the way to the run store.
+fn store_through_link(paths: &FlowPaths) -> bool {
+    paths
+        .reviews_dir()
+        .ancestors()
+        .take_while(|p| *p != paths.root())
+        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()))
 }
 
 fn existing(
@@ -231,6 +285,19 @@ pub fn execute(
     opts: &Options,
     on_run: &dyn Fn(&str, bool),
 ) -> Result<Executed, RunError> {
+    let profile = host::resolve(opts.host, cx.env).map_err(|e| RunError::Usage(e.to_string()))?;
+    execute_with_profile(cx, opts, profile, on_run)
+}
+
+/// Like [`execute`] with the profile given, so tests can plant one the registry
+/// does not hold. `opts.host` is not read.
+#[doc(hidden)]
+pub fn execute_with_profile(
+    cx: &Context,
+    opts: &Options,
+    profile: &'static host::Profile,
+    on_run: &dyn Fn(&str, bool),
+) -> Result<Executed, RunError> {
     if let Some(f) = opts.feature
         && (!id_ok(f) || f.starts_with('-'))
     {
@@ -260,15 +327,23 @@ pub fn execute(
             )
         })?,
     };
-    let profile = host::resolve(opts.host, cx.env).map_err(|e| RunError::Usage(e.to_string()))?;
     let venv = VibeEnv::new(cx.vars.clone(), false);
     let loaded = load_settings(&venv, &roots[0], &base)?;
     let candidate = match candidate_of(&roots) {
         Ok(c) => c,
         Err(e) => return failed(e),
     };
+    let forged = forged_store(cx.paths.root(), &roots, &base, &loaded)?;
+    if let Some(why) = &forged
+        && store_through_link(cx.paths)
+    {
+        return failed(why);
+    }
+    // Nothing the store says about earlier runs counts once it is forged.
+    let trusted = forged.is_none();
+    let feature = opts.feature.filter(|_| trusted);
     let store = Store::new(cx.paths);
-    if !opts.explicit {
+    if trusted && !opts.explicit {
         match store.existing_run(&candidate, &loaded.branch_point, profile.id, opts.feature) {
             Ok(Some(id)) => {
                 on_run(&id, true);
@@ -278,7 +353,7 @@ pub fn execute(
             Err(e) => return failed(e),
         }
     }
-    if let Some(feature) = opts.feature {
+    if let Some(feature) = feature {
         store
             .check_cap(
                 feature,
@@ -288,11 +363,11 @@ pub fn execute(
             .map_err(RunError::Stopped)?;
     }
     let wts = prepare(&roots, &base, &loaded)?;
-    let prior = match opts.feature {
+    let prior = match feature {
         Some(f) => store.prior(f, &candidate).map_err(RunError::Failed)?,
         None => Vec::new(),
     };
-    let dismissed = match opts.feature {
+    let dismissed = match feature {
         Some(f) => store.dismissed(f).map_err(RunError::Failed)?,
         None => Vec::new(),
     };
@@ -301,7 +376,9 @@ pub fn execute(
             candidate: &candidate,
             base: &loaded.branch_point,
             host: profile.id,
-            feature: opts.feature,
+            // A refused run is none of the feature's reviews: it counts
+            // against no cap and carries nothing forward.
+            feature,
             explicit: opts.explicit,
         })
         .map_err(RunError::Failed)?;
@@ -321,6 +398,7 @@ pub fn execute(
             wts: &wts,
             scratch_lock: &scratch_lock,
             not_copied: &not_copied,
+            cited_rules: Default::default(),
         };
         let mut stages: Vec<Stage> = Vec::new();
         let mut raised: Vec<Raised> = Vec::new();
@@ -332,7 +410,11 @@ pub fn execute(
             human.extend(r.human_checks.iter().cloned());
             handle.progress(&stages, &raised_findings(&raised))
         };
-        match host::check_capabilities(profile) {
+        let ready = match forged {
+            Some(why) => Err(why),
+            None => host::check_capabilities(profile).and_then(|()| stage::preflight(&sh)),
+        };
+        match ready {
             Err(gap) => {
                 for r in stage::all_could_not_run(&gap) {
                     record_stage(&r)?;

@@ -1,10 +1,11 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/**", "crates/vibe/**", ".vibe/run/flow/**"]
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 # Headless independent review
-Design for requirement 8, [independent review](../concepts/requirements.md), decided in [D51](../decisions/d51-the-task-is-the-work-unit.md). It reuses the [trusted verification receipt](flow-trusted-verification.md) and adds no second mint path. Nothing here exists yet.
+Status: not built as written. A different engine shipped, with its own finding format; [independent review](flow-review.md) records what exists. Retiring this note belongs to strategy.
+Design for requirement 8, [independent review](../concepts/requirements.md), decided in [D51](../decisions/d51-the-task-is-the-work-unit.md). It reuses the [trusted verification receipt](flow-trusted-verification.md) and adds no second mint path.
 ## Review is a check
 The Flow writer spawns the reviewer itself, as one entry in the approved scope's check list marked `kind: review`. The receipt already records each check's argv, cwd, exit code and output digest as observed, and re-derives `candidate.worktree` before the first check and after the last. A reviewer that mutates the tree therefore invalidates its own receipt, on every host, with no host sandbox needed.
 A receipt whose review check ran as a writer-spawned process distinct from the implementing session is `review.independent = true`. Any other receipt keeps `independent = false` and fails `verification_not_independent` at a scope that requires it.
