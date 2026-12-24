@@ -11,10 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux, with your
-  `codex login` or `CODEX_API_KEY`. `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Each run
-  first checks, without a model, that the reviewer cannot read a file outside its copy, write or connect.
+  `codex login` or `CODEX_API_KEY`. `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Before
+  any model call, a Codex run checks that its sandbox blocks reading outside the copy, writing and the network;
+  an OpenCode run checks that only `read`, `glob` and `grep` are allowed and that `read` stays in the copy.
   A Codex reviewer can still read platform files (`/etc` included) and the Codex install, so do not run
   vibe as root. If the check fails, the review ends as `could_not_run` and says why. Droid is still not supported.
+
+- **The requirement check gets the cited rules.** The reviewer that checks a feature also gets the rules its
+  requirement cites, as committed at the branch point, so a change cannot weaken its own rule.
 
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
   and `ask-only`, each checked against good and bad references. Three more record whether the agent used vibe: `own-claude-md`,

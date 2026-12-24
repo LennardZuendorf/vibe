@@ -83,7 +83,7 @@ Hooks carry this. A missing piece degrades to a warning, not to a blocked sessio
 | Session start | Gives the agent the working model |
 | Prompt | Adds the state, and the orders after a move |
 | Before a tool runs | Can block file edits to protected paths; warns on shell commands (Edit/Write/MultiEdit/NotebookEdit/Bash) |
-| Stop | Blocks the end of a verify step that has no fresh evidence |
+| Stop | Blocks the end of a verify step that has no fresh evidence, a receipt that Git tracks, or a review receipt that did not pass |
 
 Not every agent has every hook; `vibe doctor` names the gaps. The guard is a guard rail, not a
 sandbox: a shell command can still write a protected path.

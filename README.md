@@ -60,7 +60,7 @@ cargo install --locked --force --path crates/vibe
 
 cargo puts it in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs, and `vibe --version` shows its revision. `install.sh --from-source` is only a fallback for platforms without a release binary.
 
-> **Release 0.9.0:** its skills do not load in Claude Code, and its plugin does not load in OpenCode 1.x. Both are fixed on `main`. Until the next release, use a dev build.
+> **Release 0.9.0:** its skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, and its review runs on Claude Code only. All three are fixed on `main`. Until the next release, use a dev build.
 
 ### 2. Wire your agents
 
@@ -118,7 +118,7 @@ Not everything needs a plan. Ask for a fix or a small change directly, and the r
 |---|---|---|
 | **Spec** | Project memory in four short hubs, tagged lessons and linked notes. Strict validation and a local MCP server. | [spec/](spec/README.md) |
 | **Flow** | A small state machine with tracks for strategy, features and quick requests. The agent gets the orders for the current step only. | [flow/](flow/README.md) |
-| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code, Codex and OpenCode. | [review/](review/README.md) |
+| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code, Codex and OpenCode 1.19.6 (Linux). | [review/](review/README.md) |
 | **Tasks** | Isolated workspaces across one or more repositories, each with its own branch and state. | [tasks/](tasks/README.md) |
 | **Config** | One store for instructions, MCP servers and skills. Secrets it detects on import become `${PLACEHOLDERS}`. | [CLI reference](docs/cli.md) |
 
