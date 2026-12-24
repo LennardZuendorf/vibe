@@ -23,7 +23,7 @@ Vibe Kit adds those three things to the agent you already use. Your project's de
 
 - **Memory that outlasts the session.** Requirements, architecture and lessons are Markdown in `docs/spec/`, checked by a validator and reviewed like code.
 - **Gates you control.** The flow does not move from plan to code, or from review to done, without an explicit confirm. The agent is told to wait for yours.
-- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block. Runs on Claude Code and Codex; a Codex reviewer can read your platform files, so do not run it as root.
+- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block. Runs on Claude Code, Codex and OpenCode 1.19; a Codex reviewer can read your platform files, so do not run it as root.
 - **One folder per task.** A worktree for every repository involved, all on one branch, ready to resume.
 - **One config for every agent.** Keep instructions, MCP servers and skills in one store and sync them out.
 
@@ -88,7 +88,7 @@ Not everything needs a plan. Ask for a fix or a small change directly, and the r
 |---|---|---|
 | **Spec** | Project memory in four short hubs, tagged lessons and linked notes. Strict validation and a local MCP server. | [spec/](spec/README.md) |
 | **Flow** | A small state machine with tracks for strategy, features and quick requests. The agent gets the orders for the current step only. | [flow/](flow/README.md) |
-| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code and Codex. | [review/](review/README.md) |
+| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code, Codex and OpenCode. | [review/](review/README.md) |
 | **Tasks** | Isolated workspaces across one or more repositories, each with its own branch and state. | [tasks/](tasks/README.md) |
 | **Config** | One store for instructions, MCP servers and skills. Secrets it detects on import become `${PLACEHOLDERS}`. | [CLI reference](docs/cli.md) |
 

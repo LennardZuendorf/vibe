@@ -157,8 +157,52 @@ fn stays_inside(root: &Path, link: &Path) -> bool {
     }
 }
 
-/// Every symlink under `dir`, without following any. The `.git` of `root` is skipped.
-fn find_links(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+/// Make a checked copy safe to hand out: no link leads out of it, and no file
+/// has a name in `reserved`. Public for the host canaries.
+#[doc(hidden)]
+pub fn finish_copy(root: &Path, reserved: &[&str]) -> Result<(), String> {
+    neutralise_links(root)?;
+    hide_reserved(root, reserved)
+}
+
+/// Rename every entry named in `reserved`, in any letter case, to
+/// `<name>.vibe-data`, so a host that loads that name finds none.
+fn hide_reserved(root: &Path, reserved: &[&str]) -> Result<(), String> {
+    if reserved.is_empty() {
+        return Ok(());
+    }
+    let mut found = Vec::new();
+    walk(root, root, &mut found, &|entry, _| {
+        let name = entry.file_name();
+        reserved.iter().any(|r| name.eq_ignore_ascii_case(r))
+    })?;
+    found.sort_unstable();
+    // Deepest first, so a renamed directory never strands a path below it.
+    for path in found.into_iter().rev() {
+        let failed = |e: std::io::Error| format!("rename {}: {e}", path.display());
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(".vibe-data");
+        let mut to = path.with_file_name(&name);
+        let mut n = 1;
+        while fs::symlink_metadata(&to).is_ok() {
+            n += 1;
+            let mut next = name.clone();
+            next.push(format!(".{n}"));
+            to = path.with_file_name(next);
+        }
+        fs::rename(&path, &to).map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// Every entry under `dir` that `wanted` picks, without following a link. The
+/// `.git` of `root` is skipped.
+fn walk(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    wanted: &dyn Fn(&fs::DirEntry, fs::FileType) -> bool,
+) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("scan {}: {e}", dir.display());
     for entry in fs::read_dir(dir).map_err(failed)? {
         let entry = entry.map_err(failed)?;
@@ -166,10 +210,11 @@ fn find_links(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Str
             continue;
         }
         let kind = entry.file_type().map_err(failed)?;
-        if kind.is_symlink() {
+        if wanted(&entry, kind) {
             out.push(entry.path());
-        } else if kind.is_dir() {
-            find_links(root, &entry.path(), out)?;
+        }
+        if kind.is_dir() {
+            walk(root, &entry.path(), out, wanted)?;
         }
     }
     Ok(())
@@ -180,7 +225,7 @@ fn find_links(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Str
 fn neutralise_links(root: &Path) -> Result<Vec<String>, String> {
     let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
     let mut links = Vec::new();
-    find_links(&root, &root, &mut links)?;
+    walk(&root, &root, &mut links, &|_, kind| kind.is_symlink())?;
     // Judge all links before changing any, so the order cannot change a verdict.
     links.retain(|link| !stays_inside(&root, link));
     links.sort_unstable();
@@ -303,8 +348,9 @@ impl Scratch {
         run_id: &str,
         role: &str,
         env: &Env,
+        reserved: &[&str],
     ) -> Result<Scratch, String> {
-        create_at(primary, root, run_id, role, env, &|_| false)
+        create_at(primary, root, run_id, role, env, &|_| false, reserved)
     }
 
     pub fn path(&self) -> &Path {
@@ -325,7 +371,12 @@ impl Scratch {
         let _ = fs::remove_dir(&self.run_dir);
     }
 
-    fn fill(&mut self, root: &Path, skip: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    fn fill(
+        &mut self,
+        root: &Path,
+        skip: &dyn Fn(&str) -> bool,
+        reserved: &[&str],
+    ) -> Result<(), String> {
         let changed = split(&git(
             root,
             &["diff", "HEAD", "--name-only", "--no-renames", "-z"],
@@ -381,9 +432,8 @@ impl Scratch {
         if snapshot_tracked_untracked(root)? != snapshot_tracked_untracked(&self.path)? {
             return Err("scratch not reproducible: the copy differs from the live tree".into());
         }
-        // After the comparison: the replaced files differ from the live links on purpose.
-        neutralise_links(&self.path)?;
-        Ok(())
+        // After the comparison: the copy differs from the live tree on purpose.
+        finish_copy(&self.path, reserved)
     }
 }
 
@@ -403,7 +453,7 @@ pub fn create_with_overlay_filter(
     env: &Env,
     skip: &dyn Fn(&str) -> bool,
 ) -> Result<Scratch, String> {
-    create_at(root, root, run_id, role, env, skip)
+    create_at(root, root, run_id, role, env, skip, &[])
 }
 
 fn create_at(
@@ -413,6 +463,7 @@ fn create_at(
     role: &str,
     env: &Env,
     skip: &dyn Fn(&str) -> bool,
+    reserved: &[&str],
 ) -> Result<Scratch, String> {
     if !name_ok(run_id) {
         return Err(format!("run id {run_id:?} is not a safe name"));
@@ -432,15 +483,27 @@ fn create_at(
         return Err(format!("scratch {} already exists", path.display()));
     }
     fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
-    let path_arg = path.display().to_string();
+    // A copy with files still to rename is filled outside the run directory,
+    // where no running agent can read it, and moved in when done.
+    let filled_at = match run_dir.parent() {
+        Some(parent) if !reserved.is_empty() => parent.join(format!(".filling-{run_id}-{role}")),
+        _ => path.clone(),
+    };
+    let path_arg = filled_at.display().to_string();
     git(&root, &["worktree", "add", "--detach", &path_arg, "HEAD"])?;
     let mut scratch = Scratch {
         root: root.clone(),
-        path,
+        path: filled_at,
         run_dir,
         ignored: Vec::new(),
     };
-    scratch.fill(&root, skip)?;
+    scratch.fill(&root, skip, reserved)?;
+    if scratch.path != path {
+        fs::create_dir_all(&scratch.run_dir).map_err(|e| e.to_string())?;
+        let to = path.display().to_string();
+        git(&root, &["worktree", "move", &path_arg, &to])?;
+        scratch.path = path;
+    }
     Ok(scratch)
 }
 

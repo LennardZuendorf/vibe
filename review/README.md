@@ -8,11 +8,19 @@ moves the flow.
 
 Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
-**Requires Claude Code or Codex.** Codex needs an API key in `CODEX_API_KEY` (a ChatGPT login is not
-used). Its sandbox is probed on Linux, not on macOS; before any model call the review checks that the
-sandbox blocks reading outside the copy, writing and the network, and otherwise does not run.
-OpenCode and Droid have profiles, but their headless modes are not verified yet, so a review there
-does not run and ends as `human_needed`. Hermes and OMP have no profile.
+**Requires Claude Code, Codex or OpenCode 1.19.** Codex needs an API key in `CODEX_API_KEY` (a
+ChatGPT login is not used). Its sandbox is probed on Linux, not on macOS; before any model call the
+review checks that the sandbox blocks reading outside the copy, writing and the network, and
+otherwise does not run.
+
+OpenCode is probed on Linux, not on macOS. It uses the login stored by `opencode auth login` and
+its own default model; no provider key from your environment, and no setting from your OpenCode
+config, reaches the reviewer. Before any model call the review checks what OpenCode resolved: only
+`read`, `glob` and `grep`, no plugin, MCP server or outside instructions. It does not run when
+there is a config in `/etc/opencode`, a `.well-known` login, or another OpenCode version.
+
+Droid has a profile, but its headless mode is not verified yet, so a review there does not run and
+ends as `human_needed`. Hermes and OMP have no profile.
 
 ## Quickstart
 
@@ -24,8 +32,9 @@ vibe review --record                 # in a verify step: save the verdict as evi
 vibe review --continue               # force a new run; an unchanged change reuses its last one
 ```
 
-Inside a Claude Code or Codex session that is all. From a plain shell, add `--host claude` or
-`--host codex`. Add it too when one of the two was started inside the other.
+Inside a Claude Code, Codex or OpenCode session that is all. From a plain shell, add
+`--host claude`, `--host codex` or `--host opencode`. Add it too when one of them was started
+inside another.
 
 For a long run, `vibe review start` prints a run id and `vibe review fetch <run_id>` collects the
 result. `vibe review dismiss <finding_id>` stops a finding from coming back, unless the code got worse. It
@@ -68,5 +77,11 @@ sandbox. On Codex, their shell runs in the Codex sandbox, which can read only th
 files (`/etc` included) and the Codex install. Do not run vibe as root: the reviewer could then read
 what root can. A machine with a Codex config in `/etc/codex` cannot run the review, because Codex
 would apply it to the reviewer.
+
+On OpenCode the tool permissions are OpenCode's own, not an operating-system sandbox. In the scratch
+copy, `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, `opencode.json`, `opencode.jsonc` and `.opencode` get
+`.vibe-data` added to their names, because OpenCode would load them as instructions or run them as
+code. A review of several worktrees also does not run when a folder above the scratch copies holds
+`opencode.json` or `.opencode` plugins (your `~/.opencode/plugins`, for example).
 
 Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).

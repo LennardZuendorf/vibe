@@ -266,10 +266,10 @@ fn connected(listener: &TcpListener) -> bool {
     listener.accept().is_ok()
 }
 
-/// A system config reaches the model, runs its MCP servers outside the sandbox
-/// and merges into the permission profile, so any entry there refuses the run.
-fn refuse_system_config(dir: &Path) -> Result<(), String> {
-    let cannot = |e: std::io::Error| format!("cannot rule out a system codex config: {e}");
+/// A system config outranks what a profile sets and can start processes, so any
+/// entry there refuses the run.
+pub(super) fn refuse_system_config(host: &str, dir: &Path) -> Result<(), String> {
+    let cannot = |e: std::io::Error| format!("cannot rule out a system {host} config: {e}");
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -281,7 +281,7 @@ fn refuse_system_config(dir: &Path) -> Result<(), String> {
     found.sort_unstable();
     match found.first() {
         Some(path) => Err(format!(
-            "a system codex config exists ({}); codex applies it to the reviewer and vibe cannot switch it off",
+            "a system {host} config exists ({}); {host} applies it to the reviewer and vibe cannot switch it off",
             path.display()
         )),
         None => Ok(()),
@@ -298,7 +298,7 @@ pub(super) fn preflight(c: &RunContext) -> Result<(), String> {
 /// can name the system directory; the profile always passes [`SYSTEM_DIR`].
 #[doc(hidden)]
 pub fn preflight_in(system_dir: &Path, c: &RunContext) -> Result<(), String> {
-    refuse_system_config(system_dir)?;
+    refuse_system_config("codex", system_dir)?;
     if c.env.get(KEY).is_none() {
         return Err(format!(
             "{KEY} is not set; the codex reviewer accepts only an API key"

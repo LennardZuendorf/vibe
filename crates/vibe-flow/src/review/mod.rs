@@ -10,6 +10,7 @@ pub mod codex;
 pub mod finding;
 pub mod gate;
 pub mod host;
+pub mod opencode;
 pub mod report;
 pub mod run;
 pub mod scratch;

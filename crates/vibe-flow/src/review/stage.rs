@@ -386,6 +386,7 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
             sh.run_id,
             &role,
             sh.venv,
+            sh.profile.reserved_files,
         )?);
     }
     let first = scratches

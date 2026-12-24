@@ -121,7 +121,7 @@ impl Fx {
             fs::create_dir_all(d).unwrap();
         }
         let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/fakehost");
-        for name in ["claude", "opencode"] {
+        for name in ["claude", "droid"] {
             fs::copy(&fake, bin.join(name)).unwrap();
         }
         let paths = FlowPaths::resolve(Some(&repo), None, &repo, &NoEnv);
@@ -1001,7 +1001,7 @@ fn run_capability_gap_names_it_and_starts_no_process() {
     fx.skip_s1();
     let r = fx
         .run_with(&Opts {
-            host: "opencode",
+            host: "droid",
             ..Opts::default()
         })
         .unwrap();
@@ -1083,7 +1083,7 @@ fn run_a_run_for_another_host_or_feature_is_not_reused() {
     let first = fx.run_with(&Opts::default()).unwrap();
     let other_host = fx
         .run_with(&Opts {
-            host: "opencode",
+            host: "droid",
             ..Opts::default()
         })
         .unwrap();
@@ -1711,6 +1711,7 @@ const TEST_PROFILE: Profile = Profile {
     is_step: None,
     preflight: None,
     stderr_refusals: &[],
+    reserved_files: &[],
 };
 
 fn all_stages_could_not_run(r: &Executed, why: &str) {
@@ -2035,6 +2036,59 @@ fn review_providers_3_every_layout_path_is_under_the_s3_cwd() {
     let other = make_repo(&fx.base, "other", &[]);
     let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other.clone()]);
     assert_layout_exists(&fx, &r, &SIDE, 2);
+    for root in [&fx.repo, &other] {
+        let list = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["worktree", "list"])
+            .output()
+            .unwrap();
+        let list = String::from_utf8_lossy(&list.stdout);
+        assert_eq!(list.lines().count(), 1, "copy left registered: {list}");
+    }
+}
+
+/// The instruction files and their renamed forms under every agent's cwd.
+static RESERVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn reserved_prepare(c: &RunContext) -> Result<Prepared, String> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(dir).unwrap().map(Result::unwrap) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.file_type().unwrap().is_dir() {
+                walk(&e.path(), out);
+            } else if name.to_ascii_uppercase().starts_with("AGENTS.MD") {
+                out.push(name);
+            }
+        }
+    }
+    walk(c.cwd, &mut RESERVED.lock().unwrap());
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_7_reserved_files_are_renamed_in_every_copy() {
+    static PROFILE: Profile = Profile {
+        prepare: reserved_prepare,
+        reserved_files: &["AGENTS.md"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("reserved");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    for root in [&fx.repo, &other] {
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("AGENTS.md"), "root\n").unwrap();
+        fs::write(root.join("sub/agents.md"), "nested\n").unwrap();
+    }
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other.clone()]);
+    assert_eq!(stage(&r, "S-3")["outcome"], "ran", "{}", r.result);
+    let seen = RESERVED.lock().unwrap();
+    assert!(!seen.is_empty());
+    for name in seen.iter() {
+        assert!(name.ends_with(".vibe-data"), "{seen:?}");
+    }
+    assert!(fx.repo.join("AGENTS.md").is_file(), "the live tree changed");
     for root in [&fx.repo, &other] {
         let list = Command::new("git")
             .arg("-C")

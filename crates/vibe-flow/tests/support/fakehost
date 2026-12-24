@@ -47,6 +47,14 @@ if [ "${1:-}" = sandbox ]; then
   exit 0
 fi
 
+# `opencode --version` and `opencode debug ...` print the files beside this one:
+# the pre-flight hands its child none of the VIBE_FAKEHOST_* variables.
+case "${1:-} ${2:-}" in
+  '--version ') cat "$(dirname "$0")/version.txt"; exit 0 ;;
+  'debug config') cat "$(dirname "$0")/config.json"; exit 0 ;;
+  'debug agent') cat "$(dirname "$0")/agent.json"; exit 0 ;;
+esac
+
 case "${VIBE_FAKEHOST_MODE:-answer}" in
   answer)
     if [ -n "${VIBE_FAKEHOST_ANSWER:-}" ]; then

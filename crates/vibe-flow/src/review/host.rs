@@ -6,6 +6,7 @@
 //! capability makes the run `could_not_run` naming it, before any process
 //! starts.
 use super::codex;
+use super::opencode;
 use super::spawn::{
     Answer, SpawnError, SpawnRequest, Step, StepCap, resolve_program, scrubbed, spawn,
 };
@@ -103,6 +104,9 @@ pub struct Profile {
     pub preflight: Option<Preflight>,
     /// Text on stderr that voids an answer, such as a fallback to another agent.
     pub stderr_refusals: &'static [&'static str],
+    /// Names the host loads as instructions or code whatever it is told, which
+    /// the engine renames in every scratch copy.
+    pub reserved_files: &'static [&'static str],
 }
 
 fn claude_prepare(c: &RunContext) -> Result<Prepared, String> {
@@ -163,10 +167,6 @@ fn bare(args: &[&str]) -> Result<Prepared, String> {
     })
 }
 
-fn opencode_prepare(_: &RunContext) -> Result<Prepared, String> {
-    bare(&["run"])
-}
-
 fn exec_prepare(_: &RunContext) -> Result<Prepared, String> {
     bare(&["exec"])
 }
@@ -201,20 +201,38 @@ static PROFILES: [Profile; 4] = [
         is_step: None,
         preflight: None,
         stderr_refusals: &[],
+        reserved_files: &[],
     },
     Profile {
         id: "opencode",
         binary: "opencode",
-        capabilities: &[],
-        markers: &[],
+        // Probed against a mock model on Linux (`review_providers_7_canary`):
+        // deny-all permissions at both levels (ToolRestriction), `--format
+        // json` (StructuredAnswer), the engine's `step_start` count (TurnLimit,
+        // as `steps` is only advice), and project config off, a private HOME
+        // and config directory and the renamed files
+        // (NoAutoloadedInstructions).
+        capabilities: &REQUIRED,
+        markers: &["OPENCODE"],
         auth_env: &[],
-        verified_against: "unverified: https://opencode.ai/docs/cli/ documents `opencode run` with no flags",
-        prompt_via: PromptVia::Arg,
-        prepare: opencode_prepare,
-        answer: plain_answer,
-        is_step: None,
-        preflight: None,
-        stderr_refusals: &[],
+        verified_against: "opencode 1.19.6 (Linux, mock model); macOS unverified",
+        prompt_via: PromptVia::Stdin,
+        prepare: opencode::prepare,
+        answer: opencode::answer,
+        is_step: Some(opencode::is_step),
+        preflight: Some(opencode::preflight),
+        stderr_refusals: &["Falling back to default agent"],
+        // Both hold under every `OPENCODE_DISABLE_*` variable and `--pure`: a
+        // second loader imports the plugins of `.opencode` and of
+        // `opencode.json`, and `read` attaches the nearest instruction file.
+        reserved_files: &[
+            ".opencode",
+            "opencode.json",
+            "opencode.jsonc",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "CONTEXT.md",
+        ],
     },
     Profile {
         id: "codex",
@@ -233,6 +251,7 @@ static PROFILES: [Profile; 4] = [
         is_step: Some(codex::is_step),
         preflight: Some(codex::preflight),
         stderr_refusals: &[],
+        reserved_files: &[],
     },
     Profile {
         id: "droid",
@@ -247,6 +266,7 @@ static PROFILES: [Profile; 4] = [
         is_step: None,
         preflight: None,
         stderr_refusals: &[],
+        reserved_files: &[],
     },
 ];
 
