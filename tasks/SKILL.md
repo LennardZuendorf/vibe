@@ -1,7 +1,7 @@
 ---
 name: task
 description: >-
-  Use for work across repositories or in its own worktree: start, status, resume, archive or remove a task.
+  Use before design for isolated, parallel, multi-repo or multi-session work, and to resume or remove a task.
 user-invocable: true
 argument-hint: "[start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
 compatibility: "Required: vibe. Optional: none."

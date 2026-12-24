@@ -97,7 +97,7 @@ fn install_fresh_home_wires_all_five() {
     assert!(text.contains("claude mcp add local"), "{text}");
     assert!(
         text.lines()
-            .any(|l| l == "note codex: trust the new hook with /hooks"),
+            .any(|l| l == "note codex: ACTION NEEDED \u{2014} new or changed vibe hooks do not run until you trust them: open /hooks in Codex"),
         "{text}"
     );
 

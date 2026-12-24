@@ -62,8 +62,11 @@ finish, and `vibe doctor` is what checks it:
 | End-to-end single-checkout Feature brief or issue | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
 | Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 
-Use the standalone Feature route for single-repo work and the owned workspace route for
-existing workspace IDs. Honor an active cursor when selecting a route.
+Use the standalone Feature route for single-repo work in the current checkout. Use `task` when
+the work needs isolation, runs in parallel, spans repositories or continues across sessions, for
+one repository too, and choose it before design. Before new work, check `vibe task list --json`
+and resume matching work from its `flow_root`. Honor an active cursor when selecting a route.
+An unregistered repository stays on the standalone route unless the user asks to register it.
 Outside Git, explicitly invoke the installed Task skill with the workspace ID to resume.
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
