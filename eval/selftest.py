@@ -40,7 +40,7 @@ def scorers(tmp):
         for i, ref in enumerate(case["references"]):
             repo = tmp / f"{name}-{i}"
             harness.make_repo(case, repo)
-            harness.commit(repo, "baseline")
+            harness.start(case, repo)
             if "patch" in ref:
                 git(repo, "apply", str(HERE / "cases" / name / ref["patch"]))
             for path in ref.get("undo", []):
@@ -49,8 +49,10 @@ def scorers(tmp):
                 body = (repo / path).read_text()
                 assert body.count(old) == 1, f"{ref['name']}: the edit must match once"
                 (repo / path).write_text(body.replace(old, new))
+            for path in ref.get("remove", []):
+                (repo / path).unlink()
             for path, body in ref.get("write", {}).items():
-                (repo / path).parent.mkdir(parents=True)
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
                 (repo / path).write_text(body)
             gates, notes, stopped = run.judge(case, repo, ref.get("text", ""))
             failed = {k for k, ok in {**gates, **notes}.items() if not ok}

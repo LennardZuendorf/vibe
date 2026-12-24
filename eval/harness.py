@@ -50,6 +50,8 @@ def load_case(name):
     task = {k: v for k, v in case.items() if k not in ("why", "repeats", "references")}
     files = [p.read_bytes() for root in (HERE / "repos" / case["repo"], path.parent / "overlay")
              for p in sorted(root.rglob("*")) if p.is_file() and "__pycache__" not in p.parts]
+    if "commit" in case:
+        files.append((path.parent / "change.patch").read_bytes())
     scorers = [inspect.getsource(SCORERS[check]) for check in case["gates"] + case["notes"]]
     return {**case, "name": name, "hash": sha(json.dumps(task, sort_keys=True), *scorers, *files)}
 
@@ -83,6 +85,17 @@ def make_repo(case, repo):
     commit(repo, "initial")
 
 
+def start(case, repo):
+    """The state the agent gets, marked as refs/eval/start. A case with `commit` adds that
+    commit of change.patch on a branch, for the agent to find."""
+    commit(repo, "baseline")
+    if "commit" in case:
+        git(repo, "checkout", "-q", "-b", case["branch"])
+        git(repo, "apply", str(HERE / "cases" / case["name"] / "change.patch"))
+        commit(repo, case["commit"])
+    git(repo, "update-ref", "refs/eval/start", "HEAD")
+
+
 class Sandbox:
     """home/, repo/ and bin/ of one run. `vibe` is the candidate binary, or None for the plain arm."""
 
@@ -99,7 +112,7 @@ class Sandbox:
         make_repo(case, self.repo)
         if vibe:
             self.install()
-        commit(self.repo, "baseline")
+        start(case, self.repo)
 
     def env(self, home, **extra):
         env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
