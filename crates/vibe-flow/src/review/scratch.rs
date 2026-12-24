@@ -237,6 +237,59 @@ fn copy_entry(from: &Path, to: &Path) -> Result<(), String> {
     }
 }
 
+/// One agent's own directory, mode 0700. It sits beside the scratch runs, so
+/// no agent's working directory holds it. Dropping it removes it.
+#[derive(Debug)]
+pub(crate) struct Private {
+    path: PathBuf,
+}
+
+impl Private {
+    pub(crate) fn create(
+        roots: &[&Path],
+        run_id: &str,
+        role: &str,
+        env: &Env,
+    ) -> Result<Private, String> {
+        if !name_ok(run_id) || !name_ok(role) {
+            return Err(format!("{run_id:?}/{role:?} is not a safe name"));
+        }
+        let roots = roots
+            .iter()
+            .map(|r| fs::canonicalize(r).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let first = roots.first().ok_or("no worktree to review")?;
+        let parent = state_dir(env)?.join("review-private");
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let failed = |e: std::io::Error| format!("private directory: {e}");
+        builder.recursive(true).create(&parent).map_err(failed)?;
+        let parent = fs::canonicalize(&parent).map_err(failed)?;
+        if roots.iter().any(|r| parent.starts_with(r)) {
+            return Err("private directory must not be inside the repository".into());
+        }
+        let path = parent.join(format!("{}-{run_id}-{role}", repo_key(first)));
+        builder.recursive(false).create(&path).map_err(failed)?;
+        Ok(Private { path })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Private {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn state_dir(env: &Env) -> Result<PathBuf, String> {
+    env.app_dir("VIBE_STATE", Kind::State, "vibe")
+        .map_err(|e| e.to_string())
+}
+
 impl Scratch {
     pub fn create(root: &Path, run_id: &str, role: &str, env: &Env) -> Result<Scratch, String> {
         create_with_overlay_filter(root, run_id, role, env, &|_| false)
@@ -345,9 +398,7 @@ pub fn create_with_overlay_filter(
         return Err(format!("role {role:?} is not a safe name"));
     }
     let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
-    let state = env
-        .app_dir("VIBE_STATE", Kind::State, "vibe")
-        .map_err(|e| e.to_string())?;
+    let state = state_dir(env)?;
     let run_dir = state.join("review").join(repo_key(&root)).join(run_id);
     let path = run_dir.join(role);
     if path.starts_with(&root) {

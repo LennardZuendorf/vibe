@@ -13,8 +13,7 @@ use std::time::{Duration, Instant};
 
 use vibe_flow::paths::{Env, Process};
 use vibe_flow::review::host::{
-    self, ArgvRequest, Capability, HostRun, OutputFormat, Profile, PromptVia, ResolveError,
-    RunError,
+    self, Capability, HostRun, Prepared, Profile, PromptVia, ResolveError, RunContext, RunError,
 };
 use vibe_flow::review::spawn::{SpawnError, SpawnRequest, StepCap, spawn};
 
@@ -138,23 +137,24 @@ fn host_claude_claims_every_required_capability() {
     assert!(host::check_capabilities(p).is_ok());
 }
 
-fn gapped_argv(_: &ArgvRequest<'_>) -> Vec<String> {
-    Vec::new()
+fn bare_prepare(_: &RunContext) -> Result<Prepared, String> {
+    Ok(Prepared {
+        args: Vec::new(),
+        set_env: Vec::new(),
+    })
+}
+
+fn raw_answer(stdout: &str) -> Result<String, String> {
+    Ok(stdout.to_string())
 }
 
 static GAPPED: Profile = Profile {
-    id: "claude",
-    binary: "claude",
     capabilities: &[
         Capability::ToolRestriction,
         Capability::StructuredAnswer,
         Capability::NoAutoloadedInstructions,
     ],
-    markers: &[],
-    auth_env: &[],
-    verified_against: "test",
-    prompt_via: PromptVia::Arg,
-    argv: gapped_argv,
+    ..GAPPED_BASE
 };
 
 static FULL: Profile = Profile {
@@ -170,7 +170,11 @@ const GAPPED_BASE: Profile = Profile {
     auth_env: &[],
     verified_against: "test",
     prompt_via: PromptVia::Arg,
-    argv: gapped_argv,
+    prepare: bare_prepare,
+    answer: raw_answer,
+    is_step: None,
+    preflight: None,
+    stderr_refusals: &[],
 };
 
 #[test]
@@ -187,6 +191,7 @@ fn host_capability_gap_names_it_and_starts_no_process() {
                 model: None,
                 turns: 3,
                 cwd: &dir,
+                private: &dir,
                 deadline: Duration::from_secs(10),
                 parent_env: env.clone(),
             },
@@ -248,15 +253,23 @@ fn host_resolve_reads_the_process_env_through_the_trait() {
     assert_eq!(ambient.is_ok(), expect_claude);
 }
 
+fn claude_prepared(model: Option<&str>, turns: u64) -> Prepared {
+    let p = host::resolve(Some("claude"), &MapEnv::new(&[])).unwrap();
+    (p.prepare)(&RunContext {
+        cwd: Path::new("/work"),
+        private: Path::new("/private"),
+        binary: Path::new("/bin/claude"),
+        model,
+        turns,
+        env: &MapEnv::new(&[]),
+    })
+    .unwrap()
+}
+
 #[test]
 fn host_claude_argv_is_pinned() {
     let p = host::resolve(Some("claude"), &MapEnv::new(&[])).unwrap();
-    let argv = (p.argv)(&ArgvRequest {
-        prompt: "--review this",
-        model: Some("sonnet"),
-        turns: 7,
-        format: OutputFormat::Json,
-    });
+    let prepared = claude_prepared(Some("sonnet"), 7);
     let want: Vec<String> = [
         "-p",
         "--output-format",
@@ -276,32 +289,26 @@ fn host_claude_argv_is_pinned() {
     .iter()
     .map(|s| (*s).to_string())
     .collect();
-    assert_eq!(argv, want);
+    assert_eq!(prepared.args, want);
     assert_eq!(p.prompt_via, PromptVia::Stdin);
-    let bare = (p.argv)(&ArgvRequest {
-        prompt: "x",
-        model: None,
-        turns: 1,
-        format: OutputFormat::Text,
-    });
-    assert!(!bare.contains(&"--model".to_string()));
-    assert!(bare.windows(2).any(|w| w == ["--output-format", "text"]));
+    assert!(
+        !claude_prepared(None, 1)
+            .args
+            .contains(&"--model".to_string())
+    );
+}
+
+#[test]
+fn review_providers_3_claude_needs_no_step_counter_preflight_or_variables() {
+    let p = host::resolve(Some("claude"), &MapEnv::new(&[])).unwrap();
+    assert!(p.is_step.is_none() && p.preflight.is_none());
+    assert!(p.stderr_refusals.is_empty());
+    assert!(claude_prepared(None, 1).set_env.is_empty());
 }
 
 #[test]
 fn host_claude_argv_carries_no_prompt_text() {
-    let p = host::resolve(Some("claude"), &MapEnv::new(&[])).unwrap();
-    let prompt = format!("PROMPT_MARKER {}", "x".repeat(4096));
-    let argv = (p.argv)(&ArgvRequest {
-        prompt: &prompt,
-        model: None,
-        turns: 3,
-        format: OutputFormat::Json,
-    });
-    assert!(
-        !argv.iter().any(|a| a.contains("PROMPT_MARKER")),
-        "{argv:?}"
-    );
+    let argv = claude_prepared(None, 3).args;
     assert!(!argv.contains(&"--".to_string()), "{argv:?}");
     assert!(argv.iter().all(|a| a.len() < 100), "{argv:?}");
 }
@@ -370,12 +377,34 @@ fn host_run_host_pipes_the_prompt_on_stdin_for_claude() {
             model: None,
             turns: 2,
             cwd: &dir,
+            private: &dir,
             deadline: Duration::from_secs(10),
             parent_env: env,
         },
     )
     .unwrap();
     assert!(!a.stdout.contains("SECRET_PROMPT_BODY"), "{}", a.stdout);
+}
+
+#[test]
+fn review_providers_3_arg_prompts_follow_the_prepared_arguments() {
+    let dir = scratch("arg-prompt");
+    install(&dir, "claude");
+    let env = parent(&dir, &[("VIBE_FAKEHOST_MODE", "args")]);
+    let a = host::run_host(
+        &FULL,
+        &HostRun {
+            prompt: "THE_PROMPT",
+            model: None,
+            turns: 2,
+            cwd: &dir,
+            private: &dir,
+            deadline: Duration::from_secs(10),
+            parent_env: env,
+        },
+    )
+    .unwrap();
+    assert_eq!(a.stdout, "THE_PROMPT\n");
 }
 
 #[test]
@@ -749,6 +778,7 @@ fn live_smoke(id: &str) {
             model: None,
             turns: 2,
             cwd: &dir,
+            private: &dir,
             deadline: Duration::from_secs(120),
             parent_env: std::env::vars().collect(),
         },

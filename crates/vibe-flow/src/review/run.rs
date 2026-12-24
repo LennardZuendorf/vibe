@@ -231,6 +231,19 @@ pub fn execute(
     opts: &Options,
     on_run: &dyn Fn(&str, bool),
 ) -> Result<Executed, RunError> {
+    let profile = host::resolve(opts.host, cx.env).map_err(|e| RunError::Usage(e.to_string()))?;
+    execute_with_profile(cx, opts, profile, on_run)
+}
+
+/// Like [`execute`] with the profile given, so tests can plant one the registry
+/// does not hold. `opts.host` is not read.
+#[doc(hidden)]
+pub fn execute_with_profile(
+    cx: &Context,
+    opts: &Options,
+    profile: &'static host::Profile,
+    on_run: &dyn Fn(&str, bool),
+) -> Result<Executed, RunError> {
     if let Some(f) = opts.feature
         && (!id_ok(f) || f.starts_with('-'))
     {
@@ -260,7 +273,6 @@ pub fn execute(
             )
         })?,
     };
-    let profile = host::resolve(opts.host, cx.env).map_err(|e| RunError::Usage(e.to_string()))?;
     let venv = VibeEnv::new(cx.vars.clone(), false);
     let loaded = load_settings(&venv, &roots[0], &base)?;
     let candidate = match candidate_of(&roots) {
@@ -332,7 +344,7 @@ pub fn execute(
             human.extend(r.human_checks.iter().cloned());
             handle.progress(&stages, &raised_findings(&raised))
         };
-        match host::check_capabilities(profile) {
+        match host::check_capabilities(profile).and_then(|()| stage::preflight(&sh)) {
             Err(gap) => {
                 for r in stage::all_could_not_run(&gap) {
                     record_stage(&r)?;

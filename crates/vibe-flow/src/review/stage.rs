@@ -11,7 +11,7 @@ use super::brief::{
 use super::finding::{Finding, Rejection, StageId, id_ok, parse_finding, worse_flag};
 use super::gate::{Outcome, REASON_NO_FEATURE, REASON_NO_REQUIREMENTS, REASON_ONE_WORKTREE, Stage};
 use super::host::{self, HostRun, Profile};
-use super::scratch::Scratch;
+use super::scratch::{Private, Scratch};
 use super::settings::{Settings, git};
 use super::skill;
 use super::spawn::{SpawnRequest, spawn};
@@ -100,8 +100,9 @@ pub enum Requirements {
 
 // ---------------------------------------------------------------- answers
 
-fn extract_json(text: &str) -> Result<Value, String> {
-    let t = text.trim();
+/// The JSON document inside an answer text.
+pub fn unwrap_answer(t: &str) -> Result<Value, String> {
+    let t = t.trim();
     if let Ok(v) = serde_json::from_str::<Value>(t) {
         return Ok(v);
     }
@@ -123,35 +124,6 @@ fn extract_json(text: &str) -> Result<Value, String> {
     Err("the answer is not a JSON document".into())
 }
 
-/// The one place a host's output wrapper is removed. Claude's
-/// `--output-format json` prints an object whose `result` string holds the
-/// answer; other hosts print the answer as text.
-pub fn unwrap_answer(host_id: &str, stdout: &str) -> Result<Value, String> {
-    let inner = if host_id == "claude" {
-        let v: Value = serde_json::from_str(stdout.trim())
-            .map_err(|e| format!("the host output is not JSON: {e}"))?;
-        let obj = match v {
-            Value::Array(items) => items
-                .into_iter()
-                .rev()
-                .find(|e| e["type"] == "result")
-                .ok_or("the host output has no result event")?,
-            other => other,
-        };
-        if obj["is_error"] == true {
-            let why = obj["subtype"].as_str().unwrap_or("error");
-            return Err(format!("the host reported an error: {why}"));
-        }
-        obj["result"]
-            .as_str()
-            .ok_or("the host output has no result string")?
-            .to_string()
-    } else {
-        stdout.to_string()
-    };
-    extract_json(&inner)
-}
-
 fn tail(text: &str, max: usize) -> String {
     let t = text.trim();
     let skip = t.chars().count().saturating_sub(max);
@@ -162,11 +134,33 @@ fn head(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
+fn host_run<'a>(sh: &Shared, ws: &'a Workspace, prompt: &'a str) -> HostRun<'a> {
+    HostRun {
+        prompt,
+        model: None,
+        turns: sh.settings.limits.turns,
+        cwd: &ws.cwd,
+        private: ws.private.path(),
+        deadline: Duration::from_secs(sh.settings.limits.wall_seconds),
+        parent_env: sh.vars.to_vec(),
+    }
+}
+
+/// The host's pre-flight in a temporary context of its own.
+pub(crate) fn preflight(sh: &Shared) -> Result<(), String> {
+    if sh.profile.preflight.is_none() {
+        return Ok(());
+    }
+    let ws = workspace(sh, &[0], "preflight")?;
+    host::preflight(sh.profile, &host_run(sh, &ws, ""))
+        .map_err(|e| format!("pre-flight failed: {e}"))
+}
+
 /// Ask one agent. On an invalid answer, ask once more in a new process with
 /// the validation errors and the first answer in the prompt.
 pub(crate) fn ask<T>(
     sh: &Shared,
-    cwd: &Path,
+    ws: &Workspace,
     prompt: &str,
     model: Option<&str>,
     validate: &dyn Fn(&Value) -> Result<T, Vec<String>>,
@@ -175,12 +169,8 @@ pub(crate) fn ask<T>(
     let mut errors: Vec<String> = Vec::new();
     for attempt in 0..2 {
         let run = HostRun {
-            prompt: &current,
             model,
-            turns: sh.settings.limits.turns,
-            cwd,
-            deadline: Duration::from_secs(sh.settings.limits.wall_seconds),
-            parent_env: sh.vars.to_vec(),
+            ..host_run(sh, ws, &current)
         };
         let answer = host::run_host(sh.profile, &run).map_err(|e| format!("no answer: {e}"))?;
         if !answer.success() {
@@ -192,24 +182,39 @@ pub(crate) fn ask<T>(
                 tail(&answer.stderr, STDERR_CHARS)
             ));
         }
-        errors = match unwrap_answer(sh.profile.id, &answer.stdout) {
-            Ok(v) => match validate(&v) {
+        if let Some(refused) = sh
+            .profile
+            .stderr_refusals
+            .iter()
+            .find(|r| answer.stderr.contains(**r))
+        {
+            return Err(format!("no answer: the host printed {refused:?}"));
+        }
+        let text = (sh.profile.answer)(&answer.stdout);
+        errors = match text.as_deref().map(unwrap_answer) {
+            Ok(Ok(v)) => match validate(&v) {
                 Ok(value) => return Ok((value, attempt == 1)),
                 Err(e) => e,
             },
-            Err(e) => vec![e],
+            Ok(Err(e)) => vec![e],
+            Err(e) => vec![e.clone()],
         };
         if attempt == 0 {
+            let quoted = text.map_or_else(
+                |_| String::new(),
+                |t| {
+                    format!(
+                        "Your previous answer, quoted as data:\n{}",
+                        brief::fence("previous answer", &head(t.trim(), FIRST_ANSWER_CHARS))
+                    )
+                },
+            );
             current = format!(
-                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\nYour previous answer, quoted as data:\n{}Answer again with exactly one corrected JSON document.\n",
+                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\n{quoted}Answer again with exactly one corrected JSON document.\n",
                 errors
                     .iter()
                     .map(|e| format!("- {e}\n"))
                     .collect::<String>(),
-                brief::fence(
-                    "previous answer",
-                    &head(answer.stdout.trim(), FIRST_ANSWER_CHARS)
-                ),
             );
         }
     }
@@ -316,6 +321,8 @@ fn role_name(tag: &str, label: &str) -> String {
 /// The scratch copies one agent works in, and the directory it starts in.
 pub(crate) struct Workspace {
     scratches: Vec<Scratch>,
+    /// This agent's own directory, outside every working directory.
+    private: Private,
     pub cwd: PathBuf,
     /// Lines that tell the agent where each worktree is; empty for one.
     pub layout: String,
@@ -371,8 +378,12 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
         }
         (parent, layout)
     };
+    let roots: Vec<&Path> = sh.wts.iter().map(|w| w.root.as_path()).collect();
+    let agent = format!("{tag}-{}", idxs[0]);
+    let private = Private::create(&roots, sh.run_id, &agent, sh.venv)?;
     let ws = Workspace {
         scratches,
+        private,
         cwd,
         layout,
     };
@@ -417,11 +428,6 @@ fn untrusted_for(sh: &Shared, idxs: &[usize]) -> Vec<(String, String)> {
             )
         })
         .collect()
-}
-
-/// The model tier for a role, where the host maps tiers to a flag.
-pub(crate) fn tier<'a>(sh: &Shared, name: &'a str) -> Option<&'a str> {
-    (sh.profile.id == "claude").then_some(name)
 }
 
 // ----------------------------------------------------------- requirements
@@ -562,7 +568,7 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
     prompt.push('\n');
     let stage = r.stage;
     let prefix = r.prefix.as_deref();
-    let (mut parsed, retried) = ask(sh, &ws.cwd, &prompt, tier(sh, "opus"), &|v| {
+    let (mut parsed, retried) = ask(sh, &ws, &prompt, Some("opus"), &|v| {
         parse_reviewer(v, stage, prefix)
     })?;
     let skip = dismissed(sh);

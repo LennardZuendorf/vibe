@@ -82,7 +82,7 @@ impl std::fmt::Display for SpawnError {
             Self::NotFound(p) => write!(f, "{p}: not found on PATH"),
             Self::Io(m) => write!(f, "{m}"),
             Self::Timeout(d) => write!(f, "timed out after {}s", d.as_secs_f64()),
-            Self::StepLimit(n) => write!(f, "stopped after the limit of {n} steps"),
+            Self::StepLimit(n) => write!(f, "turn limit reached: stopped after {n} steps"),
         }
     }
 }

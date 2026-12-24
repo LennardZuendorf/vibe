@@ -9,12 +9,17 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 use support::NoEnv;
 use vibe_flow::paths::FlowPaths;
+use vibe_flow::review::host::{self, Prepared, Profile, PromptVia, RunContext};
 use vibe_flow::review::report::EvidenceTarget;
-use vibe_flow::review::run::{Context, Executed, Options, RunError, execute};
+use vibe_flow::review::run::{Context, Executed, Options, RunError, execute, execute_with_profile};
 use vibe_flow::review::stage::{Requirements, resolve_requirements, unwrap_answer};
 use vibe_flow::review::store::Store;
 
@@ -195,6 +200,29 @@ impl Fx {
             },
             &|_, _| {},
         )
+    }
+
+    /// Run with a profile the registry does not hold.
+    fn run_profile(&self, profile: &'static Profile, worktrees: Vec<PathBuf>) -> Executed {
+        let cx = Context {
+            paths: &self.paths,
+            env: &NoEnv,
+            vars: self.vars(),
+        };
+        execute_with_profile(
+            &cx,
+            &Options {
+                host: None,
+                base: Some("main"),
+                worktrees: &worktrees,
+                feature: None,
+                record: None,
+                explicit: false,
+            },
+            profile,
+            &|_, _| {},
+        )
+        .unwrap()
     }
 
     fn run(&self) -> Executed {
@@ -674,36 +702,25 @@ esac"#,
     }
 }
 
+fn claude_unwrap(stdout: &str) -> Result<Value, String> {
+    let claude = host::resolve(Some("claude"), &NoEnv).unwrap();
+    unwrap_answer(&(claude.answer)(stdout)?)
+}
+
 #[test]
 fn stage_unwrap_answer_handles_the_claude_wrapper_in_one_place() {
     let inner = r#"{"findings":[]}"#;
     let wrapped = json!({"type":"result","result": inner}).to_string();
-    assert_eq!(
-        unwrap_answer("claude", &wrapped).unwrap(),
-        json!({"findings":[]})
-    );
+    assert_eq!(claude_unwrap(&wrapped).unwrap(), json!({"findings":[]}));
     let fenced = json!({"type":"result","result": format!("```json\n{inner}\n```")}).to_string();
-    assert_eq!(
-        unwrap_answer("claude", &fenced).unwrap(),
-        json!({"findings":[]})
-    );
+    assert_eq!(claude_unwrap(&fenced).unwrap(), json!({"findings":[]}));
     let events = json!([{"type":"system"},{"type":"result","result": inner}]).to_string();
-    assert_eq!(
-        unwrap_answer("claude", &events).unwrap(),
-        json!({"findings":[]})
-    );
-    assert!(unwrap_answer("claude", "plain text").is_err());
+    assert_eq!(claude_unwrap(&events).unwrap(), json!({"findings":[]}));
+    assert!(claude_unwrap("plain text").is_err());
     let err = json!({"type":"result","is_error":true,"subtype":"error_max_turns"}).to_string();
-    assert!(
-        unwrap_answer("claude", &err)
-            .unwrap_err()
-            .contains("error_max_turns")
-    );
+    assert!(claude_unwrap(&err).unwrap_err().contains("error_max_turns"));
     // Other hosts print the answer itself.
-    assert_eq!(
-        unwrap_answer("codex", inner).unwrap(),
-        json!({"findings":[]})
-    );
+    assert_eq!(unwrap_answer(inner).unwrap(), json!({"findings":[]}));
 }
 
 // --------------------------------------------------------------- verifiers
@@ -1662,5 +1679,276 @@ fn run_reviewer_brief_documents_worse() {
     assert!(
         p.contains("Set worse to true only when you repeat a dismissed finding under its id because the code got worse"),
         "{p}"
+    );
+}
+
+// ------------------------------------------------------------ host profiles
+
+fn claude() -> &'static Profile {
+    host::resolve(Some("claude"), &NoEnv).unwrap()
+}
+
+fn test_prepare(c: &RunContext) -> Result<Prepared, String> {
+    (claude().prepare)(c)
+}
+
+fn claude_answer(stdout: &str) -> Result<String, String> {
+    (claude().answer)(stdout)
+}
+
+/// Claude's behaviour under a test's own function pointers.
+const TEST_PROFILE: Profile = Profile {
+    id: "claude",
+    binary: "claude",
+    capabilities: &host::REQUIRED,
+    markers: &[],
+    auth_env: &[],
+    verified_against: "test",
+    prompt_via: PromptVia::Stdin,
+    prepare: test_prepare,
+    answer: claude_answer,
+    is_step: None,
+    preflight: None,
+    stderr_refusals: &[],
+};
+
+fn all_stages_could_not_run(r: &Executed, why: &str) {
+    for id in ["S-1", "S-2", "S-3"] {
+        let s = stage(r, id);
+        assert_eq!(s["outcome"], "could_not_run", "{s}");
+        assert!(s["reason"].as_str().unwrap().contains(why), "{s}");
+    }
+    assert_eq!(verdict_of(r), "human_needed");
+}
+
+static REFUSED_PREFLIGHTS: AtomicUsize = AtomicUsize::new(0);
+
+fn refusing_preflight(_: &RunContext) -> Result<(), String> {
+    REFUSED_PREFLIGHTS.fetch_add(1, Ordering::SeqCst);
+    Err("the sandbox let a canary through".into())
+}
+
+#[test]
+fn review_providers_3_failing_preflight_stops_the_run_before_any_model_process() {
+    static PROFILE: Profile = Profile {
+        preflight: Some(refusing_preflight),
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("preflight-refused");
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    all_stages_could_not_run(&r, "the sandbox let a canary through");
+    assert!(!fx.host.join("marker").exists(), "a model process started");
+    assert_eq!(REFUSED_PREFLIGHTS.load(Ordering::SeqCst), 1);
+}
+
+static PASSED: Mutex<Vec<(PathBuf, PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+fn recording_preflight(c: &RunContext) -> Result<(), String> {
+    assert!(c.private.is_dir() && c.cwd.join("src/lib.rs").is_file());
+    assert!(c.binary.is_absolute() && c.binary.ends_with("claude"));
+    assert!(c.env.get("VIBE_FAKEHOST_MODE").is_some());
+    PASSED
+        .lock()
+        .unwrap()
+        .push((c.cwd.into(), c.private.into(), c.binary.into()));
+    Ok(())
+}
+
+#[test]
+fn review_providers_3_preflight_runs_once_in_its_own_temporary_context() {
+    static PROFILE: Profile = Profile {
+        preflight: Some(recording_preflight),
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("preflight-once");
+    fx.skip_s1();
+    fx.script(
+        "s2",
+        &answer(vec![fnd("f-a", "should_fix", "src/lib.rs", 1)]),
+    );
+    fx.script("verify", &verdict("confirmed"));
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    let seen = PASSED.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    let (cwd, private, _) = &seen[0];
+    assert!(!private.starts_with(cwd) && !private.starts_with(&fx.repo));
+    assert!(!cwd.exists() && !private.exists(), "left behind");
+}
+
+/// `(cwd, private, mode)` of every prepared agent.
+type Seen = Mutex<Vec<(PathBuf, PathBuf, u32)>>;
+
+fn observe(seen: &Seen, c: &RunContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(c.private).unwrap().permissions().mode() & 0o777;
+    seen.lock()
+        .unwrap()
+        .push((c.cwd.into(), c.private.into(), mode));
+}
+
+fn assert_private(seen: &Seen, agents: usize, repos: &[PathBuf]) {
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(seen.len(), agents, "{seen:?}");
+    let distinct: std::collections::BTreeSet<&PathBuf> = seen.iter().map(|s| &s.1).collect();
+    assert_eq!(distinct.len(), agents, "one per agent: {seen:?}");
+    for (_, private, mode) in &seen {
+        assert_eq!(*mode, 0o700);
+        assert!(!private.exists(), "left behind: {}", private.display());
+        for (cwd, _, _) in &seen {
+            assert!(!private.starts_with(cwd), "{private:?} inside {cwd:?}");
+        }
+        for repo in repos {
+            assert!(!private.starts_with(repo), "{private:?} in the repo");
+        }
+    }
+}
+
+static PRIVATE: Seen = Mutex::new(Vec::new());
+
+fn observing_prepare(c: &RunContext) -> Result<Prepared, String> {
+    observe(&PRIVATE, c);
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_3_private_dir_is_outside_every_cwd_and_removed() {
+    static PROFILE: Profile = Profile {
+        prepare: observing_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("private");
+    fx.skip_s1();
+    fx.script(
+        "s2.1",
+        &answer(vec![fnd("f-a", "should_fix", "src/lib.rs", 1)]),
+    );
+    fx.script("verify", &verdict("confirmed"));
+    fx.run_profile(&PROFILE, Vec::new());
+    assert_private(&PRIVATE, 2, std::slice::from_ref(&fx.repo));
+
+    // Two worktrees, and an agent that fails: still removed.
+    let fx = Fx::new("private-two");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    fx.put("s3.exit", "3");
+    let roots = vec![fx.repo.clone(), other];
+    let r = fx.run_profile(&PROFILE, roots.clone());
+    assert_eq!(stage(&r, "S-3")["outcome"], "could_not_run");
+    assert_private(&PRIVATE, 3, &roots);
+}
+
+/// The answer is the text after `answer:`; the rest of the stream is noise.
+fn line_answer(stdout: &str) -> Result<String, String> {
+    stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("answer:"))
+        .map(str::to_string)
+        .ok_or_else(|| "the stream holds no answer".into())
+}
+
+const LINE_PROFILE: Profile = Profile {
+    answer: line_answer,
+    ..TEST_PROFILE
+};
+
+#[test]
+fn review_providers_3_retry_quotes_the_answer_text_not_the_stream() {
+    static PROFILE: Profile = LINE_PROFILE;
+    let fx = Fx::new("retry-text");
+    fx.skip_s1();
+    fx.put("s2.1", "STREAM_NOISE\nanswer:no json here\n");
+    fx.put("s2.2", "answer:{\"findings\":[]}\n");
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    assert_eq!(stage(&r, "S-2")["outcome"], "ran", "{}", r.result);
+    let retry = fx.prompt("s2", 2);
+    assert!(retry.contains("no json here"), "{retry}");
+    assert!(!retry.contains("STREAM_NOISE"), "{retry}");
+}
+
+#[test]
+fn review_providers_3_retry_after_no_answer_quotes_nothing_raw() {
+    static PROFILE: Profile = LINE_PROFILE;
+    let fx = Fx::new("retry-none");
+    fx.skip_s1();
+    fx.put("s2.1", "STREAM_NOISE\n");
+    fx.put("s2.2", "answer:{\"findings\":[]}\n");
+    fx.run_profile(&PROFILE, Vec::new());
+    let retry = fx.prompt("s2", 2);
+    assert!(retry.contains("the stream holds no answer"), "{retry}");
+    assert!(!retry.contains("STREAM_NOISE"), "{retry}");
+    assert!(!retry.contains("Your previous answer, quoted"), "{retry}");
+}
+
+fn failing_prepare(_: &RunContext) -> Result<Prepared, String> {
+    Err("CODEX_API_KEY is not set".into())
+}
+
+#[test]
+fn review_providers_3_prepare_error_is_a_failed_answer_with_no_process() {
+    static PROFILE: Profile = Profile {
+        prepare: failing_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("prepare-error");
+    fx.skip_s1();
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let s2 = stage(&r, "S-2");
+    assert_eq!(s2["outcome"], "could_not_run");
+    assert!(
+        s2["reason"].as_str().unwrap().contains("CODEX_API_KEY"),
+        "{s2}"
+    );
+    assert!(!fx.host.join("marker").exists(), "a process started");
+}
+
+fn step_line(line: &str) -> bool {
+    line == "step"
+}
+
+#[test]
+fn review_providers_3_past_the_turn_limit_is_a_failed_answer_without_retry() {
+    static PROFILE: Profile = Profile {
+        is_step: Some(step_line),
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("turn-limit");
+    fx.skip_s1();
+    fx.put("s2", &"step\n".repeat(41));
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let s2 = stage(&r, "S-2");
+    assert_eq!(s2["outcome"], "could_not_run");
+    assert!(
+        s2["reason"]
+            .as_str()
+            .unwrap()
+            .contains("turn limit reached"),
+        "{s2}"
+    );
+    assert_eq!(fx.calls("s2"), 1, "no retry");
+}
+
+fn fallback_prepare(c: &RunContext) -> Result<Prepared, String> {
+    let mut p = test_prepare(c)?;
+    p.set_env = vec![("VIBE_FAKEHOST_MODE".into(), "answer".into())];
+    Ok(p)
+}
+
+#[test]
+fn review_providers_3_a_refused_stderr_line_is_a_failed_answer() {
+    static PROFILE: Profile = Profile {
+        prepare: fallback_prepare,
+        // What the fake host's `answer` mode prints on stderr.
+        stderr_refusals: &["fakehost-stderr"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("stderr-refused");
+    fx.skip_s1();
+    let r = fx.run_profile(&PROFILE, Vec::new());
+    let s2 = stage(&r, "S-2");
+    assert_eq!(s2["outcome"], "could_not_run");
+    assert!(
+        s2["reason"].as_str().unwrap().contains("fakehost-stderr"),
+        "{s2}"
     );
 }
