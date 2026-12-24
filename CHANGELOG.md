@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI is one job per check** (`spec`, `lint`, `test`, `test (macos)`, `e2e`, `ci`), picked by the changed
+  files. `task check` (or `bash scripts/check.sh check`) replaces `bash tests/run.sh`. The OpenSpec, Homebrew
+  install and advisory checks run weekly.
+
 - **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
   skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
   Rust matrix is two named jobs (#280).

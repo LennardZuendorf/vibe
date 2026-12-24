@@ -15,7 +15,7 @@
 #   4. `brew test` passes;
 #   5. `brew uninstall` leaves no alias behind, so an upgrade never finds a stale link.
 #
-# Usage (`brew-install.yml` calls this verbatim, so it is runnable and testable locally):
+# Usage (`weekly.yml` calls this verbatim, so it is runnable and testable locally):
 #   TAG=v0.5.0 bash scripts/check-brew-install.sh
 #   TAG=v0.6.0 bash scripts/check-brew-install.sh --plan     # print the plan, touch nothing
 #
@@ -57,8 +57,7 @@ die() {
 # --- the version comes from the tag -------------------------------------------------------
 [ -n "${TAG:-}" ] || die 'TAG is required (the release tag, e.g. v0.6.0)'
 # Same shape the release plan accepts: v<major>.<minor>.<patch>[-<prerelease>].
-printf '%s\n' "$TAG" |
-  grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$' ||
+grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$' <<<"$TAG" ||
   die "malformed tag: $TAG"
 VERSION=${TAG#v}
 QUALIFIED="$TAP/$FORMULA"
@@ -122,7 +121,7 @@ tap_dir=$(brew --repo "$TAP") || die "brew --repo $TAP failed after a successful
 load_log=$(mktemp)
 # Homebrew's tap trust (5.x+): an untrusted tap is *skipped*, not read, and skipping exits 0 —
 # which would turn this assertion into one that cannot fail. Older Homebrew has no `trust`.
-if brew commands --quiet 2>/dev/null | grep -qx trust; then
+if grep -qx trust < <(brew commands --quiet 2>/dev/null); then
   brew trust --tap "$TAP" >/dev/null 2>&1 || true
 fi
 note "brew readall --os all --arch all $TAP"

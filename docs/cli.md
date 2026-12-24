@@ -225,17 +225,20 @@ macOS or Linux, x86_64 or aarch64; Windows is not supported yet. `git` is needed
 
 ```bash
 cargo build -p vibe     # the single binary
-bash tests/run.sh       # the full suite; must reach ALL SUITES PASSED
+task check              # what a pull request runs for your changes
+task check -- --all     # everything
 ```
 
-The suite covers the spec, flow, literal checks, skills, bootstrap, release, evals and live `vibe-spec` checks. The commands themselves are covered by `cargo test --workspace`. Neither needs Node; the tests of the OpenCode and OMP shims run only where Node is present. CI runs it on Linux and macOS, alongside `shellcheck`, strict spec validation and drift checks.
+Without [Task](https://taskfile.dev), run `bash scripts/check.sh <name>`. The names are the CI job names:
 
-To run only some suites, set `VIBE_SUITES` to any subset of those names:
+| Name | Runs |
+|---|---|
+| `spec` | `vibe-spec validate --strict` and `check-drift`, built from this source |
+| `lint` | `rustfmt`, `clippy`, `cargo-deny`, `shellcheck`, `actionlint` |
+| `test` | `cargo test --workspace`, the installer and release script suites, the eval self-test |
+| `e2e` | `eval/probe`: the built binary and a real Claude Code against a local stub |
+| `audit` | advisories against the locked dependencies (weekly in CI) |
 
-```bash
-VIBE_SUITES="flow skills literals" bash tests/run.sh   # a subset
-```
-
-A shard prints its selection in the header, reports `ALL SHARD SUITES PASSED`, and
-skips the live `vibe-spec` checks (CI runs those in its own `Spec checks` job).
-An unknown suite name exits 2, so a typo cannot quietly pass by running nothing.
+`scripts/changes.sh` picks the jobs from the changed files. The rules name what may be skipped, so a file
+no rule matches runs everything. macOS runs the tests again only when changed code talks to the operating
+system or the build changes. The tests of the OpenCode and OMP shims need Node.

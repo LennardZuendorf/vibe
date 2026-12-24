@@ -6,7 +6,7 @@ applies:
   - "scripts/release/homebrew.sh"
   - "packaging/homebrew/**"
   - ".github/**"
-updated: 2026-12-16
+updated: 2026-12-24
 ---
 
 # Distribution
@@ -35,24 +35,26 @@ builds and packages; a merge job writes `SHA256SUMS`; publish runs only for a ta
 `.github/workflows/clean-install.yml` is a **reusable** workflow: `release.yml` calls it with
 `needs: publish`, so a failing gate fails the release run. The curl path on ubuntu and macos
 without Rust: one-liner, `vibe install --all --dry-run`, `doctor`, a second install, `uninstall`.
-`brew-install.yml` is **not** a release job: the tap merges its formula through a human-approved
-verify run minutes after publish, so an in-run wait can only red the run (it did, v0.6.2 and
-v0.6.3). It runs daily against `releases/latest`, and by dispatch. `tests/release-gates.sh` pins it.
+The Homebrew install check is **not** a release job: the tap merges its formula through a
+human-approved verify run minutes after publish, so an in-run wait can only red the run (it did,
+v0.6.2 and v0.6.3). It runs in `weekly.yml` against `releases/latest`, and by dispatch.
 
-`install.sh` never registers agents; `vibe install` does, and records every action so
-`vibe uninstall` reverses only what it recorded ([installer](../../areas/installer.md)).
+`install.sh` never registers agents; `vibe install` does, and `vibe uninstall` reverses only
+what it recorded ([installer](../../areas/installer.md)).
 
 ## Homebrew tap
-The publish job notifies the tap (`repository_dispatch`) instead of pushing; the tap renders
-`packaging/homebrew/render` at the tag and auto-merges. A missing `HOMEBREW_TAP_TOKEN` or failed
-dispatch fails the step ([homebrew tap](rust-homebrew-tap.md)).
+The publish job notifies the tap, which renders `packaging/homebrew/render` at the tag. A missing
+`HOMEBREW_TAP_TOKEN` or failed dispatch fails the step ([homebrew tap](rust-homebrew-tap.md)).
 
-## CI matrix
+## CI
+
+`ci.yml` jobs run `scripts/check.sh <name>`, picked by `scripts/changes.sh`; `ci` is required.
 
 | Job | Runs |
 |---|---|
-| `rust-check` | fmt, clippy `-D warnings`, `cargo-deny` on the pinned 1.88 toolchain, so a local `cargo clippy` matches CI (the bash job holds `check`) |
-| `rust-test` | unit + integration, 2 OS x stable + MSRV |
-| `shellcheck` | `install.sh`, `scripts/package-release.sh` and every other tracked shell script |
-| `cross-smoke` | build all targets; `--version` under qemu for aarch64-linux |
-| `release` | `release.yml` on tag |
+| `spec` | strict validation and drift, with the validator built from this source |
+| `lint` | fmt, clippy `-D warnings`, `cargo-deny` on the pinned 1.88 toolchain, shellcheck, actionlint |
+| `test` | the workspace tests on stable Linux, plus the installer and release script suites |
+| `test (macos)` | the same, only when OS-facing code or the build changed |
+| `e2e` | `eval/probe` |
+`weekly.yml`: OpenSpec validator, Homebrew install check, advisory audit.

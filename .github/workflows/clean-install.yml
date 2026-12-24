@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
+          if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$' <<<"$TAG"; then
             echo "malformed tag: $TAG" >&2; exit 1
           fi
           VERSION=${TAG#v}

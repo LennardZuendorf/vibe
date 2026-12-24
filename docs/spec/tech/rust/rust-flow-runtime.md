@@ -5,7 +5,7 @@ applies:
   - "crates/vibe-signals/**"
   - "flow/state-machine.json"
   - ".vibe/run/flow/**"
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Flow runtime: current source and pending targets
@@ -36,9 +36,10 @@ absence-only cursor/evidence fallback, physical confinement and diagnostics.
 ## Current skill contracts
 
 The flow skill has one `SKILL.md`; phase files are removed.
-Doctrine is ≤700 bytes; each order block is ≤400 bytes and their average
-is ≤250 bytes. The style summary is ≤220 bytes and the AGENTS template
-is ≤110 lines. Executable checks live in `flow/tests/run.sh`.
+Doctrine is ≤1120 bytes; each order block is ≤400 bytes and their average
+is ≤275 bytes. The style summary is ≤220 bytes and the AGENTS template
+is ≤110 lines. Executable checks live in
+`crates/vibe-flow/tests/state_machine.rs`.
 
 ## Pending targets
 

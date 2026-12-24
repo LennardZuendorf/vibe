@@ -1,396 +1,197 @@
 name: ci
 
+# One job per kind of check, each running `scripts/check.sh <name>` (`task <name>` locally).
+# `changes` picks them by the changed files (scripts/changes.sh). `ci` is the only check a
+# ruleset needs: it fails unless every other job succeeded or was skipped on that verdict.
+
 on:
   push:
     branches: [main]
-  # The activity types are declared, not defaulted, because one of them is load
-  # bearing: the macOS script tests below run on a PR only when it carries the `macos`
-  # label (#242), and GitHub's default set is opened/synchronize/reopened — a
-  # label added to an open PR starts NO run, so the escape hatch would appear
-  # only on the next push while reading like it works. `labeled` closes that.
-  # Cost, stated rather than hidden: any label change restarts the PR's run
-  # (concurrency cancels the one in flight); the macOS job itself still checks
-  # which label, and every other job simply re-runs green.
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
-  # Merge queue (#160): a queue entry is only tested if this workflow also
-  # triggers on the merge_group ref. Without it the queue waits for required
-  # checks that never report, then drops the entry — so the trigger and the
-  # ruleset have to land together.
   merge_group:
 
+# A new push replaces a pull request's run. Runs on main are never replaced: each compares
+# only its own push.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+  # CI never reads symbols.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
 jobs:
-  # A markdown-only PR cannot break Rust or bash 3.2, yet the macOS and Linux
-  # legs cost up to ~2 h of runner time each — #122 changed two .md files and
-  # still queued six Rust legs. Classify the diff once, then let those two
-  # families skip when nothing executable changed. `push` to main always runs
-  # everything: this is a PR-cost optimisation, never a way to land unverified
-  # code. The classifier is deliberately conservative — anything not matched as
-  # prose counts as code.
   changes:
-    name: Find changed files
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      docs_only: ${{ steps.diff.outputs.docs_only }}
+      spec: ${{ steps.pick.outputs.spec }}
+      lint: ${{ steps.pick.outputs.lint }}
+      test: ${{ steps.pick.outputs.test }}
+      docs: ${{ steps.pick.outputs.docs }}
+      macos: ${{ steps.pick.outputs.macos }}
+      e2e: ${{ steps.pick.outputs.e2e }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Classify changed files
-        id: diff
+      - name: Pick the checks
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          base='${{ github.event.pull_request.base.sha }}'
-          head='${{ github.event.pull_request.head.sha }}'
-          changed=$(git diff --name-only "$base" "$head")
-          echo "changed files:"
-          printf '%s\n' "$changed"
-          non_docs=$(printf '%s\n' "$changed" \
-            | grep -vE '^docs/|\.md$|^LICENSE$|^\.gitignore$' \
-            | grep -c . || true)
-          echo "non-docs files: $non_docs"
-          if [ "$non_docs" -eq 0 ]; then
-            echo "docs_only=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          fi
+          set -eu
+          case $EVENT in
+            pull_request) set -- --base "$PR_BASE" ;;
+            merge_group) set -- --base "$QUEUE_BASE" ;;
+            push) set -- --since "$BEFORE" ;;
+            *) set -- --all ;;
+          esac
+          verdict=$(bash scripts/changes.sh "$@")
+          printf '%s\n' "$verdict" | tee -a "$GITHUB_OUTPUT"
 
-  # Lint, suites, hermeticity and validate do not use each other's output, so each
-  # is its own job and the family takes as long as its longest member.
+  spec:
+    needs: changes
+    if: needs.changes.outputs.spec == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # The validator is built from this source, so a change to it is checked against this tree.
+      - run: bash scripts/check.sh spec
 
   lint:
-    # A .sh typo is reported first, not behind the suites.
-    name: Lint scripts
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: No committed node_modules
-        run: |
-          if [ -d node_modules ]; then
-            echo "node_modules exists — this repo ships no installed node modules" >&2
-            exit 1
-          fi
-
-      # shellcheck is preinstalled on ubuntu-latest runners; the fallback below
-      # installs it only if that ever changes.
-      - name: Ensure shellcheck
-        run: |
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y shellcheck
-          fi
-          shellcheck --version
-
-      - name: Shellcheck (all tracked *.sh)
-        run: git ls-files '*.sh' | xargs shellcheck
-
-  suites:
-    # Not gated on `changes.docs_only`: the skills and flow suites read the shipped
-    # markdown, which the classifier counts as prose.
-    name: Script tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Toolchain (pinned by rust-toolchain.toml)
-        run: rustup toolchain install
-
-      - name: Test suites
-        run: bash tests/run.sh
-
-  hermeticity:
-    # The FULL suite set: every suite must ignore an ambient CLAUDE_PROJECT_DIR. It runs in parallel, so the full rerun costs runner
-    # minutes, not wall-clock.
-    name: Script tests inside a Claude session
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      # tests/run.sh runs the cargo live checks itself when cargo is present.
-      - name: Toolchain (pinned by rust-toolchain.toml)
-        run: rustup toolchain install
-
-      # Every Claude Code session exports CLAUDE_PROJECT_DIR. A suite that reads
-      # it fails locally and passes in CI, which sets nothing; no other leg runs
-      # with the variable set.
-      - name: Test suites under an ambient CLAUDE_PROJECT_DIR (hermeticity)
-        env:
-          CLAUDE_PROJECT_DIR: ${{ github.workspace }}
-        run: bash tests/run.sh
-
-  validate:
-    # The live vibe-spec checks. They are 0.1 min once the workspace is built and
-    # they used to sit at the end of the 20.5-min job; they also own the cargo
-    # live checks that a `VIBE_SUITES` subset deliberately skips, so this job is
-    # where "the spec tree itself validates" is actually asserted.
-    name: Spec checks
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Toolchain (pinned by rust-toolchain.toml)
-        run: rustup toolchain install
-
-      # P4-R17: the bash spec scripts hard-code the legacy root, so this repo's own
-      # tree is checked by vibe-spec itself, on whichever root it sits.
-      - name: Spec validation
-        run: cargo run -q --locked -p vibe-spec -- validate --strict
-
-      - name: Drift gate (compound + doc drift)
-        run: cargo run -q --locked -p vibe-spec -- check-drift
-
-      # F20: zero legacy-root literals in the configured migrate set.
-      - name: Migrate sweep (zero literals)
-        run: cargo run -q --locked -p vibe-spec -- migrate --to docs/spec --check
-
-  macos:
-    # js-core/8: stock macOS ships bash 3.2 (Apple freezes it at the last
-    # GPLv2 release) — the only way to know tests/run.sh's bash-3.2 fix
-    # (parallel indexed arrays, no `declare -A`) actually works there, not
-    # just that it was reasoned about. Runs the same aggregator as the
-    # ubuntu job, invoked via the SYSTEM /bin/bash explicitly (not whatever
-    # `bash` resolves to on PATH — GitHub's macOS runners also carry a
-    # Homebrew bash 5+ that would silently mask a bash-3.2 regression).
-    #
-    # Every suite but brew-install runs. It stays because it caught
-    # `printf: write error: Interrupted system call`, which linux never
-    # reproduced.
-    name: Script tests (macOS)
-    # macOS runner slots are the scarcest resource here: a PR needs two of them (this job
-    # plus one rust leg) and they compete with the shared tap's verify matrix. Consecutive sessions
-    # lost hours to `runner_id: 0` cancellations — jobs that never executed a step, retried until a
-    # slot appeared. This job now runs on `main` and on releases, and on a PR only when it is
-    # labelled `macos`. The rust macOS leg still runs on every PR, so macOS behaviour is still
-    # exercised before merge; what this loses is the bash-3.2 lint running *before* merge, which is
-    # why the label exists as the escape hatch for shell changes. The `pull_request` trigger above
-    # declares `labeled`, so labelling an already-open PR starts that run now, not on the next push.
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos')
-    # No `docs_only` skip: the suites read the markdown.
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: System bash is really 3.2 (sanity — this job is pointless otherwise)
-        # Asserts, not just prints: if Apple or the runner image ever ships a
-        # newer /bin/bash this job silently stops testing what it claims while
-        # staying green. Fail loudly instead and let a human retarget it.
-        run: |
-          v="$(/bin/bash --version | head -1)"
-          echo "$v"
-          case "$v" in
-            *"version 3.2"*) ;;
-            *) echo "/bin/bash is no longer 3.2 — this job no longer tests bash 3.2" >&2; exit 1 ;;
-          esac
-
-      - name: Ensure jq (not preinstalled on every macOS image)
-        run: command -v jq >/dev/null 2>&1 || brew install jq
-
-      - name: Toolchain (pinned by rust-toolchain.toml)
-        run: rustup toolchain install
-
-      - name: Test suites (via the real macOS /bin/bash, not Homebrew's)
-        run: VIBE_SUITES="flow spec literals skills bootstrap release homebrew release-gates release-publish ci-triggers ci-retry evals" /bin/bash tests/run.sh
-
-  rust-check:
-    # F4: format, lint and dependency policy. cargo-deny enforces deny.toml:
-    # banned crates, licenses, sources, duplicate versions, advisories.
-    name: Rust lint
-    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
-      # The pin is the contract (#135): a contributor's `cargo clippy` obeys
-      # rust-toolchain.toml, so CI lints on the same toolchain. Linting on
-      # stable here hid a pinned-toolchain failure that only appeared locally.
+      # The pin is the contract (#135): CI lints on the toolchain a contributor's cargo
+      # obeys. This also type-checks every target on the oldest supported Rust.
       RUSTUP_TOOLCHAIN: '1.88'
+      ACTIONLINT_VERSION: '1.7.12'
+      ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
       - name: Toolchain
         run: rustup toolchain install 1.88 --profile minimal --component clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: actionlint
+        run: |
+          set -eu
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          mkdir "$RUNNER_TEMP/actionlint"
+          cd "$RUNNER_TEMP/actionlint"
+          curl -sSfLO "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$tarball"
+          echo "$ACTIONLINT_SHA256  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" actionlint
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: bash scripts/check.sh lint
+      - uses: EmbarkStudios/cargo-deny-action@v2
 
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: cargo-deny
-        uses: EmbarkStudios/cargo-deny-action@v2
-
-  rust-test-ubuntu-stable:
-    # Always runs, so its check exists on every pull request; on a docs-only one the
-    # steps are skipped and it reports success in seconds. `changes` is skipped on
-    # push/merge_group, which leaves docs_only empty, so those runs test as usual.
-    name: Rust tests (Linux)
-    needs: [changes]
-    if: always()
+  test:
+    needs: changes
+    if: needs.changes.outputs.test == 'true' || needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       RUSTUP_TOOLCHAIN: stable
-      # CI never reads symbols.
-      CARGO_PROFILE_DEV_DEBUG: '0'
+      # The TypeScript shim tests skip without node; here a missing one is a failure.
       VIBE_REQUIRE_NODE: '1'
     steps:
-      - name: Checkout
-        if: needs.changes.outputs.docs_only != 'true'
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
       - name: Toolchain
-        if: needs.changes.outputs.docs_only != 'true'
         run: rustup toolchain install stable --profile minimal
-
-      # This is the one rust leg the cache change below it missed, and at 6.4 min
-      # (47675415360) it is the longest ubuntu job in the workflow — the leg every
-      # PR actually waits on. Keyed per system and toolchain.
-      - name: Cache cargo
-        if: needs.changes.outputs.docs_only != 'true'
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: ubuntu-latest-stable
-
-      # Only for the tests of the TypeScript shims, which skip without node;
-      # VIBE_REQUIRE_NODE below makes a missing one a failure here.
-      - name: Setup Node
-        if: needs.changes.outputs.docs_only != 'true'
-        uses: actions/setup-node@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
         with:
           node-version: '20.19'
-
       - name: Test
-        if: needs.changes.outputs.docs_only != 'true'
-        run: cargo test --workspace --locked --no-fail-fast
+        env:
+          # Without code changes, only the tests that read the prose.
+          SUITE: ${{ needs.changes.outputs.test == 'true' && 'test' || 'docs' }}
+        run: bash scripts/check.sh "$SUITE"
 
-  rust-test-oldest:
-    # Linux only: a macOS leg took 23.7 min to answer the same question.
-    name: Rust tests (oldest supported Rust)
-    needs: [changes]
-    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true')
-    runs-on: ubuntu-latest
-    env:
-      RUSTUP_TOOLCHAIN: '1.88'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Toolchain
-        run: rustup toolchain install 1.88 --profile minimal
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: ubuntu-latest-1.88
-
-      - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
-
-  rust-test-macos:
-    # The slowest job here, and the only one that needs a macOS runner on every PR.
-    name: Rust tests (macOS)
-    needs: [changes]
-    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.docs_only != 'true')
+  test-macos:
+    name: test (macos)
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
+    timeout-minutes: 45
     env:
-      RUSTUP_TOOLCHAIN: 'stable'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUSTUP_TOOLCHAIN: stable
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: bash scripts/check.sh test
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-latest-stable
-
-      - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
-
-  eval-probe:
-    # #260: installs vibe into a clean HOME, starts the real Claude Code against a
-    # local stub and checks the request it sends. No model, no secret. The version
-    # is pinned because the host's own rules decide what an agent sees; raise it
-    # on purpose, together with a new eval baseline.
-    name: What the agent receives
+  e2e:
+    # #260: installs vibe into a clean HOME, starts the real Claude Code against a local
+    # stub and checks the request it sends. The version is pinned because the host's own
+    # rules decide what an agent sees; raise it together with a new eval baseline.
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       CLAUDE_CODE_VERSION: '2.1.355'
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20.19'
-
       - name: Toolchain (pinned by rust-toolchain.toml)
         run: rustup toolchain install
-
+      - uses: Swatinem/rust-cache@v2
       - name: Claude Code (pinned)
         run: npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+      - run: bash scripts/check.sh e2e
 
-      - name: Build vibe
-        run: cargo build --locked -p vibe
-
-      - name: Probe
-        run: eval/probe
-
-  openspec:
-    # F18 (P3c-R17): OpenSpec's own validator accepts vibe-spec's export of
-    # tests/openspec/fixture and rejects a broken one. Pinned CLI via npx.
-    name: OpenSpec export
+  ci:
+    needs: [changes, spec, lint, test, test-macos, e2e]
+    if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20.19'
-
-      - name: Toolchain (pinned by rust-toolchain.toml)
-        run: rustup toolchain install
-
-      - name: OpenSpec gate
-        run: bash tests/openspec/run.sh
+      - name: Every job ran and passed, or had nothing to check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e '
+            .changes.outputs as $picked
+            | def passed(job; keys):
+                .[job].result as $result
+                | $result == "success"
+                  or ($result == "skipped" and all(keys[]; $picked[.] == "false"));
+              .changes.result == "success"
+              and passed("spec"; ["spec"])
+              and passed("lint"; ["lint"])
+              and passed("test"; ["test", "docs"])
+              and passed("test-macos"; ["macos"])
+              and passed("e2e"; ["e2e"])
+          ' >/dev/null
