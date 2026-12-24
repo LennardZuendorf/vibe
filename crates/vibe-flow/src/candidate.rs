@@ -1,15 +1,35 @@
 //! Content identity for tracked and untracked candidate bytes. Records remain untrusted claims.
 use std::{
+    collections::BTreeSet,
     fs,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
+/// The only way review and candidate code start git. A hook or a file monitor
+/// named by a relative path is a file of the tree under review, so both are off.
+pub(crate) fn git_command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .stdin(Stdio::null());
+    command
+}
+
 /// Git object digest of a length-framed snapshot, without creating an object or commit.
 pub fn digest(root: &Path, bytes: &[u8]) -> Result<String, String> {
-    let mut child = Command::new("git")
-        .current_dir(root)
+    let mut child = git_command(root)
         .args(["hash-object", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -56,8 +76,9 @@ const NOT_IGNORED: &[&str] = &[
     "--exclude-standard",
     "-z",
 ];
-/// Include tracked deletions, file modes, symlink targets and every untracked path, including ignored paths.
-/// Only the declared `.vibe/run/flow` and Cargo `target` output trees, and nested Git repositories, are excluded.
+/// Include files the index holds and the disk does not, file modes, symlink targets and every untracked path, including ignored paths.
+/// Only untracked or ignored files of the `.vibe/run/flow` and Cargo `target` output trees, and nested Git
+/// repositories, are excluded.
 pub fn snapshot(root: &Path) -> Result<String, String> {
     snapshot_listing(root, ALL)
 }
@@ -96,12 +117,13 @@ pub(crate) fn is_nested_repository(root: &Path, name: &[u8]) -> bool {
     fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
         && fs::symlink_metadata(dir.join(".git")).is_ok()
 }
-fn excluded(rel: &Path) -> bool {
+/// The output trees of the engine and the build. Only what Git does not track
+/// there may be left out: a tracked file is part of the change wherever it is.
+pub(crate) fn excluded(rel: &Path) -> bool {
     rel.starts_with(".vibe/run/flow") || rel.starts_with("target")
 }
 fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
-    let top = Command::new("git")
-        .current_dir(root)
+    let top = git_command(root)
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -114,22 +136,183 @@ fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     {
         return Err("candidate root must be worktree root".into());
     }
-    let output = Command::new("git")
-        .current_dir(root)
-        .args(listing)
+    let mut names = listed(root, listing)?;
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
+/// The NUL-separated names one git listing prints.
+fn listed(root: &Path, args: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    let output = git_command(root)
+        .args(args)
         .output()
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err("cannot enumerate candidate files".into());
     }
-    let mut names: Vec<Vec<u8>> = output
+    Ok(output
         .stdout
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())
         .map(<[u8]>::to_vec)
+        .collect())
+}
+/// The files HEAD holds; none before the first commit.
+fn head_files(root: &Path) -> Result<BTreeSet<Vec<u8>>, String> {
+    match listed(root, &["ls-tree", "-r", "-z", "--name-only", "HEAD"]) {
+        Ok(names) => Ok(names.into_iter().collect()),
+        Err(e) => {
+            let head = git_command(root)
+                .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if head.status.success() {
+                Err(e)
+            } else {
+                Ok(BTreeSet::new())
+            }
+        }
+    }
+}
+/// The engine's own state: the cursor, the evidence and the review runs.
+const RUN_FLOW: [&str; 3] = [".vibe", "run", "flow"];
+
+/// Whether a tracked path is engine state, or stands where a folder above it
+/// belongs. Letter case is folded: on a case-blind disk both spellings are one.
+pub(crate) fn is_engine_state(name: &str) -> bool {
+    name.split('/')
+        .zip(RUN_FLOW)
+        .all(|(part, want)| part.to_uppercase() == want.to_uppercase())
+}
+/// The first path in the index or HEAD that is engine state, or that `file`
+/// passes through: by its own name or its target's, as the file or as a folder,
+/// link or submodule above it. Whatever Git tracks there may have come with the
+/// change. An error for a `file` that resolves outside `root` or into `.git`,
+/// and for a Git that fails. `None` outside a work tree and without Git. Names
+/// are relative to `root`.
+pub(crate) fn tracked_engine_state(
+    root: &Path,
+    file: Option<&Path>,
+) -> Result<Option<String>, String> {
+    if !in_work_tree(root)? {
+        return Ok(None);
+    }
+    let mut passed = BTreeSet::new();
+    if let Some(file) = file {
+        let named = file
+            .strip_prefix(root)
+            .map_err(|_| "the file is not named below the project")?;
+        let real_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+        let target = fs::canonicalize(file).map_err(|e| e.to_string())?;
+        let target = target
+            .strip_prefix(&real_root)
+            .map_err(|_| "the file resolves outside the project")?;
+        if target
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return Err("the file resolves into .git".into());
+        }
+        for path in [named, target] {
+            passed.extend(
+                path.ancestors()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.to_string_lossy().to_uppercase()),
+            );
+        }
+    }
+    let mut names = head_files(root)?;
+    names.extend(listed(root, &["ls-files", "--cached", "-z"])?);
+    Ok(names
+        .iter()
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .find(|name| is_engine_state(name) || passed.contains(&name.to_uppercase())))
+}
+/// Whether Git sees a work tree at `root`. Only a missing Git, or a folder with
+/// no repository in or above it, is a plain "no": any other failure is an error.
+fn in_work_tree(root: &Path) -> Result<bool, String> {
+    let output = match git_command(root)
+        .env("LC_ALL", "C")
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+    {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    if output.status.success() {
+        return Ok(true);
+    }
+    let why = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    // Git's own search: upwards, up to but not into a ceiling.
+    let ceilings: Vec<PathBuf> = std::env::var_os("GIT_CEILING_DIRECTORIES")
+        .map(|list| {
+            std::env::split_paths(&list)
+                .filter_map(|p| fs::canonicalize(p).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let repository = root
+        .ancestors()
+        .enumerate()
+        .take_while(|(i, dir)| *i == 0 || !ceilings.iter().any(|c| c == dir))
+        .any(|(_, dir)| {
+            // An empty folder holds no repository, so it hides no tracked file.
+            let dot = dir.join(".git");
+            fs::symlink_metadata(&dot).is_ok()
+                && !fs::read_dir(&dot).is_ok_and(|mut entries| entries.next().is_none())
+        });
+    if !repository && why.contains("not a git repository") {
+        Ok(false)
+    } else {
+        Err(why)
+    }
+}
+/// Whether every folder above `rel` is a real directory, or absent.
+fn under_directories(root: &Path, rel: &Path) -> bool {
+    rel.ancestors()
+        .skip(1)
+        .filter(|p| !p.as_os_str().is_empty())
+        .all(|p| fs::symlink_metadata(root.join(p)).map_or(true, |m| m.is_dir()))
+}
+/// Files staged for removal that are gone from the disk too. Committing them
+/// must not change the identity, so it leaves them out.
+pub(crate) fn staged_removals(root: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let index: BTreeSet<Vec<u8>> = listed(root, &["ls-files", "--cached", "-z"])?
+        .into_iter()
         .collect();
+    let mut out = Vec::new();
+    for name in head_files(root)?.difference(&index) {
+        let rel = path(name)?;
+        if under_directories(root, &rel) && fs::symlink_metadata(root.join(&rel)).is_err() {
+            out.push(name.clone());
+        }
+    }
+    Ok(out)
+}
+/// What the identity covers: `args` and the files taken out of the index but
+/// still on disk, without the untracked and ignored files of the output trees.
+/// A change of type is left to the entries that replaced it.
+fn entries(root: &Path, args: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    let mut names = listing(root, args)?;
+    let index: BTreeSet<Vec<u8>> = listed(root, &["ls-files", "--cached", "-z"])?
+        .into_iter()
+        .collect();
+    let head = head_files(root)?;
+    for name in head.difference(&index) {
+        let rel = path(name)?;
+        if under_directories(root, &rel)
+            && fs::symlink_metadata(root.join(&rel)).is_ok_and(|m| !m.is_dir())
+        {
+            names.push(name.clone());
+        }
+    }
     names.sort_unstable();
     names.dedup();
+    names.retain(|name| {
+        index.contains(name) || head.contains(name) || !path(name).is_ok_and(|p| excluded(&p))
+    });
     Ok(names)
 }
 /// Give the scratch copy of every reproduced path the live tree's permission
@@ -137,9 +320,9 @@ fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
 /// `002` gets `664` where the live tree holds `644`; the digest frames the mode,
 /// so the copy would be reported as one it cannot reproduce.
 pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
-    for name in listing(from, NOT_IGNORED)? {
+    for name in entries(from, NOT_IGNORED)? {
         let rel = path(&name)?;
-        if rel.is_absolute() || excluded(&rel) || is_nested_repository(from, &name) {
+        if rel.is_absolute() || is_nested_repository(from, &name) {
             continue;
         }
         if rel
@@ -172,13 +355,10 @@ pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 fn snapshot_listing(root: &Path, args: &[&str]) -> Result<String, String> {
-    let names = listing(root, args)?;
+    let names = entries(root, args)?;
     let mut bytes = b"flow-candidate-v1\0".to_vec();
     for name in &names {
         let rel = path(name)?;
-        if excluded(&rel) {
-            continue;
-        }
         if rel.is_absolute()
             || rel
                 .components()

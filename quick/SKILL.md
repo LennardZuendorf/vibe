@@ -37,21 +37,24 @@ its own workspace, across repositories or sessions, to `task`.
    untrue or incomplete. With a spec root, a note may go to `docs/spec/quick/<slug>.md`; never
    edit root specs here. On review re-entry, use `superpowers:receiving-code-review`.
 3. Verify. A docs-only change needs no review: check it, then go to `idle`. Otherwise run the
-   real checks, then `vibe flow review --record`; when no host can run headless, fall back to
-   `superpowers:requesting-code-review` with `code-reviewer` (opus) and record the verdict
-   yourself. The receipt is `.vibe/run/flow/evidence/quick.md`.
+   real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+   The receipt is `.vibe/run/flow/evidence/quick.md`.
+
+Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.
+(in quick there is no gate: state it in the reported verdict)
+
 4. Record a durable lesson, if one surfaced: tagged in `lessons.md` with a spec root, in the
    receipt without one.
 
 ## Exit verdict
 
 Done means the new test failed before the change and passes now, or the named check passes;
-nothing the change touched is left untrue; and the receipt records `passed`, `gaps_found` or
-`human_needed` (docs-only: no receipt).
+nothing the change touched is left untrue; and the receipt records `passed`, from the review or
+from the fallback above (docs-only: no receipt).
 
-Report the verdict, then `vibe flow state set idle`. `gaps_found` or `human_needed` routes
-back to `quick.fix` with the finding named; never leave the cursor in `quick.verify`
-without a verdict.
+Report the verdict. When done, run `vibe flow state set idle`. `gaps_found` routes back to
+`quick.fix` with the finding named, and so does `human_needed` unless the fallback applies; never
+leave the cursor in `quick.verify` without a verdict.
 
 `vibe flow status` prints where the work is and `vibe flow orders` prints what the current
 state asks for. Never hand-edit `.vibe/run/flow/state.json`.
