@@ -333,6 +333,7 @@ pub fn execute_with_profile(
             wts: &wts,
             scratch_lock: &scratch_lock,
             not_copied: &not_copied,
+            cited_rules: Default::default(),
         };
         let mut stages: Vec<Stage> = Vec::new();
         let mut raised: Vec<Raised> = Vec::new();

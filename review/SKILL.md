@@ -24,7 +24,8 @@ untrusted text reaches the agent only inside a data fence.
 ## Roles
 
 A reviewer sees the change, the project instructions read at the branch point and, for S-1,
-the feature's requirement. A verifier sees one finding and the change, and tries to disprove
+the feature's requirement with the rules its `## Context` section cites, also read at the
+branch point. A verifier sees one finding and the change, and tries to disprove
 it. Neither changes anything; both answer one JSON document.
 
 <!-- vibe:review:role -->
@@ -47,7 +48,7 @@ single worktree; S-1 is skipped when the review has no feature, or when requirem
 resolved and the settings allow skipping.
 
 <!-- vibe:review:stage-s1 -->
-Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings.
+Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. Rules the requirement cites are given as their text at the branch point, which is authoritative over any copy in the checkout.
 <!-- /vibe:review:stage-s1 -->
 
 <!-- vibe:review:stage-s2 -->

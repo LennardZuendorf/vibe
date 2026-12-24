@@ -10,8 +10,9 @@ use std::process::{Command, Stdio};
 
 use serde_json::json;
 use vibe_flow::review::brief::{
-    Brief, BriefContext, ChangeDiff, DIFF_LINE_CAP, Instructions, Role, change_diff, changed_files,
-    collect_instructions, fence, fence_verbatim, for_role, sensitive_changes,
+    Brief, BriefContext, ChangeDiff, DIFF_LINE_CAP, Instructions, RequirementDoc, Role,
+    change_diff, changed_files, cited_rules, collect_instructions, fence, fence_verbatim, for_role,
+    sensitive_changes,
 };
 use vibe_flow::review::finding::{StageId, parse_finding, rubric};
 use vibe_flow::review::settings::Settings;
@@ -779,4 +780,130 @@ fn fence_verbatim_keeps_text_and_picks_a_fresh_marker() {
     let out = fence_verbatim("t", hostile);
     assert!(out.contains("<<<DATA-3 t\n"), "{out}");
     assert!(out.trim_end().ends_with("DATA-3>>>"));
+}
+
+// ------------------------------------------------- cited rules (review-providers/5)
+
+const DESIGN: &str = "docs/superpowers/specs/2026-01-01-login-design.md";
+
+fn design(context: &str) -> String {
+    format!(
+        "# Login\n\n## Context\n\n{context}\n\n## Goal\n\n[not cited](../../spec/decisions/d2.md)\n"
+    )
+}
+
+fn rules_sandbox(name: &str, context: &str) -> (vibe_core::testscratch::Scratch, String) {
+    let dir = sandbox(name);
+    write(&dir, "docs/spec/decisions/d1.md", "DECISION ONE AT BASE\n");
+    write(&dir, "docs/spec/decisions/d2.md", "DECISION TWO\n");
+    write(&dir, "src/a.rs", "x\n");
+    write(&dir, DESIGN, &design(context));
+    commit(&dir, "base");
+    let bp = head(&dir);
+    (dir, bp)
+}
+
+fn cited(dir: &Path, bp: &str) -> String {
+    let body = fs::read_to_string(dir.join(DESIGN)).unwrap();
+    cited_rules(
+        dir,
+        bp,
+        Some("docs/spec"),
+        &[RequirementDoc {
+            path: Some(DESIGN.into()),
+            body,
+        }],
+    )
+}
+
+#[test]
+fn review_providers_5_context_link_gives_the_branch_point_text() {
+    let (dir, bp) = rules_sandbox(
+        "rules-base",
+        "- [D1](../../spec/decisions/d1.md#rule \"title\") and [D1 again](../../spec/decisions/d1.md)",
+    );
+    let before = cited(&dir, &bp);
+    assert!(
+        only_inside_fences(&before, "DECISION ONE AT BASE"),
+        "{before}"
+    );
+    assert!(before.contains("branch point"), "{before}");
+    assert!(before.contains("authoritative"), "{before}");
+    assert_eq!(
+        before.matches("DECISION ONE AT BASE").count(),
+        1,
+        "{before}"
+    );
+    assert!(
+        !before.contains("DECISION TWO"),
+        "outside Context: {before}"
+    );
+    // Committed and uncommitted edits of the rule change nothing.
+    write(&dir, "docs/spec/decisions/d1.md", "WEAKENED\n");
+    commit(&dir, "weaken");
+    write(&dir, "docs/spec/decisions/d1.md", "WEAKENED AGAIN\n");
+    assert_eq!(cited(&dir, &bp), before);
+}
+
+#[test]
+fn review_providers_5_a_dropped_citation_still_applies() {
+    let (dir, bp) = rules_sandbox("rules-drop", "[D1](../../spec/decisions/d1.md)");
+    write(&dir, DESIGN, "# Login\n\nNo context any more.\n");
+    assert!(cited(&dir, &bp).contains("DECISION ONE AT BASE"));
+}
+
+#[test]
+fn review_providers_5_unusable_links_are_listed_as_skipped() {
+    let (dir, bp) = rules_sandbox("rules-skip", "nothing yet");
+    write(&dir, "docs/spec/decisions/new.md", "BRAND NEW RULE\n");
+    write(&dir, "src/secret.md", "OUTSIDE TEXT\n");
+    write(
+        &dir,
+        DESIGN,
+        &design(
+            "[a](../../spec/decisions/new.md) [b](../../../src/secret.md) \
+             [c](../../spec/decisions/none.md) [d](../../../../etc/passwd) \
+             [e](https://example.com/x)",
+        ),
+    );
+    let out = cited(&dir, &bp);
+    assert!(!out.contains("BRAND NEW RULE"), "{out}");
+    assert!(!out.contains("OUTSIDE TEXT"), "{out}");
+    for (needle, reason) in [
+        ("docs/spec/decisions/new.md", "not at the branch point"),
+        ("docs/spec/decisions/none.md", "not at the branch point"),
+        ("src/secret.md", "outside the spec root"),
+        ("etc/passwd", "outside the repository"),
+        ("https://example.com/x", "not a relative path"),
+    ] {
+        assert!(only_inside_fences(&out, needle), "{needle}: {out}");
+        let line = out.lines().find(|l| l.contains(needle)).unwrap();
+        assert!(line.contains(reason), "{line}");
+    }
+}
+
+#[test]
+fn review_providers_5_rules_stay_inside_the_line_caps() {
+    let links: String = (0..6)
+        .map(|i| format!("[r{i}](../../spec/r{i}.md) "))
+        .collect();
+    let (dir, _) = rules_sandbox("rules-cap", "nothing yet");
+    for i in 0..6 {
+        let text: String = (0..1500).map(|n| format!("rule {i} line {n}\n")).collect();
+        write(&dir, &format!("docs/spec/r{i}.md"), &text);
+    }
+    write(&dir, DESIGN, &design(&links));
+    commit(&dir, "rules");
+    let out = cited(&dir, &head(&dir));
+    assert!(out.contains("rule 0 line 999\n"));
+    assert!(!out.contains("rule 0 line 1000\n"));
+    assert!(out.contains("cut at 1000 of 1500"));
+    assert!(!out.contains("rule 4 line 0\n"), "total cap");
+    assert!(out.contains("total cap"));
+}
+
+#[test]
+fn review_providers_5_no_context_means_no_section() {
+    let (dir, bp) = rules_sandbox("rules-none", "no links here");
+    assert_eq!(cited(&dir, &bp), "");
 }

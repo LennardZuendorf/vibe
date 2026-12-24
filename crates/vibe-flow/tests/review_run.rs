@@ -2071,3 +2071,60 @@ fn review_providers_3_colliding_worktree_names_all_get_copies() {
     let r = fx.run_profile(&PROFILE, roots);
     assert_layout_exists(&fx, &r, &CLASH, 5);
 }
+
+#[test]
+fn review_providers_5_s1_and_its_verifier_get_the_cited_rules() {
+    let fx = Fx::new("s1-rules");
+    let design = "docs/superpowers/specs/2026-01-01-login-design.md";
+    let rule = "docs/spec/decisions/d1.md";
+    let body = "## Context\\n\\n[D1](../../spec/decisions/d1.md)\\n";
+    git(&fx.repo, &["checkout", "-q", "main"]);
+    for (path, text) in [
+        (rule, "LOCKOUT RULE AT THE BRANCH POINT\n"),
+        (design, "## Context\n\n[D1](../../spec/decisions/d1.md)\n"),
+    ] {
+        fs::create_dir_all(fx.repo.join(path).parent().unwrap()).unwrap();
+        fs::write(fx.repo.join(path), text).unwrap();
+    }
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "add the rule"]);
+    git(&fx.repo, &["checkout", "-q", "feature"]);
+    git(&fx.repo, &["merge", "-q", "--no-edit", "main"]);
+    fs::write(fx.repo.join(rule), "WEAKENED RULE\n").unwrap();
+    git(&fx.repo, &["commit", "-q", "-a", "-m", "weaken the rule"]);
+    let anchor = fx.repo.join("docs/spec").display().to_string();
+    fx.fake_spec(&format!(
+        r#"case "$1 $2" in
+'feature status') printf '%s\n' '{{"v":1,"anchor":"{anchor}","docs":[{{"kind":"design","path":"superpowers/specs/2026-01-01-login-design.md"}}]}}' ;;
+'feature read') printf '%s\n' '{{"v":1,"content":"{body}"}}' ;;
+*) exit 2 ;;
+esac"#
+    ));
+    fx.script(
+        "s1",
+        &json!({"findings":[fnd("f-rule", "must_fix", "src/lib.rs", 1)]}),
+    );
+    fx.script("verify", &verdict("disputed"));
+    fx.run_with(&Opts {
+        feature: Some("login"),
+        ..Opts::default()
+    })
+    .unwrap();
+    for (key, n) in [("s1", 1), ("verify", 1)] {
+        let p = fx.prompt(key, n);
+        let rules = p
+            .split("## Cited rules")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{key} has no cited rules: {p}"))
+            .split("## Your task")
+            .next()
+            .unwrap();
+        assert!(
+            rules.contains("LOCKOUT RULE AT THE BRANCH POINT"),
+            "{rules}"
+        );
+        assert!(!rules.contains("WEAKENED RULE"), "{rules}");
+    }
+    assert!(fx.prompt("s1", 1).contains("authoritative over any copy"));
+    assert!(!fx.prompt("s2", 1).contains("## Cited rules"));
+}

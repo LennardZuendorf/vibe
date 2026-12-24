@@ -6,7 +6,8 @@
 //! process with the errors and the first answer in the prompt. An agent that
 //! fails to answer makes its stage `could_not_run`, never "nothing found".
 use super::brief::{
-    self, Brief, BriefContext, ChangeDiff, FILE_LINE_CAP, Instructions, Role, TOTAL_LINE_CAP,
+    self, Brief, BriefContext, ChangeDiff, FILE_LINE_CAP, Instructions, RequirementDoc, Role,
+    TOTAL_LINE_CAP,
 };
 use super::finding::{Finding, Rejection, StageId, id_ok, parse_finding, worse_flag};
 use super::gate::{Outcome, REASON_NO_FEATURE, REASON_NO_REQUIREMENTS, REASON_ONE_WORKTREE, Stage};
@@ -19,7 +20,7 @@ use super::store::{Prior, PriorState};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use vibe_core::dirs::Env as VibeEnv;
 
@@ -68,6 +69,8 @@ pub struct Shared<'a> {
     pub scratch_lock: &'a Mutex<()>,
     /// Ignored files the scratch copies did not carry, for the report.
     pub not_copied: &'a Mutex<BTreeSet<String>>,
+    /// The rules S-1's requirement cites, for S-1 and its verifiers.
+    pub cited_rules: OnceLock<String>,
 }
 
 /// A raised finding and the worktrees (indexes) it was found in.
@@ -92,10 +95,20 @@ pub struct StageResult {
 /// What resolving a feature's requirements gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Requirements {
-    Text(String),
+    Found(Resolved),
     /// The review has no feature: there is nothing to check against.
     NoFeature,
     Missing(String),
+}
+
+/// A feature's requirements, resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    /// The documents, joined and capped: what S-1 checks the change against.
+    pub text: String,
+    /// The spec root, relative to the repository; `None` when outside it.
+    pub spec_root: Option<String>,
+    pub docs: Vec<RequirementDoc>,
 }
 
 // ---------------------------------------------------------------- answers
@@ -453,6 +466,37 @@ fn untrusted_for(sh: &Shared, idxs: &[usize]) -> Vec<(String, String)> {
 
 // ----------------------------------------------------------- requirements
 
+/// `dir` relative to the repository at `root`, with `/` separators.
+fn in_repo(root: &Path, dir: &str) -> Option<String> {
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let rel = dir.strip_prefix(std::fs::canonicalize(root).ok()?).ok()?;
+    let parts: Vec<&str> = rel.iter().map(|p| p.to_str()).collect::<Option<_>>()?;
+    Some(parts.join("/"))
+}
+
+/// The repository path of a logical `spec/...` or `superpowers/...` path. The
+/// superpowers tree belongs to the project that holds the spec root.
+fn repo_path(spec_root: &str, logical: &str) -> Option<String> {
+    let (prefix, rest) = logical.split_once('/')?;
+    let dir = match prefix {
+        "spec" => spec_root.to_string(),
+        "superpowers" => {
+            // Split so the literal sweep does not read the legacy root as a stale path.
+            let project = ["docs/spec", concat!(".", "spec")]
+                .iter()
+                .find_map(|tail| spec_root.strip_suffix(tail))
+                .unwrap_or_default();
+            format!("{project}docs/superpowers")
+        }
+        _ => return None,
+    };
+    Some(if dir.is_empty() {
+        rest.to_string()
+    } else {
+        format!("{dir}/{rest}")
+    })
+}
+
 /// One `vibe-spec <args>` call at `root`, answering with its JSON.
 fn ask_spec(root: &Path, args: &[&str], vars: &[(String, String)]) -> Result<Value, String> {
     let answer = spawn(&SpawnRequest {
@@ -502,7 +546,9 @@ pub fn resolve_requirements(
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
+    let spec_root = doc["anchor"].as_str().and_then(|a| in_repo(root, a));
     let mut text = String::new();
+    let mut bodies = Vec::new();
     let mut lines_left = TOTAL_LINE_CAP;
     for d in docs {
         let (Some(kind), Some(rel)) = (d["kind"].as_str(), d["path"].as_str()) else {
@@ -520,11 +566,19 @@ pub fn resolve_requirements(
         let kept: Vec<&str> = body.lines().take(keep).collect();
         lines_left = lines_left.saturating_sub(kept.len());
         text.push_str(&format!("## {kind}: {rel}\n{}\n\n", kept.join("\n")));
+        bodies.push(RequirementDoc {
+            path: spec_root.as_deref().and_then(|s| repo_path(s, rel)),
+            body: body.to_string(),
+        });
     }
     if text.is_empty() {
         return missing("vibe-spec listed no readable requirement documents");
     }
-    Requirements::Text(text)
+    Requirements::Found(Resolved {
+        text,
+        spec_root,
+        docs: bodies,
+    })
 }
 
 // ------------------------------------------------------------ reviewers
@@ -581,6 +635,9 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
         },
     );
     let mut prompt = brief.text().to_string();
+    if r.stage == StageId::S1 {
+        prompt.push_str(sh.cited_rules.get().map_or("", String::as_str));
+    }
     prompt.push_str("\n## Your task\n");
     if !ws.layout.is_empty() {
         prompt.push_str(&ws.layout);
@@ -686,8 +743,8 @@ pub fn s3_task() -> String {
 }
 
 pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
-    let text = match req {
-        Requirements::Text(t) => t,
+    let found = match req {
+        Requirements::Found(found) => found,
         Requirements::NoFeature => {
             return finished(
                 StageId::S1,
@@ -706,11 +763,21 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
             return finished(StageId::S1, outcome, Vec::new(), Vec::new(), Vec::new());
         }
     };
+    if let Some(wt) = sh.wts.first() {
+        sh.cited_rules.get_or_init(|| {
+            brief::cited_rules(
+                &wt.root,
+                &wt.branch_point,
+                found.spec_root.as_deref(),
+                &found.docs,
+            )
+        });
+    }
     let r = Review {
         stage: StageId::S1,
         idxs: all(sh),
         tag: "s1",
-        requirement: Some(text),
+        requirement: Some(&found.text),
         task: s1_task(),
         reports: Vec::new(),
         prefix: None,

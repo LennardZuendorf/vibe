@@ -127,6 +127,9 @@ fn verify_one(sh: &Shared, idx: usize, raised: &Raised) -> Result<Answer, String
         },
     );
     let mut prompt = brief.text().to_string();
+    if raised.finding.stage == StageId::S1 {
+        prompt.push_str(sh.cited_rules.get().map_or("", String::as_str));
+    }
     if raised.reraised {
         prompt.push_str("\n## Earlier dismissal\n");
         prompt.push_str(&reraised());
