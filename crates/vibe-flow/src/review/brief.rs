@@ -650,9 +650,6 @@ pub fn cited_rules(
     for (doc, target, at_branch_point) in citations {
         let resolved = cited_path(doc, spec_root, &target);
         let name = resolved.as_ref().map_or(target.as_str(), String::as_str);
-        if !seen.insert(name.to_string()) {
-            continue;
-        }
         let mut note = |why: &str| {
             let list = if at_branch_point {
                 &mut skipped.base
@@ -668,6 +665,9 @@ pub fn cited_rules(
                 continue;
             }
         };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
         let found = resolve_at(root, branch_point, path).filter(|(kind, ..)| kind == "blob");
         let Some((_, oid, real)) = found else {
             note("not at the branch point, or not a file there");

@@ -1048,3 +1048,23 @@ fn review_providers_5_a_link_leading_out_of_the_spec_root_is_refused() {
     assert!(out.contains("leads outside the spec root"), "{out}");
     assert!(out.contains("DECISION ONE AT BASE"), "{out}");
 }
+
+#[test]
+fn review_providers_5_a_bad_link_does_not_hide_the_path_it_spells() {
+    // `docs/...` read from the design's folder fails, and spells d1's real path.
+    let bad = "[bad](docs/spec/decisions/d1.md)";
+    let (dir, bp) = rules_sandbox(
+        "rules-alias",
+        &format!("{bad} [D1](../../spec/decisions/d1.md)"),
+    );
+    let out = cited(&dir, &bp);
+    assert!(out.contains("DECISION ONE AT BASE"), "{out}");
+
+    // The same across two documents: the newer one is read first.
+    let (dir, _) = rules_sandbox("rules-alias-two", "[D1](../../spec/decisions/d1.md)");
+    let later = "docs/superpowers/specs/2026-02-02-login-design.md";
+    write(&dir, later, &design(bad));
+    commit(&dir, "later design");
+    let out = cited(&dir, &head(&dir));
+    assert!(out.contains("DECISION ONE AT BASE"), "{out}");
+}
