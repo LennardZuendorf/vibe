@@ -12,7 +12,7 @@ use super::brief::{
 use super::finding::{Finding, Rejection, StageId, id_ok, parse_finding, worse_flag};
 use super::gate::{Outcome, REASON_NO_FEATURE, REASON_NO_REQUIREMENTS, REASON_ONE_WORKTREE, Stage};
 use super::host::{self, HostRun, Profile};
-use super::scratch::{Private, Scratch};
+use super::scratch::{self, Private, Scratch};
 use super::settings::{Settings, git};
 use super::skill;
 use super::spawn::{SpawnRequest, spawn};
@@ -412,6 +412,10 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
         }
         (parent, layout)
     };
+    if sh.profile.needs_git_root {
+        // A single copy is one already; the parent of several is not.
+        scratch::make_git_root(&cwd)?;
+    }
     let roots: Vec<&Path> = sh.wts.iter().map(|w| w.root.as_path()).collect();
     let agent = format!("{tag}-{}", idxs[0]);
     let private = Private::create(&roots, sh.run_id, &agent, sh.venv)?;

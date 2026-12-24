@@ -76,6 +76,8 @@ pub struct RunContext<'a> {
 pub struct Prepared {
     pub args: Vec<String>,
     pub set_env: Vec<(String, String)>,
+    /// Where the child starts; `None` is the agent's working directory.
+    pub cwd: Option<PathBuf>,
 }
 
 /// A profile's proof that its restriction holds.
@@ -107,6 +109,9 @@ pub struct Profile {
     /// Names the host loads as instructions or code whatever it is told, which
     /// the engine renames in every scratch copy.
     pub reserved_files: &'static [&'static str],
+    /// The host takes the nearest git work tree as its project, so the engine
+    /// makes each agent's working directory one.
+    pub needs_git_root: bool,
 }
 
 fn claude_prepare(c: &RunContext) -> Result<Prepared, String> {
@@ -134,6 +139,7 @@ fn claude_prepare(c: &RunContext) -> Result<Prepared, String> {
     Ok(Prepared {
         args,
         set_env: Vec::new(),
+        cwd: None,
     })
 }
 
@@ -164,6 +170,7 @@ fn bare(args: &[&str]) -> Result<Prepared, String> {
     Ok(Prepared {
         args: args.iter().map(|s| (*s).to_string()).collect(),
         set_env: Vec::new(),
+        cwd: None,
     })
 }
 
@@ -202,37 +209,48 @@ static PROFILES: [Profile; 4] = [
         preflight: None,
         stderr_refusals: &[],
         reserved_files: &[],
+        needs_git_root: false,
     },
     Profile {
         id: "opencode",
         binary: "opencode",
-        // Probed against a mock model on Linux (`review_providers_7_canary`):
-        // deny-all permissions at both levels (ToolRestriction), `--format
-        // json` (StructuredAnswer), the engine's `step_start` count (TurnLimit,
-        // as `steps` is only advice), and project config off, a private HOME
-        // and config directory and the renamed files
+        // Probed against a mock model on Linux (the `review_providers_7_canary`
+        // tests): deny-all permissions at both levels, a git root of the copy's
+        // own and a behaviour pre-flight (ToolRestriction), `--format json`
+        // (StructuredAnswer), the engine's `step_start` count (TurnLimit, as
+        // `steps` is only advice), and project config off, a start outside the
+        // copy, a private HOME and config directory and the renamed files
         // (NoAutoloadedInstructions).
         capabilities: &REQUIRED,
         markers: &["OPENCODE"],
         auth_env: &[],
-        verified_against: "opencode 1.19.6 (Linux, mock model); macOS unverified",
+        verified_against: "opencode 1.19.6 (Linux, mock model); no other version or OS",
         prompt_via: PromptVia::Stdin,
         prepare: opencode::prepare,
         answer: opencode::answer,
         is_step: Some(opencode::is_step),
         preflight: Some(opencode::preflight),
         stderr_refusals: &["Falling back to default agent"],
-        // Both hold under every `OPENCODE_DISABLE_*` variable and `--pure`: a
-        // second loader imports the plugins of `.opencode` and of
-        // `opencode.json`, and `read` attaches the nearest instruction file.
+        // What 1.19.6 takes from the copy under every `OPENCODE_DISABLE_*`
+        // variable and `--pure`, as far as probed: a second loader imports the
+        // plugins of `.opencode` and `opencode.json`; its runtime applies
+        // `tsconfig.json` and `jsconfig.json` paths to its own imports; `read`
+        // attaches the nearest instruction file; and ignore files hide code
+        // from `grep` and `glob`.
         reserved_files: &[
             ".opencode",
             "opencode.json",
             "opencode.jsonc",
+            "tsconfig.json",
+            "jsconfig.json",
+            ".ignore",
+            ".rgignore",
+            ".gitignore",
             "AGENTS.md",
             "CLAUDE.md",
             "CONTEXT.md",
         ],
+        needs_git_root: true,
     },
     Profile {
         id: "codex",
@@ -252,6 +270,7 @@ static PROFILES: [Profile; 4] = [
         preflight: Some(codex::preflight),
         stderr_refusals: &[],
         reserved_files: &[],
+        needs_git_root: false,
     },
     Profile {
         id: "droid",
@@ -267,6 +286,7 @@ static PROFILES: [Profile; 4] = [
         preflight: None,
         stderr_refusals: &[],
         reserved_files: &[],
+        needs_git_root: false,
     },
 ];
 
@@ -443,7 +463,7 @@ pub fn run_host(profile: &Profile, run: &HostRun<'_>) -> Result<Answer, RunError
     spawn(&SpawnRequest {
         program: binary.to_string_lossy().into_owned(),
         args: prepared.args,
-        cwd: run.cwd.to_path_buf(),
+        cwd: prepared.cwd.unwrap_or_else(|| run.cwd.to_path_buf()),
         deadline: run.deadline,
         parent_env: run.parent_env.clone(),
         auth_env: profile.auth_env.iter().map(|s| (*s).to_string()).collect(),

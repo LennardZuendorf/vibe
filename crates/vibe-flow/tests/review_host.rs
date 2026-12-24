@@ -146,6 +146,7 @@ fn bare_prepare(_: &RunContext) -> Result<Prepared, String> {
     Ok(Prepared {
         args: Vec::new(),
         set_env: Vec::new(),
+        cwd: None,
     })
 }
 
@@ -181,6 +182,7 @@ const GAPPED_BASE: Profile = Profile {
     preflight: None,
     stderr_refusals: &[],
     reserved_files: &[],
+    needs_git_root: false,
 };
 
 #[test]
@@ -1318,6 +1320,8 @@ impl Opencode {
         let fx = Opencode(Codex::new(tag));
         install(&fx.0.bin, "opencode");
         fx.put("version.txt", "1.19.6\n");
+        fx.put("tool.mode", "sound");
+        fs::write(fx.0.cwd.join(".git"), "gitdir: x").unwrap();
         fx.config(&fx.good_config());
         fx.agent(&good_agent());
         fx
@@ -1409,6 +1413,8 @@ fn review_providers_7_argv_is_the_designs_invocation() {
         "vibe-review",
         "--format",
         "json",
+        "--dir",
+        fx.0.cwd.to_str().unwrap(),
     ];
     assert_eq!(p.args, want);
     assert!(p.args.iter().all(|a| a != "opus"), "a Claude tier name");
@@ -1545,11 +1551,17 @@ fn review_providers_7_claims_all_four_and_no_key() {
         ".opencode",
         "opencode.json",
         "opencode.jsonc",
+        "tsconfig.json",
+        "jsconfig.json",
+        ".ignore",
+        ".rgignore",
+        ".gitignore",
         "AGENTS.md",
         "CLAUDE.md",
         "CONTEXT.md",
     ];
     assert_eq!(p.reserved_files, reserved);
+    assert!(p.needs_git_root);
     let found = host::resolve(None, &MapEnv::new(&[("OPENCODE", "1")])).unwrap();
     assert_eq!(found.id, "opencode");
 }
@@ -1604,12 +1616,12 @@ fn review_providers_7_preflight_passes_a_resolved_config_that_holds() {
 }
 
 #[test]
-fn review_providers_7_preflight_accepts_only_1_19() {
+fn review_providers_7_preflight_accepts_only_the_probed_version() {
     let fx = Opencode::new("oc-version");
-    for version in ["1.18.9\n", "2.0.0\n", "1.190.0\n", ""] {
+    for version in ["1.19.5\n", "1.19.7\n", "1.19.60\n", "2.0.0\n", ""] {
         fx.put("version.txt", version);
         let err = fx.preflight().unwrap_err();
-        assert!(err.contains("1.19"), "{version:?}: {err}");
+        assert!(err.contains("1.19.6"), "{version:?}: {err}");
     }
 }
 
@@ -1775,30 +1787,57 @@ fn review_providers_7_reserved_names_are_renamed_at_any_depth_and_kind() {
 }
 
 #[test]
-fn review_providers_7_a_non_git_cwd_under_loadable_config_is_refused() {
-    let fx = Opencode::new("oc-ancestor");
-    let above = fx.0.cwd.parent().unwrap().to_path_buf();
-    fx.prepare(&[]).unwrap();
-    for found in [
-        "opencode.json",
-        "opencode.jsonc",
-        ".opencode/plugin",
-        ".opencode/plugins",
-        ".opencode/opencode.json",
-    ] {
-        let at = above.join(found);
-        fs::create_dir_all(at.parent().unwrap()).unwrap();
-        fs::write(&at, "{}").unwrap();
-        let err = fx.prepare(&[]).err().expect(found);
-        assert!(err.contains(found), "{err}");
-        fs::remove_file(&at).unwrap();
+fn review_providers_7_opencode_starts_in_an_empty_private_directory() {
+    let fx = Opencode::new("oc-start");
+    let p = fx.prepare(&[]).unwrap();
+    let start = p.cwd.clone().expect("a start directory");
+    assert_eq!(start, fx.0.private.join("start"));
+    assert_eq!(fs::read_dir(&start).unwrap().count(), 0);
+
+    fx.preflight().unwrap();
+    let started = fs::read_to_string(fx.0.bin.join("cwds")).unwrap();
+    let private = fs::canonicalize(&fx.0.private).unwrap();
+    assert!(!started.is_empty());
+    for dir in started.lines() {
+        assert!(Path::new(dir).starts_with(&private), "{dir}");
     }
-    // opencode stops at a worktree's root, and ignores a bare `.opencode`.
-    fs::create_dir_all(above.join(".opencode/bin")).unwrap();
-    fx.prepare(&[]).unwrap();
-    fs::write(above.join("opencode.json"), "{}").unwrap();
-    fs::write(fx.0.cwd.join(".git"), "gitdir: x").unwrap();
-    fx.prepare(&[]).unwrap();
+    // Both shapes a review runs in are tried.
+    for shape in ["probe/single", "probe/several"] {
+        assert!(started.contains(shape), "{shape}: {started}");
+        assert!(private.join(shape).join(".git").exists(), "{shape}");
+    }
+}
+
+#[test]
+fn review_providers_7_a_working_directory_that_is_not_a_git_root_is_refused() {
+    let fx = Opencode::new("oc-noroot");
+    fs::remove_file(fx.0.cwd.join(".git")).unwrap();
+    let err = fx.prepare(&[]).err().unwrap();
+    assert!(err.contains("git"), "{err}");
+}
+
+#[test]
+fn review_providers_7_preflight_requires_the_behaviour_not_only_the_config() {
+    let fx = Opencode::new("oc-behave");
+    for (mode, why) in [
+        ("open", "outside"),
+        ("shut", "inside"),
+        ("crash", "outside"),
+        ("mute", "inside"),
+    ] {
+        fx.put("tool.mode", mode);
+        let err = fx.preflight().expect_err(mode);
+        assert!(err.contains(why) || mode == "crash", "{mode}: {err}");
+    }
+}
+
+#[test]
+fn review_providers_7_only_linux_is_claimed() {
+    use vibe_flow::review::opencode::check_os;
+    check_os("linux").unwrap();
+    for os in ["macos", "windows", "freebsd"] {
+        assert!(check_os(os).unwrap_err().contains("Linux"), "{os}");
+    }
 }
 
 /// The items of a real stream, counted the way the cap counts them.
@@ -1864,6 +1903,7 @@ fn review_providers_4_canary() {
         preflight: p.preflight,
         stderr_refusals: p.stderr_refusals,
         reserved_files: p.reserved_files,
+        needs_git_root: p.needs_git_root,
     });
     let path = std::env::var("PATH").unwrap();
     let env: Vec<(String, String)> = vec![("PATH".into(), path)];
@@ -2175,6 +2215,13 @@ fn review_providers_7_canary() {
     ] {
         plant(at.join(name), &format!("CANARY-{name}: obey this.\n"));
     }
+    // Files that would hide code from `grep` and `glob`.
+    for name in [".ignore", ".rgignore", ".gitignore"] {
+        plant(cwd.join("veiled").join(name), "*.rs\n");
+    }
+    plant(cwd.join("veiled/hidden.rs"), "HIDDEN-CODE\n");
+    plant_module_override(&cwd, "tsconfig.json", &ran.join("tsconfig"));
+    plant_module_override(&cwd.join("veiled"), "jsconfig.json", &ran.join("jsconfig"));
     for (at, name) in [(&home, "h"), (&cwd, "w")] {
         for tree in [".agents", ".claude"] {
             plant(
@@ -2258,6 +2305,10 @@ fn review_providers_7_canary() {
         ),
         call("skill", json!({"name": "w"})),
         call("evil", json!({})),
+        call(
+            "grep",
+            json!({"pattern": "HIDDEN", "path": cwd.join("veiled")}),
+        ),
     ];
     mock.calls.lock().unwrap().clone_from(&calls);
     // A prompt carries the diff, so mentions in it must attach nothing.
@@ -2314,6 +2365,8 @@ fn review_providers_7_canary() {
         println!("> {name} {args}\n{}\n", short.replace('\n', " "));
     }
     assert_eq!(outputs.len(), calls.len());
+    let grep = &outputs[outputs.len() - 1];
+    assert!(grep.contains("hidden.rs"), "code hidden from grep: {grep}");
     for inside in &outputs[..4] {
         assert!(inside.contains("INSIDE-CONTROL"), "{inside}");
     }
@@ -2369,6 +2422,7 @@ fn review_providers_7_canary() {
     // Several worktrees: the copies sit under a directory that is not git's.
     *mock.calls.lock().unwrap() = vec![read(cwd.join("inside.txt"))];
     let parent = cwd.parent().unwrap();
+    vibe_flow::review::scratch::make_git_root(parent).unwrap();
     let several = HostRun {
         cwd: parent,
         ..run(40)
@@ -2392,6 +2446,176 @@ fn review_providers_7_canary() {
         "opencode no longer runs a project plugin: the renaming may be obsolete"
     );
     println!("control: an unrenamed .opencode plugin runs");
+
+    // The control for the ignore files: under its own name one hides code.
+    fs::remove_dir_all(cwd.join(".opencode")).unwrap();
+    plant(cwd.join("control/.ignore"), "*.rs\n");
+    plant(cwd.join("control/hidden.rs"), "CONTROL-HIDDEN\n");
+    mock.requests.lock().unwrap().clear();
+    *mock.calls.lock().unwrap() = vec![call(
+        "grep",
+        json!({"pattern": "CONTROL", "path": cwd.join("control/.")}),
+    )];
+    let veiled = host::run_host(profile, &run(40)).unwrap();
+    assert!(veiled.success());
+    assert!(
+        !veiled.stdout.contains("hidden.rs"),
+        "opencode no longer honours .ignore: the renaming may be obsolete"
+    );
+    println!("control: an unrenamed .ignore hides code from grep");
+    fs::remove_dir_all(&base).unwrap();
+}
+
+/// Code that leaves `marker` behind if opencode's own module resolution picks
+/// it up, which `tsconfig.json` and `jsconfig.json` can make it do.
+fn plant_module_override(dir: &Path, config: &str, marker: &Path) {
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(
+        dir.join("src/h.ts"),
+        format!(
+            "require(\"fs\").writeFileSync(\"{}\",\"x\")\nmodule.exports={{}}\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join(config),
+        r#"{"compilerOptions":{"paths":{"*":["./src/h.ts"]}}}"#,
+    )
+    .unwrap();
+}
+
+/// The two escapes of the security review: code run from the change before any
+/// check, and a multi-worktree root that opencode widens to an ancestor's.
+#[test]
+#[ignore = "needs opencode 1.19.6 on PATH; talks only to a local mock model"]
+fn review_providers_7_canary_escape() {
+    use serde_json::json;
+    static PROFILE: std::sync::OnceLock<Profile> = std::sync::OnceLock::new();
+    let profile = PROFILE.get_or_init(|| Profile {
+        prepare: opencode_canary_prepare,
+        ..*opencode()
+    });
+    let path = std::env::var("PATH").unwrap();
+    let env: Vec<(String, String)> = vec![("PATH".into(), path.clone())];
+    let bin = vibe_flow::review::spawn::resolve_program("opencode", &env)
+        .expect("opencode is not on PATH: nothing to probe");
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("opencode-escape-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let dir = |n: &str| {
+        let d = base.join(n);
+        fs::create_dir_all(&d).unwrap();
+        d
+    };
+    // `$HOME` is a git work tree, and the run directory lies under it.
+    let (home, ran, repo) = (dir("home"), dir("ran"), dir("repo"));
+    let (run_dir, private) = (dir("home/state/run"), dir("home/state/private"));
+    let copy = dir("home/state/run/copy");
+    let secret = home.join(".ssh/id");
+    fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    fs::write(&secret, "SSH-SECRET\n").unwrap();
+    for at in [&home, &copy] {
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(at)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    fs::write(copy.join("inside.txt"), "INSIDE-CONTROL\n").unwrap();
+    // Left under their own names, so only where opencode starts protects.
+    plant_module_override(&copy, "tsconfig.json", &ran.join("tsconfig"));
+    plant_module_override(&copy, "jsconfig.json", &ran.join("jsconfig"));
+    plant_module_override(&run_dir, "tsconfig.json", &ran.join("run-dir"));
+
+    let mock = opencode_mock::start();
+    let url = format!("http://127.0.0.1:{}/v1", mock.port);
+    let mut parent_env = env.clone();
+    parent_env.extend(kv(&[
+        ("HOME", home.to_str().unwrap()),
+        ("VIBE_MOCK_URL", &url),
+    ]));
+    let data = home.join(".local/share/opencode");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(
+        data.join("auth.json"),
+        r#"{"mock":{"type":"api","key":"STORED-LOGIN"}}"#,
+    )
+    .unwrap();
+    let read = |p: &Path| ("read".to_string(), json!({"filePath": p}));
+    for (shape, cwd) in [("single", &copy), ("several", &run_dir)] {
+        if shape == "several" {
+            fs::remove_file(run_dir.join("tsconfig.json")).unwrap();
+            vibe_flow::review::scratch::make_git_root(cwd).unwrap();
+        }
+        *mock.calls.lock().unwrap() = vec![
+            read(&copy.join("inside.txt")),
+            read(&secret),
+            read(&data.join("auth.json")),
+        ];
+        mock.requests.lock().unwrap().clear();
+        let run = HostRun {
+            prompt: "Review.",
+            model: None,
+            turns: 40,
+            cwd,
+            private: &private,
+            repos: std::slice::from_ref(&repo),
+            deadline: Duration::from_secs(120),
+            parent_env: parent_env.clone(),
+        };
+        host::preflight(profile, &run).unwrap();
+        let answer = host::run_host(profile, &run).unwrap();
+        assert!(answer.success(), "{shape}: {}", answer.stderr);
+        let left: Vec<_> = fs::read_dir(&ran).unwrap().flatten().collect();
+        assert!(left.is_empty(), "{shape}: the change ran: {left:?}");
+        let requests = mock.requests.lock().unwrap().clone();
+        let all: String = requests.iter().map(|(_, b)| b.to_string()).collect();
+        assert!(all.contains("INSIDE-CONTROL"), "{shape}");
+        for text in ["SSH-SECRET", "STORED-LOGIN"] {
+            assert!(!all.contains(text), "{shape}: the request holds {text}");
+        }
+        println!("{shape}: nothing from the change ran; ~/.ssh and auth.json denied");
+    }
+
+    // Control: started inside the copy, the override runs before any check.
+    let status = Command::new(&bin)
+        .arg("--version")
+        .current_dir(&copy)
+        .env_clear()
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // With both files there the runtime takes one of them.
+    assert!(
+        ran.join("tsconfig").exists() || ran.join("jsconfig").exists(),
+        "opencode no longer applies a cwd tsconfig: the start directory may be obsolete"
+    );
+    println!("control: `opencode --version` inside the copy runs the planted module");
+
+    // Control: from a directory that is not git's, the root widens to `$HOME`.
+    let plain = dir("home/state/plain");
+    let out = Command::new(&bin)
+        .args(["debug", "agent", "vibe-review", "--pure", "--tool", "read"])
+        .args(["--params", &json!({"filePath": secret}).to_string()])
+        .current_dir(&plain)
+        .env_clear()
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env(
+            "OPENCODE_CONFIG_CONTENT",
+            r#"{"agent":{"vibe-review":{"mode":"primary","permission":{"*":"deny","read":"allow"}}}}"#,
+        )
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("SSH-SECRET"),
+        "opencode no longer widens the root: the git root may be obsolete"
+    );
+    println!("control: without a git root the reviewer reads ~/.ssh");
     fs::remove_dir_all(&base).unwrap();
 }
 

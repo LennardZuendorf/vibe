@@ -23,7 +23,7 @@ Vibe Kit adds those three things to the agent you already use. Your project's de
 
 - **Memory that outlasts the session.** Requirements, architecture and lessons are Markdown in `docs/spec/`, checked by a validator and reviewed like code.
 - **Gates you control.** The flow does not move from plan to code, or from review to done, without an explicit confirm. The agent is told to wait for yours.
-- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block. Runs on Claude Code, Codex and OpenCode 1.19; a Codex reviewer can read your platform files, so do not run it as root.
+- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block. Runs on Claude Code, Codex and OpenCode 1.19.6 (Linux); a Codex reviewer can read your platform files, so do not run it as root.
 - **One folder per task.** A worktree for every repository involved, all on one branch, ready to resume.
 - **One config for every agent.** Keep instructions, MCP servers and skills in one store and sync them out.
 

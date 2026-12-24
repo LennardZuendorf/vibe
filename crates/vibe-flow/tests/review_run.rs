@@ -1712,6 +1712,7 @@ const TEST_PROFILE: Profile = Profile {
     preflight: None,
     stderr_refusals: &[],
     reserved_files: &[],
+    needs_git_root: false,
 };
 
 fn all_stages_could_not_run(r: &Executed, why: &str) {
@@ -2098,6 +2099,41 @@ fn review_providers_7_reserved_files_are_renamed_in_every_copy() {
             .unwrap();
         let list = String::from_utf8_lossy(&list.stdout);
         assert_eq!(list.lines().count(), 1, "copy left registered: {list}");
+    }
+}
+
+/// `(cwd, whether it is a git root)` for every prepared agent.
+static ROOTS: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
+
+fn root_prepare(c: &RunContext) -> Result<Prepared, String> {
+    ROOTS
+        .lock()
+        .unwrap()
+        .push((c.cwd.into(), c.cwd.join(".git").exists()));
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_7_every_working_directory_is_its_own_git_root() {
+    static PROFILE: Profile = Profile {
+        prepare: root_prepare,
+        needs_git_root: true,
+        reserved_files: &["AGENTS.md"],
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("git-root");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other]);
+    assert_eq!(stage(&r, "S-3")["outcome"], "ran", "{}", r.result);
+    let seen = ROOTS.lock().unwrap();
+    assert!(
+        seen.iter().any(|(cwd, _)| cwd.ends_with(&*r.run_id)),
+        "{seen:?}"
+    );
+    for (cwd, root) in seen.iter() {
+        assert!(root, "{cwd:?} is not a git root");
+        assert!(!cwd.exists(), "left behind: {cwd:?}");
     }
 }
 

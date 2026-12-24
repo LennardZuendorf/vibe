@@ -10,6 +10,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use vibe_core::dirs::{Env, Kind};
 
 /// A scratch worktree. Dropping it removes the worktree and its directory.
@@ -26,6 +27,13 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .arg("-C")
         .arg(root)
         .args(["-c", "commit.gpgsign=false"])
+        // A relative path here would run a program of the change.
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
         .args(args)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -41,6 +49,37 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         ));
     }
     Ok(out.stdout)
+}
+
+/// Held while a copy enters a run directory, the directory becomes a git root
+/// or it is removed, so that no removal takes the root from under a new copy.
+static RUN_DIRS: Mutex<()> = Mutex::new(());
+
+fn run_dirs() -> MutexGuard<'static, ()> {
+    RUN_DIRS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Make `dir` a git work tree of its own unless it is one, so that a host that
+/// looks for the project root finds it here and never in an ancestor. Public
+/// for the host canaries.
+#[doc(hidden)]
+pub fn make_git_root(dir: &Path) -> Result<(), String> {
+    let _held = run_dirs();
+    if fs::symlink_metadata(dir.join(".git")).is_ok() {
+        return Ok(());
+    }
+    git(dir, &["init", "-q", "--template="]).map(drop)
+}
+
+/// Remove a run directory once its last copy is gone, with the git directory
+/// [`make_git_root`] left in it.
+fn remove_run_dir(run_dir: &Path) {
+    let only_git = fs::read_dir(run_dir)
+        .is_ok_and(|entries| entries.flatten().all(|e| e.file_name() == ".git"));
+    if only_git {
+        let _ = fs::remove_dir_all(run_dir.join(".git"));
+        let _ = fs::remove_dir(run_dir);
+    }
 }
 
 fn name_ok(name: &str) -> bool {
@@ -368,7 +407,8 @@ impl Scratch {
         let _ = git(&self.root, &["worktree", "remove", "--force", &path]);
         let _ = clear(&self.path);
         let _ = git(&self.root, &["worktree", "prune"]);
-        let _ = fs::remove_dir(&self.run_dir);
+        let _held = run_dirs();
+        remove_run_dir(&self.run_dir);
     }
 
     fn fill(
@@ -499,6 +539,7 @@ fn create_at(
     };
     scratch.fill(&root, skip, reserved)?;
     if scratch.path != path {
+        let _held = run_dirs();
         fs::create_dir_all(&scratch.run_dir).map_err(|e| e.to_string())?;
         let to = path.display().to_string();
         git(&root, &["worktree", "move", &path_arg, &to])?;

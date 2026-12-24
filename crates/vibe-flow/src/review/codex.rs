@@ -186,6 +186,7 @@ pub(super) fn prepare(c: &RunContext) -> Result<Prepared, String> {
     Ok(Prepared {
         args,
         set_env: vec![codex_home(c)?],
+        cwd: None,
     })
 }
 

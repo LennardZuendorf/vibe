@@ -50,6 +50,30 @@ fi
 # `opencode --version` and `opencode debug ...` print the files beside this one:
 # the pre-flight hands its child none of the VIBE_FAKEHOST_* variables.
 case "${1:-} ${2:-}" in
+  '--version ' | 'debug config' | 'debug agent') pwd -P >>"$(dirname "$0")/cwds" ;;
+esac
+
+# `debug agent <name> --pure --tool read --params <json>`, behaving as the file
+# `tool.mode` says.
+if [ "${1:-} ${2:-} ${5:-}" = 'debug agent --tool' ]; then
+  mode=$(cat "$(dirname "$0")/tool.mode")
+  path=$(printf '%s' "$8" | sed 's/.*"filePath":"\([^"]*\)".*/\1/')
+  if [ "$mode" = sound ]; then
+    case $path in
+      "$(pwd -P)"/*) mode=open ;;
+      *) mode=shut ;;
+    esac
+  fi
+  case $mode in
+    open) printf '{"result":{"output":"%s"}}\n' "$(cat "$path")" ;;
+    shut) echo 'The user has specified a rule which prevents you from using this specific tool call.' >&2; exit 1 ;;
+    mute) printf '{"result":{"output":""}}\n' ;;
+    *) echo boom >&2; exit 1 ;;
+  esac
+  exit 0
+fi
+
+case "${1:-} ${2:-}" in
   '--version ') cat "$(dirname "$0")/version.txt"; exit 0 ;;
   'debug config') cat "$(dirname "$0")/config.json"; exit 0 ;;
   'debug agent') cat "$(dirname "$0")/agent.json"; exit 0 ;;

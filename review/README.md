@@ -8,16 +8,19 @@ moves the flow.
 
 Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
-**Requires Claude Code, Codex or OpenCode 1.19.** Codex needs an API key in `CODEX_API_KEY` (a
+**Requires Claude Code, Codex or OpenCode 1.19.6.** Codex needs an API key in `CODEX_API_KEY` (a
 ChatGPT login is not used). Its sandbox is probed on Linux, not on macOS; before any model call the
 review checks that the sandbox blocks reading outside the copy, writing and the network, and
 otherwise does not run.
 
-OpenCode is probed on Linux, not on macOS. It uses the login stored by `opencode auth login` and
-its own default model; no provider key from your environment, and no setting from your OpenCode
-config, reaches the reviewer. Before any model call the review checks what OpenCode resolved: only
-`read`, `glob` and `grep`, no plugin, MCP server or outside instructions. It does not run when
-there is a config in `/etc/opencode`, a `.well-known` login, or another OpenCode version.
+OpenCode runs on Linux only, and only version 1.19.6. It uses the login stored by
+`opencode auth login` and its own default model; no provider key from your environment, and no
+setting from your OpenCode config, reaches the reviewer. Before any model call the review checks
+what OpenCode resolved (only `read`, `glob` and `grep`, no plugin, MCP server or outside
+instructions) and that its `read` tool opens a file inside the copy and not one outside. It does
+not run when there is a config in `/etc/opencode` or a `.well-known` login. Review sessions are
+stored in your own OpenCode database (`opencode.db` in its data directory), and OpenCode writes
+its project id to `.git/opencode` in your repository.
 
 Droid has a profile, but its headless mode is not verified yet, so a review there does not run and
 ends as `human_needed`. Hermes and OMP have no profile.
@@ -78,10 +81,14 @@ files (`/etc` included) and the Codex install. Do not run vibe as root: the revi
 what root can. A machine with a Codex config in `/etc/codex` cannot run the review, because Codex
 would apply it to the reviewer.
 
-On OpenCode the tool permissions are OpenCode's own, not an operating-system sandbox. In the scratch
-copy, `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, `opencode.json`, `opencode.jsonc` and `.opencode` get
-`.vibe-data` added to their names, because OpenCode would load them as instructions or run them as
-code. A review of several worktrees also does not run when a folder above the scratch copies holds
-`opencode.json` or `.opencode` plugins (your `~/.opencode/plugins`, for example).
+**For untrusted pull requests, run the review in a container or as a separate user.** No reviewer
+here is a full sandbox, and each CLI can change what it loads from a repository in any release.
+
+On OpenCode the tool permissions are OpenCode's own, not an operating-system sandbox. OpenCode
+loads some files of a repository as code or instructions whatever it is told, so it never starts
+inside the scratch copy, and in the copy `.vibe-data` is added to the names of `.opencode`,
+`opencode.json`, `opencode.jsonc`, `tsconfig.json`, `jsconfig.json`, `.ignore`, `.rgignore`,
+`.gitignore`, `AGENTS.md`, `CLAUDE.md` and `CONTEXT.md`. That list is what was found by probing
+1.19.6; it is not proof that nothing else is loaded.
 
 Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).

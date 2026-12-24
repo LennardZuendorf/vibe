@@ -477,3 +477,27 @@ mod links {
         }
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn review_providers_7_no_hook_from_the_change_runs_when_a_copy_is_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = sandbox();
+    let marker = sb.state.join("hook-ran");
+    let hook = sb.root.join("hooks/post-checkout");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    git(&sb.root, &["add", "hooks"]);
+    git(&sb.root, &["commit", "-q", "-m", "hook"]);
+    git(&sb.root, &["config", "core.hooksPath", "hooks"]);
+    // The control: a relative hooks path runs the hook of the new work tree.
+    let control = sb.state.join("control").display().to_string();
+    git(&sb.root, &["worktree", "add", "-q", "--detach", &control]);
+    assert!(marker.exists(), "git ran no post-checkout hook");
+    fs::remove_file(&marker).unwrap();
+
+    let scratch = Scratch::create(&sb.root, "r1", "s1", &sb.env).unwrap();
+    assert!(scratch.path().join("hooks/post-checkout").is_file());
+    assert!(!marker.exists(), "a hook from the change ran");
+}

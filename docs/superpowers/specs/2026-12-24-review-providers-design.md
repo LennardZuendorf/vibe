@@ -93,22 +93,37 @@ env: CODEX_HOME=<private empty dir>  CODEX_API_KEY
 
 ### OpenCode — three hold, the turn limit is replaced
 
+Rewritten after the build and its security review: the first probe missed what OpenCode loads
+from a repository whatever it is told. Probed: 1.19.6 on Linux. No other version or OS is claimed.
+
 | Capability | Result | How | Evidence |
 |---|---|---|---|
-| Tool restriction | **Holds, with two traps closed** | A `permission` block that denies `*` and allows `read`, `glob`, `grep`, at the **top level and** on the agent. The model saw exactly those three; a `bash` call failed; reading an outside path was denied. **But a symlink inside the directory that points outside it was read** — see "Symlinks" below. Trap 1: an unknown `--agent` falls back to the default agent with all tools — the top-level deny covers it. Trap 2: a repo's own `opencode.json` and `.opencode/` plugin apply by default — the plugin **ran** — so project config must be off | probe |
+| Tool restriction | **Holds** | A `permission` block that denies `*` and allows `read`, `glob`, `grep`, at the top level and on the agent; an explicit deny of its own `tool-output` directory, which it allows by default. The project root is the nearest git work tree, so every working directory is made one. A symlink that leaves the copy is replaced (see "Symlinks") | probe |
 | Structured answer | **Holds** | `--format json`: the `text` parts of the last step | probe |
-| Turn limit | **Missing; replaced** | `steps` is advice: with `steps: 3` the model kept its tools and made 20 calls. No flag. Replacement: the engine counts `step_start` events and kills at `limits.turns` | probe |
-| No auto-loaded instructions | **Holds** | `OPENCODE_DISABLE_PROJECT_CONFIG=1`, `…_CLAUDE_CODE=1`, `…_EXTERNAL_SKILLS=1`, `…_DEFAULT_PLUGINS=1`, `--pure`, and an empty `XDG_CONFIG_HOME` (the only thing that removed the global `AGENTS.md`) | probe |
+| Turn limit | **Missing; replaced** | `steps` is advice. The engine counts `step_start` events and kills at `limits.turns` | probe |
+| No auto-loaded instructions or code | **Holds, engine-enforced** | No flag covers it. Start outside the copy, rename in the copy, private `HOME` and `XDG_CONFIG_HOME`, the four `OPENCODE_DISABLE_*` variables and `--pure` | probe |
 
-Invocation, prompt on stdin: `opencode run --pure --agent vibe-review --format json`, with the
-variables above and `OPENCODE_CONFIG_CONTENT` holding the agent and permissions.
+What the variables and `--pure` do not stop, and what does:
+
+- The binary is a Bun program and applies the `tsconfig.json` / `jsconfig.json` of its start
+  directory to its own imports. Every process starts in an empty private directory; `run` gets
+  `--dir <copy>`.
+- A second config loader imports plugins from `.opencode` and `opencode.json[c]`; `read` attaches
+  a nested `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md`; `.ignore`, `.rgignore` and `.gitignore` hide
+  code from `grep` and `glob`. The engine renames all of these, and the two configs above, to
+  `<name>.vibe-data` in the scratch copy.
+- `~/.opencode` tools run and its MCP servers start. `HOME` is private; `XDG_DATA_HOME` (the
+  stored login), `XDG_CACHE_HOME` and `XDG_STATE_HOME` stay the user's.
+
+The renaming list is what probing found. It is not proof that nothing else is loaded, so
+untrusted changes belong in a container or under a separate user.
+
+Invocation, prompt on stdin: `opencode run --pure --agent vibe-review --format json --dir <copy>`.
+The pre-flight checks `debug config`, `debug agent` and, through `debug agent --tool read`, that a
+read inside works and one outside is denied.
 
 - An unknown model hung until killed (probe). The deadline covers it.
-- `~/.opencode` is not switched off by any variable. Its plugin did not run and its `AGENTS.md`
-  did not load. Its `opencode.json` (MCP servers) is unverified.
-- The docs site describes a 2.x line with a different permission format. The profile claims
-  capabilities only for the versions probed (1.19.x); any other is `could_not_run`. Isolation rests
-  on environment variables that a release could rename, and a repo plugin is code from the diff.
+- The docs site describes a 2.x line with a different permission format.
 
 ### droid — not claimable yet
 
@@ -161,13 +176,13 @@ flag or the engine enforces it, and a probe saw it".
 
 **Host inference.** Codex sets `CODEX_THREAD_ID` in its shell (probe): add it as a marker. When
 markers of two hosts are present (one CLI started inside another), answer with the usage error
-and ask for `--host`. OpenCode and droid markers are unverified; probe before adding.
+and ask for `--host`. OpenCode sets `OPENCODE` (probed); droid's marker is unverified.
 
 **Models.** Claude keeps its tier names. Other hosts use their own default model. An isolated
 config directory also drops a user's custom providers and default model.
 
-**Credentials.** Slice 1 supports API keys only for Codex (`CODEX_API_KEY`). OpenCode keeps
-`HOME`, so its stored login works; `XDG_DATA_HOME` must pass through. No provider key variable
+**Credentials.** Slice 1 supports API keys only for Codex (`CODEX_API_KEY`). OpenCode gets a private
+`HOME`; `XDG_DATA_HOME` points at the user's, so its stored login works. No provider key variable
 passes in this slice (question 7).
 
 **What does not change.** Stages, verifiers, the derived verdict, the run store, the exit codes,
