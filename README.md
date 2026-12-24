@@ -29,32 +29,62 @@ Vibe Kit adds those three things to the agent you already use. Your project's de
 
 ## Install
 
+Three steps: get the `vibe` binary, wire your agents, set up each repository.
+
+### 1. Get vibe
+
+**Latest release only:** use Homebrew or the install script. Neither installs unreleased code.
+
+Homebrew is the main way, on macOS and Linux:
+
+```bash
+brew install LennardZuendorf/tap/vibe-kit   # update: brew upgrade vibe-kit
+```
+
+Without Homebrew, the install script downloads the newest release (x86_64 and arm64), checks it against `SHA256SUMS` and puts `vibe` in `~/.local/bin`. Add that folder to your `PATH` if it is not there. The script does not touch your agents.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh | sh
+```
+
+For a **dev build** of what is on `main` and not yet released, build with cargo (Rust 1.88, a minute or two):
+
+```bash
+# straight from GitHub
+cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe
+
+# or from a checkout, to try your own changes
+git clone https://github.com/LennardZuendorf/vibe && cd vibe
+cargo install --locked --force --path crates/vibe
+```
+
+cargo puts it in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs, and `vibe --version` shows its revision. `install.sh --from-source` is only a fallback for platforms without a release binary.
+
+> **Release 0.9.0:** its skills do not load in Claude Code, and its plugin does not load in OpenCode 1.x. Both are fixed on `main`. Until the next release, use a dev build.
+
+### 2. Wire your agents
+
+```bash
 vibe install
 ```
 
-The script downloads the newest release for macOS or Linux (x86_64 and arm64), checks it against `SHA256SUMS` and puts `vibe` in `~/.local/bin`. If that folder is not on your `PATH`, add it first. The script does not touch your agents.
+It finds the agents on your machine, shows what it will add and, in a terminal, asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave them out. In Codex, open `/hooks` once and trust the vibe hooks; they do not run before that.
 
-`vibe install` does that part. It finds the agents on your machine, shows what it will add and, in a terminal, asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave them out.
+Run `vibe install` again after every update of the binary.
 
-> **Release 0.9.0:** its skills do not load in Claude Code, and its plugin does not load in OpenCode 1.x. Both are fixed on `main`. Until the next release, [install from source](#install).
-
-<details>
-<summary>Homebrew, from source, uninstall</summary>
+### 3. Set up a repository
 
 ```bash
-# Homebrew
-brew install LennardZuendorf/tap/vibe-kit
-
-# From source (Rust 1.88)
-git clone https://github.com/LennardZuendorf/vibe && cd vibe
-cargo install --locked --path crates/vibe
+cd your-repo
+vibe install --local
 ```
 
-Run `vibe install` after either one. `install.sh --from-source` also builds with cargo.
+Commit what it writes. Agents in a clone or a cloud session then get the same rules. `vibe doctor --local` checks the result.
 
-To uninstall, run `vibe uninstall --local` in each repository you wired, then `vibe uninstall`. Your store in `~/.config/vibe`, your `docs/spec/` and the `vibe` binary stay.
+<details>
+<summary>Uninstall</summary>
+
+Run `vibe uninstall --local` in each repository you set up, then `vibe uninstall`. Your store in `~/.config/vibe`, your `docs/spec/` and the `vibe` binary stay.
 
 </details>
 
@@ -126,10 +156,42 @@ Hooks differ per agent, and `vibe doctor` names what yours cannot do. They are g
 
 ### Claude Code on the web
 
-Commit the repository's `AGENTS.md` and `CLAUDE.md` blocks from a local checkout first (`vibe install --claude --local`). Then paste this into the environment's setup script:
+Commit the repository's `AGENTS.md` and `CLAUDE.md` blocks from a local checkout first (`vibe install --claude --local`). Then paste one of these scripts into the environment's setup script. Both write nothing into the repository and never block a session. Other cloud agents are not supported yet.
+
+**Suggested: built from `main`, release as fallback.** You get fixes before they are released. The build takes a minute or two. If it fails, the newest release is installed, and if that fails too, Claude is told.
 
 <details>
-<summary>Setup script</summary>
+<summary>Setup script, from main</summary>
+
+```bash
+#!/bin/bash
+# vibe built from main, or the latest release if the build fails. Never blocks the session.
+log=/tmp/vibe-setup.log
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/node22/bin:$PATH"
+build_main() {
+  cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe --root "$HOME/.local"
+}
+release() {
+  curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh -o "$HOME/.vibe-install.sh" \
+    && sh "$HOME/.vibe-install.sh"
+}
+if ! {
+  { build_main || release; } \
+    && vibe install --claude-cloud \
+    && vibe --version
+} >"$log" 2>&1; then
+  mkdir -p "$HOME/.claude"
+  echo "vibe failed to install in this container. Tell the user before starting work; details are in $log." >>"$HOME/.claude/CLAUDE.md"
+fi
+exit 0
+```
+
+</details>
+
+**Latest release only.** Installs the newest release and nothing newer, in seconds.
+
+<details>
+<summary>Setup script, latest release</summary>
 
 ```bash
 #!/bin/bash
@@ -149,7 +211,7 @@ exit 0
 
 </details>
 
-It installs the newest release for each fresh container and writes nothing into the repository. A failed install never blocks the session. Allow `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com` in the environment's network settings. To pin a release, pass `--version X.Y.Z` to `install.sh`. Other cloud agents are not supported yet.
+The environment may keep the built container, so a new commit or release can take a while to reach your sessions; saving the script again rebuilds it. Allow `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com` in the environment's network settings; the build also needs `crates.io` and `static.crates.io`, which package registry access covers. To pin a release, pass `--version X.Y.Z` to `install.sh`.
 
 ## Status
 

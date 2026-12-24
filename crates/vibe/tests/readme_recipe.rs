@@ -22,19 +22,94 @@ fn readme() -> String {
     fs::read_to_string(p).expect("README.md readable")
 }
 
-fn recipe() -> String {
+// The two scripts of that section, each under its own label.
+const RELEASE: &str = "**Latest release only.**";
+const MAIN: &str = "**Suggested: built from `main`, release as fallback.**";
+
+/// The script under `label` in the cloud section.
+fn script(label: &str) -> String {
     let text = readme();
     let at = text
         .find(HEADING)
         .unwrap_or_else(|| panic!("README has no `{HEADING}` heading"));
     let rest = &text[at..];
+    let rest = &rest[rest
+        .find(label)
+        .unwrap_or_else(|| panic!("README cloud section has no {label:?}"))..];
     let start = rest
         .find("```bash\n")
-        .expect("recipe fence under the heading")
+        .expect("recipe fence under the label")
         + "```bash\n".len();
     let body = &rest[start..];
     let end = body.find("\n```").expect("recipe fence closes");
     format!("{}\n", &body[..end])
+}
+
+fn recipe() -> String {
+    script(RELEASE)
+}
+
+/// Runs the `main` script with a fake `cargo` and a fake `curl`. The script's `PATH` line
+/// also searches `$HOME/.local/bin` and `$HOME/.cargo/bin`, both empty here. Returns the
+/// exit code, the calls vibe logged and what the script told Claude.
+fn run_main(name: &str, cargo_body: &str, curl_body: &str) -> (i32, String, String) {
+    let dir = scratch(name);
+    let (bin, home) = (dir.join("bin"), dir.join("home"));
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    for t in ["rm", "sh", "grep", "chmod", "mkdir", "cat", "mktemp"] {
+        std::os::unix::fs::symlink(tool(t), bin.join(t)).unwrap();
+    }
+    for (name, body) in [("cargo", cargo_body), ("curl", curl_body)] {
+        let path = bin.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let file = dir.join("setup.sh");
+    fs::write(&file, script(MAIN)).unwrap();
+    let out = Command::new(tool("bash"))
+        .arg(&file)
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", &bin)
+        .output()
+        .unwrap();
+    let calls = fs::read_to_string(home.join("calls")).unwrap_or_default();
+    let told = fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    (out.status.code().unwrap_or(-1), calls, told)
+}
+
+/// A fake `cargo install` that leaves a `vibe` logging `from` where `--root` points.
+fn builds(from: &str) -> String {
+    format!(
+        "mkdir -p \"$HOME/.local/bin\"\n\
+printf '#!/bin/sh\\necho \"{from} $*\" >> \"$HOME/calls\"\\n' > \"$HOME/.local/bin/vibe\"\n\
+chmod +x \"$HOME/.local/bin/vibe\""
+    )
+}
+
+#[test]
+fn main_script_installs_what_it_builds() {
+    let (code, calls, told) = run_main("main-ok", &builds("main"), "exit 6");
+    assert_eq!((code, told.as_str()), (0, ""), "{calls}");
+    assert!(calls.contains("main install --claude-cloud"), "{calls}");
+}
+
+#[test]
+fn main_script_falls_back_to_the_release() {
+    let release = fake_installer(true, "exit 0");
+    let (code, calls, told) = run_main("main-fallback", "exit 101", &release);
+    assert_eq!((code, told.as_str()), (0, ""), "{calls}");
+    assert!(calls.contains("install --claude-cloud"), "{calls}");
+}
+
+#[test]
+fn main_script_tells_claude_when_nothing_installs() {
+    let (code, calls, told) = run_main("main-none", "exit 101", "exit 6");
+    assert_eq!(code, 0);
+    assert!(calls.is_empty(), "{calls}");
+    assert!(told.contains("vibe failed to install"), "{told}");
 }
 
 fn scratch(name: &str) -> PathBuf {
