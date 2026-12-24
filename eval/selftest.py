@@ -4,9 +4,11 @@
 Every scorer accepts the good reference and rejects each bad one for the stated reason,
 every check is rejected at least once, and a broken setup is an error, never a score.
 """
+import hashlib
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import types
 from importlib.machinery import SourceFileLoader
@@ -120,6 +122,46 @@ def broken_installs(tmp):
     check("probe: a bare name is not enough", not good.skills("- vibe:flow")["flow"])
 
 
+def upgrades(tmp):
+    """Fake old and new binaries go through the real upgrade path; a fake release is fetched."""
+    plugin = tmp / "plugin"
+    record = ('mkdir -p "$HOME/.claude/plugins"; echo \'{"plugins": {"vibe@vibe": [{"installPath": "%s"}]}}\' '
+              '> "$HOME/.claude/plugins/installed_plugins.json";' % plugin)
+    for name in ("old", "new"):
+        (tmp / name).write_text(
+            f'#!/bin/sh\nd=$(dirname "$0"); ln -sf vibe "$d/vibe-flow"; ln -sf vibe "$d/vibe-spec"; {record}\n'
+            f'if [ "$1" = install ]; then echo "{name} $3" >> "$HOME/installs"; else echo {name}; fi\n')
+        (tmp / name).chmod(0o755)
+    case = harness.load_case("go-json")
+    box = Sandbox(tmp / "up", {**case, "install": "repo"}, tmp / "new", tmp / "old")
+    steps = (box.home / "installs").read_text().split("\n")[:-1]
+    check("upgrade: old install, then the new one over it",
+          steps == ["old --global", "old --local", "new --global", "new --local"], steps)
+    check("upgrade: the new binary stays", harness.version(box.bin / "vibe") == "new")
+
+    skill = plugin / "skills" / "flow"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: flow\n---\n# flow\nThe new rule.\n$ARGUMENTS\n")
+    check("body: received", box.bodies("# flow\nThe new rule.", plugin) == {"flow": True})
+    check("body: a stale one", box.bodies("# flow\nThe old rule.", plugin) == {"flow": False})
+
+    release = tmp / "release"
+    release.mkdir()
+    asset = f"vibe-{harness.OLD}-{harness.triple()}.tar.gz"
+    with tarfile.open(release / asset, "w:gz") as archive:
+        archive.add(tmp / "old", "vibe")
+    good, wrong = hashlib.sha256((release / asset).read_bytes()).hexdigest(), "0" * 64
+
+    def fetch(cache, digest, base=release.as_uri()):
+        harness.OLD_SUMS[harness.triple()] = digest
+        return harness.old_release(tmp / cache, base)
+
+    check("release: a wrong checksum is refused", "checksum" in error_of(lambda: fetch("bad", wrong)))
+    check("release: fetched and unpacked", fetch("cache", good).read_bytes() == (tmp / "old").read_bytes())
+    check("release: kept for the next run", fetch("cache", good, "file:///nowhere").exists())
+    check("release: unreachable", "cannot fetch" in error_of(lambda: fetch("none", good, "file:///nowhere")))
+
+
 def budget_and_resume(tmp):
     started = []
 
@@ -141,7 +183,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, budget_and_resume):
+    for part in (scorers, broken_runs, broken_installs, upgrades, budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
 print(f"=== results: {sum(results)} passed, {len(results) - sum(results)} failed ===")
