@@ -416,6 +416,11 @@ fn is_pointer(kind: Kind) -> bool {
     )
 }
 
+/// True for a record one host owns. The `CLAUDE.md` import is Claude's.
+fn per_host(rec: &Record) -> bool {
+    is_pointer(rec.kind) || (rec.kind == Kind::Block && rec.path.as_deref() == Some("CLAUDE.md"))
+}
+
 /// Plans the reversal of a `setting` record: re-reads the repository file, deletes the key only
 /// while it holds the recorded value, prunes emptied parents and keeps every other key. The file
 /// goes only when vibe created it and nothing is left. A symlink, an unreadable file and invalid
@@ -584,8 +589,8 @@ fn plan_local(
         left: Vec::new(),
         taken: 0,
     };
-    for rec in records.records.iter().filter(|r| is_pointer(r.kind)) {
-        let host = if rec.kind == Kind::Setting {
+    for rec in records.records.iter().filter(|r| per_host(r)) {
+        let host = if matches!(rec.kind, Kind::Setting | Kind::Block) {
             Some(Harness::Claude)
         } else {
             rec.host.as_deref().and_then(Harness::parse)
@@ -595,7 +600,12 @@ fn plan_local(
             continue;
         }
         plan.taken += 1;
-        if rec.kind == Kind::Setting {
+        if rec.kind == Kind::Block {
+            let one = LocalState {
+                records: vec![rec.clone()],
+            };
+            plan.proj.merge(repoinit::plan_uninstall(paths, repo, &one));
+        } else if rec.kind == Kind::Setting {
             plan_setting(paths, repo, rec, &mut plan);
         } else {
             plan_pointer(&ctx, repo, rec, &mut plan);
@@ -609,8 +619,16 @@ fn plan_local(
     }
     // The repository's own init goes with the last host.
     if plan.left.is_empty() && (named.is_empty() || plan.taken > 0) {
+        let shared = LocalState {
+            records: records
+                .records
+                .iter()
+                .filter(|r| !per_host(r))
+                .cloned()
+                .collect(),
+        };
         plan.proj
-            .merge(repoinit::plan_uninstall(paths, repo, records));
+            .merge(repoinit::plan_uninstall(paths, repo, &shared));
     }
     plan
 }
@@ -631,6 +649,18 @@ fn candidates(repo: &Path) -> Vec<String> {
         out.push(format!(
             "{}: delete the lines from <!-- vibe:instructions:start --> through <!-- vibe:instructions:end -->",
             agents.display()
+        ));
+    }
+    let claude = repo.join("CLAUDE.md");
+    if plain(&claude)
+        && fs::read_to_string(&claude).is_ok_and(|t| {
+            t.lines()
+                .any(|l| l.trim_end_matches('\r') == "<!-- vibe:instructions:start -->")
+        })
+    {
+        out.push(format!(
+            "{}: delete the lines from <!-- vibe:instructions:start --> through <!-- vibe:instructions:end -->",
+            claude.display()
         ));
     }
     let settings = repo.join(".claude").join("settings.json");
@@ -762,13 +792,7 @@ fn run_local(
     let mut rest = kept.clone();
     if !left.is_empty() {
         rest.extend(left);
-        rest.extend(
-            records
-                .records
-                .iter()
-                .filter(|r| !is_pointer(r.kind))
-                .cloned(),
-        );
+        rest.extend(records.records.iter().filter(|r| !per_host(r)).cloned());
     }
     if rest.is_empty() {
         localstate::save(paths, repo, &LocalState::default())?;

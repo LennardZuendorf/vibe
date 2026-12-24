@@ -1648,20 +1648,11 @@ fn doctor_instruction_reach_classes() {
     assert!(msg.contains("claude plugin configure"), "{msg}");
     assert!(msg.contains("@AGENTS.md"), "{msg}");
 
-    // Import plus the option: loaded twice.
+    // Import plus the option: Claude Code still loads it once (measured on 2.1.358).
     fs::write(repo.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
     fs::write(&user, OPTION).unwrap();
     let out = run(&fx);
-    assert_eq!(
-        reach(&out),
-        set(&["instructions-double-load"]),
-        "{}",
-        out.text()
-    );
-    assert_eq!(
-        severity_of(&out, "instructions-double-load").as_deref(),
-        Some("warning")
-    );
+    assert!(reach(&out).is_empty(), "{}", out.text());
 
     // A renamed built-in plugin, or a value this vibe does not know: never ok.
     fs::write(repo.join("CLAUDE.md"), "plain\n").unwrap();

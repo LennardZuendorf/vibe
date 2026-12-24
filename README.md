@@ -120,13 +120,13 @@ flowchart LR
 
 OpenCode and Hermes do not get vibe's skills from an install yet, so start the flow with the command, from a shell or through the agent. The hooks then deliver the orders.
 
-Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`. If the repository has its own `CLAUDE.md`, add the line `@AGENTS.md` to it, unless your user settings or a checkout parent already load `AGENTS.md`; otherwise Claude never sees vibe's block. `vibe install --local` and `vibe doctor` say when this applies.
+Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`. So `vibe install --local` keeps a marked block in `CLAUDE.md` that imports `AGENTS.md`, and creates the file if there is none. Commit both.
 
 Hooks differ per agent, and `vibe doctor` names what yours cannot do. They are guard rails, not a sandbox: file edits to protected paths can be blocked, while shell commands only get a warning. Any other agent that reads `AGENTS.md` gets the rules as text.
 
 ### Claude Code on the web
 
-Commit the repository's `AGENTS.md` block from a local checkout first (`vibe install --claude --local`). Then paste this into the environment's setup script:
+Commit the repository's `AGENTS.md` and `CLAUDE.md` blocks from a local checkout first (`vibe install --claude --local`). Then paste this into the environment's setup script:
 
 <details>
 <summary>Setup script</summary>

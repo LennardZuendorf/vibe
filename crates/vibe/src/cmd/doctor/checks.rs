@@ -1178,7 +1178,7 @@ enum Reach {
     Fine,
     /// A `CLAUDE.md` that does not reach `AGENTS.md`, and the option is not set.
     Unreached,
-    /// A text import and the option both load `AGENTS.md`.
+    /// The checkout parent's block and the option both load `AGENTS.md`.
     DoubleLoad,
     /// The option or its plugin is not what this vibe knows: the answer cannot be given.
     Unknown(String),
@@ -1186,7 +1186,7 @@ enum Reach {
 
 /// The other documented `instructionFiles` values. None loads `AGENTS.md` beside `CLAUDE.md`
 /// (only [`INSTRUCTION_FILES_VALUE`] does), so each leaves a `CLAUDE.md` that does not reach
-/// `AGENTS.md` unreached and can never double-load one that imports it.
+/// `AGENTS.md` unreached.
 const KNOWN_INSTRUCTION_FILES: [&str; 4] = [
     "claude-md-or-agents-md",
     "claude-md",
@@ -1235,14 +1235,11 @@ fn classify_reach(repo: &Path, settings: &[PathBuf], parent: ParentBlock) -> Rea
         // The checkout parent's vibe block already loads this repo's `AGENTS.md`.
         return if set { Reach::DoubleLoad } else { Reach::Fine };
     }
-    let symlinked = matches!(
-        (fs::canonicalize(&claude), fs::canonicalize(repo.join("AGENTS.md"))),
-        (Ok(c), Ok(a)) if c == a
-    );
-    match (claude_md_reaches_agents(repo), symlinked, set) {
-        (true, false, true) => Reach::DoubleLoad,
-        (false, _, false) => Reach::Unreached,
-        _ => Reach::Fine,
+    // An import or a link beside the option loads it once (measured on 2.1.358).
+    if set || claude_md_reaches_agents(repo) {
+        Reach::Fine
+    } else {
+        Reach::Unreached
     }
 }
 
@@ -1276,19 +1273,11 @@ fn instruction_reach_checks(c: &Inputs, o: &mut Out) {
                 ),
             );
         }
-        Reach::DoubleLoad if parent == ParentBlock::Imports => o.warn(
-            "instructions-double-load",
-            h,
-            format!(
-                "the checkout parent's vibe block imports {0}/AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop the option, or the parent block",
-                repo.display()
-            ),
-        ),
         Reach::DoubleLoad => o.warn(
             "instructions-double-load",
             h,
             format!(
-                "{}/CLAUDE.md imports @AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop one of them",
+                "the checkout parent's vibe block imports {0}/AGENTS.md and instructionFiles is {INSTRUCTION_FILES_VALUE:?}: AGENTS.md loads twice \u{2014} drop the option, or the parent block",
                 repo.display()
             ),
         ),

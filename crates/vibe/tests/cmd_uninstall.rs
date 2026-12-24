@@ -828,23 +828,50 @@ fn uninstall_keeps_the_marketplace_while_a_global_record_uses_it() {
     );
 }
 
+/// The key and record an earlier vibe left: it wrote `instructionFiles` into the project.
+fn plant_setting(repo: &std::path::Path, created: bool) {
+    let file = repo.join(SETTINGS);
+    let mine = fs::read_to_string(&file).ok();
+    let mut doc: serde_json::Value = mine.as_deref().map_or_else(
+        || serde_json::json!({}),
+        |t| serde_json::from_str(t).unwrap(),
+    );
+    doc["pluginConfigs"]["cc-plugin-agents-md@builtin"]["options"]["instructionFiles"] =
+        "claude-md-and-agents-md".into();
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(
+        &file,
+        format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()),
+    )
+    .unwrap();
+    let state = repo.join(".vibe/run/install-state.json");
+    let mut records: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&state).unwrap()).unwrap();
+    records["records"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "kind": "setting",
+            "path": SETTINGS,
+            "pointer": "/pluginConfigs/cc-plugin-agents-md@builtin/options/instructionFiles",
+            "value": "claude-md-and-agents-md",
+            "created": created,
+        }));
+    fs::write(&state, serde_json::to_string_pretty(&records).unwrap()).unwrap();
+}
+
 // cloud-install/7: `vibe uninstall --local` reverses the repo-scope `instructionFiles` key.
 fn local_setting_repo(name: &str) -> (Home, std::path::PathBuf) {
     let home = Home::with_store(name);
     common::fake_claude(&home);
     let kit = toolkit(&home);
     let r = repo(&home);
-    fs::write(r.join("CLAUDE.md"), "# mine\n").unwrap();
     assert_ok(&install(
         &home,
         &kit,
         &["--claude", "--local", r.to_str().unwrap()],
     ));
-    assert!(
-        fs::read_to_string(r.join(SETTINGS))
-            .unwrap()
-            .contains("claude-md-and-agents-md")
-    );
+    plant_setting(&r, true);
     (home, r)
 }
 
@@ -893,7 +920,6 @@ fn local_setting_uninstall_keeps_a_user_owned_settings_file() {
     common::fake_claude(&home);
     let kit = toolkit(&home);
     let r = repo(&home);
-    fs::write(r.join("CLAUDE.md"), "# mine\n").unwrap();
     fs::create_dir_all(r.join(".claude")).unwrap();
     fs::write(
         r.join(SETTINGS),
@@ -905,6 +931,7 @@ fn local_setting_uninstall_keeps_a_user_owned_settings_file() {
         &kit,
         &["--claude", "--local", r.to_str().unwrap()],
     ));
+    plant_setting(&r, false);
     assert_ok(&home.vibe(&["uninstall", "--local", r.to_str().unwrap()], &[]));
     let text = fs::read_to_string(r.join(SETTINGS)).unwrap();
     assert!(text.contains("\"theme\""), "{text}");

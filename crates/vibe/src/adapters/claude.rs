@@ -7,8 +7,7 @@ use vibe_core::json::{self, Object, Value};
 use vibe_core::markers::{self, Style, hash_bytes};
 
 use super::{Ctx, Mode, shared};
-use crate::localstate::Record;
-use crate::paths::{Harness, Paths};
+use crate::paths::Harness;
 use crate::plan::{CliOp, Note, OwnedEdit, PlanItem, Projection, block_item};
 use crate::state::{BlockRecord, SettingRecord};
 use crate::translate::{Translated, claude as translate_claude};
@@ -232,9 +231,13 @@ pub fn claude_md_reaches_agents(repo: &Path) -> bool {
         return true;
     }
     fs::read_to_string(&claude).is_ok_and(|text| {
-        text.lines()
-            .map(str::trim)
-            .any(|l| l == "@AGENTS.md" || l == "@./AGENTS.md")
+        let mut fenced = false;
+        text.lines().map(str::trim).any(|l| {
+            if l.starts_with("```") || l.starts_with("~~~") {
+                fenced = !fenced;
+            }
+            !fenced && (l == "@AGENTS.md" || l == "@./AGENTS.md")
+        })
     })
 }
 
@@ -623,98 +626,4 @@ pub fn plan_block_reversal(ctx: &Ctx, key: &str) -> Projection {
         },
     ));
     p
-}
-
-/// Plans the repo-scope `instructionFiles` key in `<repo>/.claude/settings.json` by a direct
-/// owned-key edit (the plugin CLI writes user scope only). Written only when the repo has a
-/// `CLAUDE.md` that does not already reach `AGENTS.md`: with no `CLAUDE.md` the default mode
-/// loads `AGENTS.md`, and a symlink or an import would load it twice. A present value is the
-/// user's and stays, with a Note. Claude Code 2.1.358 ignores the key at this scope, so
-/// unless the user option or the checkout parent loads `AGENTS.md`, a Note asks for the
-/// `@AGENTS.md` line. The returned record is the one to keep once the write holds
-/// on disk; `created` says vibe made the file.
-pub fn plan_local_instruction_files(paths: &Paths, repo: &Path) -> (Projection, Option<Record>) {
-    let mut p = Projection::default();
-    let none = |p| (p, None);
-    let claude = repo.join("CLAUDE.md");
-    // The link may point at the `AGENTS.md` this run is about to create.
-    let linked = fs::read_link(&claude)
-        .is_ok_and(|to| to == Path::new("AGENTS.md") || to == Path::new("./AGENTS.md"));
-    if fs::symlink_metadata(&claude).is_err() || linked || claude_md_reaches_agents(repo) {
-        return none(p);
-    }
-    let user = paths.claude_dir.join("settings.json");
-    let by_user = matches!(
-        current_setting(&user, INSTRUCTION_FILES_POINTER),
-        Ok(Some(v)) if v == INSTRUCTION_FILES_VALUE
-    );
-    if !by_user && parent_block(repo) != ParentBlock::Imports {
-        p.notes.push(Note::Info(format!(
-            "claude: ACTION NEEDED \u{2014} Claude Code will not see the vibe instructions in {}: \
-             CLAUDE.md does not load AGENTS.md, and the project setting does not change that; \
-             add the line `@AGENTS.md` to CLAUDE.md",
-            repo.display()
-        )));
-    }
-    let file = repo.join(".claude").join("settings.json");
-    if let Err(e) = paths.guard_parent(&file) {
-        p.notes.push(Note::Skipped(format!(
-            "claude: instructionFiles not set ({e})"
-        )));
-        return none(p);
-    }
-    if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
-        p.notes.push(Note::Skipped(format!(
-            "claude: instructionFiles not set ({} is a symlink)",
-            file.display()
-        )));
-        return none(p);
-    }
-    let existing = match read_settings(&file) {
-        Ok(o) => o,
-        Err(e) => {
-            p.notes.push(Note::Skipped(format!(
-                "claude: instructionFiles not set ({e})"
-            )));
-            return none(p);
-        }
-    };
-    let created = existing.is_none();
-    let mut doc = Value::Object(existing.unwrap_or_default());
-    let segs = pointer_segments(INSTRUCTION_FILES_POINTER).unwrap_or_default();
-    let keys: Vec<&str> = segs.iter().map(String::as_str).collect();
-    if let Some(now) = doc.path(&keys) {
-        if now.as_str() != Some(INSTRUCTION_FILES_VALUE) {
-            p.notes.push(Note::Kept(format!(
-                "claude: instructionFiles is {} in {} \u{2014} kept",
-                json::to_compact(now),
-                file.display()
-            )));
-        }
-        return none(p);
-    }
-    if let Err(e) = doc.set_path(&keys, Value::str(INSTRUCTION_FILES_VALUE)) {
-        p.notes.push(Note::Skipped(format!(
-            "claude: instructionFiles not set ({}: {e})",
-            file.display()
-        )));
-        return none(p);
-    }
-    let mut text = json::to_pretty(&doc);
-    if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    p.items.push(PlanItem::FileWrite {
-        harness: Harness::Claude,
-        show: ".claude/settings.json".to_string(),
-        path: file,
-        bytes: text.into_bytes(),
-    });
-    let record = Record::setting(
-        ".claude/settings.json",
-        INSTRUCTION_FILES_POINTER,
-        INSTRUCTION_FILES_VALUE,
-        created,
-    );
-    (p, Some(record))
 }

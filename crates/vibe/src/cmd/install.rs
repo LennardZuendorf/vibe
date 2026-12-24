@@ -738,7 +738,7 @@ fn plan(
                 let repos = vibe_repos(cwd);
                 if repos.is_empty() {
                     notes.push(Note::Info(format!(
-                        "no vibe instructions block in AGENTS.md under {} \u{2014} commit it from a dev machine with `vibe install --claude --local`",
+                        "no vibe instructions block in AGENTS.md under {} \u{2014} commit it and CLAUDE.md from a dev machine with `vibe install --claude --local`",
                         cwd.display()
                     )));
                 }
@@ -981,14 +981,12 @@ fn plan_local(
         notes,
         ..Projection::default()
     });
-    let init = repoinit::plan(paths, repo);
-    proj.merge(init.proj);
-    let mut expect = init.expect;
+    let mut init = repoinit::plan(paths, repo);
     if harnesses.contains(&Harness::Claude) {
-        let (setting, record) = adapters::claude::plan_local_instruction_files(paths, repo);
-        proj.merge(setting);
-        expect.extend(record);
+        repoinit::claude_md_block(paths, repo, &mut init);
     }
+    proj.merge(init.proj);
+    let expect = init.expect;
     proj.notes.push(Note::Info(
         "--local: the global store is ensured and projected as well; your own config applies"
             .to_string(),

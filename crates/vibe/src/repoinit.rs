@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::adapters::claude::claude_md_reaches_agents;
 use crate::localstate::{Kind, LocalState, Record};
 use crate::paths::{Harness, Paths};
 use crate::plan::{Note, PlanItem, Projection, guard_target};
@@ -127,19 +128,11 @@ fn agents_block(paths: &Paths, repo: &Path, out: &mut Init) {
             }
             Ok(Some((a, b))) => (format!("{}{block}{}", &text[..a], &text[b..]), false),
             Ok(None) => {
-                let mut t = text.clone();
-                if !t.is_empty() && !t.ends_with('\n') {
-                    t.push('\n');
-                }
-                if !t.is_empty() {
-                    t.push('\n');
-                }
-                t.push_str(&block);
                 out.proj.notes.push(Note::Info(
                     "AGENTS.md has no vibe block \u{2014} appended it; your own text is untouched"
                         .to_string(),
                 ));
-                (t, false)
+                (appended(text, &block), false)
             }
         },
     };
@@ -147,6 +140,70 @@ fn agents_block(paths: &Paths, repo: &Path, out: &mut Init) {
         out.proj.items.push(write_item(path, "AGENTS.md", next));
     }
     out.expect.push(Record::block("AGENTS.md", created));
+}
+
+/// Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`, so `CLAUDE.md`
+/// gets a marked block that imports it (D57, amended). Nothing is planned when the file
+/// already reaches `AGENTS.md`, by a link or its own import line; a link elsewhere is the
+/// user's and stays, with the line to add.
+pub fn claude_md_block(paths: &Paths, repo: &Path, out: &mut Init) {
+    let path = repo.join("CLAUDE.md");
+    let link = fs::read_link(&path).ok();
+    // The link may point at the `AGENTS.md` this run is about to create.
+    let to_agents = link
+        .as_deref()
+        .is_some_and(|to| to == Path::new("AGENTS.md") || to == Path::new("./AGENTS.md"));
+    // vibe's own block, say in a fresh clone, is taken on again so uninstall removes it.
+    let managed = link.is_none()
+        && read(&path).is_some_and(|t| matches!(region(&t, START, END), Ok(Some(_))));
+    if to_agents || (!managed && claude_md_reaches_agents(repo)) {
+        return;
+    }
+    if link.is_some() {
+        out.proj.notes.push(Note::Skipped(
+            "claude: CLAUDE.md is a link \u{2014} add the line `@AGENTS.md` to its target, or Claude Code will not see the vibe instructions"
+                .to_string(),
+        ));
+        return;
+    }
+    let current = match guard_target(paths, &path) {
+        Ok(c) => c,
+        Err(n) => {
+            out.proj.notes.push(n);
+            return;
+        }
+    };
+    let block = format!("{START}\n@AGENTS.md\n{END}\n");
+    // A file that holds the block alone is one vibe made.
+    let created = current.as_deref().is_none_or(|t| t == block);
+    let next = match current.as_deref() {
+        None => block,
+        Some(text) => match region(text, START, END) {
+            Err(why) => {
+                out.proj.merge(refused(&path, &why));
+                return;
+            }
+            Ok(Some((a, b))) => format!("{}{block}{}", &text[..a], &text[b..]),
+            Ok(None) => appended(text, &block),
+        },
+    };
+    if current.as_deref() != Some(next.as_str()) {
+        out.proj.items.push(write_item(path, "CLAUDE.md", next));
+    }
+    out.expect.push(Record::block("CLAUDE.md", created));
+}
+
+/// `text`, a blank line, then `block`.
+fn appended(text: &str, block: &str) -> String {
+    let mut t = text.to_string();
+    if !t.is_empty() && !t.ends_with('\n') {
+        t.push('\n');
+    }
+    if !t.is_empty() {
+        t.push('\n');
+    }
+    t.push_str(block);
+    t
 }
 
 fn has_line(text: &str, line: &str) -> bool {
@@ -369,6 +426,13 @@ pub fn plan_uninstall(paths: &Paths, repo: &Path, state: &LocalState) -> Project
                 }
             }
             Kind::Block => {
+                // A link put there since holds no block of vibe's.
+                if rel == "CLAUDE.md" && fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink()) {
+                    p.notes.push(Note::Kept(
+                        "CLAUDE.md (now a link; not touched)".to_string(),
+                    ));
+                    continue;
+                }
                 let text = match guard_target(paths, &path) {
                     Ok(Some(t)) => t,
                     Ok(None) => continue,

@@ -91,7 +91,7 @@ fn task_to_pr_root_projection_routes_once() {
     let prose = "# Mine\n\nProject instructions stay here.\n";
     let claude = "# My Claude instructions\n";
 
-    for mode in ["symlink", "import", "option"] {
+    for mode in ["symlink", "import", "plain"] {
         let (home, kit, repo) = setup(&format!("task-to-pr-route-{mode}"));
         let agents_path = repo.join("AGENTS.md");
         let claude_path = repo.join("CLAUDE.md");
@@ -131,12 +131,9 @@ fn task_to_pr_root_projection_routes_once() {
         } else if mode == "import" {
             assert_eq!(claude_projection, format!("{claude}\n@AGENTS.md\n"));
         } else {
-            assert_eq!(claude_projection, claude);
+            assert_eq!(claude_projection, format!("{claude}\n{CLAUDE_BLOCK}"));
         }
-        assert_eq!(
-            set_key(&repo).as_deref(),
-            (mode == "option").then_some(IF_VALUE)
-        );
+        assert_eq!(set_key(&repo), None, "{mode}");
         let settings_before = fs::read(repo.join(".claude/settings.json")).ok();
 
         assert_ok(&local(&home, &kit, &repo, &["--claude"]));
@@ -1577,143 +1574,156 @@ fn set_key(repo: &Path) -> Option<String> {
     })
 }
 
-fn setting_records(repo: &Path) -> usize {
-    read(&repo.join(".vibe/run/install-state.json"))
-        .matches("\"kind\": \"setting\"")
-        .count()
-}
+const CLAUDE_BLOCK: &str =
+    "<!-- vibe:instructions:start -->\n@AGENTS.md\n<!-- vibe:instructions:end -->\n";
 
-/// cloud-install/6, T4: the condition matrix of the repo-scope `instructionFiles` key.
+/// Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`, so `--local`
+/// makes sure `CLAUDE.md` imports it: a marked block, unless the file already gets there.
 #[test]
-fn instruction_files_condition_matrix() {
-    // (name, setup, written)
-    type Case = (&'static str, fn(&Path), bool);
+fn local_install_makes_claude_md_reach_the_instructions() {
+    // (name, setup, CLAUDE.md afterwards; `None` means left as it was)
+    type Case = (&'static str, fn(&Path), Option<String>);
     let cases: [Case; 6] = [
-        ("no-claude-md", |_| {}, false),
+        ("absent", |_| {}, Some(CLAUDE_BLOCK.to_string())),
         (
-            "symlink",
-            |r| {
-                write(&r.join("AGENTS.md"), "x\n");
-                symlink("AGENTS.md", r.join("CLAUDE.md")).unwrap();
-            },
-            false,
+            "plain",
+            |r| write(&r.join("CLAUDE.md"), "# mine\n"),
+            Some(format!("# mine\n\n{CLAUDE_BLOCK}")),
+        ),
+        (
+            "prose-mention",
+            |r| write(&r.join("CLAUDE.md"), "see @AGENTS.md for more\n"),
+            Some(format!("see @AGENTS.md for more\n\n{CLAUDE_BLOCK}")),
         ),
         (
             "import",
             |r| write(&r.join("CLAUDE.md"), "# t\n@AGENTS.md\n"),
-            false,
+            None,
         ),
         (
             "import-dot",
             |r| write(&r.join("CLAUDE.md"), "# t\n  @./AGENTS.md  \n"),
-            false,
+            None,
         ),
-        ("plain", |r| write(&r.join("CLAUDE.md"), "# mine\n"), true),
         (
-            "prose-mention",
-            |r| write(&r.join("CLAUDE.md"), "see @AGENTS.md for more\n"),
-            true,
+            "symlink",
+            |r| symlink("AGENTS.md", r.join("CLAUDE.md")).unwrap(),
+            None,
         ),
     ];
-    for (name, prep, written) in cases {
-        let (home, kit, repo) = setup(&format!("if-matrix-{name}"));
+    for (name, prep, after) in cases {
+        let (home, kit, repo) = setup(&format!("claude-md-{name}"));
         prep(&repo);
-        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
-        assert_eq!(
-            set_key(&repo).as_deref(),
-            written.then_some(IF_VALUE),
-            "{name}"
-        );
-        assert_eq!(setting_records(&repo), usize::from(written), "{name}");
-        if written {
-            let st = read(&repo.join(".vibe/run/install-state.json"));
-            assert!(st.contains(IF_POINTER), "{name}: {st}");
-            assert!(st.contains(".claude/settings.json"), "{name}: {st}");
+        let claude = repo.join("CLAUDE.md");
+        let before = fs::read_to_string(&claude).ok();
+        for run in ["first", "second"] {
+            assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+            let now = fs::read_to_string(&claude).ok();
+            if name == "symlink" {
+                assert!(fs::symlink_metadata(&claude).unwrap().is_symlink());
+            } else {
+                assert_eq!(now, after.clone().or(before.clone()), "{name} {run}");
+            }
+        }
+        assert_eq!(set_key(&repo), None, "{name}: no project setting");
+
+        assert_ok(&uninstall_local(&home, &repo, &[]));
+        if name == "symlink" {
+            assert!(fs::symlink_metadata(&claude).unwrap().is_symlink());
+        } else {
+            assert_eq!(fs::read_to_string(&claude).ok(), before, "{name}: restored");
         }
     }
-    // A different existing value is the user's: kept with a Note, no record.
-    let (home, kit, repo) = setup("if-matrix-different");
+    // Another host alone leaves CLAUDE.md be.
+    let (home, kit, repo) = setup("claude-md-codex-only");
     write(&repo.join("CLAUDE.md"), "# mine\n");
-    write(
-        &repo.join(".claude/settings.json"),
-        "{\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"agents-md-only\"}}}}\n",
-    );
-    let out = local(&home, &kit, &repo, &["--claude"]);
-    assert_ok(&out);
-    assert_eq!(set_key(&repo).as_deref(), Some("agents-md-only"));
-    assert_eq!(setting_records(&repo), 0);
-    assert!(out.text().contains("instructionFiles"), "{}", out.text());
+    assert_ok(&local(&home, &kit, &repo, &["--codex"]));
+    assert_eq!(read(&repo.join("CLAUDE.md")), "# mine\n");
 }
 
-/// A repository's own `CLAUDE.md` hides `AGENTS.md` from Claude Code, and the project-scope
-/// option vibe writes does not change that. Install says so, with the line to add.
+/// A fresh clone holds the committed block and no record (`.vibe/run/` is ignored): install
+/// takes it on again, so uninstall removes it.
 #[test]
-fn local_install_says_when_claude_will_not_see_the_instructions() {
-    const ADD: &str = "add the line `@AGENTS.md` to CLAUDE.md";
-    let (home, kit, repo) = setup("unreached-note");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
-    for run in ["first", "second"] {
-        let out = local(&home, &kit, &repo, &["--claude"]);
-        assert_ok(&out);
-        assert!(out.text().contains(ADD), "{run}: {}", out.text());
+fn a_cloned_claude_md_block_is_recorded_again() {
+    for (name, mine, after) in [
+        ("appended", "# mine\n", Some("# mine\n")),
+        ("created", "", None),
+    ] {
+        let (home, kit, repo) = setup(&format!("claude-md-clone-{name}"));
+        if !mine.is_empty() {
+            write(&repo.join("CLAUDE.md"), mine);
+        }
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        fs::remove_dir_all(repo.join(".vibe/run")).unwrap();
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        assert_ok(&uninstall_local(&home, &repo, &[]));
+        assert_eq!(
+            fs::read_to_string(repo.join("CLAUDE.md")).ok().as_deref(),
+            after,
+            "{name}"
+        );
     }
-    assert_eq!(read(&repo.join("CLAUDE.md")), "# mine\n", "never edited");
-
-    write(&repo.join("CLAUDE.md"), "@AGENTS.md\n# mine\n");
-    let out = local(&home, &kit, &repo, &["--claude"]);
-    assert_ok(&out);
-    assert!(!out.text().contains(ADD), "{}", out.text());
-
-    // A `CLAUDE.md` that links to the `AGENTS.md` this run creates reaches it.
-    let (home, kit, repo) = setup("unreached-dangling-link");
-    symlink("AGENTS.md", repo.join("CLAUDE.md")).unwrap();
-    let out = local(&home, &kit, &repo, &["--claude"]);
-    assert_ok(&out);
-    assert!(!out.text().contains(ADD), "{}", out.text());
-
-    // The checkout parent's block (`--claude-cloud`) already imports this repository.
-    let (home, kit, repo) = setup("unreached-parent-block");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
-    write(
-        &home.path("CLAUDE.md"),
-        "<!-- vibe:store:begin v=1 hash=0 -->\n@repo/AGENTS.md\n<!-- vibe:store:end -->\n",
-    );
-    let out = local(&home, &kit, &repo, &["--claude"]);
-    assert_ok(&out);
-    assert!(!out.text().contains(ADD), "{}", out.text());
-
-    // The user-scope option works, so there is nothing to say.
-    let (home, kit, repo) = setup("unreached-user-option");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
-    fs::create_dir_all(home.path(".claude")).unwrap();
-    write(
-        &home.path(".claude/settings.json"),
-        "{\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"claude-md-and-agents-md\"}}}}\n",
-    );
-    let out = local(&home, &kit, &repo, &["--claude"]);
-    assert_ok(&out);
-    assert!(!out.text().contains(ADD), "{}", out.text());
 }
 
-/// cloud-install/6: a second run changes nothing and keeps the single record; the CLI's own
-/// keys in the same file survive the direct edit.
+/// `CLAUDE.md` replaced by a link to `AGENTS.md` after the install: vibe's block is gone
+/// with the file, and that does not stop the uninstall.
 #[test]
-fn instruction_files_second_run_is_quiet_and_keeps_foreign_keys() {
-    let (home, kit, repo) = setup("if-second");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
-    write(
-        &repo.join(".claude/settings.json"),
-        "{\"theme\":\"dark\"}\n",
+fn uninstall_leaves_a_claude_md_link_and_goes_on() {
+    let (home, kit, repo) = setup("claude-md-later-link");
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    fs::remove_file(repo.join("CLAUDE.md")).unwrap();
+    symlink("AGENTS.md", repo.join("CLAUDE.md")).unwrap();
+    assert_ok(&uninstall_local(&home, &repo, &[]));
+    assert!(
+        fs::symlink_metadata(repo.join("CLAUDE.md"))
+            .unwrap()
+            .is_symlink()
     );
+    assert!(!repo.join(".vibe/run/install-state.json").exists());
+}
+
+/// The import is Claude's: it goes with Claude, whatever other host stays.
+#[test]
+fn uninstalling_claude_takes_the_import_with_it() {
+    let (home, kit, repo) = setup("claude-md-host");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    assert_ok(&local(&home, &kit, &repo, &["--claude", "--codex"]));
+    assert_ok(&uninstall_local(&home, &repo, &["--claude"]));
+    assert_eq!(read(&repo.join("CLAUDE.md")), "# mine\n");
+    assert!(read(&repo.join("AGENTS.md")).contains(START), "codex stays");
+}
+
+/// An import inside a code fence is text, not an import.
+#[test]
+fn a_fenced_import_does_not_count() {
+    let (home, kit, repo) = setup("claude-md-fenced");
+    let mine = "# mine\n\n```\n@AGENTS.md\n```\n";
+    write(&repo.join("CLAUDE.md"), mine);
     assert_ok(&local(&home, &kit, &repo, &["--claude"]));
     assert_eq!(
-        settings_json(&repo).unwrap().get(&["theme"]).as_deref(),
-        Some("dark")
+        read(&repo.join("CLAUDE.md")),
+        format!("{mine}\n{CLAUDE_BLOCK}")
     );
-    let before = read(&repo.join(".claude/settings.json"));
-    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
-    assert_eq!(read(&repo.join(".claude/settings.json")), before);
-    assert_eq!(setting_records(&repo), 1);
+}
+
+/// What an earlier vibe recorded when it wrote the project-scope `instructionFiles` key.
+fn plant_setting(repo: &Path) {
+    write(
+        &repo.join(".claude/settings.json"),
+        &format!(
+            "{{\n  \"pluginConfigs\": {{\n    \"cc-plugin-agents-md@builtin\": {{\n      \"options\": {{\n        \"instructionFiles\": \"{IF_VALUE}\"\n      }}\n    }}\n  }}\n}}\n"
+        ),
+    );
+    let state = repo.join(".vibe/run/install-state.json");
+    let record = format!(
+        "{{\n      \"kind\": \"setting\",\n      \"path\": \".claude/settings.json\",\n      \"pointer\": \"{IF_POINTER}\",\n      \"value\": \"{IF_VALUE}\",\n      \"created\": true\n    }},"
+    );
+    let text = read(&state).replacen(
+        "\"records\": [",
+        &format!("\"records\": [\n    {record}"),
+        1,
+    );
+    write(&state, &text);
 }
 
 /// cloud-install/7, discriminating: the key goes only while it holds the value vibe set;
@@ -1722,17 +1732,16 @@ fn instruction_files_second_run_is_quiet_and_keeps_foreign_keys() {
 fn uninstall_removes_the_setting_only_when_the_value_is_unchanged() {
     // Created by vibe: the whole file goes.
     let (home, kit, repo) = setup("if-uninstall-created");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
     assert_ok(&local(&home, &kit, &repo, &["--claude"]));
-    assert!(repo.join(".claude/settings.json").is_file());
+    plant_setting(&repo);
     assert_ok(&uninstall_local(&home, &repo, &[]));
     assert!(!repo.join(".claude/settings.json").exists());
     assert!(!repo.join(".claude").exists() || repo.join(".claude").read_dir().unwrap().count() > 0);
 
     // A sibling key under the same plugin entry: only instructionFiles goes, parents stay.
     let (home, kit, repo) = setup("if-uninstall-sibling");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
     assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    plant_setting(&repo);
     let mut doc = read(&repo.join(".claude/settings.json"));
     doc = doc.replace(
         "\"instructionFiles\": \"claude-md-and-agents-md\"",
@@ -1747,8 +1756,8 @@ fn uninstall_removes_the_setting_only_when_the_value_is_unchanged() {
 
     // An edited value is the user's: kept with a Note, the record is dropped.
     let (home, kit, repo) = setup("if-uninstall-edited");
-    write(&repo.join("CLAUDE.md"), "# mine\n");
     assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    plant_setting(&repo);
     let edited = read(&repo.join(".claude/settings.json")).replace(IF_VALUE, "agents-md-only");
     write(&repo.join(".claude/settings.json"), &edited);
     let out = uninstall_local(&home, &repo, &[]);

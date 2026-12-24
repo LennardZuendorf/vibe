@@ -130,6 +130,8 @@ def make_repo(case, repo):
     for source in (HERE / "repos" / case["repo"], HERE / "cases" / case["name"] / "overlay"):
         if source.is_dir():
             shutil.copytree(source, repo, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for name, text in case.get("files", {}).items():
+        (repo / name).write_text(text)
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "eval@example.com")
     git(repo, "config", "user.name", "eval")
