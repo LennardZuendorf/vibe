@@ -5,6 +5,7 @@ use super::finding::{Category, Finding, StageId, rubric};
 use super::settings::{Settings, git};
 use super::skill;
 use super::store::{Prior, PriorState};
+use crate::candidate::git_command;
 use std::collections::BTreeSet;
 use std::path::Path;
 use vibe_core::glob::glob_match;
@@ -79,21 +80,56 @@ impl Attributes {
         }
     }
 
-    fn diff(self, root: &Path, branch_point: &str, args: &[&str]) -> Result<String, String> {
+    fn diff(
+        self,
+        root: &Path,
+        branch_point: &str,
+        args: &[&str],
+        paths: &[&str],
+    ) -> Result<String, String> {
         let source = format!("--attr-source={branch_point}");
         let mut all: Vec<&str> = Vec::new();
         if self == Attributes::BranchPoint {
             all.push(&source);
         }
         all.push("diff");
-        if self == Attributes::WorkTree {
-            all.push("--text");
-        }
         all.extend(["--no-color", "--no-ext-diff", "--no-textconv"]);
         all.extend(args);
         all.extend([branch_point, "--"]);
+        all.extend(paths);
         git(root, &all)
     }
+}
+
+/// The paths Git calls binary although neither side holds a NUL byte: only an
+/// attribute can have made them so.
+fn marked_binary(root: &Path, branch_point: &str) -> Result<Vec<String>, String> {
+    let numstat = Attributes::WorkTree.diff(
+        root,
+        branch_point,
+        &["--numstat", "--no-renames", "-z"],
+        &[],
+    )?;
+    let mut out = Vec::new();
+    for name in numstat.split('\0').filter_map(|r| r.strip_prefix("-\t-\t")) {
+        let full = root.join(name);
+        let new = match std::fs::symlink_metadata(&full) {
+            Ok(meta) if meta.is_file() => {
+                std::fs::read(&full).map_err(|e| format!("{}: {e}", shown_path(name)))?
+            }
+            _ => Vec::new(),
+        };
+        // Absent at the branch point: an added file, with no old side.
+        let old = git_command(root)
+            .args(["cat-file", "blob", &format!("{branch_point}:./{name}")])
+            .output()
+            .map_err(|e| format!("git: {e}"))?
+            .stdout;
+        if !new.contains(&0) && !old.contains(&0) {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// Files changed against the branch point: committed, staged, unstaged and
@@ -107,6 +143,7 @@ pub fn changed_files(root: &Path, branch_point: &str) -> Result<Vec<String>, Str
         root,
         branch_point,
         &["--name-only", "--no-renames", "-z"],
+        &[],
     )?;
     let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let set: BTreeSet<String> = tracked
@@ -241,7 +278,19 @@ fn change_diff_with(
 ) -> Result<ChangeDiff, String> {
     let src = format!("--src-prefix=a/{prefix}");
     let dst = format!("--dst-prefix=b/{prefix}");
-    let mut text = attributes.diff(root, branch_point, &[&src, &dst])?;
+    // Without the branch point's attributes, text the change marked binary is
+    // asked for as text, and goes last so that it pushes nothing past the cap.
+    let marked = match attributes {
+        Attributes::BranchPoint => Vec::new(),
+        Attributes::WorkTree => marked_binary(root, branch_point)?,
+    };
+    let excluded: Vec<String> = marked
+        .iter()
+        .map(|n| format!(":(top,exclude,literal){n}"))
+        .collect();
+    let mut args = vec![src.as_str(), dst.as_str()];
+    let mut paths: Vec<&str> = excluded.iter().map(String::as_str).collect();
+    let mut text = attributes.diff(root, branch_point, &args, &paths)?;
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
@@ -275,6 +324,15 @@ fn change_diff_with(
         if let Ok(bytes) = std::fs::read(&full) {
             text.push_str(&added_file(&shown, &bytes));
         }
+    }
+    if !marked.is_empty() {
+        let only: Vec<String> = marked
+            .iter()
+            .map(|n| format!(":(top,literal){n}"))
+            .collect();
+        args.push("--text");
+        paths = only.iter().map(String::as_str).collect();
+        text.push_str(&attributes.diff(root, branch_point, &args, &paths)?);
     }
     let total = text.lines().count();
     Ok(ChangeDiff {
@@ -942,11 +1000,11 @@ fn render_finding(f: &Finding) -> String {
         .map(|e| format!("{}:{}", shown_path(&e.file), e.line))
         .collect();
     format!(
-        "id {} | {} | {} | evidence {}\n{}",
+        "id {} | {} | {}\n{}{}",
         f.id,
         f.severity.as_str(),
         f.category.as_str(),
-        ev.join(", "),
+        fence_verbatim(&format!("evidence of {}", f.id), &ev.join("\n")),
         fence(&format!("summary of {}", f.id), &f.summary)
     )
 }
@@ -1094,6 +1152,52 @@ pub fn for_role(role: Role, ctx: &BriefContext) -> Brief {
 mod tests {
     use super::*;
 
+    fn old_git_repo(name: &str, files: &[(&str, &[u8])]) -> vibe_core::testscratch::Scratch {
+        let dir = vibe_core::testscratch::scratch("vibe-brief", name);
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let run = |args: &[&str]| {
+            git(
+                &dir,
+                &[&who[..], &["-c", "commit.gpgsign=false"], args].concat(),
+            )
+            .unwrap()
+        };
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("z.rs"), "one\n").unwrap();
+        run(&["add", "-A"]);
+        run(&["commit", "-q", "-m", "base"]);
+        for (file, bytes) in files {
+            std::fs::write(dir.join(file), bytes).unwrap();
+        }
+        run(&["add", "-A"]);
+        std::fs::write(dir.join("z.rs"), "marker\n").unwrap();
+        dir
+    }
+
+    #[test]
+    fn review_providers_10_a_binary_does_not_push_code_past_the_cap() {
+        let binary = "\0row\n".repeat(5000);
+        let marked = "row\n".repeat(5000);
+        let dir = old_git_repo(
+            "old-git-binary",
+            &[
+                ("a.bin", binary.as_bytes()),
+                ("b.dat", marked.as_bytes()),
+                (".gitattributes", "*.dat binary\n".as_bytes()),
+            ],
+        );
+        let diff = change_diff_with(&dir, "HEAD", "", Attributes::WorkTree).unwrap();
+        assert!(diff.text.contains("+marker"), "{}", diff.text);
+        assert!(
+            diff.text
+                .contains("Binary files /dev/null and b/a.bin differ"),
+            "{}",
+            diff.text
+        );
+        // Text the change marked binary is still shown, after the rest.
+        assert!(diff.text.contains("+row"), "{}", diff.text);
+    }
+
     /// Where Git cannot be told whose attributes to obey, `-diff` still hides
     /// nothing and the brief says what may.
     #[test]
@@ -1132,7 +1236,9 @@ mod tests {
         };
         let note = "the change's own .gitattributes";
         assert!(brief(Attributes::WorkTree).contains(note));
-        assert!(!brief(Attributes::BranchPoint).contains(note));
+        if Attributes::detect(&dir, "HEAD") == Attributes::BranchPoint {
+            assert!(!brief(Attributes::BranchPoint).contains(note));
+        }
         // The option an older git refuses, and any git with a bad value: no
         // silent reading of the change's attributes.
         assert_eq!(

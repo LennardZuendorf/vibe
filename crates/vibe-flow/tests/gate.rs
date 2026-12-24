@@ -682,6 +682,132 @@ mod review_binding {
         assert!(err.contains("tracked: flow/evidence/quick.md"), "{err}");
     }
 
+    /// A quick.verify case whose only receipt is in the old location.
+    fn legacy_receipt(name: &str) -> (Bound, std::path::PathBuf) {
+        let case = bound(name, "quick.verify", "x\n", Store::None);
+        fs::remove_file(&case.receipt).expect("receipt");
+        let evidence = case.root.join(".agents/skills/vibe/evidence");
+        fs::create_dir_all(&evidence).expect("evidence");
+        init(&case.root);
+        (case, evidence.join("quick.md"))
+    }
+
+    fn commit_all(root: &Path, paths: &[&str]) {
+        git(root, &[&["add", "-f"][..], paths].concat());
+        git(root, &["commit", "-qm", "ship"]);
+    }
+
+    fn refused(root: &Path, what: &str) {
+        let (code, err, _) = gate(root, "{}");
+        assert_eq!(code, 2, "{what}: {err}");
+        assert!(
+            err.contains("cannot be trusted") || err.contains("tracked:"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn review_providers_10_a_linked_receipt_leaving_the_project_is_refused() {
+        let outside = scratch("link-outside").join("receipt.md");
+        fs::create_dir_all(outside.parent().expect("parent")).expect("dir");
+        fs::write(&outside, "x\n").expect("outside");
+        for (i, target) in [outside.as_path(), Path::new("../../../../.git/HEAD")]
+            .into_iter()
+            .enumerate()
+        {
+            let (case, receipt) = legacy_receipt(&format!("link-out-{i}"));
+            std::os::unix::fs::symlink(target, &receipt).expect("link");
+            refused(&case.root, "untracked link");
+            commit_all(&case.root, &[".agents/skills/vibe/evidence/quick.md"]);
+            refused(&case.root, "committed link");
+        }
+    }
+
+    #[test]
+    fn review_providers_10_a_receipt_below_a_tracked_link_is_refused() {
+        let (case, receipt) = legacy_receipt("below-link");
+        fs::remove_dir(receipt.parent().expect("parent")).expect("dir");
+        fs::create_dir_all(case.root.join("ev")).expect("ev");
+        fs::write(case.root.join("ev/quick.md"), "x\n").expect("receipt");
+        std::os::unix::fs::symlink(
+            "../../../ev",
+            case.root.join(".agents/skills/vibe/evidence"),
+        )
+        .expect("link");
+        assert_eq!(gate(&case.root, "{}").0, 0, "an untracked link passes");
+        commit_all(&case.root, &[".agents/skills/vibe/evidence"]);
+        refused(&case.root, "tracked link");
+    }
+
+    #[test]
+    fn review_providers_10_a_receipt_in_a_submodule_is_refused() {
+        let (case, receipt) = legacy_receipt("submodule");
+        fs::write(&receipt, "x\n").expect("receipt");
+        let engine = case.root.join(".agents/skills/vibe");
+        init(&engine);
+        commit_all(&engine, &["."]);
+        commit_all(&case.root, &[".agents/skills/vibe"]);
+        refused(&case.root, "gitlink");
+    }
+
+    /// Run `test` again in a child with `env`, where git answers differently.
+    fn in_child(test: &str, env: &[(&str, &Path)]) -> bool {
+        if std::env::var_os("VIBE_GATE_CHILD").is_some() {
+            return false;
+        }
+        let status = Command::new(std::env::current_exe().expect("exe"))
+            .args(["--exact", &format!("review_binding::{test}"), "--nocapture"])
+            .env("VIBE_GATE_CHILD", "1")
+            .envs(env.iter().copied())
+            .status()
+            .expect("child");
+        assert!(status.success(), "{test} failed in the child");
+        true
+    }
+
+    #[test]
+    fn review_providers_10_without_a_git_binary_a_plain_project_passes() {
+        let empty = scratch("no-git-path");
+        if in_child(
+            "review_providers_10_without_a_git_binary_a_plain_project_passes",
+            &[("PATH", &empty)],
+        ) {
+            return;
+        }
+        let case = bound("no-binary", "quick.verify", "x\n", Store::None);
+        assert_eq!(gate(&case.root, "{}"), (0, String::new(), String::new()));
+    }
+
+    #[test]
+    fn review_providers_10_a_git_that_fails_blocks() {
+        let case = bound("broken-repo", "quick.verify", "x\n", Store::None);
+        fs::write(case.root.join(".git"), "gitdir: /nonexistent\n").expect("git file");
+        let (code, err, _) = gate(&case.root, "{}");
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("not a git repository"), "{err}");
+    }
+
+    #[test]
+    fn review_providers_10_a_repository_of_dubious_ownership_blocks() {
+        if in_child(
+            "review_providers_10_a_repository_of_dubious_ownership_blocks",
+            &[
+                ("GIT_TEST_ASSUME_DIFFERENT_OWNER", Path::new("1")),
+                ("GIT_CONFIG_GLOBAL", Path::new("/dev/null")),
+                ("GIT_CONFIG_NOSYSTEM", Path::new("1")),
+            ],
+        ) {
+            return;
+        }
+        let case = bound("dubious", "quick.verify", "x\n", Store::None);
+        fs::create_dir_all(case.root.join(".git/objects")).expect("objects");
+        fs::create_dir_all(case.root.join(".git/refs")).expect("refs");
+        fs::write(case.root.join(".git/HEAD"), "ref: refs/heads/main\n").expect("head");
+        let (code, err, _) = gate(&case.root, "{}");
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("dubious ownership"), "{err}");
+    }
+
     /// A project's fsmonitor can be a file of the change.
     #[test]
     fn review_providers_9_the_gate_runs_no_program_of_the_change() {

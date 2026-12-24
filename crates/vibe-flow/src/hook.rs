@@ -928,8 +928,8 @@ fn tracked_state_check(paths: &FlowPaths, receipt: &Path, shown: &str) -> Option
                 ),
         ),
         Err(why) => (
-            "the tracked files could not be listed, so the receipt cannot be trusted.",
-            line(&format!("  git: {}", diagnostic_value(&why))),
+            "where the receipt comes from could not be checked, so it cannot be trusted.",
+            line(&format!("  why: {}", diagnostic_value(&why))),
         ),
     };
     Some(

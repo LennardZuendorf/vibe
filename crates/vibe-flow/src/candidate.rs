@@ -184,35 +184,90 @@ pub(crate) fn is_engine_state(name: &str) -> bool {
         .zip(RUN_FLOW)
         .all(|(part, want)| part.to_uppercase() == want.to_uppercase())
 }
-/// The first path in the index or HEAD that is engine state, or that is `file`.
-/// Whatever Git tracks there may have come with the change, so nothing in the
-/// state can be trusted. `None` outside a work tree. Names are relative to `root`.
+/// The first path in the index or HEAD that is engine state, or that `file`
+/// passes through: by its own name or its target's, as the file or as a folder,
+/// link or submodule above it. Whatever Git tracks there may have come with the
+/// change. An error for a `file` that resolves outside `root` or into `.git`,
+/// and for a Git that fails. `None` outside a work tree and without Git. Names
+/// are relative to `root`.
 pub(crate) fn tracked_engine_state(
     root: &Path,
     file: Option<&Path>,
 ) -> Result<Option<String>, String> {
-    let inside = git_command(root)
-        .args(["rev-parse", "--is-inside-work-tree"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !inside.status.success() {
+    if !in_work_tree(root)? {
         return Ok(None);
     }
-    let file = file.and_then(|f| {
-        let root = fs::canonicalize(root).ok()?;
-        let rel = fs::canonicalize(f)
-            .ok()?
+    let mut passed = BTreeSet::new();
+    if let Some(file) = file {
+        let named = file
             .strip_prefix(root)
-            .ok()?
-            .to_owned();
-        Some(rel.to_string_lossy().to_uppercase())
-    });
+            .map_err(|_| "the file is not named below the project")?;
+        let real_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+        let target = fs::canonicalize(file).map_err(|e| e.to_string())?;
+        let target = target
+            .strip_prefix(&real_root)
+            .map_err(|_| "the file resolves outside the project")?;
+        if target
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return Err("the file resolves into .git".into());
+        }
+        for path in [named, target] {
+            passed.extend(
+                path.ancestors()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.to_string_lossy().to_uppercase()),
+            );
+        }
+    }
     let mut names = head_files(root)?;
     names.extend(listed(root, &["ls-files", "--cached", "-z"])?);
     Ok(names
         .iter()
         .map(|name| String::from_utf8_lossy(name).into_owned())
-        .find(|name| is_engine_state(name) || file.as_ref() == Some(&name.to_uppercase())))
+        .find(|name| is_engine_state(name) || passed.contains(&name.to_uppercase())))
+}
+/// Whether Git sees a work tree at `root`. Only a missing Git, or a folder with
+/// no repository in or above it, is a plain "no": any other failure is an error.
+fn in_work_tree(root: &Path) -> Result<bool, String> {
+    let output = match git_command(root)
+        .env("LC_ALL", "C")
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+    {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    if output.status.success() {
+        return Ok(true);
+    }
+    let why = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    // Git's own search: upwards, up to but not into a ceiling.
+    let ceilings: Vec<PathBuf> = std::env::var_os("GIT_CEILING_DIRECTORIES")
+        .map(|list| {
+            std::env::split_paths(&list)
+                .filter_map(|p| fs::canonicalize(p).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let repository = root
+        .ancestors()
+        .enumerate()
+        .take_while(|(i, dir)| *i == 0 || !ceilings.iter().any(|c| c == dir))
+        .any(|(_, dir)| {
+            // An empty folder holds no repository, so it hides no tracked file.
+            let dot = dir.join(".git");
+            fs::symlink_metadata(&dot).is_ok()
+                && !fs::read_dir(&dot).is_ok_and(|mut entries| entries.next().is_none())
+        });
+    if !repository && why.contains("not a git repository") {
+        Ok(false)
+    } else {
+        Err(why)
+    }
 }
 /// Whether every folder above `rel` is a real directory, or absent.
 fn under_directories(root: &Path, rel: &Path) -> bool {
