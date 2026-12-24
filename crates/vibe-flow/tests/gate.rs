@@ -784,7 +784,9 @@ mod review_binding {
         fs::write(case.root.join(".git"), "gitdir: /nonexistent\n").expect("git file");
         let (code, err, _) = gate(&case.root, "{}");
         assert_eq!(code, 2, "{err}");
-        assert!(err.contains("not a git repository"), "{err}");
+        // Git's own words differ between versions; the gate's do not.
+        assert!(err.contains("could not be checked"), "{err}");
+        assert!(err.contains("why: fatal:"), "{err}");
     }
 
     #[test]
