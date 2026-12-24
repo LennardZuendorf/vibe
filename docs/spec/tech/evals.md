@@ -8,8 +8,8 @@ updated: 2026-12-24
 
 Parent: [tech](../tech.md). Rule: [D63](../decisions/d63-behaviour-is-proven-by-evals.md).
 
-**Status:** `eval/run` and `eval/probe` exist. All seven tier 1 cases are written; only `go-void`
-and `go-json` have recorded results, and none runs on OpenCode. The probe covers an upgrade; its
+**Status:** `eval/run` and `eval/probe` exist. All seven tier 1 cases and three usage cases (`own-claude-md`,
+`second-request`, `vague-bug`) have recorded results. None runs on Codex or OpenCode, and CI runs none. The probe covers an upgrade; its
 100-skills `--crowded` case fails today ([eval/README](../../../eval/README.md)). `eval/activation`,
 `spec/tests/evals`, `spec/tests/pressure` and `tests/evals` still only ask which skill was picked.
 

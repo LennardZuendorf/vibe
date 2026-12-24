@@ -31,7 +31,7 @@ idle text with one line that says to invoke `vibe`. The second changes
 - A worktree no task owns shows its own state beside the task's. `vibe flow status` could name
   the task that holds the same feature; it needs a matching rule first.
 - `vibe doctor` could flag the retired name `vibe-root` in the store's `AGENTS.md`.
-- Measured once (2026-12-24, Sonnet, 3 runs each, a small repo with its own `CLAUDE.md`):
-  vibe was loaded 0 of 3 times on release 0.9.0 and 3 of 3 on `main` and on the block branch,
-  there as the first tool call. No committed case checks this, and `eval/run` drives Claude
-  Code only. [D63](../decisions/d63-behaviour-is-proven-by-evals.md) scores finished work.
+- The usage cases ([evals](../tech/evals.md)) pass 9 of 9 with vibe loaded first, so they can
+  no longer show an improvement. Harder ones are needed: long sessions, a large repository,
+  many other skills. `eval/run` drives Claude Code only; CI and a second host come later.
+- A request often gets two headless reviews where the design asks for one, and each costs money.

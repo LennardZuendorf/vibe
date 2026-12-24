@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vibe as root. If the check fails, the review ends as `could_not_run` and says why. Droid is still not supported.
 
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
-  and `ask-only`, each checked against good and bad references. No paid run has scored them yet.
+  and `ask-only`, each checked against good and bad references. Three more record whether the agent used vibe: `own-claude-md`,
+  `second-request` and `vague-bug`.
 
 - **The probe covers an upgrade** (#260): release 0.9.0, then the candidate over it. `eval/probe --crowded`
   shows that many installed skills or a 200k context window drop vibe's skill descriptions.
