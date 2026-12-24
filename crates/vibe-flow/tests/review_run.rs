@@ -1952,3 +1952,97 @@ fn review_providers_3_a_refused_stderr_line_is_a_failed_answer() {
         "{s2}"
     );
 }
+
+/// `(cwd, the directories in it that hold a copy)` for every prepared agent.
+type Copies = Mutex<Vec<(PathBuf, Vec<String>)>>;
+
+fn list_copies(seen: &Copies, c: &RunContext) {
+    let dirs = fs::read_dir(c.cwd)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.path().join("src/lib.rs").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    seen.lock().unwrap().push((c.cwd.into(), dirs));
+}
+
+/// The `./` paths the S-3 brief names, each of which must hold a copy.
+fn assert_layout_exists(fx: &Fx, r: &Executed, seen: &Copies, worktrees: usize) {
+    assert_eq!(stage(r, "S-3")["outcome"], "ran", "{}", r.result);
+    let prompt = fx.prompt("s3", 1);
+    let named: std::collections::BTreeSet<&str> = prompt
+        .split_once("Worktrees under the working directory:\n")
+        .unwrap()
+        .1
+        .lines()
+        .map_while(|l| Some(l.strip_prefix("- ")?.rsplit_once(": ./")?.1))
+        .collect();
+    assert_eq!(named.len(), worktrees, "distinct paths: {prompt}");
+    let seen = seen.lock().unwrap();
+    let (cwd, dirs) = seen
+        .iter()
+        .find(|(cwd, _)| cwd.file_name().is_some_and(|n| *n == *r.run_id))
+        .unwrap();
+    for name in named {
+        assert!(
+            dirs.iter().any(|d| d == name),
+            "./{name} not in {cwd:?}: {dirs:?}"
+        );
+    }
+    assert!(!cwd.exists(), "left behind");
+}
+
+static SIDE: Copies = Mutex::new(Vec::new());
+
+fn side_prepare(c: &RunContext) -> Result<Prepared, String> {
+    list_copies(&SIDE, c);
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_3_every_layout_path_is_under_the_s3_cwd() {
+    static PROFILE: Profile = Profile {
+        prepare: side_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("side-by-side");
+    fx.skip_s1();
+    let other = make_repo(&fx.base, "other", &[]);
+    let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other.clone()]);
+    assert_layout_exists(&fx, &r, &SIDE, 2);
+    for root in [&fx.repo, &other] {
+        let list = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["worktree", "list"])
+            .output()
+            .unwrap();
+        let list = String::from_utf8_lossy(&list.stdout);
+        assert_eq!(list.lines().count(), 1, "copy left registered: {list}");
+    }
+}
+
+static CLASH: Copies = Mutex::new(Vec::new());
+
+fn clash_prepare(c: &RunContext) -> Result<Prepared, String> {
+    list_copies(&CLASH, c);
+    test_prepare(c)
+}
+
+#[test]
+fn review_providers_3_colliding_worktree_names_all_get_copies() {
+    static PROFILE: Profile = Profile {
+        prepare: clash_prepare,
+        ..TEST_PROFILE
+    };
+    let fx = Fx::new("clash");
+    fx.skip_s1();
+    // `x/repo` is labelled `repo-2`, as is the directory of that name; `a b`
+    // and `a-b` become one role name.
+    let mut roots = vec![fx.repo.clone()];
+    for name in ["x/repo", "repo-2", "a b", "a-b"] {
+        roots.push(make_repo(&fx.base, name, &[]));
+    }
+    let r = fx.run_profile(&PROFILE, roots);
+    assert_layout_exists(&fx, &r, &CLASH, 5);
+}

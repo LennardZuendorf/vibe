@@ -136,6 +136,7 @@ every host. Claude denied the same link, a direct outside path and an outside `G
 | `answer(stdout)` | return the answer **text**; replaces the `host_id == "claude"` branch in `stage.rs`, and the retry prompt quotes this text, not the raw event stream | today's code |
 | `is_step(line)` | count one step; `None` when the CLI limits turns itself | `None` |
 | `preflight(context)` | prove the restriction holds before any model call | none |
+| `stderr_refusals` | text on stderr that voids an answer, such as a fallback to another agent | empty |
 
 A **step** is one `item.started` of a tool type for Codex and one `step_start` for OpenCode.
 The same `limits.turns` (40) applies.

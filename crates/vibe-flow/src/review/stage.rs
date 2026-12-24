@@ -346,12 +346,22 @@ impl Workspace {
 pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Workspace, String> {
     let _turn = sh.scratch_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut scratches = Vec::new();
+    // Case-blind, so the names stay apart on every file system.
+    let mut taken: BTreeSet<String> = BTreeSet::new();
     for i in idxs {
         let wt = &sh.wts[*i];
-        scratches.push(Scratch::create(
+        let base = role_name(tag, &wt.label);
+        let mut role = base.clone();
+        let mut n = 1;
+        while !taken.insert(role.to_ascii_lowercase()) {
+            n += 1;
+            role = format!("{base}-{n}");
+        }
+        scratches.push(Scratch::create_beside(
+            &sh.wts[0].root,
             &wt.root,
             sh.run_id,
-            &role_name(tag, &wt.label),
+            &role,
             sh.venv,
         )?);
     }

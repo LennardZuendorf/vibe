@@ -295,6 +295,18 @@ impl Scratch {
         create_with_overlay_filter(root, run_id, role, env, &|_| false)
     }
 
+    /// A copy of `root` in the run directory of `primary`, so the copies of
+    /// every reviewed worktree are siblings. `role` must be unique among them.
+    pub(crate) fn create_beside(
+        primary: &Path,
+        root: &Path,
+        run_id: &str,
+        role: &str,
+        env: &Env,
+    ) -> Result<Scratch, String> {
+        create_at(primary, root, run_id, role, env, &|_| false)
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -391,6 +403,17 @@ pub fn create_with_overlay_filter(
     env: &Env,
     skip: &dyn Fn(&str) -> bool,
 ) -> Result<Scratch, String> {
+    create_at(root, root, run_id, role, env, skip)
+}
+
+fn create_at(
+    primary: &Path,
+    root: &Path,
+    run_id: &str,
+    role: &str,
+    env: &Env,
+    skip: &dyn Fn(&str) -> bool,
+) -> Result<Scratch, String> {
     if !name_ok(run_id) {
         return Err(format!("run id {run_id:?} is not a safe name"));
     }
@@ -398,10 +421,11 @@ pub fn create_with_overlay_filter(
         return Err(format!("role {role:?} is not a safe name"));
     }
     let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let primary = fs::canonicalize(primary).map_err(|e| e.to_string())?;
     let state = state_dir(env)?;
-    let run_dir = state.join("review").join(repo_key(&root)).join(run_id);
+    let run_dir = state.join("review").join(repo_key(&primary)).join(run_id);
     let path = run_dir.join(role);
-    if path.starts_with(&root) {
+    if path.starts_with(&root) || path.starts_with(&primary) {
         return Err("scratch path must not be inside the repository".into());
     }
     if fs::symlink_metadata(&path).is_ok() {
