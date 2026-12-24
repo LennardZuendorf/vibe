@@ -162,7 +162,7 @@ done
 for _s in feature.verify quick.verify; do
   _o="$(awk -v s="<!-- vibe:orders:$_s -->" '$0 == s { f = 1; next } f { print; exit }' "$_flow")"
   assert_contains "review_providers_6_orders" "$_s orders pass --host and bound the fallback" "$_o" \
-    'vibe-flow review --record (--host if asked; unsupported: code-reviewer (opus))'
+    'vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus))'
 done
 
 # A "Done means" paragraph never counts gaps_found or human_needed as done.
@@ -209,3 +209,14 @@ assert_contains "review_providers_6_note" "flow-review says only the prose names
   "$(_flat "$REPO_ROOT/docs/spec/tech/flow-review.md")" 'the orders call only `vibe-flow review --record`'
 assert_contains "review_providers_6_headless" "headless note points at flow-review.md" \
   "$(_flat "$REPO_ROOT/docs/spec/tech/flow-headless-review.md")" 'Status: not built as written.'
+
+_host_note='A request for `--host` alone is not "no host is named": pass the host you run on.'
+for _f in "$_flow" "$_quick" "$_review"; do
+  assert_contains "review_providers_6_host" "${_f#"$REPO_ROOT"/} says a --host request is not the fallback" "$(_flat "$_f")" "$_host_note"
+done
+assert_contains "review_providers_6_exit" "review skill limits the exit table to the blocking run" "$(printf '%s' "$_running" | tr -s '[:space:]' ' ')" \
+  '`start` and `fetch` exit 0 on success'
+assert_contains "review_providers_6_rules" "flow gives the fallback reviewer the cited rules" "$(_flat "$_flow")" \
+  'Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point.'
+assert_contains "review_providers_6_done" "quick routes human_needed back unless the fallback applies" "$(_flat "$_quick")" \
+  'unless the fallback applies'

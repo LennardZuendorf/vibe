@@ -81,7 +81,7 @@ The entry arc from nothing is the `strategy` skill: it owns the rules track and 
 
 ## feature
 
-Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. For a named feature, read the matching lessons and the root hubs, then create the design through `superpowers:brainstorming`. The design's `## Context` names what it serves and the rules that constrain it, or `none`. A feature conforms to the spec and never edits its rules; a conflict becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy; use `code-explorer` for trace and `code-architect` for needed sketches. Create the plan through `superpowers:writing-plans`. Plans link with `Spec:` to the design and define verification for each task. Executors are `superpowers:executing-plans` or `superpowers:subagent-driven-development`; implement with TDD and use `superpowers:receiving-code-review` on review re-entry. Verify each plan task, use `superpowers:systematic-debugging` for failed checks, record evidence, and route findings to implementation or planning. Verify review is `vibe-flow review` (see `## verify`): the engine loads the rules the Context cites with `git show` at the branch point and gives them to S-1. The reviewer must not read them from the change, which could weaken its own rule. On completion, promote only the shape changes the design declared, resolve or carry tension notes to the PR, remove the artifacts with `vibe-spec promote <feature> --done`, regenerate active rules, and finish the branch last with `superpowers:finishing-a-development-branch`.
+Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. For a named feature, read the matching lessons and the root hubs, then create the design through `superpowers:brainstorming`. The design's `## Context` names what it serves and the rules that constrain it, or `none`. A feature conforms to the spec and never edits its rules; a conflict becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy; use `code-explorer` for trace and `code-architect` for needed sketches. Create the plan through `superpowers:writing-plans`. Plans link with `Spec:` to the design and define verification for each task. Executors are `superpowers:executing-plans` or `superpowers:subagent-driven-development`; implement with TDD and use `superpowers:receiving-code-review` on review re-entry. Verify each plan task, use `superpowers:systematic-debugging` for failed checks, record evidence, and route findings to implementation or planning. Verify review is `vibe-flow review` (see `## verify`): the engine reads the rules the Context cites as committed at the branch point and gives them to S-1. The reviewer must not read them from the change, which could weaken its own rule. On completion, promote only the shape changes the design declared, resolve or carry tension notes to the PR, remove the artifacts with `vibe-spec promote <feature> --done`, regenerate active rules, and finish the branch last with `superpowers:finishing-a-development-branch`.
 
 ## quick
 
@@ -89,9 +89,10 @@ The entry arc for a direct request is the `quick` skill: it owns the `quick.*` s
 
 ## verify
 
-Run the real checks, then review the change with `vibe-flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe-flow review start`, then `vibe-flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it.
+Run the real checks, then review the change with `vibe-flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe-flow review start`, then `vibe-flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.
+Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point.
 That fallback dispatch follows `superpowers:requesting-code-review`.
 
 Write no source. Route targeted findings to the fix state and design drift to planning.
@@ -146,7 +147,7 @@ skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + 
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.verify -->
-skill=vibe · delegate verification-before-completion · vibe-flow review --record (--host if asked; unsupported: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · accept: verdict set · human gate · ship → vibe-flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
+skill=vibe · delegate verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · accept: verdict set · human gate · ship → vibe-flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
@@ -162,5 +163,5 @@ skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · w
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe-flow review --record (--host if asked; unsupported: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · lesson? append tagged lessons.md if root, else in receipt · passed → vibe-flow state set idle | else → vibe-flow state set quick.fix
+skill=vibe · superpowers:verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · lesson? append tagged lessons.md if root, else in receipt · passed → vibe-flow state set idle | else → vibe-flow state set quick.fix
 <!-- /vibe:orders -->

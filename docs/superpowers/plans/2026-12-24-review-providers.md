@@ -141,6 +141,8 @@ preflight: Option<fn(&RunContext) -> Result<(), String>>,
   still open. It needs paid model calls: the owner runs it.
 - [ ] `vibe-spec validate --strict`.
 
+Open for the owner: the eval baseline comparison has not been run.
+
 ### Task 7: OpenCode profile
 
 **Files:** `review/host.rs`; test `tests/review_host.rs`, `tests/support/fakehost`.

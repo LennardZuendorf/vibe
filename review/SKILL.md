@@ -30,7 +30,10 @@ untrusted text reaches the agent only inside a data fence.
 - `vibe-flow review dismiss <finding_id>... [--feature <name>]` stops a finding being raised again.
 
 `--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
-a fresh run. Pass `--host` when the run asks for it.
+a fresh run. Pass `--host` when the run asks for it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+
+`start` and `fetch` exit 0 on success, whatever the verdict: read `verdict` from the fetched JSON
+once `state` is `done`. The blocking `vibe-flow review` carries the verdict in its exit code:
 
 | Exit | Meaning |
 |---|---|
