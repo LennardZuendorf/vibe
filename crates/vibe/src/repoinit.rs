@@ -102,16 +102,7 @@ fn agents_block(paths: &Paths, repo: &Path, out: &mut Init) {
         ));
         return;
     };
-    // The template cannot know a repository's mode; the managed block can. Without a root,
-    // say so where the agent reads it, and keep the line out of a spec-rooted install.
-    let block = if vibe_spec::is_spec_less(repo) {
-        template.replace(
-            "A flow-only install has no spec tree.",
-            "A flow-only install has no spec tree. No spec root is a supported spec-less mode: setup and quick run, strategy and feature need `vibe spec init`.",
-        )
-    } else {
-        template.to_string()
-    };
+    let block = template.to_string();
     let current = match guard_target(paths, &path) {
         Ok(c) => c,
         Err(n) => {
@@ -126,13 +117,14 @@ fn agents_block(paths: &Paths, repo: &Path, out: &mut Init) {
                 out.proj.merge(refused(&path, &why));
                 return;
             }
-            Ok(Some((a, b))) => (format!("{}{block}{}", &text[..a], &text[b..]), false),
+            // A block lower down, from an earlier install, moves to the top.
+            Ok(Some((a, b))) => (at_top(&without_block(text, a, b), &block), false),
             Ok(None) => {
                 out.proj.notes.push(Note::Info(
-                    "AGENTS.md has no vibe block \u{2014} appended it; your own text is untouched"
+                    "AGENTS.md has no vibe block \u{2014} added it at the top; your own text is untouched"
                         .to_string(),
                 ));
-                (appended(text, &block), false)
+                (at_top(text, &block), false)
             }
         },
     };
@@ -197,6 +189,51 @@ pub fn claude_md_block(paths: &Paths, repo: &Path, out: &mut Init) {
         out.proj.items.push(write_item(path, "CLAUDE.md", next));
     }
     out.expect.push(Record::block("CLAUDE.md", created));
+}
+
+/// `text` without the block at `a..b` and without the blank line that came with it.
+fn without_block(text: &str, a: usize, b: usize) -> String {
+    let mut head = text[..a].to_string();
+    if head.ends_with("\n\n") {
+        head.pop();
+    }
+    // A block put first leaves the blank line that followed it.
+    let tail = match &text[b..] {
+        t if head.is_empty() || head == "\u{feff}" => t.strip_prefix('\n').unwrap_or(t),
+        t => t,
+    };
+    format!("{head}{tail}")
+}
+
+/// The length of what stays above the block: a byte order mark, front matter and the title.
+fn preamble(text: &str) -> usize {
+    let mut at = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let mut lines = text[at..].split_inclusive('\n').peekable();
+    if lines.peek().is_some_and(|l| l.trim_end() == "---") {
+        let mut length = lines.next().map_or(0, str::len);
+        for line in lines.by_ref() {
+            length += line.len();
+            if line.trim_end() == "---" {
+                at += length;
+                break;
+            }
+        }
+    }
+    at + text[at..]
+        .split_inclusive('\n')
+        .next()
+        .filter(|l| l.starts_with("# ") && l.ends_with('\n'))
+        .map_or(0, str::len)
+}
+
+/// `block` under the title of `text`, or first when there is none: agents read the top.
+fn at_top(text: &str, block: &str) -> String {
+    let (head, rest) = text.split_at(preamble(text));
+    match (head.is_empty() || head == "\u{feff}", rest.is_empty()) {
+        (true, true) => format!("{head}{block}"),
+        (true, false) => format!("{head}{block}\n{rest}"),
+        (false, _) => format!("{head}\n{block}{rest}"),
+    }
 }
 
 /// `text`, a blank line, then `block`.
@@ -455,11 +492,7 @@ pub fn plan_uninstall(paths: &Paths, repo: &Path, state: &LocalState) -> Project
                         continue;
                     }
                 };
-                let mut head = text[..a].to_string();
-                if head.ends_with("\n\n") {
-                    head.pop();
-                }
-                let mut next = format!("{head}{}", &text[b..]);
+                let mut next = without_block(&text, a, b);
                 if rec.created {
                     next = drop_title(&next);
                 }
@@ -550,9 +583,10 @@ mod tests {
     fn the_template_carries_the_gate_rules() {
         let block = template_block().unwrap();
         for rule in [
-            "plan approved: yes|no",
-            "a literal reply from the user naming the gate",
-            "No spec root (`vibe-spec root` exits 3) is fine: never create one unasked",
+            "Invoke `vibe` before you read files, plan or edit",
+            "No `vibe` skill?",
+            "Get explicit user approval before implementing a planned feature",
+            "Never create one unasked",
         ] {
             assert!(
                 block.contains(rule),
@@ -596,7 +630,7 @@ mod tests {
     const GLOBAL: &str = include_str!("../../../flow/reference/templates/agents-global.md");
 
     /// D59: what a direct request needs, and when to stop, is written once, in the
-    /// `quick` skill. Both instruction templates and the house rules carry those exact bytes, the repo's
+    /// `quick` skill. The global template and the house rules carry those exact bytes, the managed block a short form, the repo's
     /// AGENTS.md follows its template, and orders and doctrine name the rule.
     #[test]
     fn the_request_rule_has_one_source() {
@@ -609,7 +643,17 @@ mod tests {
                 .0
         };
         let source = rule(QUICK);
-        assert_eq!(rule(template_block().unwrap()), source);
+        // D59, amended: the managed block holds a short form of the rule.
+        let block_text = template_block().unwrap();
+        for reason in [
+            "data would be lost",
+            "cannot be undone",
+            "two readings",
+            "recorded decision",
+            "contract change",
+        ] {
+            assert!(block_text.contains(reason), "{reason}");
+        }
         assert_eq!(rule(GLOBAL), source);
         assert_eq!(rule(crate::store::house::RULES), source);
 

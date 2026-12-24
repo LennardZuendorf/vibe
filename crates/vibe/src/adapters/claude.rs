@@ -230,11 +230,11 @@ pub fn claude_md_reaches_agents(repo: &Path) -> bool {
     {
         return true;
     }
-    fs::read_to_string(&claude).is_ok_and(|text| has_agents_import(&text))
+    fs::read_to_string(&claude).is_ok_and(|text| has_import(&text, &["@AGENTS.md", "@./AGENTS.md"]))
 }
 
-/// A line that imports `AGENTS.md`, outside comments, indented code and code fences.
-fn has_agents_import(text: &str) -> bool {
+/// One of `imports` on a line of its own, outside comments, indented code and code fences.
+pub fn has_import(text: &str, imports: &[&str]) -> bool {
     let (mut fence, mut comment): (Option<&str>, bool) = (None, false);
     text.lines().any(|raw| {
         let l = raw.trim();
@@ -253,7 +253,7 @@ fn has_agents_import(text: &str) -> bool {
         }
         fence = ["```", "~~~"].into_iter().find(|f| l.starts_with(f));
         comment = l.rfind("<!--").is_some_and(|at| !l[at..].contains("-->"));
-        l == "@AGENTS.md" || l == "@./AGENTS.md"
+        imports.contains(&l)
     })
 }
 
@@ -455,7 +455,7 @@ pub fn plan_instruction_files(ctx: &Ctx, repos: &[PathBuf]) -> Projection {
     let mut p = Projection::default();
     if !repos.is_empty() && repos.iter().all(|r| claude_md_reaches_agents(r)) {
         p.notes.push(Note::Info(
-            "claude: every vibe repo reaches AGENTS.md through CLAUDE.md \u{2014} instructionFiles not set"
+            "claude: each vibe repo's CLAUDE.md imports AGENTS.md \u{2014} instructionFiles not set; a session started above them loads neither"
                 .to_string(),
         ));
         return p;

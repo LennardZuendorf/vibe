@@ -2506,7 +2506,7 @@ fn parent_block_run_sets_no_instruction_files_option() {
     // Doctor sees no double load: parent block and no option.
     let out = home.vibe_in(&work.join("a"), &["doctor"], &[]);
     assert!(
-        !out.text().contains("instructions-double-load"),
+        !out.text().contains("instructions-unreached"),
         "{}",
         out.text()
     );

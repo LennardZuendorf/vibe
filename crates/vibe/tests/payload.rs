@@ -350,7 +350,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
     }
     for required in [
         "Load `vibe` only if it is absent from the current main session.",
-        "A read-only explanation needs no Flow transition.",
+        "Skip it for a plain question.",
     ] {
         assert!(root.contains(required), "missing entry rule {required}");
     }

@@ -114,7 +114,11 @@ fn task_to_pr_root_projection_routes_once() {
         );
         assert_eq!(projected.matches(ROUTE_START).count(), 1, "{mode}");
         assert_eq!(projected.matches(ROUTE_END).count(), 1, "{mode}");
-        assert!(projected.starts_with(prose), "{mode}: {projected}");
+        assert!(
+            projected.starts_with("# Mine\n\n<!-- vibe:instructions:start -->")
+                && projected.ends_with("\nProject instructions stay here.\n"),
+            "{mode}: {projected}"
+        );
         for excluded in [
             "private-brief-marker",
             LIVE,
@@ -244,7 +248,7 @@ fn local_install_never_touches_docs_spec() {
     assert!(spec.contains("\"specMode\": \"spec-less\""), "{spec}");
     assert!(out.text().contains("spec-less"), "{}", out.text());
     let agents = read(&bare.join("AGENTS.md"));
-    assert!(agents.contains("supported spec-less mode"), "{agents}");
+    assert!(agents.contains("Never create one unasked"), "{agents}");
 }
 
 #[test]
@@ -289,7 +293,7 @@ fn local_install_does_not_mark_a_repo_with_a_spec_root() {
     assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
     assert!(!repo.join(".vibe/spec.json").exists());
     let agents = read(&repo.join("AGENTS.md"));
-    assert!(!agents.contains("supported spec-less mode"), "{agents}");
+    assert!(agents.contains(START), "{agents}");
     let out = local(&home, &kit, &repo, &["--opencode"]);
     assert_ok(&out);
     assert!(!out.text().contains("spec-less"), "{}", out.text());
@@ -323,7 +327,11 @@ fn local_install_keeps_user_text_and_the_claude_link() {
     symlink("AGENTS.md", repo.join("CLAUDE.md")).unwrap();
     assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
     let agents = read(&repo.join("AGENTS.md"));
-    assert!(agents.starts_with(prose), "{agents}");
+    assert!(
+        agents.starts_with("# Mine\n\n<!-- vibe:instructions:start -->")
+            && agents.ends_with("\nUser prose, kept byte for byte.\n"),
+        "{agents}"
+    );
     assert_eq!(agents.matches(START).count(), 1);
     assert!(
         fs::symlink_metadata(repo.join("CLAUDE.md"))
@@ -334,13 +342,13 @@ fn local_install_keeps_user_text_and_the_claude_link() {
         fs::read_link(repo.join("CLAUDE.md")).unwrap(),
         Path::new("AGENTS.md")
     );
-    // A block that is already there is replaced in place, text around it untouched.
+    // A block that is already there is replaced and moved to the top, the text kept.
     let stale = format!("top\n\n{START}\nold\n{END}\n\nbottom\n");
     write(&repo.join("AGENTS.md"), &stale);
     assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
     let agents = read(&repo.join("AGENTS.md"));
     assert!(
-        agents.starts_with("top\n\n") && agents.ends_with("\n\nbottom\n"),
+        agents.starts_with(START) && agents.ends_with("\ntop\n\nbottom\n"),
         "{agents}"
     );
     assert_eq!(agents.matches(START).count(), 1);
@@ -1872,4 +1880,75 @@ fn recordless_uninstall_without_a_vibe_dir_lists_candidates_or_is_a_noop() {
     let out = uninstall_local(&home, &bare, &[]);
     assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
     assert!(out.text().contains("nothing installed"), "{}", out.text());
+}
+
+/// Agents read the top of `AGENTS.md`, so the block goes under the title, and uninstall
+/// gives the file back byte for byte.
+#[test]
+fn local_install_puts_the_block_at_the_top_and_takes_it_out_again() {
+    for (name, mine, head) in [
+        (
+            "titled",
+            "# Mine\n\nRules.\n",
+            "# Mine\n\n<!-- vibe:instructions:start -->",
+        ),
+        (
+            "tight",
+            "# Mine\nRules.\n",
+            "# Mine\n\n<!-- vibe:instructions:start -->",
+        ),
+        ("untitled", "Rules.\n", "<!-- vibe:instructions:start -->"),
+    ] {
+        let (home, kit, repo) = setup(&format!("block-top-{name}"));
+        write(&repo.join("AGENTS.md"), mine);
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        let with = read(&repo.join("AGENTS.md"));
+        assert!(with.starts_with(head), "{name}: {with}");
+        assert_ok(&uninstall_local(&home, &repo, &[]));
+        assert_eq!(read(&repo.join("AGENTS.md")), mine, "{name}");
+    }
+}
+
+/// A repository that already holds the block lower down gets it moved to the top, once.
+#[test]
+fn local_install_moves_an_old_block_to_the_top() {
+    let (home, kit, repo) = setup("block-moves");
+    let old = format!("# Mine\n\nRules.\n\n{START}\nold\n{END}\n");
+    write(&repo.join("AGENTS.md"), &old);
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    let first = read(&repo.join("AGENTS.md"));
+    assert!(
+        first.starts_with(&format!("# Mine\n\n{START}\n")),
+        "{first}"
+    );
+    assert!(first.ends_with("\nRules.\n"), "{first}");
+    assert_eq!(first.matches(START).count(), 1);
+    assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+    assert_eq!(read(&repo.join("AGENTS.md")), first, "stable");
+    assert_ok(&uninstall_local(&home, &repo, &[]));
+    assert_eq!(read(&repo.join("AGENTS.md")), "# Mine\n\nRules.\n");
+}
+
+/// Front matter and a byte order mark stay first.
+#[test]
+fn the_block_goes_under_front_matter_and_the_title() {
+    for (name, mine, head) in [
+        (
+            "front-matter",
+            "---\nk: v\n---\n# Mine\n\nRules.\n",
+            "---\nk: v\n---\n# Mine\n\n",
+        ),
+        ("bom", "\u{feff}# Mine\n\nRules.\n", "\u{feff}# Mine\n\n"),
+    ] {
+        let (home, kit, repo) = setup(&format!("block-under-{name}"));
+        write(&repo.join("AGENTS.md"), mine);
+        assert_ok(&local(&home, &kit, &repo, &["--claude"]));
+        let with = read(&repo.join("AGENTS.md"));
+        assert!(
+            with.starts_with(&format!("{head}{START}\n")),
+            "{name}: {with}"
+        );
+        assert_ok(&uninstall_local(&home, &repo, &[]));
+        assert_eq!(read(&repo.join("AGENTS.md")), mine, "{name}");
+    }
 }

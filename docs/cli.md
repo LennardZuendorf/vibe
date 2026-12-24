@@ -76,7 +76,7 @@ Not in a release yet: the house rules (on `main`, see below). Windows builds do 
 
 The local installer projects the root `vibe` route into the managed `AGENTS.md` block.
 Claude gets it through a marked `@AGENTS.md` block in `CLAUDE.md`. The root skill routes once at main-session
-entry, including for read-only requests. The existing SessionStart and prompt hooks use
+entry, and not for a plain question. The existing SessionStart and prompt hooks use
 `flow/content` to deliver Flow context and orders. Task reads current status and orders at the
 selected root before continuing a workspace. Workspace instructions point to the brief and
 Spec files.

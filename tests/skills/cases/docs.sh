@@ -39,17 +39,16 @@ _tt="$(tr -s '[:space:]' ' ' < "$_tmpl")"
 for _gone in 'The gate teeth live in' 'Approvals are enforced by' 'until F22 ships the binary'; do
   if [[ "$_tt" == *"$_gone"* ]]; then fail "skill-revision/26" "template drops '$_gone'"; else pass "skill-revision/26" "template drops '$_gone'"; fi
 done
-assert_contains "skill-revision/26" "template names the cursor writer" "$_tt" \
-  'The underlying command is `vibe flow state set <flow.phase> [feature]`.'
-assert_contains "skill-revision/26" "template says the writer refuses a gated edge without --confirm" "$_tt" \
-  '`vibe flow state set` refuses a gated edge without `--confirm`, and no hook checks the approval was real; honor the approvals yourself'
-assert_contains "skill-revision/26" "template working model line" "$_tt" \
-  'design → plan →[gate] impl → verify →[gate] compound'
-_cmds="$(awk '/^## Commands/{f=1;next} /^## /{f=0} f' "$_tmpl")"
-assert_contains "skill-revision/26" "Commands block names vibe-spec validate" "$_cmds" 'vibe-spec validate'
-if printf '%s\n' "$_cmds" | grep -Eq 'legacy|validate\.sh'; then
-  fail "skill-revision/26" "Commands block has no legacy hedge"
-else pass "skill-revision/26" "Commands block has no legacy hedge"; fi
+# The block is short (D59, amended): the cursor writer and the approval rule live in the flow skill.
+_fl="$(tr -s '[:space:]' ' ' < "$REPO_ROOT/flow/SKILL.md")"
+assert_contains "skill-revision/26" "flow names the cursor writer" "$_fl" 'vibe-flow state set'
+assert_contains "skill-revision/26" "flow says what an approval is" "$_fl" \
+  'Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval.'
+assert_contains "skill-revision/26" "flow asks for the plan state before the first write" "$_fl" 'plan approved: yes|no'
+assert_contains "skill-revision/26" "template keeps the approval gate" "$_tt" \
+  'Get explicit user approval before implementing a planned feature, shipping it, or changing spec rules.'
+if [[ "$_tt" == *'## Commands'* ]]; then fail "skill-revision/26" "template carries no command block"
+else pass "skill-revision/26" "template carries no command block"; fi
 _blk() { awk '/<!-- vibe:instructions:start -->/{f=1} f{print} /<!-- vibe:instructions:end -->/{f=0}' "$1"; }
 _d="$(diff <(_blk "$REPO_ROOT/AGENTS.md") <(_blk "$_tmpl") | wc -l | tr -d ' ')"
 assert_eq "skill-revision/26" "AGENTS.md vibe:instructions block equals the template" "0" "$_d"

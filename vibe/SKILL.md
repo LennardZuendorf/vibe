@@ -89,7 +89,6 @@ review a change outside a flow. `task` wraps a flow in a workspace; it does not 
 | "The user only asked a question" | "How should we build X" is design, not a question. |
 
 <!-- vibe:route -->
-vibe is the entry point for this project. Invoke `vibe` before you read files, plan or act, including for read-only requests.
-Load `vibe` only if it is absent from the current main session. Follow current Flow orders for active work in the selected checkout. A read-only explanation needs no Flow transition.
-Scoped workers follow their dispatch packet.
+vibe is the entry point for this project. Invoke `vibe` before you read files, plan or edit (`vibe:vibe` in some agents); it picks the workflow and resumes active work.
+Skip it for a plain question. Load `vibe` only if it is absent from the current main session. Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->

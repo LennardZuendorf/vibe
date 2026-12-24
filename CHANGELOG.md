@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents find vibe in an adopted repository.** The managed `AGENTS.md` block is short, sits at
+  the top (an install moves an older one there) and says what to do without vibe. `vibe install --local` imports it from `CLAUDE.md`,
+  which Claude Code reads instead of `AGENTS.md`, and no longer writes the `instructionFiles`
+  setting that Claude Code ignores there. Session start names the `vibe` skill in every adopted
+  repository, with or without a spec root. Skill descriptions are shorter.
+
 - **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
   skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
   Rust matrix is two named jobs (#280).
