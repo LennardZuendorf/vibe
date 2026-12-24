@@ -31,5 +31,7 @@ idle text with one line that says to invoke `vibe`. The second changes
 - A worktree no task owns shows its own state beside the task's. `vibe flow status` could name
   the task that holds the same feature; it needs a matching rule first.
 - `vibe doctor` could flag the retired name `vibe-root` in the store's `AGENTS.md`.
-- No eval case shows that an agent used vibe, and `eval/run` drives Claude Code only.
-  [D63](../decisions/d63-behaviour-is-proven-by-evals.md) scores finished work.
+- Measured once (2026-12-24, Sonnet, 3 runs each, a small repo with its own `CLAUDE.md`):
+  vibe was loaded 0 of 3 times on release 0.9.0 and 3 of 3 on `main` and on the block branch,
+  there as the first tool call. No committed case checks this, and `eval/run` drives Claude
+  Code only. [D63](../decisions/d63-behaviour-is-proven-by-evals.md) scores finished work.
