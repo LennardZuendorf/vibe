@@ -1153,7 +1153,12 @@ fn review_providers_4_grant_paths_are_quoted_for_toml() {
 fn review_providers_4_a_grant_that_cannot_be_named_exactly_is_refused() {
     use std::os::unix::ffi::OsStrExt;
     let c = Codex::new("unnameable");
-    for name in [&b"not-utf8-\xff"[..], b"glob-*", b"glob-[a]", b"new\nline"] {
+    let mut names = vec![&b"glob-*"[..], b"glob-[a]", b"new\nline"];
+    // APFS takes only UTF-8 names.
+    if cfg!(target_os = "linux") {
+        names.push(b"not-utf8-\xff");
+    }
+    for name in names {
         let dir = c.base.join(std::ffi::OsStr::from_bytes(name));
         fs::create_dir(&dir).unwrap();
         install(&dir, "codex");
@@ -1297,12 +1302,17 @@ fn opencode() -> &'static Profile {
     host::resolve(Some("opencode"), &MapEnv::new(&[])).unwrap()
 }
 
+/// These tests start no real opencode, so they hold on every OS.
+fn linux_prepare(c: &RunContext) -> Result<Prepared, String> {
+    vibe_flow::review::opencode::prepare_in("linux", c)
+}
+
 fn injected_opencode_preflight(c: &RunContext) -> Result<(), String> {
     let dir = c
         .env
         .get(SYSTEM_VAR)
         .ok_or("the test names no system dir")?;
-    vibe_flow::review::opencode::preflight_in(&[Path::new(&dir)], c)
+    vibe_flow::review::opencode::preflight_in("linux", &[Path::new(&dir)], c)
 }
 
 static INJECTED_OPENCODE: Profile = Profile {
@@ -1364,7 +1374,7 @@ impl Opencode {
     fn prepare(&self, vars: &[(&str, &str)]) -> Result<Prepared, String> {
         let mut all = vec![("HOME", self.0.home.to_str().unwrap())];
         all.extend_from_slice(vars);
-        (opencode().prepare)(&RunContext {
+        linux_prepare(&RunContext {
             cwd: &self.0.cwd,
             private: &self.0.private,
             repos: std::slice::from_ref(&self.0.repo),
@@ -1530,7 +1540,7 @@ fn review_providers_7_no_key_or_managed_override_reaches_the_child() {
         ("OPENCODE_TEST_MANAGED_CONFIG_DIR", "/x"),
     ]);
     let profile = Profile {
-        capabilities: &host::REQUIRED,
+        prepare: linux_prepare,
         ..*opencode()
     };
     let out = host::run_host(&profile, &run).unwrap().stdout;
@@ -1726,7 +1736,7 @@ fn review_providers_7_a_wellknown_login_is_refused() {
 fn review_providers_7_a_binary_inside_the_reviewed_repo_is_refused() {
     let fx = Opencode::new("oc-inrepo");
     install(&fx.0.repo, "opencode");
-    let err = (opencode().prepare)(&RunContext {
+    let err = linux_prepare(&RunContext {
         cwd: &fx.0.cwd,
         private: &fx.0.private,
         repos: std::slice::from_ref(&fx.0.repo),
@@ -1828,6 +1838,11 @@ fn review_providers_7_only_linux_is_claimed() {
     for os in ["macos", "windows", "freebsd"] {
         assert!(check_os(os).unwrap_err().contains("Linux"), "{os}");
     }
+    // The shipped profile asks about the OS it runs on.
+    let fx = Opencode::new("oc-os");
+    let run = fx.0.run(&[]);
+    let got = host::run_host(opencode(), &run).map_err(|e| e.to_string());
+    assert_eq!(got.is_ok(), cfg!(target_os = "linux"), "{got:?}");
 }
 
 /// The items of a real stream, counted the way the cap counts them.

@@ -131,8 +131,8 @@ fn note_path(c: &RunContext) -> PathBuf {
     c.private.join("note.md")
 }
 
-fn environment(c: &RunContext) -> Result<Vec<(String, String)>, String> {
-    check_os(std::env::consts::OS)?;
+fn environment(os: &str, c: &RunContext) -> Result<Vec<(String, String)>, String> {
+    check_os(os)?;
     refuse_repo(c, "to run", c.binary)?;
     let data = data_dir(c)?;
     let (home, config) = (c.private.join("home"), c.private.join("config"));
@@ -178,14 +178,20 @@ fn environment(c: &RunContext) -> Result<Vec<(String, String)>, String> {
     Ok(env)
 }
 
-/// No `--model`: `c.model` is a Claude tier name, and opencode keeps its own.
 pub(super) fn prepare(c: &RunContext) -> Result<Prepared, String> {
+    prepare_in(std::env::consts::OS, c)
+}
+
+/// No `--model`: `c.model` is a Claude tier name, and opencode keeps its own.
+/// Public so that tests can name the OS; the profile always passes the real one.
+#[doc(hidden)]
+pub fn prepare_in(os: &str, c: &RunContext) -> Result<Prepared, String> {
     // Without one opencode takes an ancestor's work tree as the project, and
     // every file under it as inside.
     if std::fs::symlink_metadata(c.cwd.join(".git")).is_err() {
         return Err(format!("{} is not a git root", c.cwd.display()));
     }
-    let set_env = environment(c)?;
+    let set_env = environment(os, c)?;
     let mut args = [
         "run", "--pure", "--agent", AGENT, "--format", "json", "--dir",
     ]
@@ -349,7 +355,7 @@ fn check_agent(agent: &Value) -> Result<(), String> {
 }
 
 pub(super) fn preflight(c: &RunContext) -> Result<(), String> {
-    preflight_in(&SYSTEM_DIRS.map(Path::new), c)
+    preflight_in(std::env::consts::OS, &SYSTEM_DIRS.map(Path::new), c)
 }
 
 /// One `opencode` child under the reviewer's environment, started in `dir`,
@@ -446,14 +452,14 @@ fn check_read(
 /// Prove, without a model, that under the reviewer's environment opencode
 /// resolves the profile and its `read` stays inside, in both shapes a review
 /// runs in. No process starts in a copy, so the shapes are built in the private
-/// directory. Public so that tests can name the system directories; the profile
-/// always passes [`SYSTEM_DIRS`].
+/// directory. Public so that tests can name the OS and the system directories;
+/// the profile always passes the real one and [`SYSTEM_DIRS`].
 #[doc(hidden)]
-pub fn preflight_in(system_dirs: &[&Path], c: &RunContext) -> Result<(), String> {
+pub fn preflight_in(os: &str, system_dirs: &[&Path], c: &RunContext) -> Result<(), String> {
     for dir in system_dirs {
         refuse_system_config("opencode", dir)?;
     }
-    let env = environment(c)?;
+    let env = environment(os, c)?;
     refuse_remote_config(&data_dir(c)?)?;
     let version = stdout_of(c, &env, &start_dir(c)?, &["--version"])?;
     if version.trim() != VERSION {
