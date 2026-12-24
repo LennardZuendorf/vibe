@@ -1619,12 +1619,14 @@ fn doctor_instruction_reach_classes() {
     fs::remove_file(repo.join("CLAUDE.md")).unwrap();
     fs::write(repo.join("CLAUDE.md"), "# Mine\n@AGENTS.md\n").unwrap();
     assert!(reach(&run(&fx)).is_empty());
-    // The option set in the repo or in user settings: ok.
+    // Claude Code ignores the option in a repository's settings, so only the user's counts.
     fs::write(repo.join("CLAUDE.md"), "# Mine\nplain\n").unwrap();
     fs::create_dir_all(repo.join(".claude")).unwrap();
-    fs::write(repo.join(".claude/settings.json"), OPTION).unwrap();
-    assert!(reach(&run(&fx)).is_empty());
-    fs::remove_file(repo.join(".claude/settings.json")).unwrap();
+    for file in [".claude/settings.json", ".claude/settings.local.json"] {
+        fs::write(repo.join(file), OPTION).unwrap();
+        assert_eq!(reach(&run(&fx)), set(&["instructions-unreached"]), "{file}");
+        fs::remove_file(repo.join(file)).unwrap();
+    }
     fs::create_dir_all(user.parent().unwrap()).unwrap();
     fs::write(&user, OPTION).unwrap();
     assert!(reach(&run(&fx)).is_empty());

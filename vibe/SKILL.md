@@ -1,7 +1,7 @@
 ---
 name: vibe
 description: >-
-  Build, fix, refactor, plan or review work in a vibe-managed repository. Use this ALWAYS as the entry point before reading files, planning or changing code. Routes the cursor and selects spec, flow, strategy, quick, review, task or config. Also use for setup, repair and /flow commands; not for explaining unchanged code.
+  Use ALWAYS first in a vibe repository to build, fix, refactor, plan, review, set up or repair, and for /flow.
 user-invocable: true
 argument-hint: "[spec|flow|strategy|quick|review|task|config]"
 compatibility: "Required: vibe. Optional: bash, jq."

@@ -385,3 +385,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** Put the smallest trigger in the description, in the user's words. The agent chooses from that text alone; the body cannot repair a miss.
 **Tags:** skills, docs
 **Date:** 2026-10-14
+
+### A setting written is not a setting honoured
+**Pattern:** vibe wrote a host option into the project settings for months. The host reads it from user settings only, and `doctor` accepted the file as proof.
+**Rule:** Prove delivery from the host's captured request, once per scope you write to. A file that vibe wrote proves nothing.
+**Tags:** installer, verification
+**Date:** 2026-12-24

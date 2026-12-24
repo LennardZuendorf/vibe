@@ -1645,6 +1645,56 @@ fn instruction_files_condition_matrix() {
     assert!(out.text().contains("instructionFiles"), "{}", out.text());
 }
 
+/// A repository's own `CLAUDE.md` hides `AGENTS.md` from Claude Code, and the project-scope
+/// option vibe writes does not change that. Install says so, with the line to add.
+#[test]
+fn local_install_says_when_claude_will_not_see_the_instructions() {
+    const ADD: &str = "add the line `@AGENTS.md` to CLAUDE.md";
+    let (home, kit, repo) = setup("unreached-note");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    for run in ["first", "second"] {
+        let out = local(&home, &kit, &repo, &["--claude"]);
+        assert_ok(&out);
+        assert!(out.text().contains(ADD), "{run}: {}", out.text());
+    }
+    assert_eq!(read(&repo.join("CLAUDE.md")), "# mine\n", "never edited");
+
+    write(&repo.join("CLAUDE.md"), "@AGENTS.md\n# mine\n");
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert!(!out.text().contains(ADD), "{}", out.text());
+
+    // A `CLAUDE.md` that links to the `AGENTS.md` this run creates reaches it.
+    let (home, kit, repo) = setup("unreached-dangling-link");
+    symlink("AGENTS.md", repo.join("CLAUDE.md")).unwrap();
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert!(!out.text().contains(ADD), "{}", out.text());
+
+    // The checkout parent's block (`--claude-cloud`) already imports this repository.
+    let (home, kit, repo) = setup("unreached-parent-block");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    write(
+        &home.path("CLAUDE.md"),
+        "<!-- vibe:store:begin v=1 hash=0 -->\n@repo/AGENTS.md\n<!-- vibe:store:end -->\n",
+    );
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert!(!out.text().contains(ADD), "{}", out.text());
+
+    // The user-scope option works, so there is nothing to say.
+    let (home, kit, repo) = setup("unreached-user-option");
+    write(&repo.join("CLAUDE.md"), "# mine\n");
+    fs::create_dir_all(home.path(".claude")).unwrap();
+    write(
+        &home.path(".claude/settings.json"),
+        "{\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"claude-md-and-agents-md\"}}}}\n",
+    );
+    let out = local(&home, &kit, &repo, &["--claude"]);
+    assert_ok(&out);
+    assert!(!out.text().contains(ADD), "{}", out.text());
+}
+
 /// cloud-install/6: a second run changes nothing and keeps the single record; the CLI's own
 /// keys in the same file survive the direct edit.
 #[test]

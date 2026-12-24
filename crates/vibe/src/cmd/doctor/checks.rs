@@ -14,8 +14,8 @@ use vibe_core::markers::{self, Style};
 
 use super::find_on_path;
 use crate::adapters::claude::{
-    AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, claude_md_reaches_agents,
-    current_setting,
+    AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, ParentBlock,
+    claude_md_reaches_agents, current_setting, parent_block,
 };
 use crate::adapters::marketplace::{self, Observation, SetChoice, entries, lists};
 use crate::adapters::{hermes, opencode};
@@ -1194,43 +1194,8 @@ const KNOWN_INSTRUCTION_FILES: [&str; 4] = [
     "managed-only",
 ];
 
-/// What the checkout parent's `CLAUDE.md` says about a repo (D-6).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ParentBlock {
-    /// The parent is not a checkout parent, or holds no vibe block.
-    None,
-    /// The vibe block imports this repo's `AGENTS.md`.
-    Imports,
-    /// The vibe block exists and omits this repo.
-    Omits,
-}
-
-/// Reads the vibe block of `<repo>/../CLAUDE.md`, one level up only, when that directory is a
-/// checkout parent (neither `.git` nor `.vibe`). Read-only.
-fn parent_block(repo: &Path) -> ParentBlock {
-    let (Some(parent), Some(name)) = (repo.parent(), repo.file_name().and_then(|n| n.to_str()))
-    else {
-        return ParentBlock::None;
-    };
-    if parent.join(".git").exists() || parent.join(".vibe").exists() {
-        return ParentBlock::None;
-    }
-    let Ok(text) = fs::read_to_string(parent.join("CLAUDE.md")) else {
-        return ParentBlock::None;
-    };
-    let Ok(Some(block)) = markers::find(&text, markers::Style::Html, "store") else {
-        return ParentBlock::None;
-    };
-    let line = format!("@{name}/AGENTS.md");
-    if block.body.lines().any(|l| l.trim() == line) {
-        ParentBlock::Imports
-    } else {
-        ParentBlock::Omits
-    }
-}
-
-/// Classifies `repo` from its files and the option values found in `settings` (the repo's
-/// `.claude/settings{,.local}.json` and the user's `settings.json`). Pure reads.
+/// Classifies `repo` from its files and the option values found in `settings` (the user's
+/// `settings.json`). Pure reads.
 fn classify_reach(repo: &Path, settings: &[PathBuf], parent: ParentBlock) -> Reach {
     let mut set = false;
     for file in settings {
@@ -1283,17 +1248,15 @@ fn classify_reach(repo: &Path, settings: &[PathBuf], parent: ParentBlock) -> Rea
 
 /// Do the instructions reach Claude: the repository doctor looks at (`--local`, else the
 /// working directory) when its `AGENTS.md` holds the vibe block. Settings are read from the
-/// repo and from the user's Claude directory (`HOME` / `CLAUDE_CONFIG_DIR`, as pinned in `Paths`).
+/// user's Claude directory (`HOME` / `CLAUDE_CONFIG_DIR`, as pinned in `Paths`).
 fn instruction_reach_checks(c: &Inputs, o: &mut Out) {
     let Some(repo) = c.repo.or(c.cwd) else { return };
     if !crate::cmd::install::holds_vibe_block(repo) {
         return;
     }
-    let settings = [
-        repo.join(".claude").join("settings.json"),
-        repo.join(".claude").join("settings.local.json"),
-        c.paths.claude_dir.join("settings.json"),
-    ];
+    // Claude Code honours `instructionFiles` in the user's settings only; the same key in a
+    // repository's `.claude/settings{,.local}.json` loads nothing (measured on 2.1.358).
+    let settings = [c.paths.claude_dir.join("settings.json")];
     let h = Harness::Claude;
     let parent = parent_block(repo);
     match classify_reach(repo, &settings, parent) {

@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Navigate the vibe flow, its cursor, states, gates and per-turn orders. Use this ALWAYS for /flow, a flow state, what to do next, or advancing or aborting work mid-flight. Covers setup, feature, verify and compound; the strategy and quick entry arcs have their own skills.
+  Use ALWAYS for /flow, a flow state, a gate, what to do next, or advancing setup, feature, verify or compound.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."

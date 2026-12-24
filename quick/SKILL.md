@@ -1,7 +1,7 @@
 ---
 name: quick
 description: >-
-  Use this ALWAYS for a direct request to change something: a fix, a typo, a rename, a new flag or command, with or without a spec root. Also for /quick or a defect to triage. Load it to enter the quick arc and run triage, fix and verify; flow owns the cursor, states and orders.
+  Use ALWAYS for a direct change request: a fix, typo, rename, flag or command. Also /quick and bug triage.
 user-invocable: true
 argument-hint: "[triage|fix|verify]"
 compatibility: "Required: vibe. Optional: bash, jq."

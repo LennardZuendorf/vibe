@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vibe_core::json::{self, Object, Value};
-use vibe_core::markers::{Style, hash_bytes};
+use vibe_core::markers::{self, Style, hash_bytes};
 
 use super::{Ctx, Mode, shared};
 use crate::localstate::Record;
@@ -236,6 +236,41 @@ pub fn claude_md_reaches_agents(repo: &Path) -> bool {
             .map(str::trim)
             .any(|l| l == "@AGENTS.md" || l == "@./AGENTS.md")
     })
+}
+
+/// What the checkout parent's `CLAUDE.md` says about a repo (D-6).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ParentBlock {
+    /// The parent is not a checkout parent, or holds no vibe block.
+    None,
+    /// The vibe block imports this repo's `AGENTS.md`.
+    Imports,
+    /// The vibe block exists and omits this repo.
+    Omits,
+}
+
+/// Reads the vibe block of `<repo>/../CLAUDE.md`, one level up only, when that directory is a
+/// checkout parent (neither `.git` nor `.vibe`). Read-only.
+pub fn parent_block(repo: &Path) -> ParentBlock {
+    let (Some(parent), Some(name)) = (repo.parent(), repo.file_name().and_then(|n| n.to_str()))
+    else {
+        return ParentBlock::None;
+    };
+    if parent.join(".git").exists() || parent.join(".vibe").exists() {
+        return ParentBlock::None;
+    }
+    let Ok(text) = fs::read_to_string(parent.join("CLAUDE.md")) else {
+        return ParentBlock::None;
+    };
+    let Ok(Some(block)) = markers::find(&text, markers::Style::Html, "store") else {
+        return ParentBlock::None;
+    };
+    let line = format!("@{name}/AGENTS.md");
+    if block.body.lines().any(|l| l.trim() == line) {
+        ParentBlock::Imports
+    } else {
+        ParentBlock::Omits
+    }
 }
 
 fn pointer_segments(pointer: &str) -> Result<Vec<String>, String> {
@@ -594,13 +629,32 @@ pub fn plan_block_reversal(ctx: &Ctx, key: &str) -> Projection {
 /// owned-key edit (the plugin CLI writes user scope only). Written only when the repo has a
 /// `CLAUDE.md` that does not already reach `AGENTS.md`: with no `CLAUDE.md` the default mode
 /// loads `AGENTS.md`, and a symlink or an import would load it twice. A present value is the
-/// user's and stays, with a Note. The returned record is the one to keep once the write holds
+/// user's and stays, with a Note. Claude Code 2.1.358 ignores the key at this scope, so
+/// unless the user option or the checkout parent loads `AGENTS.md`, a Note asks for the
+/// `@AGENTS.md` line. The returned record is the one to keep once the write holds
 /// on disk; `created` says vibe made the file.
 pub fn plan_local_instruction_files(paths: &Paths, repo: &Path) -> (Projection, Option<Record>) {
     let mut p = Projection::default();
     let none = |p| (p, None);
-    if fs::symlink_metadata(repo.join("CLAUDE.md")).is_err() || claude_md_reaches_agents(repo) {
+    let claude = repo.join("CLAUDE.md");
+    // The link may point at the `AGENTS.md` this run is about to create.
+    let linked = fs::read_link(&claude)
+        .is_ok_and(|to| to == Path::new("AGENTS.md") || to == Path::new("./AGENTS.md"));
+    if fs::symlink_metadata(&claude).is_err() || linked || claude_md_reaches_agents(repo) {
         return none(p);
+    }
+    let user = paths.claude_dir.join("settings.json");
+    let by_user = matches!(
+        current_setting(&user, INSTRUCTION_FILES_POINTER),
+        Ok(Some(v)) if v == INSTRUCTION_FILES_VALUE
+    );
+    if !by_user && parent_block(repo) != ParentBlock::Imports {
+        p.notes.push(Note::Info(format!(
+            "claude: ACTION NEEDED \u{2014} Claude Code will not see the vibe instructions in {}: \
+             CLAUDE.md does not load AGENTS.md, and the project setting does not change that; \
+             add the line `@AGENTS.md` to CLAUDE.md",
+            repo.display()
+        )));
     }
     let file = repo.join(".claude").join("settings.json");
     if let Err(e) = paths.guard_parent(&file) {
