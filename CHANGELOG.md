@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
+  skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
+  Rust matrix is two named jobs (#280).
+
 - **Shorter READMEs.** The root README and the guides for spec, flow, review and tasks now say what each
   part does and how to start. The reference text moved to `docs/cli.md`, `docs/flow.md` and
   `docs/spec-storage.md`, and claims that no longer held were corrected.
@@ -33,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/run.sh` runs up to four suites side by side (`VIBE_SUITE_JOBS`).
 
 ### Added
+
+- **A CI check that reads what an agent really receives** (#260, #280). CI installs a pinned Claude Code
+  and runs `eval/probe` for every pull request: every shipped skill must arrive with its own description
+  and the house rules must be there, in an adopted repository and in a guest one that stays untouched.
+  Free — no model, no secret.
 
 - **House rules in every agent** (#269). `vibe install` puts one page of at most 300 words into Claude Code,
   Codex and OpenCode, so they follow it in any repository, also one without vibe. It is a marked region of
