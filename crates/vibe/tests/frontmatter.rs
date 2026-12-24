@@ -153,3 +153,201 @@ fn the_lint_rejects_what_yaml_rejects() {
     assert_eq!(fields["b"], None);
     assert_eq!(fields["d"].as_deref(), Some("e"));
 }
+
+/// The eight shipped skills: source directory and skill name.
+const SKILLS: [(&str, &str); 8] = [
+    ("vibe", "vibe"),
+    ("flow", "flow"),
+    ("strategy", "strategy"),
+    ("quick", "quick"),
+    ("spec", "spec"),
+    ("review", "review"),
+    ("tasks", "task"),
+    ("config", "config"),
+];
+
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The fields of one source file, and its frontmatter text.
+fn source(rel: &str) -> (Fields, String) {
+    let text = fs::read_to_string(repo().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+    let (front, _) = split(&text).unwrap_or_else(|| panic!("{rel}: no frontmatter"));
+    (parse(front).unwrap(), front.to_string())
+}
+
+fn field<'a>(fields: &'a Fields, key: &str) -> &'a str {
+    fields
+        .get(key)
+        .and_then(Option::as_deref)
+        .unwrap_or_default()
+}
+
+#[test]
+fn skill_descriptions_fit_what_a_host_shows_the_model() {
+    for (dir, name) in SKILLS {
+        let (fields, front) = source(&format!("{dir}/SKILL.md"));
+        assert_eq!(field(&fields, "name"), name, "{dir}: name");
+        let description = field(&fields, "description").trim();
+        let chars = description.chars().count();
+        assert!(
+            chars > 0 && chars <= 500,
+            "{dir}: description is {chars} chars"
+        );
+        assert!(!description.contains(['<', '>']), "{dir}: angle bracket");
+        // A quoted one-liner is cut at its first inner quote by naive readers.
+        assert!(
+            front.lines().any(|l| matches!(
+                l,
+                "description: >-" | "description: |-" | "description: >" | "description: |"
+            )),
+            "{dir}: description is not a block scalar"
+        );
+    }
+}
+
+#[test]
+fn skill_requirements_match_the_tooling_manifest() {
+    let mut checked = 0;
+    for (dir, _) in SKILLS {
+        let (fields, _) = source(&format!("{dir}/SKILL.md"));
+        let line = field(&fields, "compatibility");
+        let (required, optional) = line
+            .strip_prefix("Required: ")
+            .and_then(|l| l.split_once(". Optional: "))
+            .unwrap_or_else(|| panic!("{dir}: unreadable compatibility `{line}`"));
+        let optional = optional.split_once('.').map_or(optional, |(list, _)| list);
+        for (list, needed) in [(required, true), (optional, false)] {
+            for tool in list.split(", ").filter(|t| *t != "none") {
+                // `vibe` is the CLI itself, so the manifest does not list it.
+                if tool == "vibe" {
+                    assert!(needed, "{dir}: vibe cannot be optional");
+                    continue;
+                }
+                let item = vibe::tooling::ITEMS
+                    .iter()
+                    .find(|i| i.id == tool)
+                    .unwrap_or_else(|| panic!("{dir}: `{tool}` is not in the manifest"));
+                assert_eq!(item.required, needed, "{dir}: `{tool}` required flag");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 5, "only {checked} requirements examined");
+}
+
+#[test]
+fn spec_agents_declare_name_tools_and_model() {
+    for name in ["spec-health", "spec-promoter"] {
+        let (fields, _) = source(&format!("spec/agents/{name}.md"));
+        assert_eq!(field(&fields, "name"), name);
+        for key in ["description", "tools", "model"] {
+            assert!(!field(&fields, key).is_empty(), "{name}: no `{key}`");
+        }
+        let link = repo().join(format!(".claude/agents/{name}.md"));
+        assert!(link.is_file(), "{name}: not wired into .claude/agents");
+    }
+}
+
+/// Relative link targets of a document, outside code fences.
+fn links(text: &str) -> Vec<&str> {
+    let mut fenced = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        for piece in line.split("](").skip(1) {
+            let Some((target, _)) = piece.split_once(')') else {
+                continue;
+            };
+            let remote = target.contains(':') || target.contains(char::is_whitespace);
+            if !target.is_empty() && !remote {
+                out.push(target);
+            }
+        }
+    }
+    out
+}
+
+/// The anchor a heading gets.
+fn slug(heading: &str) -> String {
+    heading
+        .trim()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            '-' | '_' => Some(c),
+            c if c.is_alphanumeric() => c.to_lowercase().next(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Why `target`, written in `from`, does not resolve.
+fn broken(from: &Path, target: &str) -> Option<String> {
+    let (path, anchor) = target.split_once('#').unwrap_or((target, ""));
+    let file = if path.is_empty() {
+        from.to_path_buf()
+    } else {
+        from.parent()?.join(path)
+    };
+    if !file.exists() {
+        return Some(format!("{}: {target}: no such file", from.display()));
+    }
+    if anchor.is_empty() {
+        return None;
+    }
+    let text = fs::read_to_string(&file).unwrap();
+    let found = text
+        .lines()
+        .filter(|l| l.starts_with('#'))
+        .any(|l| slug(l.trim_start_matches('#')) == anchor);
+    (!found).then(|| format!("{}: {target}: no such heading", from.display()))
+}
+
+/// Links must work where the file is written and where an agent loads it from.
+#[test]
+fn skill_links_resolve_in_the_source_and_the_skills_layout() {
+    let mut bad = Vec::new();
+    let mut checked = 0;
+    for (dir, name) in SKILLS {
+        let mut files = Vec::new();
+        let root = repo().join(dir);
+        markdown(&root, &root, &mut files);
+        for (rel, _) in files {
+            // Templates link to files that exist only after they are filled in.
+            if rel.contains("templates/") || rel.starts_with("tests/") {
+                continue;
+            }
+            for from in [
+                root.join(&rel),
+                repo().join(".agents/skills").join(name).join(&rel),
+            ] {
+                let text = fs::read_to_string(&from).unwrap();
+                for target in links(&text) {
+                    checked += 1;
+                    bad.extend(broken(&from, target));
+                }
+            }
+        }
+    }
+    assert!(checked >= 40, "only {checked} links examined");
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+#[test]
+fn the_link_check_reports_a_missing_file_and_heading() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    assert!(broken(&here, "Cargo.toml").is_none());
+    assert!(broken(&here, "gone.md").is_some());
+    let readme = repo().join("README.md");
+    assert!(broken(&readme, "#no-such-heading").is_some());
+    assert_eq!(links("[a](b.md) ```\n[c](https://x.y/z)"), ["b.md"]);
+    assert_eq!(slug(" Orders (D12)"), "orders-d12");
+}
