@@ -1,15 +1,35 @@
 //! Content identity for tracked and untracked candidate bytes. Records remain untrusted claims.
 use std::{
+    collections::BTreeSet,
     fs,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
+/// The only way review and candidate code start git. A hook or a file monitor
+/// named by a relative path is a file of the tree under review, so both are off.
+pub(crate) fn git_command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .stdin(Stdio::null());
+    command
+}
+
 /// Git object digest of a length-framed snapshot, without creating an object or commit.
 pub fn digest(root: &Path, bytes: &[u8]) -> Result<String, String> {
-    let mut child = Command::new("git")
-        .current_dir(root)
+    let mut child = git_command(root)
         .args(["hash-object", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -57,7 +77,8 @@ const NOT_IGNORED: &[&str] = &[
     "-z",
 ];
 /// Include tracked deletions, file modes, symlink targets and every untracked path, including ignored paths.
-/// Only the declared `.vibe/run/flow` and Cargo `target` output trees, and nested Git repositories, are excluded.
+/// Only untracked or ignored files of the `.vibe/run/flow` and Cargo `target` output trees, and nested Git
+/// repositories, are excluded.
 pub fn snapshot(root: &Path) -> Result<String, String> {
     snapshot_listing(root, ALL)
 }
@@ -96,12 +117,13 @@ pub(crate) fn is_nested_repository(root: &Path, name: &[u8]) -> bool {
     fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
         && fs::symlink_metadata(dir.join(".git")).is_ok()
 }
-fn excluded(rel: &Path) -> bool {
+/// The output trees of the engine and the build. Only what Git does not track
+/// there may be left out: a tracked file is part of the change wherever it is.
+pub(crate) fn excluded(rel: &Path) -> bool {
     rel.starts_with(".vibe/run/flow") || rel.starts_with("target")
 }
 fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
-    let top = Command::new("git")
-        .current_dir(root)
+    let top = git_command(root)
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -114,22 +136,71 @@ fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     {
         return Err("candidate root must be worktree root".into());
     }
-    let output = Command::new("git")
-        .current_dir(root)
-        .args(listing)
+    let mut names = listed(root, listing)?;
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
+/// The NUL-separated names one git listing prints.
+fn listed(root: &Path, args: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    let output = git_command(root)
+        .args(args)
         .output()
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err("cannot enumerate candidate files".into());
     }
-    let mut names: Vec<Vec<u8>> = output
+    Ok(output
         .stdout
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())
         .map(<[u8]>::to_vec)
+        .collect())
+}
+/// The files HEAD holds; none before the first commit.
+fn head_files(root: &Path) -> Result<BTreeSet<Vec<u8>>, String> {
+    match listed(root, &["ls-tree", "-r", "-z", "--name-only", "HEAD"]) {
+        Ok(names) => Ok(names.into_iter().collect()),
+        Err(e) => {
+            let head = git_command(root)
+                .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if head.status.success() {
+                Err(e)
+            } else {
+                Ok(BTreeSet::new())
+            }
+        }
+    }
+}
+/// Whether a path only HEAD holds is now absent, or a file reached through
+/// real directories. A change of type is left to the entries that replaced it.
+fn gone_or_file(root: &Path, rel: &Path) -> bool {
+    rel.ancestors()
+        .skip(1)
+        .filter(|p| !p.as_os_str().is_empty())
+        .all(|p| fs::symlink_metadata(root.join(p)).map_or(true, |m| m.is_dir()))
+        && !fs::symlink_metadata(root.join(rel)).is_ok_and(|m| m.is_dir())
+}
+/// What the identity covers: `args` and the files staged for removal, without
+/// the untracked and ignored files of the output trees.
+fn entries(root: &Path, args: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    let mut names = listing(root, args)?;
+    let index: BTreeSet<Vec<u8>> = listed(root, &["ls-files", "--cached", "-z"])?
+        .into_iter()
         .collect();
+    let head = head_files(root)?;
+    for name in head.difference(&index) {
+        if gone_or_file(root, &path(name)?) {
+            names.push(name.clone());
+        }
+    }
     names.sort_unstable();
     names.dedup();
+    names.retain(|name| {
+        index.contains(name) || head.contains(name) || !path(name).is_ok_and(|p| excluded(&p))
+    });
     Ok(names)
 }
 /// Give the scratch copy of every reproduced path the live tree's permission
@@ -137,9 +208,9 @@ fn listing(root: &Path, listing: &[&str]) -> Result<Vec<Vec<u8>>, String> {
 /// `002` gets `664` where the live tree holds `644`; the digest frames the mode,
 /// so the copy would be reported as one it cannot reproduce.
 pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
-    for name in listing(from, NOT_IGNORED)? {
+    for name in entries(from, NOT_IGNORED)? {
         let rel = path(&name)?;
-        if rel.is_absolute() || excluded(&rel) || is_nested_repository(from, &name) {
+        if rel.is_absolute() || is_nested_repository(from, &name) {
             continue;
         }
         if rel
@@ -172,13 +243,10 @@ pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 fn snapshot_listing(root: &Path, args: &[&str]) -> Result<String, String> {
-    let names = listing(root, args)?;
+    let names = entries(root, args)?;
     let mut bytes = b"flow-candidate-v1\0".to_vec();
     for name in &names {
         let rel = path(name)?;
-        if excluded(&rel) {
-            continue;
-        }
         if rel.is_absolute()
             || rel
                 .components()

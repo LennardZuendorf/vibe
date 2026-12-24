@@ -1,9 +1,9 @@
 //! Review settings: global first, then a repository `vibe.json` read at the
 //! branch point that may only tighten them.
 use super::finding::Severity;
+use crate::candidate::git_command;
 use serde_json::Value;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use vibe_core::dirs::{Env, Kind};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -285,14 +285,8 @@ impl Settings {
 }
 
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let out = git_command(root)
         .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {

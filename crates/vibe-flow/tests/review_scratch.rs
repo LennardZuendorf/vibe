@@ -7,7 +7,8 @@ use std::{
 };
 use vibe_core::dirs::Env;
 use vibe_flow::candidate;
-use vibe_flow::review::scratch::{Scratch, create_with_overlay_filter};
+use vibe_flow::review::scratch::{Scratch, create_with_overlay_filter, finish_copy};
+use vibe_flow::review::{brief, settings};
 
 fn tmp(tag: &str) -> vibe_core::testscratch::Scratch {
     vibe_core::testscratch::scratch("vibe-scratch", tag)
@@ -500,4 +501,123 @@ fn review_providers_7_no_hook_from_the_change_runs_when_a_copy_is_made() {
     let scratch = Scratch::create(&sb.root, "r1", "s1", &sb.env).unwrap();
     assert!(scratch.path().join("hooks/post-checkout").is_file());
     assert!(!marker.exists(), "a hook from the change ran");
+}
+
+/// Tracked files under engine-output folders are part of the change; only the
+/// untracked and ignored ones there are the engine's and the build's.
+#[test]
+fn review_providers_8_tracked_engine_paths_reach_digest_diff_and_copy() {
+    let sb = sandbox();
+    let put = |p: &str, text: &str| {
+        fs::create_dir_all(sb.root.join(p).parent().unwrap()).unwrap();
+        fs::write(sb.root.join(p), text).unwrap();
+    };
+    for p in [
+        "target/edited.py",
+        "target/removed.py",
+        "target/staged_removal.py",
+        "target/unindexed.py",
+        ".vibe/run/flow/removed.py",
+    ] {
+        put(p, "base\n");
+        git(&sb.root, &["add", "-f", p]);
+    }
+    git(&sb.root, &["commit", "-q", "-m", "tracked"]);
+    let base = settings::branch_point(&sb.root, "HEAD").unwrap();
+    put("target/added.py", "added\n");
+    git(&sb.root, &["add", "-f", "target/added.py"]);
+    put("target/debug/big.o", "untracked build output\n");
+    let before = candidate::snapshot(&sb.root).unwrap();
+    put("target/debug/big.o", "rebuilt\n");
+    assert_eq!(before, candidate::snapshot(&sb.root).unwrap());
+
+    put("target/edited.py", "edited\n");
+    let edited = candidate::snapshot(&sb.root).unwrap();
+    assert_ne!(before, edited);
+    fs::remove_file(sb.root.join("target/removed.py")).unwrap();
+    fs::remove_file(sb.root.join(".vibe/run/flow/removed.py")).unwrap();
+    let removed = candidate::snapshot(&sb.root).unwrap();
+    assert_ne!(edited, removed);
+    git(&sb.root, &["rm", "-q", "target/staged_removal.py"]);
+    git(&sb.root, &["rm", "-q", "--cached", "target/unindexed.py"]);
+    assert_ne!(removed, candidate::snapshot(&sb.root).unwrap());
+
+    let changed = brief::changed_files(&sb.root, &base).unwrap();
+    let diff = brief::change_diff(&sb.root, &base, "").unwrap().text;
+    for p in [
+        "target/added.py",
+        "target/edited.py",
+        "target/removed.py",
+        "target/staged_removal.py",
+        "target/unindexed.py",
+        ".vibe/run/flow/removed.py",
+    ] {
+        assert!(changed.iter().any(|c| c == p), "{p}: {changed:?}");
+        assert!(diff.contains(&format!("b/{p}")), "{p}: {diff}");
+    }
+    assert!(!changed.iter().any(|c| c.contains("big.o")), "{changed:?}");
+
+    let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+    let read = |p: &str| fs::read_to_string(s.path().join(p)).ok();
+    assert_eq!(read("target/added.py").as_deref(), Some("added\n"));
+    assert_eq!(read("target/edited.py").as_deref(), Some("edited\n"));
+    assert_eq!(read("target/unindexed.py").as_deref(), Some("base\n"));
+    assert_eq!(read("target/removed.py"), None);
+    assert_eq!(read("target/staged_removal.py"), None);
+    assert_eq!(read(".vibe/run/flow/removed.py"), None);
+    assert_eq!(read("target/debug/big.o"), None);
+}
+
+#[test]
+fn review_providers_8_reserved_name_collision_refuses_the_copy() {
+    let base = tmp("collide");
+    let root = base.join("copy");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("AGENTS.md"), "real\n").unwrap();
+    fs::write(root.join("AGENTS.md.vibe-data"), "decoy\n").unwrap();
+    let err = finish_copy(&root, &["AGENTS.md"]).expect_err("must refuse");
+    assert!(err.contains("AGENTS.md.vibe-data"), "{err}");
+    let decoy = fs::read_to_string(root.join("AGENTS.md.vibe-data")).unwrap();
+    assert_eq!(decoy, "decoy\n");
+}
+
+/// No review or candidate code may start git except through the one helper that
+/// turns hooks and the fsmonitor off. Every mention of `Command` or `"git"` is
+/// pinned by file and line, whatever the spelling around it.
+#[test]
+fn review_providers_8_git_runs_only_through_the_hardened_helper() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![src.join("candidate.rs")];
+    files.extend(
+        fs::read_dir(src.join("review"))
+            .unwrap()
+            .map(|e| e.unwrap().path()),
+    );
+    files.sort();
+    assert!(files.len() >= 10, "examined too little: {files:?}");
+    let mut found = Vec::new();
+    for file in &files {
+        let name = file.strip_prefix(&src).unwrap().display().to_string();
+        for line in fs::read_to_string(file).unwrap().lines() {
+            let code = line.trim();
+            let mentions = code.contains("\"git\"")
+                || code
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|word| word == "Command");
+            if mentions && !code.starts_with("//") {
+                found.push(format!("{name}: {code}"));
+            }
+        }
+    }
+    assert_eq!(
+        found,
+        [
+            "candidate.rs: process::{Command, Stdio},",
+            "candidate.rs: pub(crate) fn git_command(root: &Path) -> Command {",
+            "candidate.rs: let mut command = Command::new(\"git\");",
+            "review/spawn.rs: use std::process::{Child, Command, Stdio};",
+            "review/spawn.rs: let out = Command::new(program)",
+            "review/spawn.rs: let spawned = Command::new(&program)",
+        ]
+    );
 }

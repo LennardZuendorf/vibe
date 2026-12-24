@@ -37,7 +37,7 @@ const CATEGORIES: [Category; 9] = [
 ];
 
 /// Files changed against the branch point: committed, staged, unstaged and
-/// untracked (but not ignored). Sorted and unique.
+/// untracked (but not ignored), without untracked engine output. Sorted and unique.
 pub fn changed_files(root: &Path, branch_point: &str) -> Result<Vec<String>, String> {
     if branch_point.is_empty() || branch_point.starts_with('-') {
         return Err(format!("{branch_point:?} is not a usable branch point"));
@@ -46,7 +46,7 @@ pub fn changed_files(root: &Path, branch_point: &str) -> Result<Vec<String>, Str
     let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let set: BTreeSet<String> = tracked
         .split('\0')
-        .chain(untracked.split('\0'))
+        .chain(untracked.split('\0').filter(|p| !engine_output(p)))
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect();
@@ -58,8 +58,8 @@ pub const DIFF_LINE_CAP: usize = 4000;
 /// Largest untracked file rendered as an addition, in bytes.
 const UNTRACKED_BYTE_CAP: u64 = 1_000_000;
 
-/// The engine's own output, not the change: left out of the candidate digest,
-/// the scratch copy, the changed-file list and the diff.
+/// The engine's and the build's own output when Git does not track it: left out
+/// of the changed-file list and the diff. Never ask this of a tracked path.
 pub fn engine_output(path: &str) -> bool {
     path.starts_with(".vibe/run/flow/") || path.starts_with("target/")
 }
@@ -138,8 +138,8 @@ fn added_file(path: &str, prefix: &str, bytes: &[u8]) -> String {
 }
 
 /// The change under review: committed, staged and unstaged edits against
-/// `branch_point`, then untracked files as additions. Engine output is left
-/// out. `prefix` (for example `"api/"`) is put in front of every path.
+/// `branch_point`, then untracked files as additions. Untracked engine output
+/// is left out. `prefix` (for example `"api/"`) is put in front of every path.
 pub fn change_diff(root: &Path, branch_point: &str, prefix: &str) -> Result<ChangeDiff, String> {
     if branch_point.is_empty() || branch_point.starts_with('-') {
         return Err(format!("{branch_point:?} is not a usable branch point"));
@@ -157,9 +157,6 @@ pub fn change_diff(root: &Path, branch_point: &str, prefix: &str) -> Result<Chan
             &dst,
             branch_point,
             "--",
-            ".",
-            ":(top,exclude).vibe/run/flow",
-            ":(top,exclude)target",
         ],
     )?;
     if !text.is_empty() && !text.ends_with('\n') {

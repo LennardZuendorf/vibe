@@ -604,7 +604,7 @@ fn diff_covers_committed_working_tree_and_untracked_changes() {
 }
 
 #[test]
-fn diff_leaves_out_engine_output() {
+fn diff_leaves_out_untracked_engine_output() {
     let (dir, bp) = diff_sandbox("diff-engine");
     write(
         &dir,
@@ -618,7 +618,7 @@ fn diff_leaves_out_engine_output() {
     assert!(!d.text.contains("engine_marker"), "{}", d.text);
     assert!(!d.text.contains("target_marker"), "{}", d.text);
     assert!(!d.text.contains(".vibe/run/flow"), "{}", d.text);
-    // Tracked engine output is left out too.
+    // Once tracked it is part of the change.
     git(
         &dir,
         &[
@@ -631,8 +631,8 @@ fn diff_leaves_out_engine_output() {
     commit(&dir, "track engine output");
     write(&dir, "target/debug/out.txt", "target_marker_two\n");
     let d = change_diff(&dir, &bp, "").unwrap();
-    assert!(!d.text.contains("target_marker"), "{}", d.text);
-    assert!(!d.text.contains("engine_marker"), "{}", d.text);
+    assert!(d.text.contains("target_marker_two"), "{}", d.text);
+    assert!(d.text.contains("engine_marker"), "{}", d.text);
 }
 
 #[test]

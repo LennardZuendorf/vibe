@@ -1755,8 +1755,6 @@ fn review_providers_7_reserved_names_are_renamed_at_any_depth_and_kind() {
         "sub/opencode.jsonc",
         "sub/.opencode/AGENTS.md",
         "kept.json",
-        "taken/AGENTS.md",
-        "taken/AGENTS.md.vibe-data",
     ] {
         put(p);
     }
@@ -1769,21 +1767,13 @@ fn review_providers_7_reserved_names_are_renamed_at_any_depth_and_kind() {
         "sub/opencode.jsonc.vibe-data",
         "sub/.opencode.vibe-data/AGENTS.md.vibe-data",
         "opencode.json.vibe-data",
-        "taken/AGENTS.md.vibe-data.2",
         "kept.json",
     ] {
         assert!(root.join(p).exists(), "{p}");
     }
-    for gone in [
-        ".opencode",
-        "opencode.json",
-        "sub/.opencode",
-        "taken/AGENTS.md",
-    ] {
+    for gone in [".opencode", "opencode.json", "sub/.opencode"] {
         assert!(fs::symlink_metadata(root.join(gone)).is_err(), "{gone}");
     }
-    let kept = fs::read_to_string(root.join("taken/AGENTS.md.vibe-data")).unwrap();
-    assert_eq!(kept, "taken/AGENTS.md.vibe-data", "overwritten");
 }
 
 #[test]

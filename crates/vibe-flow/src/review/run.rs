@@ -139,8 +139,7 @@ fn prepare(roots: &[PathBuf], base: &str, loaded: &Loaded) -> Result<Vec<Worktre
         } else {
             settings::branch_point(root, base).map_err(RunError::Usage)?
         };
-        let mut changed = brief::changed_files(root, &bp).map_err(RunError::Failed)?;
-        changed.retain(|p| !brief::engine_output(p));
+        let changed = brief::changed_files(root, &bp).map_err(RunError::Failed)?;
         let instructions = brief::collect_instructions(root, &bp, &changed, &loaded.settings)
             .map_err(RunError::Failed)?;
         let sensitive = brief::sensitive_changes(&changed, &loaded.settings);

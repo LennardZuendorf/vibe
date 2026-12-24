@@ -5,11 +5,10 @@
 //! is only handed out after its tracked-and-untracked digest equals the live one.
 //! Then every symlink that leads out of it is replaced: the diff under review is
 //! untrusted, and a review agent may follow a link.
-use crate::candidate::{is_nested_repository, snapshot_tracked_untracked};
+use crate::candidate::{excluded, git_command, is_nested_repository, snapshot_tracked_untracked};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use vibe_core::dirs::{Env, Kind};
 
@@ -23,22 +22,9 @@ pub struct Scratch {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let out = git_command(root)
         .args(["-c", "commit.gpgsign=false"])
-        // A relative path here would run a program of the change.
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ])
         .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
@@ -99,11 +85,6 @@ fn repo_key(root: &Path) -> String {
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{h:016x}")
-}
-
-/// The digest excludes these, and nested repositories; the scratch copy neither copies nor reports them.
-fn excluded(rel: &Path) -> bool {
-    rel.starts_with(".vibe/run/flow") || rel.starts_with("target")
 }
 
 fn split(bytes: &[u8]) -> Vec<String> {
@@ -205,7 +186,8 @@ pub fn finish_copy(root: &Path, reserved: &[&str]) -> Result<(), String> {
 }
 
 /// Rename every entry named in `reserved`, in any letter case, to
-/// `<name>.vibe-data`, so a host that loads that name finds none.
+/// `<name>.vibe-data`, so a host that loads that name finds none. A copy that
+/// already holds that name is refused: the reviewer is told to read it.
 fn hide_reserved(root: &Path, reserved: &[&str]) -> Result<(), String> {
     if reserved.is_empty() {
         return Ok(());
@@ -221,13 +203,13 @@ fn hide_reserved(root: &Path, reserved: &[&str]) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("rename {}: {e}", path.display());
         let mut name = path.file_name().unwrap_or_default().to_os_string();
         name.push(".vibe-data");
-        let mut to = path.with_file_name(&name);
-        let mut n = 1;
-        while fs::symlink_metadata(&to).is_ok() {
-            n += 1;
-            let mut next = name.clone();
-            next.push(format!(".{n}"));
-            to = path.with_file_name(next);
+        let to = path.with_file_name(&name);
+        if fs::symlink_metadata(&to).is_ok() {
+            let taken = to.strip_prefix(root).unwrap_or(&to);
+            return Err(format!(
+                "the change ships {}, the name review gives its own copy of a file beside it",
+                taken.display()
+            ));
         }
         fs::rename(&path, &to).map_err(failed)?;
     }
@@ -411,6 +393,42 @@ impl Scratch {
         remove_run_dir(&self.run_dir);
     }
 
+    /// Tell the copy's index which files the live index added. Without that a
+    /// copy of one under an output tree or a `.gitignore` rule counts as
+    /// untracked or ignored there, and the comparison below would miss it.
+    fn mark_staged_additions(&self, root: &Path) -> Result<(), String> {
+        let added = split(&git(
+            root,
+            &[
+                "diff",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                "--diff-filter=A",
+                "-z",
+                "HEAD",
+            ],
+        )?);
+        // An addition where HEAD has a directory would drop the files below it
+        // from the copy's index, and with them the refusal of a path under a link.
+        let dirs = split(&git(
+            root,
+            &["ls-tree", "-r", "-d", "-z", "--name-only", "HEAD"],
+        )?);
+        let present: Vec<&str> = added
+            .iter()
+            .filter(|n| !dirs.contains(n))
+            .map(String::as_str)
+            .filter(|n| fs::symlink_metadata(self.path.join(n)).is_ok_and(|m| !m.is_dir()))
+            .collect();
+        for some in present.chunks(200) {
+            let mut args = vec!["--literal-pathspecs", "add", "--intent-to-add", "-f", "--"];
+            args.extend_from_slice(some);
+            git(&self.path, &args)?;
+        }
+        Ok(())
+    }
+
     fn fill(
         &mut self,
         root: &Path,
@@ -425,13 +443,16 @@ impl Scratch {
             root,
             &["ls-files", "--others", "--exclude-standard", "-z"],
         )?);
+        // Only the untracked are left out of the output trees: a large build
+        // output is not copied, and a tracked file there is.
+        let untracked = untracked.into_iter().filter(|n| !excluded(Path::new(n)));
         let mut names: Vec<String> = changed.into_iter().chain(untracked).collect();
         names.sort_unstable();
         names.dedup();
         let mut writes = Vec::new();
         for name in &names {
             safe_rel(name)?;
-            if excluded(Path::new(name)) || is_nested_repository(root, name.as_bytes()) {
+            if is_nested_repository(root, name.as_bytes()) {
                 continue;
             }
             // A live path behind a symlink is, to Git, a deleted one.
@@ -452,6 +473,7 @@ impl Scratch {
             }
             copy_entry(&root.join(name), &self.path.join(name))?;
         }
+        self.mark_staged_additions(root)?;
         let ignored = split(&git(
             root,
             &[

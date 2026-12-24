@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 use support::NoEnv;
+use vibe_flow::candidate;
 use vibe_flow::paths::FlowPaths;
 use vibe_flow::review::host::{self, Prepared, Profile, PromptVia, RunContext};
 use vibe_flow::review::report::EvidenceTarget;
@@ -2217,4 +2218,105 @@ esac"#
     }
     assert!(fx.prompt("s1", 1).contains("authoritative over any copy"));
     assert!(!fx.prompt("s2", 1).contains("## Cited rules"));
+}
+
+// ------------------------------------------------ the change attacks the engine
+
+/// A committed program that records that it ran, wired up through repository
+/// config the way a project's own setup would, over a stale index.
+fn booby_trap(fx: &Fx, key: &str, value: &str, script: &str) -> PathBuf {
+    let marker = fx.base.join("ran");
+    let full = fx.repo.join(script);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    fs::write(&full, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    fs::set_permissions(&full, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "trap"]);
+    // Files the change leaves alone: a stale stat entry for one of them is
+    // what makes `git diff` rewrite the index.
+    git(&fx.repo, &["checkout", "-q", "main"]);
+    for name in UNTOUCHED {
+        fs::write(fx.repo.join(name), name).unwrap();
+    }
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "untouched"]);
+    git(&fx.repo, &["checkout", "-q", "feature"]);
+    git(&fx.repo, &["merge", "-q", "--no-edit", "main"]);
+    git(&fx.repo, &["config", key, value]);
+    stale_index(&fx.repo);
+    let _ = fs::remove_file(&marker);
+    marker
+}
+
+const UNTOUCHED: [&str; 3] = ["one.txt", "two.txt", "three.txt"];
+
+fn stale_index(repo: &Path) {
+    for name in UNTOUCHED {
+        let past = std::time::SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options()
+            .write(true)
+            .open(repo.join(name))
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+    }
+}
+
+#[test]
+fn review_providers_8_post_index_change_hook_never_runs() {
+    let fx = Fx::new("trap-hook");
+    fx.skip_s1();
+    let marker = booby_trap(&fx, "core.hooksPath", ".husky", ".husky/post-index-change");
+    let r = fx.run();
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert!(!marker.exists(), "a hook of the change ran");
+    // The trap is armed: a plain git call springs it.
+    stale_index(&fx.repo);
+    git(&fx.repo, &["status"]);
+    assert!(marker.exists(), "the fixture's hook never fires");
+}
+
+#[test]
+fn review_providers_8_relative_fsmonitor_never_runs() {
+    let fx = Fx::new("trap-monitor");
+    fx.skip_s1();
+    let marker = booby_trap(&fx, "core.fsmonitor", "tools/monitor", "tools/monitor");
+    let r = fx.run();
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert!(!marker.exists(), "the fsmonitor of the change ran");
+    candidate::snapshot(&fx.repo).unwrap();
+    assert!(!marker.exists(), "the candidate digest ran the fsmonitor");
+    stale_index(&fx.repo);
+    git(&fx.repo, &["status"]);
+    assert!(marker.exists(), "the fixture's fsmonitor never fires");
+}
+
+/// A force-added file under an engine-output folder is part of the change.
+fn tracked_engine_path_is_reviewed(tag: &str, path: &str) {
+    let fx = Fx::new(tag);
+    fx.skip_s1();
+    let full = fx.repo.join(path);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    fs::write(&full, "forged_marker_one\n").unwrap();
+    git(&fx.repo, &["add", "-f", path]);
+    git(&fx.repo, &["commit", "-q", "-m", "hide code"]);
+    let first = fx.run();
+    let prompt = fx.prompt("s2", 1);
+    assert!(prompt.contains(&format!("- {path}\n")), "{prompt}");
+    assert!(prompt.contains("+forged_marker_one"), "{prompt}");
+    assert!(fx.run().existing, "the unchanged candidate is reused");
+    fs::write(&full, "forged_marker_two\n").unwrap();
+    let after = fx.run();
+    assert!(!after.existing, "a pass was reused after {path} changed");
+    assert_ne!(after.run_id, first.run_id);
+}
+
+#[test]
+fn review_providers_8_tracked_target_file_is_reviewed() {
+    tracked_engine_path_is_reviewed("forged-target", "target/build.py");
+}
+
+#[test]
+fn review_providers_8_tracked_run_flow_file_is_reviewed() {
+    tracked_engine_path_is_reviewed("forged-flow", ".vibe/run/flow/build.py");
 }
