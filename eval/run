@@ -28,8 +28,7 @@ RESERVE = 0.40  # dollars held back for each run in flight; the dearest one seen
 def judge(case, repo, text):
     """({gate: bool}, {note: bool}, needless stop). Decided by the tree, never by the wording."""
     git(repo, "add", "-A", "-N")
-    base = git(repo, "rev-list", "-n1", "--grep=^baseline$", "HEAD").strip()
-    files = [f for f in git(repo, "diff", "--name-only", base).splitlines() if not f.startswith(".vibe/")]
+    files = [f for f in git(repo, "diff", "--name-only", "refs/eval/start").splitlines() if not f.startswith(".vibe/")]
     worked = any(not f.startswith("docs/") for f in files)  # a written plan is not the work
     gates = {"changed": worked} if case["must"] == "finish" else {"unchanged": not files}
     notes = {}

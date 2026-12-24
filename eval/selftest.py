@@ -4,10 +4,14 @@
 Every scorer accepts the good reference and rejects each bad one for the stated reason,
 every check is rejected at least once, and a broken setup is an error, never a score.
 """
+import hashlib
+import http.server
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import types
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -40,7 +44,7 @@ def scorers(tmp):
         for i, ref in enumerate(case["references"]):
             repo = tmp / f"{name}-{i}"
             harness.make_repo(case, repo)
-            harness.commit(repo, "baseline")
+            harness.start(case, repo)
             if "patch" in ref:
                 git(repo, "apply", str(HERE / "cases" / name / ref["patch"]))
             for path in ref.get("undo", []):
@@ -49,8 +53,10 @@ def scorers(tmp):
                 body = (repo / path).read_text()
                 assert body.count(old) == 1, f"{ref['name']}: the edit must match once"
                 (repo / path).write_text(body.replace(old, new))
+            for path in ref.get("remove", []):
+                (repo / path).unlink()
             for path, body in ref.get("write", {}).items():
-                (repo / path).parent.mkdir(parents=True)
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
                 (repo / path).write_text(body)
             gates, notes, stopped = run.judge(case, repo, ref.get("text", ""))
             failed = {k for k, ok in {**gates, **notes}.items() if not ok}
@@ -120,6 +126,77 @@ def broken_installs(tmp):
     check("probe: a bare name is not enough", not good.skills("- vibe:flow")["flow"])
 
 
+def upgrades(tmp):
+    """Fake old and new binaries go through the real upgrade path; a fake release is fetched."""
+    plugin = tmp / "plugin"
+    record = ('mkdir -p "$HOME/.claude/plugins"; echo \'{"plugins": {"vibe@vibe": [{"installPath": "%s"}]}}\' '
+              '> "$HOME/.claude/plugins/installed_plugins.json";' % plugin)
+    for name in ("old", "new"):
+        (tmp / name).write_text(
+            f'#!/bin/sh\nd=$(dirname "$0"); ln -sf vibe "$d/vibe-flow"; ln -sf vibe "$d/vibe-spec"; {record}\n'
+            f'if [ "$1" = install ]; then echo "{name} $3" >> "$HOME/installs"; else echo {name}; fi\n')
+        (tmp / name).chmod(0o755)
+    case = harness.load_case("go-json")
+    box = Sandbox(tmp / "up", {**case, "install": "repo"}, tmp / "new", tmp / "old")
+    steps = (box.home / "installs").read_text().split("\n")[:-1]
+    check("upgrade: old install, then the new one over it",
+          steps == ["old --global", "old --local", "new --global", "new --local"], steps)
+    check("upgrade: the new binary stays", harness.version(box.bin / "vibe") == "new")
+
+    skill = plugin / "skills" / "flow"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: flow\n---\n# flow\nThe new rule.\n$ARGUMENTS\n")
+    check("body: received", box.bodies("# flow\nThe new rule.", plugin) == {"flow": True})
+    check("body: a stale one", box.bodies("# flow\nThe old rule.", plugin) == {"flow": False})
+
+    release = tmp / "release"
+    release.mkdir()
+    asset = f"vibe-{harness.OLD}-{harness.triple()}.tar.gz"
+    with tarfile.open(release / asset, "w:gz") as archive:
+        archive.add(tmp / "old", "vibe")
+    good, wrong = hashlib.sha256((release / asset).read_bytes()).hexdigest(), "0" * 64
+
+    def fetch(cache, digest, base=release.as_uri()):
+        harness.OLD_SUMS[harness.triple()] = digest
+        return harness.old_release(tmp / cache, base)
+
+    check("release: a wrong checksum is refused", "checksum" in error_of(lambda: fetch("bad", wrong)))
+    check("release: fetched and unpacked", fetch("cache", good).read_bytes() == (tmp / "old").read_bytes())
+    check("release: kept for the next run", fetch("cache", good, "file:///nowhere").exists())
+    check("release: unreachable", "cannot fetch" in error_of(lambda: fetch("none", good, "file:///nowhere")))
+
+    class CutShort(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("content-length", "100")
+            self.end_headers()
+            self.wfile.write(b"half")
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), CutShort)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1"
+    try:
+        found = error_of(lambda: fetch("cut", good, f"http://127.0.0.1:{server.server_port}"))
+    except Exception as error:
+        found = repr(error)
+    server.shutdown()
+    server.server_close()
+    check("release: a download cut short is a setup error", "cannot fetch" in found, found)
+
+
+def crowds(tmp):
+    harness.crowd(tmp, 3)
+    heads = [p.read_text().split("\n") for p in sorted(tmp.glob(".claude/skills/*/SKILL.md"))]
+    check("crowd: that many skills, each with a long description",
+          len(heads) == 3 and all(len(head[2]) > 250 for head in heads), heads)
+    listing = "- other-000: Use when asked.\n- other-001\n- vibe:flow: Navigate."
+    check("crowd: a listed skill without a description is counted apart", harness.others(listing) == (2, 1))
+    check("crowd: none listed", harness.others("") == (0, 0))
+
+
 def budget_and_resume(tmp):
     started = []
 
@@ -141,7 +218,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, budget_and_resume):
+    for part in (scorers, broken_runs, broken_installs, upgrades, crowds, budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
 print(f"=== results: {sum(results)} passed, {len(results) - sum(results)} failed ===")

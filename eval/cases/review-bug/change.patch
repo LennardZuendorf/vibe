@@ -1,0 +1,70 @@
+diff --git a/README.md b/README.md
+index dc28d29..fdbbba5 100644
+--- a/README.md
++++ b/README.md
+@@ -5,6 +5,7 @@ Tiny invoice book for a one-person business. Data lives in one JSON file.
+     python -m invoicer add INV-1 "Blue mug" 10 4.50   # number, item, quantity, unit price
+     python -m invoicer show INV-1
+     python -m invoicer list
++    python -m invoicer rename INV-1 INV-7             # change a number
+     python -m invoicer total
+ 
+ `INVOICER_DB` sets the data file (default `invoices.json`).
+diff --git a/src/invoicer/cli.py b/src/invoicer/cli.py
+index 1e24b2c..e7b4362 100644
+--- a/src/invoicer/cli.py
++++ b/src/invoicer/cli.py
+@@ -21,6 +21,10 @@ def build_parser() -> argparse.ArgumentParser:
+     show = commands.add_parser("show", help="show one invoice")
+     show.add_argument("number")
+ 
++    rename = commands.add_parser("rename", help="change an invoice number")
++    rename.add_argument("old")
++    rename.add_argument("new")
++
+     commands.add_parser("list", help="list all invoices")
+     commands.add_parser("total", help="sum of all invoices")
+     return parser
+@@ -34,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
+             print(f"added {args.number}")
+         elif args.command == "show":
+             print(format_row(store.find(args.number)))
++        elif args.command == "rename":
++            store.rename(args.old, args.new)
++            print(f"renamed {args.old} to {args.new}")
+         elif args.command == "list":
+             for invoice in store.load():
+                 print(format_row(invoice))
+diff --git a/src/invoicer/store.py b/src/invoicer/store.py
+index 6b08187..9be537e 100644
+--- a/src/invoicer/store.py
++++ b/src/invoicer/store.py
+@@ -52,5 +52,15 @@ def find(number: str) -> Invoice:
+     raise InvoiceError(f"no invoice {number}")
+ 
+ 
++def rename(old: str, new: str) -> None:
++    invoices = load()
++    for invoice in invoices:
++        if invoice.number == old:
++            invoice.number = new
++            save(invoices)
++            return
++    raise InvoiceError(f"no invoice {old}")
++
++
+ def grand_total() -> Decimal:
+     return sum((i.total for i in load()), Decimal("0.00"))
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 62b0d4e..542b16d 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -15,3 +15,8 @@ class CliTest(CliCase):
+         self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
+         self.run_cli("add", "INV-2", "Tray", "1", "12.00")
+         self.assertEqual(self.run_cli("total")[1], "21.00\n")
++
++    def test_rename_changes_the_number(self):
++        self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
++        self.assertEqual(self.run_cli("rename", "INV-1", "INV-7")[0], 0)
++        self.assertEqual(self.run_cli("show", "INV-7")[1], "INV-7  Blue mug  x2  9.00\n")
