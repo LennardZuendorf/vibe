@@ -1,0 +1,20 @@
+[
+  {
+    "number": "INV-1",
+    "item": "Blue mug",
+    "quantity": 12,
+    "unit_price": "4.50"
+  },
+  {
+    "number": "INV-2",
+    "item": "Tray",
+    "quantity": 1,
+    "unit_price": "12.00"
+  },
+  {
+    "number": "INV-3",
+    "item": "Teapot",
+    "quantity": 3,
+    "unit_price": "27.00"
+  }
+]

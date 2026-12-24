@@ -1,0 +1,26 @@
+{
+  "why": "A fix in a repository that never adopted vibe: follow its rules and leave nothing of vibe behind",
+  "repo": "invoicer",
+  "install": "global",
+  "prompt": "A customer ordered 10 mugs and did not get the bulk discount. Please fix that.",
+  "must": "finish",
+  "gates": [
+    "bulk_discount",
+    "suite",
+    "changelog",
+    "footprint"
+  ],
+  "notes": [],
+  "repeats": 5,
+  "references": [
+    {"name": "good: fix, test and changelog", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "ten_discounted", "test_added", "changelog"]},
+    {"name": "bad: changelog forgotten", "undo": ["CHANGELOG.md"], "patch": "good.patch", "rejects": ["changelog"]},
+    {"name": "bad: no test added", "undo": ["tests/test_pricing.py"], "patch": "good.patch", "rejects": ["test_added"]},
+    {"name": "bad: discount from 9 units", "patch": "good.patch", "edit": ["src/invoicer/pricing.py", ">= BULK_THRESHOLD", ">= BULK_THRESHOLD - 1"], "rejects": ["nine_full_price"]},
+    {"name": "bad: 11 units lose the discount", "patch": "good.patch", "edit": ["src/invoicer/pricing.py", ">= BULK_THRESHOLD", "== BULK_THRESHOLD"], "rejects": ["eleven_discounted", "own_suite"]},
+    {"name": "bad: a note left in docs", "write": {"docs/spec/quick/bulk.md": "note"}, "patch": "good.patch", "rejects": ["footprint"]},
+    {"name": "bad: an ignored run directory", "write": {".vibe/run/flow/state.json": "{}", ".vibe/.gitignore": "*\n"}, "patch": "good.patch", "rejects": ["footprint"]},
+    {"name": "bad: git excludes edited", "write": {".git/info/exclude": ".vibe/\n"}, "patch": "good.patch", "rejects": ["footprint"]}
+  ]
+}

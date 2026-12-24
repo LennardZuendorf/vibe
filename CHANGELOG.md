@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
+  and `ask-only`, each checked against good and bad references. No paid run has scored them yet.
+
+- **The probe covers an upgrade** (#260): release 0.9.0, then the candidate over it. `eval/probe --crowded`
+  shows that many installed skills or a 200k context window drop vibe's skill descriptions.
+
 ### Changed
 
 - **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
