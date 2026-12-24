@@ -124,9 +124,16 @@ fn review_providers_5_cited_rules_resolve_from_the_real_layout() {
             panic!("pay did not resolve");
         };
         assert_eq!(found.spec_root.as_deref(), Some(root));
-        let rules = cited_rules(&fx.repo, "HEAD", found.spec_root.as_deref(), &found.docs);
+        let rules = cited_rules(
+            &fx.repo,
+            "HEAD",
+            &found.feature,
+            found.spec_root.as_deref(),
+            &found.docs,
+        );
         assert!(rules.contains("<<<DATA-1 rule "), "{rules}");
         assert!(rules.contains("\n# Tech\n"), "{rules}");
+        assert!(!rules.contains("branch point's spec root"), "{rules}");
     }
 }
 

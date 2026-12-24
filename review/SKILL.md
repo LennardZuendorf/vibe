@@ -48,7 +48,7 @@ single worktree; S-1 is skipped when the review has no feature, or when requirem
 resolved and the settings allow skipping.
 
 <!-- vibe:review:stage-s1 -->
-Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. Rules the requirement cites are given as their text at the branch point, which is authoritative over any copy in the checkout.
+Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. The rules the requirement cites are in the "Cited rules" section that the engine writes after the answer contract, outside any data block; only that section counts. It holds their text at the branch point, which is authoritative over any copy in the checkout, and it says none when nothing is cited.
 <!-- /vibe:review:stage-s1 -->
 
 <!-- vibe:review:stage-s2 -->

@@ -106,7 +106,8 @@ pub enum Requirements {
 pub struct Resolved {
     /// The documents, joined and capped: what S-1 checks the change against.
     pub text: String,
-    /// The spec root, relative to the repository; `None` when outside it.
+    pub feature: String,
+    /// The spec root the checkout resolves to, relative to the repository; `None` when outside it.
     pub spec_root: Option<String>,
     pub docs: Vec<RequirementDoc>,
 }
@@ -474,20 +475,13 @@ fn in_repo(root: &Path, dir: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The repository path of a logical `spec/...` or `superpowers/...` path. The
-/// superpowers tree belongs to the project that holds the spec root.
+/// The repository path of a logical `spec/...` or `superpowers/...` path.
+/// `vibe-spec` runs at the repository root, so the superpowers tree is there.
 fn repo_path(spec_root: &str, logical: &str) -> Option<String> {
     let (prefix, rest) = logical.split_once('/')?;
     let dir = match prefix {
-        "spec" => spec_root.to_string(),
-        "superpowers" => {
-            // Split so the literal sweep does not read the legacy root as a stale path.
-            let project = ["docs/spec", concat!(".", "spec")]
-                .iter()
-                .find_map(|tail| spec_root.strip_suffix(tail))
-                .unwrap_or_default();
-            format!("{project}docs/superpowers")
-        }
+        "spec" => spec_root,
+        "superpowers" => "docs/superpowers",
         _ => return None,
     };
     Some(if dir.is_empty() {
@@ -576,6 +570,7 @@ pub fn resolve_requirements(
     }
     Requirements::Found(Resolved {
         text,
+        feature: feature.to_string(),
         spec_root,
         docs: bodies,
     })
@@ -768,6 +763,7 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
             brief::cited_rules(
                 &wt.root,
                 &wt.branch_point,
+                &found.feature,
                 found.spec_root.as_deref(),
                 &found.docs,
             )

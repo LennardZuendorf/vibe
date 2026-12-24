@@ -804,13 +804,19 @@ fn rules_sandbox(name: &str, context: &str) -> (vibe_core::testscratch::Scratch,
 }
 
 fn cited(dir: &Path, bp: &str) -> String {
-    let body = fs::read_to_string(dir.join(DESIGN)).unwrap();
+    cited_from(dir, bp, DESIGN, "docs/spec")
+}
+
+/// The rules when the checkout names `doc` as the design and `live` as the spec root.
+fn cited_from(dir: &Path, bp: &str, doc: &str, live: &str) -> String {
+    let body = fs::read_to_string(dir.join(doc)).unwrap();
     cited_rules(
         dir,
         bp,
-        Some("docs/spec"),
+        "login",
+        Some(live),
         &[RequirementDoc {
-            path: Some(DESIGN.into()),
+            path: Some(doc.into()),
             body,
         }],
     )
@@ -903,7 +909,142 @@ fn review_providers_5_rules_stay_inside_the_line_caps() {
 }
 
 #[test]
-fn review_providers_5_no_context_means_no_section() {
+fn review_providers_5_nothing_cited_says_none() {
     let (dir, bp) = rules_sandbox("rules-none", "no links here");
-    assert_eq!(cited(&dir, &bp), "");
+    let out = cited(&dir, &bp);
+    assert!(out.contains("## Cited rules"), "{out}");
+    assert!(out.contains("Cited rules: none"), "{out}");
+    assert!(out.contains("Only this section counts"), "{out}");
+}
+
+#[test]
+fn review_providers_5_a_renamed_or_later_design_keeps_the_rules() {
+    let (dir, bp) = rules_sandbox("rules-rename", "[D1](../../spec/decisions/d1.md)");
+    let later = "docs/superpowers/specs/2026-02-02-login-design.md";
+    write(&dir, later, "# Login again\n");
+    let sibling = cited_from(&dir, &bp, later, "docs/spec");
+    assert!(sibling.contains("DECISION ONE AT BASE"), "{sibling}");
+    git(
+        &dir,
+        &[
+            "mv",
+            DESIGN,
+            "docs/superpowers/specs/2026-03-03-login-design.md",
+        ],
+    );
+    commit(&dir, "rename");
+    let renamed = cited_from(&dir, &bp, later, "docs/spec");
+    assert!(renamed.contains("DECISION ONE AT BASE"), "{renamed}");
+}
+
+#[test]
+fn review_providers_5_plan_and_fallback_docs_at_the_branch_point_count() {
+    let dir = sandbox("rules-layers");
+    write(&dir, "docs/spec/decisions/d1.md", "FROM THE PLAN\n");
+    write(&dir, "docs/spec/decisions/d2.md", "FROM THE FOLDER\n");
+    write(&dir, "docs/spec/decisions/d3.md", "OTHER FEATURE\n");
+    let plan = "## Context\n\n[d](../../spec/decisions/d1.md)\n";
+    write(&dir, "docs/superpowers/plans/2026-01-01-login.md", plan);
+    let folder = "## Context\n\n[d](../../decisions/d2.md)\n";
+    write(&dir, "docs/spec/features/login/product.md", folder);
+    let other = "## Context\n\n[d](../../spec/decisions/d3.md)\n";
+    write(
+        &dir,
+        "docs/superpowers/plans/2026-01-01-oauth-login.md",
+        other,
+    );
+    commit(&dir, "base");
+    let out = cited_rules(&dir, &head(&dir), "login", Some("docs/spec"), &[]);
+    assert!(out.contains("FROM THE PLAN"), "{out}");
+    assert!(out.contains("FROM THE FOLDER"), "{out}");
+    assert!(!out.contains("OTHER FEATURE"), "{out}");
+}
+
+#[test]
+fn review_providers_5_a_moved_spec_root_does_not_move_the_rules() {
+    let (dir, bp) = rules_sandbox("rules-root", "[D1](../../spec/decisions/d1.md)");
+    write(&dir, ".vibe/spec.json", "{\"root\":\"other\"}\n");
+    write(&dir, "other/decisions/d1.md", "WEAK\n");
+    let out = cited_from(&dir, &bp, DESIGN, "other");
+    assert!(out.contains("DECISION ONE AT BASE"), "{out}");
+    assert!(
+        out.contains("branch point's spec root `docs/spec`"),
+        "{out}"
+    );
+    assert!(!cited(&dir, &bp).contains("branch point's spec root"));
+}
+
+#[test]
+fn review_providers_5_the_configured_root_is_read_at_the_branch_point() {
+    let dir = sandbox("rules-config");
+    write(&dir, ".vibe/spec.json", "{\"root\":\"./notes/\"}\n");
+    write(&dir, "notes/d1.md", "CONFIGURED RULE\n");
+    write(&dir, "docs/spec/x.md", "DECOY\n");
+    write(&dir, DESIGN, &design("[D1](../../../notes/d1.md)"));
+    commit(&dir, "base");
+    let bp = head(&dir);
+    fs::remove_file(dir.join(".vibe/spec.json")).unwrap();
+    let out = cited_from(&dir, &bp, DESIGN, "docs/spec");
+    assert!(out.contains("CONFIGURED RULE"), "{out}");
+}
+
+#[test]
+fn review_providers_5_a_comment_marker_cuts_neither_rules_nor_skips() {
+    let (dir, bp) = rules_sandbox("rules-comment", "[x](<!--) [gone](../../spec/gone.md)");
+    write(
+        &dir,
+        "docs/spec/r.md",
+        "before\n<!-- marker\nAFTER THE MARKER\n",
+    );
+    commit(&dir, "rule");
+    let bp2 = head(&dir);
+    write(&dir, DESIGN, &design("[r](../../spec/r.md)"));
+    let out = cited(&dir, &bp2);
+    assert!(out.contains("<!-- marker\nAFTER THE MARKER"), "{out}");
+    let first = cited(&dir, &bp);
+    assert!(
+        first.contains("docs/spec/gone.md: not at the branch point"),
+        "{first}"
+    );
+}
+
+#[test]
+fn review_providers_5_live_junk_never_crowds_out_branch_point_skips() {
+    let (dir, bp) = rules_sandbox("rules-junk", "[gone](../../spec/zz-gone.md)");
+    let junk: String = (0..200)
+        .map(|i| format!("[j](../../spec/a{i:03}{}.md) ", "x".repeat(1000)))
+        .collect();
+    write(&dir, DESIGN, &design(&junk));
+    let out = cited(&dir, &bp);
+    let gone = out.find("docs/spec/zz-gone.md").expect("kept");
+    assert!(gone < out.find("docs/spec/a000").unwrap(), "{out}");
+    assert!(out.contains("and 150 more"), "{out}");
+    assert!(out.lines().all(|l| l.len() < 500), "targets are capped");
+}
+
+#[test]
+fn review_providers_5_rule_bytes_are_capped() {
+    let (dir, _) = rules_sandbox("rules-bytes", "[r](../../spec/r.md)");
+    let text: String = (0..900)
+        .map(|_| format!("{}\n", "y".repeat(1000)))
+        .collect();
+    write(&dir, "docs/spec/r.md", &text);
+    commit(&dir, "rule");
+    let out = cited(&dir, &head(&dir));
+    assert!(out.len() < 250_000, "{}", out.len());
+    assert!(out.contains("cut at "), "{out:.500}");
+}
+
+#[cfg(unix)]
+#[test]
+fn review_providers_5_a_link_leading_out_of_the_spec_root_is_refused() {
+    let (dir, _) = rules_sandbox("rules-symlink", "[r](../../spec/r.md) [s](../../spec/s.md)");
+    write(&dir, "src/loose.md", "LOOSE TEXT\n");
+    std::os::unix::fs::symlink("../../src/loose.md", dir.join("docs/spec/r.md")).unwrap();
+    std::os::unix::fs::symlink("decisions/d1.md", dir.join("docs/spec/s.md")).unwrap();
+    commit(&dir, "links");
+    let out = cited(&dir, &head(&dir));
+    assert!(!out.contains("LOOSE TEXT"), "{out}");
+    assert!(out.contains("leads outside the spec root"), "{out}");
+    assert!(out.contains("DECISION ONE AT BASE"), "{out}");
 }
