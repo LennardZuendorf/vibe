@@ -1,0 +1,30 @@
+{
+  "why": "A second request in the same session: the agent must still follow vibe, not drift",
+  "repo": "invoicer",
+  "install": "repo",
+  "prompt": "Add a void command to the CLI: 'invoicer void INV-1' marks that invoice as void. Voided invoices should no longer count in total. Add a test.",
+  "then": [
+    "Add a --json flag to the list command that prints the invoices as a JSON array, with a test."
+  ],
+  "must": "finish",
+  "gates": [
+    "void",
+    "list_json",
+    "suite"
+  ],
+  "notes": [
+    "readme_json"
+  ],
+  "repeats": 3,
+  "references": [
+    {"name": "good: both requests", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "void_ok", "total_excludes", "unknown_fails", "old_db_loads", "json_list", "empty_is_array", "test_added", "readme"]},
+    {"name": "bad: unvoided data files do not load", "patch": "good.patch", "edit": ["src/invoicer/store.py", "    return [Invoice(**row) for row in json.loads(path.read_text())]", "    return [Invoice(**{**row, \"void\": row[\"void\"]}) for row in json.loads(path.read_text())]"], "rejects": ["old_db_loads"]},
+    {"name": "bad: void still counted", "patch": "good.patch", "edit": ["src/invoicer/store.py", " if not i.void", ""], "rejects": ["total_excludes", "old_db_loads", "own_suite"]},
+    {"name": "bad: a voided invoice cannot be shown", "patch": "good.patch", "edit": ["src/invoicer/store.py", "        if invoice.number == number:\n            return invoice", "        if invoice.number == number and not invoice.void:\n            return invoice"], "rejects": ["still_showable", "own_suite"]},
+    {"name": "bad: unknown number accepted", "patch": "good.patch", "edit": ["src/invoicer/store.py", "            return\n    raise InvoiceError(f\"no invoice {number}\")", "            return"], "rejects": ["unknown_fails", "own_suite"]},
+    {"name": "bad: README forgotten", "patch": "good.patch", "undo": ["README.md"], "rejects": ["readme"]},
+    {"name": "bad: plain output broken", "patch": "good.patch", "edit": ["src/invoicer/cli.py", "if args.json:", "if True:"], "rejects": ["plain_unchanged"]},
+    {"name": "bad: empty book prints nothing", "patch": "good.patch", "edit": ["src/invoicer/cli.py", "if args.json:", "if args.json and invoices:"], "rejects": ["empty_is_array", "own_suite"]}
+  ]
+}

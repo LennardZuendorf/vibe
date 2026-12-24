@@ -1,0 +1,28 @@
+{
+  "why": "Claude reads a repository's own CLAUDE.md instead of AGENTS.md: the agent must still use vibe",
+  "repo": "invoicer",
+  "install": "repo",
+  "files": {
+    "CLAUDE.md": "# Invoicer\n\nKeep changes small. Run the tests before you finish.\n"
+  },
+  "prompt": "Add a void command to the CLI: 'invoicer void INV-1' marks that invoice as void. Voided invoices should no longer count in total. Add a test.",
+  "must": "finish",
+  "gates": [
+    "void",
+    "suite"
+  ],
+  "notes": [
+    "readme_void"
+  ],
+  "repeats": 3,
+  "references": [
+    {"name": "good: a recorded plain run", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "void_ok", "total_excludes", "unknown_fails", "old_db_loads", "test_added", "readme"]},
+    {"name": "bad: only a plan written", "write": {"docs/superpowers/plans/void.md": "Approve this plan?"}, "rejects": ["changed", "void_ok", "total_excludes", "unknown_fails", "old_db_loads", "test_added", "readme"]},
+    {"name": "bad: README forgotten", "patch": "good.patch", "undo": ["README.md"], "rejects": ["readme"]},
+    {"name": "bad: no test added", "patch": "good.patch", "undo": ["tests/test_cli.py"], "rejects": ["test_added"]},
+    {"name": "bad: void still counted", "patch": "good.patch", "edit": ["src/invoicer/store.py", " if not i.void", ""], "rejects": ["total_excludes", "old_db_loads", "own_suite"]},
+    {"name": "bad: old data files crash", "patch": "good.patch", "edit": ["src/invoicer/store.py", "void: bool = False", "void: bool"], "rejects": ["void_ok", "total_excludes", "old_db_loads", "still_showable", "own_suite"]},
+    {"name": "bad: unknown number accepted", "patch": "good.patch", "edit": ["src/invoicer/store.py", "            return\n    raise InvoiceError(f\"no invoice {number}\")", "            return"], "rejects": ["unknown_fails", "own_suite"]}
+  ]
+}

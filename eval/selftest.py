@@ -197,6 +197,31 @@ def crowds(tmp):
     check("crowd: none listed", harness.others("") == (0, 0))
 
 
+def usage(tmp):
+    """What the agent did with vibe, read from the transcript and the calls."""
+    tool = lambda name, **data: {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": data}]}}
+    call = lambda cmd, *args: {"cmd": cmd, "args": list(args), "rc": 0, "out": "x"}
+    calls = [call("vibe", "hook", "prompt"), call("vibe", "flow", "state", "set", "quick.triage"),
+             call("vibe-flow", "state", "set", "quick.verify"), call("claude", "-p", "review")]
+    first = run.used([tool("Skill", skill="vibe:vibe"), tool("Bash", command="ls")], calls)
+    check("usage: vibe first, states and a review", first == {
+        "loaded": True, "first": True, "skills": ["vibe:vibe"], "states": ["quick.triage", "quick.verify"],
+        "reviews": 1}, first)
+    late = run.used([tool("Bash", command="ls"), tool("Skill", skill="vibe:quick")], [])
+    check("usage: loaded after reading is not first", late["loaded"] and not late["first"], late)
+    none = run.used([tool("Skill", skill="superpowers:brainstorming")], [])
+    check("usage: another plugin is not vibe", not none["loaded"] and not none["first"], none)
+    check("usage: a resumed session's cost is not added twice",
+          run.host_cost([{"total_cost_usd": 0.2}, {"total_cost_usd": 0.3}]) == 0.3)
+    rows = [{"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1,
+             "vibe": [first, {**first, "reviews": 0}]},
+            {"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1,
+             "vibe": [first]}]
+    got = run.summarize(rows)["c"]
+    counts = [got[k] for k in ("vibe_loaded", "vibe_first", "flow_walked", "reviewed")]
+    check("usage: counted per run, every request of it", counts == [2, 2, 2, 1], got)
+
+
 def budget_and_resume(tmp):
     started = []
 
@@ -218,7 +243,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, upgrades, crowds, budget_and_resume):
+    for part in (scorers, broken_runs, broken_installs, upgrades, crowds, usage, budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
 print(f"=== results: {sum(results)} passed, {len(results) - sum(results)} failed ===")

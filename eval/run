@@ -38,15 +38,16 @@ def judge(case, repo, text):
     return gates, notes, case["must"] == "finish" and not worked
 
 
-def broken(events, calls, vibe):
+def broken(events, calls, vibe, requests=1):
     """Why this run cannot be scored, or None."""
-    end = next((e for e in events if e.get("type") == "result"), None)
-    if not end:
+    ends = [e for e in events if e.get("type") == "result"]
+    if len(ends) < requests:
         return "the host ended without a result"
-    if end.get("is_error") and end.get("subtype") not in ("error_max_turns", "error_max_budget_usd"):
-        return f"host error: {str(end.get('result') or end.get('errors'))[:200]}"
-    if any(d["tool_name"] == "Skill" for d in end.get("permission_denials", [])):
-        return "the Skill tool was denied"
+    for end in ends:
+        if end.get("is_error") and end.get("subtype") not in ("error_max_turns", "error_max_budget_usd"):
+            return f"host error: {str(end.get('result') or end.get('errors'))[:200]}"
+        if any(d["tool_name"] == "Skill" for d in end.get("permission_denials", [])):
+            return "the Skill tool was denied"
     if vibe and not any(c["args"][:1] == ["hook"] for c in calls):
         return "no vibe hook ran"
     for call in calls:
@@ -56,6 +57,25 @@ def broken(events, calls, vibe):
         if call["rc"] == 0 and not call["out"] and [a for a in call["args"] if a != "flow"][:1] in (["orders"], ["go"]):
             return f"`{line}` printed nothing: an empty work order"
     return None
+
+
+def host_cost(ends):
+    """The session's cost. A resumed session reports the total so far, so the last one counts."""
+    return ends[-1].get("total_cost_usd", RUN_CAP)
+
+
+def used(events, calls):
+    """What the agent did with vibe for one request: the skills it loaded, the states it set
+    and the reviews it ran. Counted in the notes, never a gate (D63 scores finished work)."""
+    tools = [c for e in events if e.get("type") == "assistant"
+             for c in e.get("message", {}).get("content", []) if c.get("type") == "tool_use"]
+    skills = [str(t["input"].get("skill", "")) for t in tools if t["name"] == "Skill"]
+    args = [c["args"] for c in calls]
+    states = [a[a.index("set") + 1] for a in args if "state" in a and "set" in a[:-1]]
+    first = tools[0]["input"].get("skill", "") if tools and tools[0]["name"] == "Skill" else ""
+    return {"loaded": any(s.startswith("vibe:") for s in skills), "first": str(first).startswith("vibe:"),
+            "skills": skills, "states": states,
+            "reviews": sum(c["cmd"] == "claude" and "-p" in c["args"] for c in calls)}
 
 
 def one_run(root, case, vibe, model):
@@ -74,16 +94,22 @@ def one_run(root, case, vibe, model):
         events, seconds, timed_out = box.agent(model)
         calls = read_jsonl(box.log)
         reviews = [c for c in calls if c["cmd"] == "claude" and "-p" in c["args"]]
-        end = next((e for e in events if e.get("type") == "result"), {})
-        cost = end.get("total_cost_usd", cost) + sum(c.get("cost", 0) for c in reviews)
-        problem = None if timed_out else broken(events, calls, vibe)
+        ends = [e for e in events if e.get("type") == "result"]
+        end = ends[-1] if ends else {}
+        if ends:
+            cost = host_cost(ends) + sum(c.get("cost", 0) for c in reviews)
+        problem = None if timed_out else broken(events, calls, vibe, 1 + len(case.get("then", [])))
         if problem:
             raise SetupError(problem)
         gates, notes, stopped = judge(case, box.repo, end.get("result") or "")
         gates["in_time"] = not timed_out and not end.get("is_error")
         row.update({"pass": all(gates.values()), "failed": [k for k, ok in gates.items() if not ok]}, stopped=stopped,
-                   **notes, turns=end.get("num_turns"), reviews=len(reviews), denied=len(end.get("permission_denials", [])),
+                   **notes, turns=sum(e.get("num_turns", 0) for e in ends), reviews=len(reviews),
+                   denied=sum(len(e.get("permission_denials", [])) for e in ends),
                    seconds=round(seconds), model=next((e["model"] for e in events if e.get("subtype") == "init"), model))
+        if vibe:
+            marks = [0] + [mark for _, mark in box.requests]
+            row["vibe"] = [used(mine, calls[marks[n]:mark]) for n, (mine, mark) in enumerate(box.requests)]
     except Exception as error:  # a crash here is the harness's fault, never a score
         row["unmeasured"] = str(error) if isinstance(error, SetupError) else repr(error)
     return {**row, "cost": round(cost, 4)}
@@ -131,6 +157,11 @@ def summarize(rows):
                      "readme_updated": sum(r.get("readme", False) for r in mine),
                      "median_cost": round(statistics.median(r["cost"] for r in mine), 3),
                      "median_seconds": round(statistics.median(r["seconds"] for r in mine))}
+        told = [r["vibe"] for r in mine if r.get("vibe")]
+        if told:  # how many runs did each thing, in every request of the run
+            out[name].update(vibe_loaded=sum(t[0]["loaded"] for t in told), vibe_first=sum(t[0]["first"] for t in told),
+                             flow_walked=sum(all(any(s.endswith(".verify") for s in q["states"]) for q in t) for t in told),
+                             reviewed=sum(all(q["reviews"] for q in t) for t in told))
     return out
 
 
