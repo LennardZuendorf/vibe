@@ -681,9 +681,50 @@ fn review_providers_1_deadline_leaves_no_descendants() {
             ("VIBE_FAKEHOST_PIDS", pids.to_str().unwrap()),
         ],
     );
-    let err = spawn(&request(&dir, "fakehost", Duration::from_secs(2), env)).unwrap_err();
+    let err = spawn(&request(&dir, "fakehost", Duration::from_secs(8), env)).unwrap_err();
     assert!(matches!(err, SpawnError::Timeout(_)), "{err}");
     assert_no_survivors(&pids);
+}
+
+#[test]
+fn review_providers_1_child_stays_in_our_process_group() {
+    let dir = scratch("pgid");
+    install(&dir, "fakehost");
+    let env = parent(&dir, &[("VIBE_FAKEHOST_MODE", "pgid")]);
+    let child = spawn(&request(&dir, "fakehost", Duration::from_secs(10), env)).unwrap();
+    let ours = Command::new("ps")
+        .args(["-o", "pgid=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    let ours = String::from_utf8_lossy(&ours.stdout);
+    assert!(!ours.trim().is_empty());
+    assert_eq!(child.stdout.trim(), ours.trim());
+}
+
+#[test]
+fn review_providers_1_kill_helpers_ignore_a_path_from_set_env() {
+    let dir = scratch("helper-path");
+    install(&dir, "fakehost");
+    let decoys = dir.join("decoys");
+    fs::create_dir(&decoys).unwrap();
+    let ran = dir.join("decoy-ran");
+    for name in ["ps", "kill"] {
+        let script = format!("#!/bin/sh\necho {name} >>'{}'\n", ran.display());
+        fs::write(decoys.join(name), script).unwrap();
+        fs::set_permissions(decoys.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut req = capped(
+        &dir,
+        Duration::from_secs(30),
+        &[("VIBE_FAKEHOST_HANG", "1")],
+    );
+    req.parent_env
+        .push(("VIBE_FAKEHOST_STEPS".into(), "41".into()));
+    let path = format!("{}:{}:/usr/bin:/bin", decoys.display(), dir.display());
+    req.set_env = kv(&[("PATH", path.as_str())]);
+    let err = spawn(&req).unwrap_err();
+    assert!(matches!(err, SpawnError::StepLimit(40)), "{err}");
+    assert!(!ran.exists(), "a helper came from set_env's PATH");
 }
 
 fn live_smoke(id: &str) {

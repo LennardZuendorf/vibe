@@ -2,7 +2,7 @@
 # Fake agent host for tests. Behaviour comes from VIBE_FAKEHOST_* variables.
 #   VIBE_FAKEHOST_MARKER  file to write the pid to on start (proves a process ran)
 #   VIBE_FAKEHOST_MODE    answer (default) | sleep | env | stdin | args | exit | script
-#     | steps | fork
+#     | steps | fork | pgid
 #   VIBE_FAKEHOST_STEPS   steps and fork modes: how many `step` lines to print
 #   VIBE_FAKEHOST_TAIL    steps mode: also print one `step` with no newline
 #   VIBE_FAKEHOST_HANG    steps mode: keep running after printing
@@ -72,6 +72,9 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
       printf 'step %s\n' "$i"
     done
     wait
+    ;;
+  pgid)
+    ps -o pgid= -p "$$"
     ;;
   args)
     for a in "$@"; do

@@ -6,9 +6,10 @@
 //! caller's named auth variables and `VIBE_*` cross over, so a GitHub or cloud
 //! token in the parent cannot reach an agent.
 //!
-//! The child stays in our process group so a terminal Ctrl-C still reaches it: a
-//! group of its own would need signal forwarding, which the workspace cannot do
-//! without `unsafe`. A step cap or deadline kills its descendants one by one.
+//! The child stays in our process group, so when vibe runs in the foreground a
+//! terminal Ctrl-C reaches it too (the detached review run has a group of its
+//! own). A group per child would need signal forwarding, which the workspace
+//! cannot do without `unsafe`. A step cap or deadline kills its descendants one by one.
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -238,18 +239,22 @@ fn helper(name: &str, args: &[String], env: &[(String, String)]) -> Option<Strin
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn signal(sig: &str, pids: &[u32], env: &[(String, String)]) {
+/// False only when `kill` itself did not run.
+fn signal(sig: &str, pids: &[u32], env: &[(String, String)]) -> bool {
     if pids.is_empty() {
-        return;
+        return true;
     }
     let mut args = vec![format!("-{sig}")];
     args.extend(pids.iter().map(u32::to_string));
-    helper("kill", &args, env);
+    helper("kill", &args, env).is_some()
 }
 
 /// Kill an unreaped child and everything below it. Each process is stopped
 /// before the next scan, so it can neither fork nor exit and orphan its own
 /// children out of reach. Without `ps` or `kill`, only the child dies.
+///
+/// Limits: a fatal signal to vibe mid-kill can leave a stopped process behind,
+/// and a pid freed and reused between a scan and its signal would be hit.
 fn kill_tree(child: &mut Child, env: &[(String, String)]) {
     let root = child.id();
     signal("STOP", &[root], env);
@@ -269,7 +274,9 @@ fn kill_tree(child: &mut Child, env: &[(String, String)]) {
         signal("STOP", &new, env);
         found.extend(new);
     }
-    signal("KILL", &found, env);
+    if !signal("KILL", &found, env) {
+        signal("KILL", &found, env);
+    }
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -332,11 +339,11 @@ pub fn spawn(req: &SpawnRequest) -> Result<Answer, SpawnError> {
                     .step_cap
                     .filter(|cap| steps.load(Ordering::Relaxed) > cap.max);
                 if let Some(cap) = over {
-                    kill_tree(&mut child, &env);
+                    kill_tree(&mut child, &req.parent_env);
                     return Err(SpawnError::StepLimit(cap.max));
                 }
                 if started.elapsed() >= req.deadline {
-                    kill_tree(&mut child, &env);
+                    kill_tree(&mut child, &req.parent_env);
                     return Err(SpawnError::Timeout(req.deadline));
                 }
                 std::thread::sleep(POLL);
