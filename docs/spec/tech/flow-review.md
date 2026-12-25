@@ -56,7 +56,5 @@ Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). Eve
 - No `run:` key: blocks, unless the frontmatter declares the fallback (`verdict: passed` and `independent: false`).
 - Blocks: invalid run id; `verdict.json` absent; not the one-line record; verdict or candidate differs from the frontmatter; verdict is not `passed`; the tree differs from `tree.json`, or the run has none (made by an older version). Committing what was reviewed does not change the tree.
 - Without Git no review can run: the existence-and-cycle rules apply alone, and no `run:` is required.
-- An OS read error on `verdict.json` warns and applies the receipt rules only.
-- A Stop with a subagent still running (`background_tasks`, Claude Code) passes; the gate asks at a later Stop.
-- In `flow/SKILL.md` the orders call only `vibe-flow review --record`; the `## verify` prose names `review start` and `review fetch <run> --wait 60` for long runs.
-- Fallback (skill text): only when the host cannot enforce a capability or no host can be named, a `code-reviewer` reviews, the receipt has no `run:` and declares `independent: false`, and the gate is told so. Any other failure is not a verdict. The gate cannot tell an honest declaration from a false one.
+- An OS read error on `verdict.json` warns and applies the receipt rules only. A Stop with a subagent still running (`background_tasks`, Claude Code) passes.
+- In `flow/SKILL.md` the orders call only `vibe-flow review --record`; the `## verify` prose names `review start` and `review fetch <run> --wait 60` for long runs. Fallback (skill text): only when the host cannot enforce a capability or no host can be named, a `code-reviewer` reviews, the receipt has no `run:` and declares `independent: false`, and the gate is told so. Any other failure is not a verdict. The gate cannot tell an honest declaration from a false one.
