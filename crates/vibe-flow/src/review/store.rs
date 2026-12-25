@@ -46,6 +46,8 @@ pub struct NewRun<'a> {
     pub feature: Option<&'a str>,
     /// The caller passed an explicit instruction to run; the run is not automatic.
     pub explicit: bool,
+    /// The run also draws the change.
+    pub diagram: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +236,19 @@ impl<'a> Store<'a> {
         host: &str,
         feature: Option<&str>,
     ) -> Result<Option<String>, String> {
+        self.existing_run_for(candidate, base, host, feature, false)
+    }
+
+    /// Like [`Store::existing_run`]; a request for a diagram is answered only
+    /// by a run that was asked for one.
+    pub fn existing_run_for(
+        &self,
+        candidate: &str,
+        base: &str,
+        host: &str,
+        feature: Option<&str>,
+        need_diagram: bool,
+    ) -> Result<Option<String>, String> {
         let prefix = prefix_of(candidate)?;
         let dismissed_at = match feature {
             Some(f) => self.dismissed_at(f)?,
@@ -250,6 +265,7 @@ impl<'a> Store<'a> {
                 && st["candidate"]["base"] == base
                 && st["host"] == host
                 && st["feature"].as_str() == feature
+                && (!need_diagram || st["diagram"] == true)
                 && reusable(&st)
                 && !outdated_by(&st, dismissed_at.as_deref())
             {
@@ -259,14 +275,15 @@ impl<'a> Store<'a> {
         Ok(None)
     }
 
-    /// Runs for `feature` that no explicit instruction started.
+    /// Runs for `feature` that neither an explicit instruction nor a request
+    /// for a diagram started.
     pub fn automatic_runs(&self, feature: &str) -> Result<u64, String> {
         let mut n = 0;
         for id in self.list_runs()? {
             let Some(st) = self.readable(&id, false)? else {
                 continue;
             };
-            if st["feature"] == feature && st["explicit"] != true {
+            if st["feature"] == feature && st["explicit"] != true && st["diagram"] != true {
                 n += 1;
             }
         }
@@ -341,6 +358,7 @@ impl<'a> Store<'a> {
             "v": 1, "run_id": id, "state": "running",
             "candidate": { "digest": new.candidate, "base": new.base },
             "host": new.host, "feature": new.feature, "explicit": new.explicit,
+            "diagram": new.diagram,
             "started": started, "updated": started,
             "stages": [], "findings": [], "counts": counts(&[]),
             "verdict": null, "reason": null, "report": null

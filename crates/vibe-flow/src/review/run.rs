@@ -12,6 +12,7 @@ use super::report::{self, EvidenceTarget};
 use super::settings::{self, Loaded, git};
 use super::stage::{self, Raised, Requirements, Shared, Worktree};
 use super::store::{NewRun, RunState, Store};
+use super::summary::DiagramEntry;
 use super::verify;
 use crate::candidate;
 use crate::paths::{Env, FlowPaths};
@@ -39,6 +40,9 @@ pub struct Options<'a> {
     pub record: Option<&'a EvidenceTarget>,
     /// The caller passed `--continue`: the run does not count as automatic.
     pub explicit: bool,
+    /// Draw each worktree's change. Such a request is deliberate, so it does
+    /// not count as automatic either.
+    pub diagram: bool,
 }
 
 #[derive(Debug)]
@@ -286,6 +290,20 @@ fn raised_findings(raised: &[Raised]) -> Vec<Finding> {
     raised.iter().map(|r| r.finding.clone()).collect()
 }
 
+/// One diagram entry per worktree. A refused run starts no agent for them either.
+fn diagrams(sh: &Shared, reviewable: bool) -> Vec<DiagramEntry> {
+    let refused = |wt: &Worktree| DiagramEntry {
+        worktree: wt.label.clone(),
+        commit: None,
+        drawing: Err("no agent was started: the review could not run".into()),
+    };
+    if reviewable {
+        (0..sh.wts.len()).map(|i| stage::diagram(sh, i)).collect()
+    } else {
+        sh.wts.iter().map(refused).collect()
+    }
+}
+
 /// Run one review. `on_run` is called once the run exists (or the existing run
 /// for an unchanged candidate is found), before any agent starts.
 pub fn execute(
@@ -352,7 +370,14 @@ pub fn execute_with_profile(
     let feature = opts.feature.filter(|_| trusted);
     let store = Store::new(cx.paths);
     if trusted && !opts.explicit {
-        match store.existing_run(&candidate, &loaded.branch_point, profile.id, opts.feature) {
+        let stored = store.existing_run_for(
+            &candidate,
+            &loaded.branch_point,
+            profile.id,
+            opts.feature,
+            opts.diagram,
+        );
+        match stored {
             // A closed run that cannot say the tree is still what it saw would leave the Stop
             // gate shut for good, so a fresh one replaces it.
             Ok(Some(id)) if comparable(cx, &store, &id) => {
@@ -368,7 +393,7 @@ pub fn execute_with_profile(
             .check_cap(
                 feature,
                 loaded.settings.limits.runs_per_feature,
-                opts.explicit,
+                opts.explicit || opts.diagram,
             )
             .map_err(RunError::Stopped)?;
     }
@@ -390,6 +415,7 @@ pub fn execute_with_profile(
             // against no cap and carries nothing forward.
             feature,
             explicit: opts.explicit,
+            diagram: opts.diagram,
         })
         .map_err(RunError::Failed)?;
     on_run(handle.id(), false);
@@ -406,6 +432,7 @@ pub fn execute_with_profile(
             vars: &cx.vars,
             venv: &venv,
             run_id: handle.id(),
+            base: &base,
             prior: &prior,
             dismissed: &dismissed,
             wts: &wts,
@@ -431,6 +458,7 @@ pub fn execute_with_profile(
             Some(why) => Err(why),
             None => host::check_capabilities(profile).and_then(|()| stage::preflight(&sh)),
         };
+        let reviewable = ready.is_ok();
         match ready {
             Err(gap) => {
                 for r in stage::all_could_not_run(&gap) {
@@ -453,6 +481,9 @@ pub fn execute_with_profile(
                 s.outcome = gate::Outcome::CouldNotRun(why.clone());
             }
         }
+        // Before the live tree is read, so an edit during a drawing still makes
+        // the review stale.
+        let diagrams = opts.diagram.then(|| diagrams(&sh, reviewable));
         let live = candidate_of(&roots)?;
         let derived = gate::derive(&Facts {
             reviewed: &candidate,
@@ -496,7 +527,7 @@ pub fn execute_with_profile(
                 nested_repositories: &nested,
                 parts: &parts,
                 unrelated: unrelated.as_deref(),
-                diagrams: None,
+                diagrams: diagrams.as_deref(),
                 derived: &derived,
             },
             opts.record,

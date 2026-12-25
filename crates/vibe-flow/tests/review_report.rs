@@ -161,6 +161,7 @@ fn open_run(label: &str) -> (vibe_core::testscratch::Scratch, FlowPaths, RunHand
             host: "codex",
             feature: Some("x"),
             explicit: true,
+            diagram: false,
         })
         .unwrap();
     (root, paths, run)

@@ -359,6 +359,7 @@ fn run_blocking(
             feature: feature.as_deref(),
             record: record.as_ref(),
             explicit: a.cont,
+            diagram: false,
         },
         &on_run,
     );

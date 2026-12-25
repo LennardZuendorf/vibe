@@ -17,7 +17,7 @@ use super::settings::{Settings, git};
 use super::skill;
 use super::spawn::{SpawnRequest, spawn};
 use super::store::{Prior, PriorState};
-use super::summary::{self, Part, Summary};
+use super::summary::{self, DiagramEntry, Part, Summary};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +32,11 @@ const SPEC_DEADLINE: Duration = Duration::from_secs(15);
 const COMMIT_CHARS: usize = 20_000;
 /// The most of an invalid first answer repeated in a retry prompt.
 const FIRST_ANSWER_CHARS: usize = 8_000;
+/// The diagram runs after the verdict's inputs are settled, so it may not hold
+/// the run open as long as a stage.
+const DIAGRAM_SECONDS: u64 = 300;
+/// The most of a diagram note; reading a stored result cuts it there too.
+const NOTE_CHARS: usize = 200;
 /// The most stderr quoted in a failure reason.
 const STDERR_CHARS: usize = 400;
 /// Said when an answer asked for the optional fields could not be read: they
@@ -65,6 +70,8 @@ pub struct Shared<'a> {
     pub vars: &'a [(String, String)],
     pub venv: &'a VibeEnv,
     pub run_id: &'a str,
+    /// The base ref the branch points were resolved against.
+    pub base: &'a str,
     pub prior: &'a [Prior],
     /// Ids in the persistent dismissal store for the run's feature.
     pub dismissed: &'a [String],
@@ -419,6 +426,14 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
+    /// The commit the only copy is; `None` with several, or anything laid over it.
+    pub(crate) fn commit(&self) -> Option<&str> {
+        match self.scratches.as_slice() {
+            [only] => only.commit(),
+            _ => None,
+        }
+    }
+
     fn note_ignored(&self, sh: &Shared, idxs: &[usize]) {
         let mut sink = sh.not_copied.lock().unwrap_or_else(|e| e.into_inner());
         for (s, i) in self.scratches.iter().zip(idxs) {
@@ -536,6 +551,57 @@ fn untrusted_for(sh: &Shared, idxs: &[usize]) -> Vec<(String, String)> {
             )
         })
         .collect()
+}
+
+// -------------------------------------------------------------- diagram
+
+/// Ask one more agent to draw what worktree `i` changes. Its brief takes
+/// nothing from the review, as the answer may be published, and whatever goes
+/// wrong is only a note.
+pub fn diagram(sh: &Shared, i: usize) -> DiagramEntry {
+    let (commit, drawing) = draw(sh, i).unwrap_or_else(|e| {
+        let note = summary::clean(&format!("the diagram agent gave no answer: {e}"));
+        (None, Err(head(&note, NOTE_CHARS).trim_end().to_string()))
+    });
+    DiagramEntry {
+        worktree: sh.wts[i].label.clone(),
+        commit: commit.filter(|_| drawing.is_ok()),
+        drawing,
+    }
+}
+
+type Drawn = (Option<String>, Result<summary::Diagram, String>);
+
+fn draw(sh: &Shared, i: usize) -> Result<Drawn, String> {
+    let wt = &sh.wts[i];
+    // Same-named worktrees stay apart by index.
+    let ws = workspace(sh, &[i], &format!("diagram{i}"))?;
+    let commit = ws.commit().map(str::to_string);
+    let prompt = match &commit {
+        // The copy is exactly this commit, so everything shown comes from it.
+        Some(commit) => {
+            if git(&wt.root, &["merge-base", commit, sh.base])?.trim() != wt.branch_point {
+                let note = "the branch moved to another base during the review";
+                return Ok((None, Err(note.into())));
+            }
+            let (changed, diff) = brief::commit_diff(&wt.root, &wt.branch_point, commit)?;
+            let instructions =
+                brief::collect_instructions(&wt.root, &wt.branch_point, &changed, sh.settings)?;
+            let sensitive = brief::sensitive_changes(&changed, sh.settings);
+            brief::for_diagram(&instructions, &changed, &sensitive, &diff)
+        }
+        // No commit describes the copy: draw the change the stages saw.
+        None => brief::for_diagram(&wt.instructions, &wt.changed, &wt.sensitive, &wt.plain_diff),
+    };
+    let seconds = sh.settings.limits.wall_seconds.min(DIAGRAM_SECONDS);
+    let opts = AskOptions {
+        model: Some("sonnet"),
+        unparsed_note: "",
+        attempts: 1,
+        deadline: Some(Duration::from_secs(seconds)),
+    };
+    let (drawing, _) = ask(sh, &ws, &prompt, &opts, &|v| Ok(summary::answer_diagram(v)))?;
+    Ok((commit, drawing))
 }
 
 // ----------------------------------------------------------- requirements

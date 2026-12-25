@@ -83,6 +83,7 @@ impl Fx {
                 host: "codex",
                 feature: Some("x"),
                 explicit: true,
+                diagram: false,
             })
             .unwrap();
         Self { root, paths, run }

@@ -761,6 +761,7 @@ fn new_run<'a>(candidate: &'a str, feature: Option<&'a str>, explicit: bool) -> 
         host: "claude",
         feature,
         explicit,
+        diagram: false,
     }
 }
 
@@ -892,6 +893,7 @@ fn done_run(
             host,
             feature,
             explicit: false,
+            diagram: false,
         })
         .unwrap();
     let id = run.id().to_string();
