@@ -8,7 +8,7 @@ Status: proposed, waiting for the maintainer. Nothing is built.
 
 **Constrained by:** D12 (orders live in the skill), D27 (only the writer moves the cursor), D45 (Superpowers first), D46 and D56 (promotion and rules), D48 (projection and ownership), D55 (spec tools), D59 (a request is its approval), D60 (every slot has a built-in fallback), D63 (behaviour changes need an eval).
 
-**Not in this design:** a `debug` skill, merging skills, the status screen, the review gate checks, and the mesh `install` command (it waits for an answer on which product is meant).
+**Not in this design:** a `debug` skill, merging skills, the status screen, the review gate checks, and any work in other repositories.
 
 ## What was measured
 
@@ -28,6 +28,9 @@ Run on `main` at `1d203df` on 2026-12-25, unless marked "read".
 | `spec` and `quick` disagree | `spec` sends a small feature to brainstorming first; `quick` and D59 say to finish it (read) |
 | `spec` and `strategy` compete | Both descriptions claim requirements and decisions (read) |
 | Wrap-up asks twice | After ship approval, `spec` wants another yes for shape changes the approved design already declared (read) |
+| The `AGENTS.md` block says to use vibe, but not which skill fits which request | read: it names only `vibe` |
+| Without the skill, an agent gets no help choosing | The block points to `vibe flow orders`. At idle that prints four state names to pick from, with no meaning |
+| One instruction template is not used | `flow/reference/templates/agents-global.md` is read by tests only. It still says that vibe has two skills |
 | The reviewer fallback rule is written out in three skills | `flow`, `quick`, `review` (read) |
 
 ## 1. Plan tools over MCP
@@ -74,6 +77,14 @@ The eight skills stay. Each gets one clear entry sentence and loses what another
 | `task`, `config` | Shorter; no change in meaning |
 
 **Deciding questions:** Did they ask for the change itself, or for a plan first? Does it change a rule, or a document that follows the rules? Does the work need its own folder?
+
+**When to use vibe, outside the skills.** The instructions `vibe install` writes get the same answer, so an agent has it before it loads anything:
+
+- *The `AGENTS.md` block* gains four short lines: do it now is `quick`; plan first, or continue, is `flow`; change a rule is `strategy`; check finished work is `review`. It stays short, and one test keeps it in step with the table in `vibe`.
+- *`vibe flow orders` at idle* says what each choice is for, so the block's fallback works without the skill.
+- *The house rules* stay as they are. They have 293 of 300 allowed words (D58) and already send agents to `vibe`.
+- *`agents-global.md`* is removed, and its tests move to the texts that ship.
+- `vibe install` needs no new command. An existing repository gets the new block when `vibe install --local` runs again.
 
 **Tests first** stays the default for task work, in one wording used by `flow` and `quick`: write the test, see it fail for the expected reason, write the least code that passes, run it again. Docs, config and generated files need a check instead. If a test cannot come first, the report says why.
 
