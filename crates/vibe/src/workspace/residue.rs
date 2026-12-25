@@ -122,6 +122,11 @@ pub fn is_seed(path: &Path, meta: &fs::Metadata) -> bool {
     meta.is_file() && meta.len() == 0 && path.file_name().is_some_and(|name| name == ".gitkeep")
 }
 
+/// Whether `path` is the file that the macOS Finder leaves in a folder it has shown.
+pub fn is_finder_file(path: &Path, meta: &fs::Metadata) -> bool {
+    meta.is_file() && path.file_name().is_some_and(|name| name == ".DS_Store")
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for item in entries {
@@ -130,7 +135,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if meta.is_dir() {
             walk(&path, out)?;
-        } else if !is_seed(&path, &meta) {
+        } else if !is_seed(&path, &meta) && !is_finder_file(&path, &meta) {
             out.push(path);
         }
     }

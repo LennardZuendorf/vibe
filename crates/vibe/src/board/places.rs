@@ -241,8 +241,12 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
         .collect();
     let is_listed = |path: &Path| common(path).is_some_and(|common| listed.contains(&common));
     known.visited.retain(|path| !is_listed(path));
+    // Git on a folder that does not answer would hang too, again in every round.
+    let answers = |path: &Path| !known.is_silent(path) && seen.get(path).is_some_and(|s| !s.1);
     let mut asked = BTreeSet::new();
-    candidates.retain(|(folder, _)| common(folder).is_some_and(|common| asked.insert(common)));
+    candidates.retain(|(folder, _)| {
+        answers(folder) && common(folder).is_some_and(|common| asked.insert(common))
+    });
     let answers = in_parallel(&candidates, |(folder, _)| {
         git::worktrees_within(folder, limit)
     });
@@ -402,9 +406,14 @@ impl Known {
         if *silent {
             self.silent.insert(path.clone());
         }
-        let members = entry.repos.iter().filter_map(|repo| seen.get(&repo.path));
+        let members: Vec<&Seeing> = (entry.repos.iter())
+            .filter_map(|repo| seen.get(&repo.path))
+            .collect();
+        if members.iter().any(|(_, silent)| *silent) {
+            self.silent.insert(path.clone());
+        }
         self.members
-            .extend(members.map(|(look, _)| look.path.clone()));
+            .extend(members.iter().map(|(look, _)| look.path.clone()));
         self.places.push(Place {
             path,
             group: entry

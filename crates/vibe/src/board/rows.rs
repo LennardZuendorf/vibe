@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use vibe_spec::TaskStatus;
 
-use super::facts::{Facts, IDLE, Plan, UNKNOWN};
+use super::facts::{Facts, IDLE, NO_ANSWER, Plan, UNKNOWN};
 use super::places::Kind;
 use crate::ui::style::{ERROR, Glyphs, SMOKE, Tone, VOLT, WARN};
 use crate::workspace::registry::State;
@@ -26,6 +26,8 @@ pub enum Status {
     ReviewNeedsYou,
     /// The folder is missing, its cursor is unreadable or its creation was interrupted.
     Broken,
+    /// The folder does not answer, so what it last said may no longer be true.
+    NoAnswer,
     /// The review found gaps.
     FixFindings,
     /// An active state with a change in the last day, or without a known last change; the word
@@ -117,7 +119,7 @@ impl Status {
             Status::ApproveShip => 1,
             Status::ApprovePlan | Status::CheckPlan => 2,
             Status::ReviewNeedsYou => 3,
-            Status::Broken => 4,
+            Status::Broken | Status::NoAnswer => 4,
             Status::FixFindings => 5,
             Status::Active(_) => 6,
             Status::Quiet => 7,
@@ -133,6 +135,7 @@ impl Status {
             Status::CheckPlan => "Check plan",
             Status::ReviewNeedsYou => "Review needs you",
             Status::Broken => "Broken",
+            Status::NoAnswer => "No answer",
             Status::FixFindings => "Fix findings",
             Status::Active(word) => word,
             Status::Quiet => "Quiet",
@@ -147,7 +150,7 @@ impl Status {
             | Status::ApprovePlan
             | Status::CheckPlan
             | Status::ReviewNeedsYou => glyphs.warn,
-            Status::Broken => glyphs.err,
+            Status::Broken | Status::NoAnswer => glyphs.err,
             Status::FixFindings | Status::Active(_) => "~",
             Status::Quiet => "=",
             Status::Idle => " ",
@@ -157,7 +160,7 @@ impl Status {
     /// The colour of the symbol and the words.
     pub fn tone(&self) -> Tone {
         match self {
-            Status::Broken => ERROR,
+            Status::Broken | Status::NoAnswer => ERROR,
             Status::FixFindings | Status::Active(_) => VOLT,
             Status::Quiet | Status::Idle => SMOKE,
             _ => WARN,
@@ -197,9 +200,14 @@ pub fn board(facts: Vec<Facts>, mut problems: Vec<String>, now: u64, show_idle: 
     }
 }
 
-/// Whether the folder has no task: no active flow, and no interrupted creation.
+/// Whether the folder has no task: it answers, has no active flow and no interrupted creation.
 pub fn is_idle(facts: &Facts) -> bool {
-    facts.state == IDLE && !interrupted(facts)
+    facts.state == IDLE && !interrupted(facts) && !silent(facts)
+}
+
+/// Whether the folder did not answer in time, so that the facts are from before.
+fn silent(facts: &Facts) -> bool {
+    facts.problems.iter().any(|line| line == NO_ANSWER)
 }
 
 /// `now`, `12s`, `2m`, `3h` or `16d`. A time in the future is `now`.
@@ -233,7 +241,7 @@ fn row(facts: Facts, now: u64) -> Row {
         .chain(facts.plan_touched)
         .chain(facts.design_touched)
         .max();
-    let changed_known = changed_known(&facts);
+    let changed_known = changed_known(&facts) && !silent(&facts);
     Row {
         name: name(&facts),
         group: facts.place.group.clone(),
@@ -294,6 +302,9 @@ fn status(facts: &Facts, changed: Option<u64>, now: u64) -> Status {
     let since = changed.map(|changed| now.saturating_sub(changed));
     let verdict = current_verdict(facts);
     let state = facts.state.as_str();
+    if silent(facts) {
+        return Status::NoAnswer;
+    }
     if state == "feature.verify" && verdict == Some("passed") {
         return Status::ApproveShip;
     }
@@ -513,6 +524,22 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_folder_shows_no_answer_whatever_it_last_said() {
+        for state in [IDLE, "feature.verify", "feature.impl"] {
+            let mut facts = reviewed(state, "passed", NOW);
+            facts.problems.push(NO_ANSWER.to_string());
+            assert!(!is_idle(&facts));
+            let row = only(facts);
+            assert_eq!(
+                (row.status.rank(), status_text(&row, NOW)),
+                is(4, "No answer")
+            );
+            assert!(row.status.needs_you() && !row.changed_known);
+            assert_eq!((row.name.as_str(), row.state.as_str()), ("login", state));
+        }
+    }
+
+    #[test]
     fn a_review_with_gaps_goes_back_to_fixing() {
         for state in ["feature.verify", "quick.verify"] {
             assert_eq!(
@@ -564,13 +591,14 @@ mod tests {
             Status::CheckPlan,
             Status::ReviewNeedsYou,
             Status::Broken,
+            Status::NoAnswer,
             Status::FixFindings,
             Status::Active("Building"),
             Status::Quiet,
             Status::Idle,
         ];
-        assert_eq!(all.map(|s| s.rank()), [1, 2, 2, 3, 4, 5, 6, 7, 8]);
-        assert_eq!(all.iter().filter(|s| s.needs_you()).count(), 5);
+        assert_eq!(all.map(|s| s.rank()), [1, 2, 2, 3, 4, 4, 5, 6, 7, 8]);
+        assert_eq!(all.iter().filter(|s| s.needs_you()).count(), 6);
     }
 
     #[test]

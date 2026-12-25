@@ -1,5 +1,6 @@
 //! The board as a plain table, for a pipe and for `vibe status --plain`.
 use super::rows::{Board, Progress, Row, status_text};
+use super::view::cells;
 use crate::ui::style::Style;
 
 const HEAD: [&str; 6] = ["TASK", "PROJECT", "FLOW", "PLAN", "STATUS", "FOLDER"];
@@ -12,22 +13,22 @@ pub fn table(board: &Board, style: &Style, now: u64) -> String {
         let folders = if board.idle == 1 { "folder" } else { "folders" };
         return format!("Nothing active. {} idle {folders}.\n", board.idle);
     }
-    let cells: Vec<[String; 6]> = board
+    let lines: Vec<[String; 6]> = board
         .rows
         .iter()
-        .map(|row| cells(row, style, now))
+        .map(|row| texts(row, style, now))
         .collect();
-    let mut widths = HEAD.map(str::len);
-    for row in &cells {
+    let mut widths = HEAD.map(cells);
+    for row in &lines {
         for (width, cell) in widths.iter_mut().zip(row) {
-            *width = (*width).max(cell.chars().count());
+            *width = (*width).max(cells(cell));
         }
     }
     let mut out = line(&HEAD.map(str::to_string), &widths, |_, cell| {
         style.smoke(&cell)
     });
-    for (row, cells) in board.rows.iter().zip(&cells) {
-        out.push_str(&line(cells, &widths, |column, cell| {
+    for (row, texts) in board.rows.iter().zip(&lines) {
+        out.push_str(&line(texts, &widths, |column, cell| {
             if column == STATUS {
                 style.paint(row.status.tone(), &cell)
             } else {
@@ -44,7 +45,7 @@ pub fn problems(board: &Board) -> Vec<String> {
     board.problems.iter().cloned().chain(rows).collect()
 }
 
-fn cells(row: &Row, style: &Style, now: u64) -> [String; 6] {
+fn texts(row: &Row, style: &Style, now: u64) -> [String; 6] {
     let project = match row.extra_repos {
         0 => row.group.clone(),
         more => format!("{} +{more}", row.group),
@@ -76,17 +77,18 @@ pub(super) fn progress(progress: Progress, style: &Style) -> String {
 
 /// Pads before it paints, so that colour codes do not count. The last cell is not padded.
 fn line(
-    cells: &[String; 6],
+    texts: &[String; 6],
     widths: &[usize; 6],
     paint: impl Fn(usize, String) -> String,
 ) -> String {
-    let last = cells.len() - 1;
+    let last = texts.len() - 1;
     let mut out = String::new();
-    for (column, (cell, width)) in cells.iter().zip(widths).enumerate() {
+    for (column, (cell, width)) in texts.iter().zip(widths).enumerate() {
         if column == last {
             out.push_str(&paint(column, cell.clone()));
         } else {
-            out.push_str(&paint(column, format!("{cell:<width$}")));
+            let fill = " ".repeat(width.saturating_sub(cells(cell)));
+            out.push_str(&paint(column, format!("{cell}{fill}")));
             out.push_str("  ");
         }
     }
@@ -96,6 +98,7 @@ fn line(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use std::path::PathBuf;
 
     use super::*;
@@ -160,6 +163,19 @@ search  api      feature.design  no plan yet  = Quiet 16d     /code/search
         assert!(text.contains("~ Fixing \u{b7} 10m"), "{text}");
         assert!(text.contains("\u{2717} Broken"), "{text}");
         assert!(text.contains("  \u{2014}  "), "{text}");
+    }
+
+    #[test]
+    fn wide_letters_do_not_move_the_columns() {
+        let all = vec![
+            facts("\u{65e5}\u{672c}\u{8a9e}", "quick.fix", 600),
+            facts("typo", "quick.fix", 600),
+        ];
+        let text = show(all, &UNICODE);
+        let at: Vec<usize> = (text.lines().skip(1))
+            .map(|line| cells(line.split_once("quick.fix").unwrap().0))
+            .collect();
+        assert_eq!(at[0], at[1], "{text}");
     }
 
     #[test]

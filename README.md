@@ -114,7 +114,7 @@ Not everything needs a plan. Ask for a fix or a small change directly, and the r
 
 Run `vibe` in a terminal. One screen lists each checkout, worktree and task workspace on this
 machine that has a flow running, with its plan progress. What waits for you is at the top.
-It only reads.
+It only reads. A project that keeps its specs in the vibe store shows `plan in store`.
 
 ```text
   ██      ██   vibe                                                    4 tasks
@@ -135,8 +135,9 @@ It only reads.
 the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
 
 The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
-that something changed 2 minutes ago. A folder where no flow ever moved is missing, unless it is a
-task workspace, a registered project or another worktree of a repository that vibe knows.
+that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
+this version on. An older folder appears after its next flow move, unless it is a task workspace, a
+registered project, the folder you are in or another worktree of a repository that vibe knows.
 
 ## What you get
 

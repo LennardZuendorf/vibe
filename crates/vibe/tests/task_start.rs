@@ -973,7 +973,7 @@ fn a_docs_repository_cannot_join_a_workspace_that_keeps_plans_there() {
     assert_eq!(out.code, 1);
     assert_eq!(
         out.stderr,
-        "vibe: docs holds this task's plans; a repository named docs cannot be added\n"
+        "vibe: the workspace keeps its designs and plans in docs; a repository named docs cannot be added\n"
     );
     assert_eq!((snapshot(&ws), fx.registry_bytes()), before);
 }
@@ -1029,4 +1029,30 @@ fn a_start_that_moves_plans_says_so_once() {
     let line = "advice: moved 3 files from spec/docs/superpowers to docs/superpowers";
     assert!(lines(&moving.text()).contains(&line), "{}", moving.text());
     assert_eq!(fx.vibe(&fx.plain_dir(), &start).text(), quiet);
+}
+
+#[test]
+fn finder_files_do_not_hold_the_move_back() {
+    let fx = Fx::new("ts-move-finder");
+    fx.registered("api", "api", true);
+    let start = ["task", "start", ID, "--repo", "api"];
+    assert_eq!(fx.vibe(&fx.plain_dir(), &start).code, 0);
+    let ws = fx.ws(ID);
+    let old = ws.join("spec/docs/superpowers/plans");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("a.md"), "a\n").unwrap();
+    for folder in [
+        "spec/docs",
+        "spec/docs/superpowers",
+        "spec/docs/superpowers/plans",
+    ] {
+        fs::write(ws.join(folder).join(".DS_Store"), "old").unwrap();
+    }
+    fs::write(ws.join("docs/superpowers/plans/.DS_Store"), "new").unwrap();
+
+    let out = fx.vibe(&fx.plain_dir(), &start);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().contains("moved 1 files"), "{}", out.text());
+    assert!(ws.join("docs/superpowers/plans/a.md").is_file());
+    assert!(!ws.join("spec/docs").exists(), "the old folders are gone");
 }

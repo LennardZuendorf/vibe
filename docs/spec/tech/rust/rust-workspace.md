@@ -25,8 +25,8 @@ to the spec MCP adapter and its central embedding path. It grants no network
 transport or async dependency permission to other tools/core.
 The status screen ([D64](../../decisions/d64-one-status-screen.md)) adds
 `ratatui-core`, `ratatui-crossterm` and `crossterm` 0.29. The same test allows
-them for `vibe` alone, with exactly the reviewed features. Those are exact for
-the direct declaration; the pinned graph in
+them for `vibe` alone, with exactly the reviewed features. That check covers
+the direct declarations; the pinned graph in
 `contracts/spec-mcp-dependencies.json` stops silent growth of the rest.
 `deny.toml` permits the Zlib licence for `foldhash` and for no other crate.
 MSRV remains 1.88, pinned in `rust-toolchain.toml` and `rust-version`, bumped only

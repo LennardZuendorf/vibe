@@ -343,10 +343,8 @@ impl Pen<'_> {
     }
 
     fn not_updated(&self, seconds: u64) -> Line<'static> {
-        let short = format!("! Not updated for {}", age(0, seconds));
-        let long = format!("{short}. A folder does not answer.");
-        let fits = long.len() <= self.width;
-        self.paint(WARN, if fits { long } else { short }).into()
+        let text = format!("! Not updated for {}.", age(0, seconds));
+        self.paint(WARN, self.cut(&text, self.width)).into()
     }
 
     fn tint(&self, tone: Tone) -> Look {
@@ -513,7 +511,8 @@ impl Pen<'_> {
         });
         let waiting = match (board, waiting) {
             (None, _) => Span::default(),
-            (_, 0) if may_wait => Span::default(),
+            // What could not be read can hide a task that waits.
+            (Some(board), 0) if may_wait || !board.problems.is_empty() => Span::default(),
             (_, 0) => self.paint(SMOKE, "nothing needs you"),
             (_, 1) => self.paint(WARN, "1 needs you"),
             _ => self.paint(WARN, format!("{waiting} need you")),
@@ -538,16 +537,28 @@ impl Pen<'_> {
         lines
     }
 
-    /// The first problem that belongs to no row, and how many more there are.
+    /// The first problem that belongs to no row, and how many more there are. A text that does
+    /// not fit loses the start of its path, not its message.
     fn notice(&self, problems: &[String]) -> Option<Line<'static>> {
         let first = self.style.clean(problems.first()?);
+        let room = self.width - self.mark();
         let more = match problems.len() - 1 {
-            0 => String::new(),
-            more => format!("  +{more}, press ?"),
+            0 if cells(&first) <= room => String::new(),
+            0 => "  ? for all".to_string(),
+            more => format!("  +{more}, ? for all"),
         };
         let mark = format!("{:<1$}", self.style.glyphs().warn, self.mark());
-        let room = self.width - self.mark() - cells(&more);
-        let text = self.cut(&first, room);
+        let room = room.saturating_sub(cells(&more));
+        let text = match first.split_once(": ") {
+            Some((path, message)) if cells(&first) > room && path.contains('/') => {
+                let message = format!(": {message}");
+                match room.checked_sub(cells(&message)) {
+                    Some(left) if left > 1 => self.cut_path(path, left) + &message,
+                    _ => self.cut(&message[2..], room),
+                }
+            }
+            _ => self.cut(&first, room),
+        };
         Some(
             vec![
                 self.paint(WARN, mark),
@@ -1598,7 +1609,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_line_says_how_long_nothing_was_updated() {
-        const LINE_80: &str = "! Not updated for 30s. A folder does not answer.";
+        const LINE_80: &str = "! Not updated for 30s.";
         let mut early = View::new(MONO, PathBuf::new());
         early.not_updated(Some(30));
         let text = frame(&mut early, 80, 24);
@@ -1618,8 +1629,47 @@ pub(super) mod tests {
         }
         press(&mut view, &[Key::Open]);
         assert!(frame(&mut view, 80, 24).contains(LINE_80));
+        assert!(!frame(&mut view, 80, 24).contains("does not answer"));
         view.not_updated(None);
         assert!(!frame(&mut view, 80, 24).contains("Not updated"));
+    }
+
+    #[test]
+    fn a_problem_of_no_row_keeps_the_header_from_saying_that_all_is_well() {
+        let facts = vec![task("api", "typo", "quick.fix", 60)];
+        let mut view = View::new(MONO, PathBuf::new());
+        view.update(board(facts.clone(), Vec::new(), NOW, false));
+        assert!(frame(&mut view, 80, 24).contains("nothing needs you"));
+        view.update(board(
+            facts,
+            vec!["registry: broken".to_string()],
+            NOW,
+            false,
+        ));
+        assert!(!frame(&mut view, 80, 24).contains("nothing needs you"));
+    }
+
+    #[test]
+    fn a_long_problem_keeps_its_message_and_points_to_the_help() {
+        let long = format!(
+            "/home/me/{}/api: git gave no answer within 1s",
+            "deep/".repeat(30)
+        );
+        let show = |problems: Vec<String>| {
+            let mut view = View::new(MONO, PathBuf::new());
+            view.update(board(invented(), problems, NOW, false));
+            frame(&mut view, 80, 24)
+        };
+        let one = show(vec![long.clone()]);
+        assert!(
+            one.contains("\u{2026}/deep/")
+                && one.contains("/api: git gave no answer within 1s  ? for all"),
+            "{one}"
+        );
+        let two = show(vec![long, "registry: broken".to_string()]);
+        assert!(two.contains("within 1s  +1, ? for all"), "{two}");
+        let short = show(vec!["registry: broken".to_string()]);
+        assert!(!short.contains("for all"), "{short}");
     }
 
     #[test]
@@ -2000,7 +2050,6 @@ pub(super) mod tests {
         let text = frame(&mut view, 80, 24);
         for want in [
             "0 tasks",
-            "nothing needs you",
             "Nothing active",
             "3 folders are idle. Press a to show them.",
             "A missing folder appears after its next flow move.",
@@ -2009,6 +2058,7 @@ pub(super) mod tests {
         ] {
             assert!(text.contains(want), "{want}: {text}");
         }
+        assert!(!text.contains("needs you"), "{text}");
     }
 
     #[test]
