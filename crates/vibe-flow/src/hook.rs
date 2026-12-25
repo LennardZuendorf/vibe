@@ -661,7 +661,7 @@ pub(crate) struct Tree {
     /// `git status` answered; `text` is the truth, `""` meaning clean.
     pub(crate) determined: bool,
     /// There is no work tree here at all — the documented existence-only pass.
-    no_git: bool,
+    pub(crate) no_git: bool,
     /// Decoded project-relative porcelain for the warn-only TDD predicate.
     text: String,
     entries: Vec<(String, String, Option<String>)>,
@@ -1958,20 +1958,24 @@ mod tests {
         assert_eq!((out.code, out.stderr.as_str()), (0, ""));
     }
 
+    /// The gate for feature `auth` in `feature.verify`, warnings ignored.
+    fn gate(paths: &FlowPaths, tree: &Tree) -> Option<String> {
+        evidence_receipt_check(
+            paths,
+            "feature.verify",
+            Some("auth"),
+            tree,
+            false,
+            &mut |_| {},
+        )
+    }
+
     #[test]
     fn a_missing_receipt_blocks_with_the_expected_path() {
         let (root, paths) = root_with_policy("stop-missing");
         set_cursor(&root, "feature.verify", Some("auth"));
         let receipt = paths.legacy_evidence_dir().join("feature-auth.md");
-        let blocked = evidence_receipt_check(
-            &paths,
-            "feature.verify",
-            Some("auth"),
-            &Tree::unknown(),
-            false,
-            &mut |_| {},
-        )
-        .expect("block");
+        let blocked = gate(&paths, &Tree::unknown()).expect("block");
         // The original prints `$ROOT/<rel>` — `/`-joined on every platform. Spell
         // the expectation independently of the product helper so this stays a
         // check, not a tautology.
@@ -2123,17 +2127,7 @@ mod tests {
     fn a_fresh_receipt_over_a_quiet_tree_passes() {
         let (_root, paths, _) = receipt_root("stop-fresh");
         let tree = tree_from(true, Status::Output(Vec::new()));
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .is_none()
-        );
+        assert!(gate(&paths, &tree).is_none());
     }
 
     #[test]
@@ -2143,15 +2137,7 @@ mod tests {
         fs::write(&changed, "later\n").expect("write");
         stamp(&changed, 1_700_000_000);
         let tree = tree_from(true, Status::Output(b"?? notes.md\0".to_vec()));
-        let blocked = evidence_receipt_check(
-            &paths,
-            "feature.verify",
-            Some("auth"),
-            &tree,
-            false,
-            &mut |_| {},
-        )
-        .expect("block");
+        let blocked = gate(&paths, &tree).expect("block");
         assert!(
             blocked.starts_with("vibe-gate: BLOCKED — the evidence receipt is stale."),
             "{blocked}"
@@ -2179,34 +2165,14 @@ mod tests {
                     .to_vec(),
             ),
         );
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .is_none()
-        );
+        assert!(gate(&paths, &tree).is_none());
     }
 
     #[test]
     fn a_deleted_path_is_never_stale() {
         let (_root, paths, _) = receipt_root("stop-deleted");
         let tree = tree_from(true, Status::Output(b" D gone.md\0".to_vec()));
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .is_none()
-        );
+        assert!(gate(&paths, &tree).is_none());
     }
 
     #[test]
@@ -2216,15 +2182,7 @@ mod tests {
         fs::write(&moved, "x\n").expect("write");
         stamp(&moved, 1_700_000_000);
         let tree = tree_from(true, Status::Output(b"R  moved.md\0old.md\0".to_vec()));
-        let blocked = evidence_receipt_check(
-            &paths,
-            "feature.verify",
-            Some("auth"),
-            &tree,
-            false,
-            &mut |_| {},
-        )
-        .expect("block");
+        let blocked = gate(&paths, &tree).expect("block");
         assert!(
             blocked.contains("changed after it was written: moved.md"),
             "{blocked}"
@@ -2235,15 +2193,7 @@ mod tests {
     fn an_undeterminable_tree_fails_closed_only_when_a_receipt_exists() {
         let (_root, paths, _) = receipt_root("stop-unknown");
         let tree = tree_from(true, Status::Failed("ENOBUFS".to_string()));
-        let blocked = evidence_receipt_check(
-            &paths,
-            "feature.verify",
-            Some("auth"),
-            &tree,
-            false,
-            &mut |_| {},
-        )
-        .expect("block");
+        let blocked = gate(&paths, &tree).expect("block");
         assert!(
             blocked
                 .starts_with("vibe-gate: BLOCKED — the working tree state could not be determined"),
@@ -2260,17 +2210,7 @@ mod tests {
         let (_root, paths, _) = receipt_root("stop-nogit");
         let tree = tree_from(false, Status::Failed(String::new()));
         assert!(tree.no_git);
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .is_none()
-        );
+        assert!(gate(&paths, &tree).is_none());
     }
 
     #[test]
@@ -2455,17 +2395,7 @@ mod tests {
         let new = paths.evidence_dir().join("feature-auth.md");
         fs::create_dir_all(new.parent().unwrap()).unwrap();
         fs::rename(&legacy, &new).unwrap();
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .is_none()
-        );
+        assert!(gate(&paths, &tree).is_none());
         let source = root.join("src/new.rs");
         fs::create_dir_all(source.parent().unwrap()).unwrap();
         fs::write(&source, "changed").unwrap();
@@ -2474,33 +2404,14 @@ mod tests {
         fs::write(&legacy, FALLBACK).unwrap();
         stamp(&legacy, 1_600_000_002);
         let tree = tree_from(true, Status::Output(b" M src/new.rs\0".to_vec()));
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .unwrap()
-            .contains("receipt is stale")
-        );
+        assert!(gate(&paths, &tree).unwrap().contains("receipt is stale"));
     }
     fn assert_stale_changed_path(name: &str) {
         let (root, paths, _) = receipt_root("nul-path");
         fs::write(root.join(name), "changed").unwrap();
         stamp(&root.join(name), 1_700_000_000);
         let tree = tree_from(true, Status::Output(format!("?? {name}\0").into_bytes()));
-        let block = evidence_receipt_check(
-            &paths,
-            "feature.verify",
-            Some("auth"),
-            &tree,
-            false,
-            &mut |_| {},
-        )
-        .expect("stale path blocks");
+        let block = gate(&paths, &tree).expect("stale path blocks");
         assert!(block.contains("receipt is stale"));
         assert!(
             block.lines().skip(1).all(|l| l.starts_with("  ")),
@@ -2526,15 +2437,7 @@ mod tests {
             stamp(&root.join("new.txt"), 1_700_000_000);
             let data = format!("{xy} dest\0origin\0?? new.txt\0");
             let tree = tree_from(true, Status::Output(data.into_bytes()));
-            let block = evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {},
-            )
-            .expect("record after origin blocks");
+            let block = gate(&paths, &tree).expect("record after origin blocks");
             assert!(
                 block.contains("changed after it was written: new.txt"),
                 "{xy}: {block}"
@@ -2548,28 +2451,10 @@ mod tests {
         let (root, paths, _) = receipt_root("stat-error");
         std::os::unix::fs::symlink("loop", root.join("loop")).unwrap();
         let tree = tree_from(true, Status::Output(b"?? loop\0".to_vec()));
-        let block = evidence_receipt_check(
-            &paths,
-            "feature.verify",
-            Some("auth"),
-            &tree,
-            false,
-            &mut |_| {},
-        )
-        .expect("unknown stat blocks");
+        let block = gate(&paths, &tree).expect("unknown stat blocks");
         assert!(block.contains("could not stat: loop"), "{block}");
         fs::remove_file(root.join("loop")).unwrap();
-        assert!(
-            evidence_receipt_check(
-                &paths,
-                "feature.verify",
-                Some("auth"),
-                &tree,
-                false,
-                &mut |_| {}
-            )
-            .is_none()
-        );
+        assert!(gate(&paths, &tree).is_none());
     }
     // flow-v2/F6 final review: metadata-only evidence uses full ancestry.
     #[cfg(unix)]

@@ -8,26 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use support::{manifest, root as data_root, run};
+use support::{git, manifest, put, root as data_root, run};
 use vibe_core::testscratch::Scratch;
-
-fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .status()
-        .expect("git");
-    assert!(ok.success(), "git {args:?}");
-}
-
-fn put(root: &Path, path: &str, body: &str) {
-    let full = root.join(path);
-    fs::create_dir_all(full.parent().expect("parent")).expect("dir");
-    fs::write(full, body).expect("write");
-}
 
 /// A repository on a work branch: the machine and one source file are on `main`.
 fn repo(name: &str) -> Scratch {
@@ -697,4 +679,105 @@ fn a_project_that_can_no_longer_be_read_does_not_trap() {
     let (code, _, err) = verify(&root);
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("the tree cannot be read"), "{err}");
+}
+
+/// A folder without Git that holds two worktrees and one plain folder, in `quick.fix`.
+fn workspace(name: &str) -> Scratch {
+    let root = data_root(name);
+    for member in ["api", "web"] {
+        let at = root.join(member);
+        fs::create_dir_all(&at).expect("member");
+        git(&at, &["init", "-q", "-b", "main"]);
+        put(&at, "src/lib.rs", "fn base() {}\n");
+        git(&at, &["add", "-A"]);
+        git(&at, &["commit", "-q", "-m", "base"]);
+    }
+    fs::create_dir_all(root.join("notes")).expect("plain");
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "api/src/lib.rs", "fn changed() {}\n");
+    root
+}
+
+#[test]
+fn a_root_without_git_is_told_to_name_its_worktrees() {
+    let root = workspace("simplify-workspace");
+    let real = fs::canonicalize(&*root).expect("root");
+    for args in [&["simplify"][..], &["simplify", "done", "--check", "true"]] {
+        let (code, _, err) = run(&root, args);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("is no Git repository"), "{err}");
+        for member in ["api", "web"] {
+            let flag = format!("--worktree {}\n", real.join(member).display());
+            assert!(err.contains(&flag), "{flag}: {err}");
+        }
+        assert!(!err.contains("notes"), "{err}");
+    }
+}
+
+#[test]
+fn a_pass_without_its_worktree_keeps_the_receipt() {
+    let root = workspace("simplify-keep");
+    let api = root.join("api").display().to_string();
+    let (code, _, err) = run(
+        &root,
+        &["simplify", "done", "--check", "true", "--worktree", &api],
+    );
+    assert_eq!(code, 0, "{err}");
+    let before = fs::read_to_string(receipt(&root)).expect("receipt");
+
+    let (code, _, err) = done(&root);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("--worktree"), "{err}");
+    assert!(!err.contains("no longer holds"), "{err}");
+    assert_eq!(fs::read_to_string(receipt(&root)).expect("receipt"), before);
+    assert_eq!(verify(&root).0, 0);
+}
+
+#[test]
+fn the_warning_without_git_says_how_to_record_a_pass() {
+    let root = workspace("simplify-warning");
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.starts_with("vibe state: WARN — the tree cannot be read"),
+        "{err}"
+    );
+    assert!(
+        err.contains("vibe flow simplify --worktree <repo>"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_blank_check_is_refused() {
+    let root = fixing("simplify-blank");
+    assert_eq!(done(&root).0, 0);
+    let before = fs::read_to_string(receipt(&root)).expect("receipt");
+    for check in ["", "  \t"] {
+        let (code, _, err) = run(&root, &["simplify", "done", "--check", check]);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("--check needs a command"), "{err}");
+        assert_eq!(fs::read_to_string(receipt(&root)).expect("receipt"), before);
+    }
+}
+
+#[test]
+fn shipping_without_git_still_needs_a_review_receipt() {
+    let root = data_root("simplify-no-git-ship");
+    assert_eq!(set(&root, &["feature.design", "demo"]).0, 0);
+    assert_eq!(set(&root, &["feature.plan"]).0, 0);
+    assert_eq!(set(&root, &["feature.impl", "--confirm"]).0, 0);
+    assert_eq!(set(&root, &["feature.verify"]).0, 0);
+    let (code, _, err) = set(&root, &["feature.compound", "--confirm"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("needs an evidence receipt"), "{err}");
+
+    put(
+        &root,
+        ".vibe/run/flow/evidence/feature-demo.md",
+        "ran the tests\n",
+    );
+    let (code, _, err) = set(&root, &["feature.compound", "--confirm"]);
+    assert_eq!((code, err), (0, String::new()));
 }

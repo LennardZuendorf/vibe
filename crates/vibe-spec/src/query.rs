@@ -537,14 +537,18 @@ pub(crate) fn count_box(line: &[u8], done: &mut usize, open: &mut usize) {
     }
 }
 
+/// The status that `done` and `open` boxes give.
+pub(crate) fn status(done: usize, open: usize) -> &'static str {
+    match (done, open) {
+        (0, _) => "todo",
+        (_, 0) => "done",
+        _ => "in-progress",
+    }
+}
+
 pub(crate) fn close(rows: &mut [Row], counts: &mut Option<(usize, usize)>) {
     if let (Some((done, open)), Some(last)) = (counts.take(), rows.last_mut()) {
-        last.status = match (done, open) {
-            (0, _) => "todo",
-            (_, 0) => "done",
-            _ => "in-progress",
-        }
-        .to_string();
+        last.status = status(done, open).to_string();
     }
 }
 

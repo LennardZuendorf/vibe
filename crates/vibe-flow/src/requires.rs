@@ -23,7 +23,7 @@ pub fn check(
     }
 }
 
-fn unreadable(why: &str) -> Result<Option<String>, String> {
+fn pass_unread(why: &str) -> Result<Option<String>, String> {
     Ok(Some(format!(
         "the tree cannot be read ({why}); the move passes without its receipt."
     )))
@@ -70,7 +70,7 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
                 // Every pass covers the project's tree: without it none can be
                 // recorded, so refusing would never end.
                 if project.is_some() && std::fs::canonicalize(root).ok() == project {
-                    return unreadable(&why);
+                    return pass_unread(&why);
                 }
                 unread.push(why);
             }
@@ -79,8 +79,12 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
     if !code {
         return if unread.is_empty() {
             Ok(None)
+        } else if project.is_none() {
+            Ok(pass_unread(&unread.join("; "))?.map(|warning| {
+                format!("{warning} To record a pass: vibe flow simplify --worktree <repo>")
+            }))
         } else {
-            unreadable(&unread.join("; "))
+            pass_unread(&unread.join("; "))
         };
     }
     let since = match (&receipt, current) {
@@ -109,8 +113,10 @@ fn reviewed(
     feature: Option<&str>,
 ) -> Result<Option<String>, String> {
     let tree = hook::git_porcelain(paths.root());
-    if !tree.determined {
-        return unreadable("git does not answer");
+    // Without Git the Stop gate still asks that the review receipt exists, so
+    // shipping does too.
+    if !(tree.determined || tree.no_git && state == "feature.verify") {
+        return pass_unread("git does not answer");
     }
     // Only quick work reads the other receipt; every other edge ships a feature.
     let evidence = if state == "quick.verify" {

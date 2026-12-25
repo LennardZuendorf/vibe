@@ -459,7 +459,8 @@ impl SpecApi {
                     data["rows"] = Value::Array(found.rows);
                 }
                 None => {
-                    data["features"] = Value::Array(entries(files, layer, project.as_deref()));
+                    let listed = entries(files, layer, project.as_deref());
+                    data["features"] = Value::Array(listed.into_iter().map(|(e, _)| e).collect());
                 }
             }
             Ok(data)
@@ -1064,34 +1065,38 @@ fn names(files: &Files) -> BTreeSet<String> {
     out
 }
 
-/// The status entry of every listed feature. One unreadable name must not hide
+/// The status entry and task rows of every listed feature. One unreadable name must not hide
 /// the others: it is listed with its code.
 fn entries(
     files: &Files,
     layer: Option<FeatureLayer>,
     project: Option<&std::path::Path>,
-) -> Vec<Value> {
+) -> Vec<(Value, Vec<Value>)> {
     names(files)
         .into_iter()
         .map(|name| match resolve(files, &name, layer, project) {
-            Ok(found) => found.entry,
-            Err(e) => json!({"feature": name, "error": e.code}),
+            Ok(found) => (found.entry, found.rows),
+            Err(e) => (json!({"feature": name, "error": e.code}), Vec::new()),
         })
         .collect()
 }
 
 /// A status entry as the plan listing shows it; an unreadable one is unchanged.
-fn summary(entry: Value) -> Value {
+/// A table plan can be started with no row done, so the rows are read too.
+fn summary((entry, rows): (Value, Vec<Value>)) -> Value {
     if entry.get("error").is_some() {
         return entry;
     }
     let (done, total) = (&entry["done"], &entry["total"]);
-    let status = if done == 0 {
-        "todo"
-    } else if done == total {
-        "done"
-    } else {
+    let count = |v: &Value| {
+        v.as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(0)
+    };
+    let status = if rows.iter().any(|row| row["status"] == "in-progress") {
         "in-progress"
+    } else {
+        query::status(count(done), count(total).saturating_sub(count(done)))
     };
     json!({"feature": entry["feature"], "status": status, "done": done, "total": total})
 }
@@ -1122,8 +1127,8 @@ fn plan_view(
     }
     let mut steps = Vec::new();
     let (tasks, done, total, note) = match plan_form(is_superpowers(&plan), text) {
-        PlanForm::Table(_) => {
-            let rows = plan_rows(false, text, name);
+        PlanForm::Table(table) => {
+            let rows: Vec<PlanRow> = table.into_iter().map(table_row).collect();
             let done = rows.iter().map(|r| r.done).sum::<usize>();
             let total = rows.iter().map(|r| r.total).sum::<usize>();
             let tasks: Vec<Value> = rows
@@ -1295,19 +1300,7 @@ pub(crate) fn plan_rows(superpowers: bool, text: &[u8], name: &str) -> Vec<PlanR
     let form = match plan_form(superpowers, text) {
         PlanForm::Headings(form) => form,
         PlanForm::Table(table) => {
-            return table
-                .into_iter()
-                .map(|r| {
-                    let done = usize::from(r.status == "done");
-                    PlanRow {
-                        id: r.id,
-                        title: r.title,
-                        status: r.status.into(),
-                        done,
-                        total: 1,
-                    }
-                })
-                .collect();
+            return table.into_iter().map(table_row).collect();
         }
     };
     tasks(text, form, name)
@@ -1320,6 +1313,17 @@ pub(crate) fn plan_rows(superpowers: bool, text: &[u8], name: &str) -> Vec<PlanR
             total: t.total,
         })
         .collect()
+}
+
+/// A table row has no boxes: a `done` cell counts 1/1, any other 0/1.
+fn table_row(r: Row) -> PlanRow {
+    PlanRow {
+        done: usize::from(r.status == "done"),
+        total: 1,
+        id: r.id,
+        title: r.title,
+        status: r.status.into(),
+    }
 }
 
 fn row(r: &PlanRow) -> Value {
