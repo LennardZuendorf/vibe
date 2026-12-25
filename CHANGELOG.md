@@ -10,9 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A status screen.** `vibe` in a terminal lists every task on this machine with its flow state, its
+  plan progress and what waits for you, and stays up to date. It only reads.
+- **`vibe status`.** The same screen. Piped, or with `--plain`, it prints the rows once as a table.
 - **A review says what the change does.** The report summarizes it, `vibe review --diagram` also draws
   how it flows, and `vibe review pr-section` prints that drawing for a pull request description. vibe
   never posts it (#293).
+
+### Changed
+
+- **Bare `vibe` shows your tasks.** It printed the help before, and still does when it knows no
+  folder. `vibe --help` is unchanged.
+
+### Fixed
+
+- **Plans in `vibe task` workspaces are visible to `vibe spec` and `vibe flow`.** New workspaces keep
+  designs and plans in `<workspace>/docs/superpowers`. Run `vibe task start <id>` again on an old one
+  to move its files there; if a target file exists, nothing moves. A workspace with a repository
+  folder named `docs` keeps the old place. The status screen reads both.
 
 ## [0.9.1] — 2026-12-25
 

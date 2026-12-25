@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::common;
 use crate::adapters::claude::{self, Reversal};
 use crate::adapters::{self, Ctx, Mode, opencode, plugin};
+use crate::board::places;
 use crate::exec::{self, Outcome};
 use crate::localstate::{self, Kind, LocalState, Record};
 use crate::paths::{Harness, Paths};
@@ -206,6 +207,45 @@ fn dirs_to_remove(paths: &Paths, created: &[String], proj: &Projection) -> Vec<S
     lines
 }
 
+/// Removes the remembered folders of the status screen (`<state>/seen`), or only names them on
+/// a dry run. Files that vibe did not write stay, and so does their directory. A failure is a
+/// note: these files are hints, and the rest of the uninstall does not depend on them.
+fn remove_seen(paths: &Paths, dry_run: bool, outcome: &mut Outcome) {
+    let seen = match places::seen(paths) {
+        Ok(Some(seen)) => seen,
+        Ok(None) => return,
+        Err(e) => return outcome.notes.push(Note::Kept(e)),
+    };
+    let dir = paths.seen_dir();
+    let verb = if dry_run { "would remove" } else { "remove" };
+    if !dry_run {
+        let files = seen.ours.iter().try_for_each(fs::remove_file);
+        let removed = files.and_then(|()| match seen.foreign {
+            true => Ok(()),
+            false => fs::remove_dir(&dir),
+        });
+        if let Err(e) = removed {
+            let kept = Note::Kept(format!("{}: {e}", dir.display()));
+            return outcome.notes.push(kept);
+        }
+    }
+    if !seen.foreign {
+        outcome.applied.push(format!("{verb} {}", dir.display()));
+        return;
+    }
+    if !seen.ours.is_empty() {
+        outcome.applied.push(format!(
+            "{verb} {} vibe files in {}",
+            seen.ours.len(),
+            dir.display()
+        ));
+    }
+    outcome.notes.push(Note::Kept(format!(
+        "{} (holds files that vibe did not write)",
+        dir.display()
+    )));
+}
+
 /// The paths with the directories of the multicall links added: they lie beside the binary,
 /// outside the configuration roots; the directory of a recorded checkout-parent block too.
 fn with_link_dirs(paths: &Paths, state: &state::State) -> Paths {
@@ -320,6 +360,7 @@ fn run(
             .applied
             .extend(would_remove.into_iter().map(|l| format!("would {l}")));
         if sel.full && !omp_receipt_remains {
+            remove_seen(paths, true, &mut outcome);
             outcome.applied.push(format!("would {state_line}"));
         }
         return Ok(outcome);
@@ -351,6 +392,7 @@ fn run(
     outcome.applied.extend(remove_created_dirs(paths, &created));
     vibe_core::lock::verify_path(&paths.lock_file())?;
     if sel.full && !after.owned.omp_official_marketplace {
+        remove_seen(paths, false, &mut outcome);
         fs::remove_file(paths.state_file())
             .map_err(|e| format!("{}: {e}", paths.state_file().display()))?;
         outcome.applied.push(state_line);
@@ -370,11 +412,12 @@ fn run(
 /// Runs `vibe uninstall [hosts]`. The plan comes from `state.json` alone; the store keeps
 /// everything but the house rules, and the state directory stays: it keeps its (released) lock file.
 /// Nothing named means every host; a named host reverses only its own records, and the
-/// shared ones (skills hub, multicall links, marketplaces, `state.json`) go with the last
-/// host. A failed or refused target keeps `state.json` and the created directories, so a
-/// re-run finishes the job once the target is repaired. Exit 1 when something failed, a
+/// shared ones (skills hub, multicall links, marketplaces, remembered folders, `state.json`)
+/// go with the last host. A failed or refused target keeps `state.json` and the created
+/// directories, so a re-run finishes the job once the target is repaired. Exit 1 when something failed, a
 /// target was refused, `state.json` holds no records, or another run holds the lock. No state
-/// file at all is "nothing installed", exit 0. A dry run reads only: it takes no lock.
+/// file at all is "nothing installed", exit 0; only remembered folders go then. A dry run
+/// reads only: it takes no lock.
 pub fn uninstall(
     paths: &Paths,
     hosts: &[Harness],
@@ -383,11 +426,19 @@ pub fn uninstall(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    if fs::symlink_metadata(paths.state_file()).is_err() {
+    let installed = || fs::symlink_metadata(paths.state_file()).is_ok();
+    if !installed() && fs::symlink_metadata(paths.seen_dir()).is_err() {
         let _ = writeln!(out, "note nothing installed");
         return 0;
     }
-    let work = || run(paths, hosts, dry_run, claude_bin);
+    let work = || {
+        if installed() {
+            return run(paths, hosts, dry_run, claude_bin);
+        }
+        let mut outcome = Outcome::default();
+        remove_seen(paths, dry_run, &mut outcome);
+        Ok(outcome)
+    };
     let result = if dry_run {
         Ok(Some(work()))
     } else {

@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-11-29
+updated: 2026-12-25
 ---
 
 # Workspace registry
@@ -31,3 +31,19 @@ updated: 2026-11-29
 | `<store>/workspaces.lock` | one registry read or write | about 2 s, then refuse |
 
 The registry lock is acquired before the file is read, and the write is atomic. Slow git or file work never runs under it. `find_locked` reads an entry and releases at once; `remove` and `archive` re-read under the lock before dropping the entry and stop if it differs (a hand edit). Both locks follow vibe-core: owned by token, never expired by age. A killed run leaves its file; `vibe doctor` lists both kinds (recovery: [worktree lifecycle](cli-worktree.md)).
+
+## Remembered folders
+
+The status screen finds tasks without scanning the disk ([D64](../../decisions/d64-one-status-screen.md)): from the two registries above, `<state>/seen/`, the folder it runs in, and `git worktree list` for each repository found.
+
+`<state>/seen/<hash>.json` (`<state>` is `~/.local/state/vibe`, or `VIBE_STATE`) names one folder whose cursor moved. `<hash>` is the vibe-core FNV hash of the canonical path.
+
+```json
+{"v":1,"path":"/abs/api-login","seen":"<RFC3339 UTC>"}
+```
+
+- **Not a registry.** It is a list of hints. Deleting it loses nothing else, and a file that cannot be read is skipped. A file is a note only when its name is the hash of its `path`. A linked `seen` is not used.
+- **Writer.** `vibe`, after a successful `state set` through `vibe flow` or the `vibe-flow` link. `vibe-flow` itself never writes to a per-user directory. A failed write never fails or reports on the move. No lock is taken.
+- **Clean-up.** The writer drops notes older than 90 days, by their own time. It never looks at a remembered folder: a dead mount would block the move, and an unmounted drive would lose its tasks. A missing folder gives no row until it is back.
+- **Uninstall.** `vibe uninstall` removes the notes with the last host's records, or when nothing is installed, under the state lock. Files that vibe did not write stay, and then the directory stays too. A failure here is reported and does not stop the uninstall.
+- **Never listed:** the home directory, `/`, and the member worktrees of a workspace.

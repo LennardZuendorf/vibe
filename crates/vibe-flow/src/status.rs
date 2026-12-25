@@ -6,7 +6,8 @@
 //! reported as `state: invalid` plus the reason. [`facts`] is shared with
 //! `dispatch`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -210,7 +211,8 @@ fn front_matter_verdict(text: &str) -> Option<String> {
     None
 }
 
-fn receipt_verdict(paths: &FlowPaths, receipt: &str) -> String {
+/// The first copy of `receipt` that states a verdict, and that verdict.
+fn judged(paths: &FlowPaths, receipt: &str) -> Option<(PathBuf, String)> {
     let name = Path::new(receipt)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -220,14 +222,44 @@ fn receipt_verdict(paths: &FlowPaths, receipt: &str) -> String {
         paths.data_dir().join("evidence").join(name),
     ];
     for file in candidates {
+        // Opening a pipe would wait for a writer.
+        if !std::fs::metadata(&file).is_ok_and(|meta| meta.is_file()) {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
         if let Some(verdict) = front_matter_verdict(&text) {
-            return verdict;
+            return Some((file, verdict));
         }
     }
-    "none".to_string()
+    None
+}
+
+/// A review receipt: its verdict and when it was last written.
+#[derive(Debug, Clone)]
+pub struct Receipt {
+    pub verdict: String,
+    pub written: SystemTime,
+}
+
+/// `vibe-spec`'s feature name rule, `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`.
+fn is_slug(name: &str) -> bool {
+    let edge = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    name.starts_with(edge) && name.ends_with(edge) && name.chars().all(|c| edge(c) || c == '-')
+}
+
+/// The review receipt that the orders of `state` name, for `feature`. A feature
+/// that is not a slug has none: it could name another file.
+pub fn receipt(paths: &FlowPaths, state: &str, feature: Option<&str>) -> Option<Receipt> {
+    if feature.is_some_and(|f| !is_slug(f)) {
+        return None;
+    }
+    let feature = feature.map_or(Value::Null, Value::from);
+    let named = receipt_in(&orders_text(paths, state, &feature))?;
+    let (file, verdict) = judged(paths, &named)?;
+    let written = std::fs::metadata(file).ok()?.modified().ok()?;
+    Some(Receipt { verdict, written })
 }
 
 fn strings(entry: Option<&Value>, key: &str) -> Vec<String> {
@@ -272,10 +304,9 @@ pub fn facts(paths: &FlowPaths) -> Result<Facts, String> {
             }
         }
     };
-    let evidence = receipt_in(&orders).map_or_else(
-        || "none".to_string(),
-        |receipt| receipt_verdict(paths, &receipt),
-    );
+    let evidence = receipt_in(&orders)
+        .and_then(|receipt| judged(paths, &receipt))
+        .map_or_else(|| "none".to_string(), |(_, verdict)| verdict);
     Ok(Facts {
         state,
         feature: feature.unwrap_or_else(|| "none".to_string()),
@@ -322,7 +353,113 @@ pub fn run(paths: &FlowPaths) -> Outcome {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
-    use super::{front_matter_verdict, glob_matches, receipt_in, tier_of};
+    use super::{front_matter_verdict, glob_matches, receipt, receipt_in, tier_of};
+    use crate::paths::{Env, FlowPaths};
+
+    struct NoEnv;
+
+    impl Env for NoEnv {
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    fn flow_repo(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
+        let root = vibe_core::testscratch::scratch("vibe-flow", name);
+        let data = root.join(".agents/flow");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(
+            data.join("state-machine.json"),
+            r#"{"states": {
+                "feature.verify": {"inject": "evidence .vibe/run/flow/evidence/feature-<feature>.md"},
+                "feature.impl": {"inject": "build it"}
+            }}"#,
+        )
+        .unwrap();
+        let evidence = root.join(".vibe/run/flow/evidence");
+        std::fs::create_dir_all(&evidence).unwrap();
+        std::fs::write(
+            evidence.join("feature-login.md"),
+            "---\nverdict: passed\n---\n",
+        )
+        .unwrap();
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+        (root, paths)
+    }
+
+    #[test]
+    fn a_receipt_carries_its_verdict_and_time() {
+        let (root, paths) = flow_repo("receipt");
+        let written = std::fs::metadata(root.join(".vibe/run/flow/evidence/feature-login.md"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let found = receipt(&paths, "feature.verify", Some("login")).unwrap();
+        assert_eq!(found.verdict, "passed");
+        assert_eq!(found.written, written);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_place_of_a_receipt_is_no_receipt() {
+        let (root, paths) = flow_repo("receipt-fifo");
+        let file = root.join(".vibe/run/flow/evidence/feature-login.md");
+        std::fs::remove_file(&file).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&file).status();
+        assert!(made.unwrap().success());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(receipt(&paths, "feature.verify", Some("login")).is_none());
+        });
+        let limit = std::time::Duration::from_secs(10);
+        assert_eq!(receiver.recv_timeout(limit), Ok(true));
+    }
+
+    #[test]
+    fn a_state_without_a_receipt_has_none() {
+        let (_root, paths) = flow_repo("no-receipt");
+        assert!(receipt(&paths, "feature.impl", Some("login")).is_none());
+        assert!(receipt(&paths, "feature.verify", Some("other")).is_none());
+        assert!(receipt(&paths, "feature.verify", None).is_none());
+    }
+
+    #[test]
+    fn a_feature_that_is_not_a_slug_has_no_receipt() {
+        let (root, paths) = flow_repo("escaping-receipt");
+        let evidence = root.join(".vibe/run/flow/evidence");
+        for (dir, file) in [("feature-..", "x.md"), ("feature-a", "b.md")] {
+            std::fs::create_dir_all(evidence.join(dir)).unwrap();
+            std::fs::write(evidence.join(dir).join(file), "---\nverdict: passed\n---\n").unwrap();
+        }
+        std::fs::write(evidence.join("feature-..md"), "---\nverdict: passed\n---\n").unwrap();
+        for feature in [
+            "../x",
+            "a/b",
+            "..",
+            "a\\b",
+            "",
+            "login.md x",
+            "a b",
+            "a)",
+            ".",
+            "-login",
+            "login-",
+            "Login",
+        ] {
+            assert!(
+                receipt(&paths, "feature.verify", Some(feature)).is_none(),
+                "{feature}"
+            );
+        }
+        for feature in ["7", "a--b", "login-2"] {
+            let file = evidence.join(format!("feature-{feature}.md"));
+            std::fs::write(file, "---\nverdict: passed\n---\n").unwrap();
+            assert!(
+                receipt(&paths, "feature.verify", Some(feature)).is_some(),
+                "{feature}"
+            );
+        }
+    }
 
     #[test]
     fn tier_reads_the_first_model_token_on_a_word_boundary() {
