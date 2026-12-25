@@ -94,6 +94,24 @@ pub struct Policy {
     pub rules: Vec<Rule>,
 }
 
+impl Policy {
+    /// The states the rule `id` names as allowed to write, in file order.
+    pub fn allowing_states(&self, id: &str) -> Vec<&str> {
+        self.rules
+            .iter()
+            .filter(|rule| rule.id == id)
+            .flat_map(|rule| &rule.arms)
+            .filter(|arm| arm.verdict == Verdict::Allow)
+            .filter_map(|arm| match &arm.states {
+                States::List(states) => Some(states),
+                States::CatchAll => None,
+            })
+            .flatten()
+            .map(String::as_str)
+            .collect()
+    }
+}
+
 /// A load result: the usable rules plus every defect reported.
 #[derive(Debug, Clone, Default)]
 pub struct Loaded {

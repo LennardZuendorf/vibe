@@ -10,6 +10,7 @@ pub mod glob;
 pub mod json;
 pub mod lock;
 pub mod markers;
+pub mod shell;
 pub mod testpriv;
 pub mod testscratch;
 

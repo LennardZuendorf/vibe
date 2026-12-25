@@ -327,6 +327,34 @@ fn bound(
     })
 }
 
+/// The paths whose content the last commit does not hold: untracked, ignored or edited.
+/// Deleting one of them would lose it for good.
+fn unrestorable<'a>(
+    cx: &crate::api::Execution<'_>,
+    project: &Path,
+    paths: &'a [PathBuf],
+) -> Vec<&'a PathBuf> {
+    paths
+        .iter()
+        .filter(|path| {
+            let shown = path.strip_prefix(project).unwrap_or(path);
+            let Some(spelled) = shown.to_str() else {
+                return true;
+            };
+            git::git(cx, project, &["ls-files", "--error-unmatch", "--", spelled]).is_none()
+                || git::git(cx, project, &["diff", "--quiet", "HEAD", "--", spelled]).is_none()
+        })
+        .collect()
+}
+
+/// Why `--done` stops before deleting.
+fn keep_message(shown: &[String]) -> String {
+    format!(
+        "not committed, so deleting would lose them: {}; commit them (git add -f for an ignored file) or move them, then re-run",
+        shown.join(", ")
+    )
+}
+
 /// `promote <f> --done` (D46, P3c-R13): delete the bound artifacts once the
 /// spec root changed since the branch base; fail closed otherwise. The
 /// command promotes nothing itself, so there are no spec writes to order
@@ -384,6 +412,13 @@ fn done(
                 &format!("cannot compare {}/ with {short}", root.display()),
             );
         }
+    }
+    let lost: Vec<String> = unrestorable(cx, &root.project, &artifacts)
+        .into_iter()
+        .map(|p| rel(&root.project, p))
+        .collect();
+    if !lost.is_empty() {
+        return refuse(cx, &keep_message(&lost));
     }
     let shown: Vec<String> = artifacts.iter().map(|p| rel(&root.project, p)).collect();
     let mut deleted: Vec<String> = Vec::new();
@@ -720,6 +755,20 @@ fn managed_plan(
                 return Err(crate::SpecError::new(
                     "promotion_required",
                     "durable spec is unchanged since branch base",
+                ));
+            }
+            let files = artifacts
+                .iter()
+                .map(|p| crate::documents::path(context, p))
+                .collect::<Result<Vec<_>, _>>()?;
+            let lost: Vec<String> = unrestorable(&cx, code, &files)
+                .into_iter()
+                .map(|p| p.strip_prefix(code).unwrap_or(p).display().to_string())
+                .collect();
+            if !lost.is_empty() {
+                return Err(crate::SpecError::new(
+                    "promotion_required",
+                    keep_message(&lost),
                 ));
             }
             base

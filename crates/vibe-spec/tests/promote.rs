@@ -775,3 +775,74 @@ fn usage_errors_exit_2() {
     let out = spec(&p, &["promote", "missing"], &[]);
     assert_eq!(out.code, 1, "{}", out.stderr);
 }
+
+/// `--done` deletes: a file Git cannot give back must survive it.
+#[test]
+fn done_refuses_artifacts_git_cannot_restore() {
+    type Setup = fn(&std::path::Path);
+    let cases: [(&str, Setup); 4] = [
+        ("untracked", |p| {
+            git(
+                p,
+                STAMP,
+                &[
+                    "rm",
+                    "-q",
+                    "--cached",
+                    "docs/superpowers/plans/2026-01-14-auth.md",
+                ],
+            );
+            git(p, STAMP, &["commit", "-q", "-m", "drop"]);
+        }),
+        ("ignored", |p| {
+            git(p, STAMP, &["rm", "-rq", "--cached", "docs/superpowers"]);
+            write(p, ".gitignore", "docs/superpowers/\n");
+            git(p, STAMP, &["add", ".gitignore"]);
+            git(p, STAMP, &["commit", "-q", "-m", "ignore"]);
+        }),
+        ("staged", |p| {
+            git(
+                p,
+                STAMP,
+                &[
+                    "rm",
+                    "-q",
+                    "--cached",
+                    "docs/superpowers/plans/2026-01-14-auth.md",
+                ],
+            );
+            git(p, STAMP, &["commit", "-q", "-m", "drop"]);
+            git(
+                p,
+                STAMP,
+                &["add", "docs/superpowers/plans/2026-01-14-auth.md"],
+            );
+        }),
+        ("edited", |p| {
+            write(
+                p,
+                "docs/superpowers/plans/2026-01-14-auth.md",
+                "new notes\n",
+            );
+        }),
+    ];
+    for (name, setup) in cases {
+        let p = sp_repo(&format!("pr-done-keep-{name}"));
+        setup(&p);
+        write(&p, ".spec/plan.md", "# Plan\n\nPromoted.\n");
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec!["promote", "auth", "--done"];
+            args.extend(extra);
+            let out = spec(&p, &args, &[]);
+            assert_eq!(out.code, 1, "{name}: {}", out.stderr);
+            assert!(out.text().is_empty(), "{name}: {}", out.text());
+            assert!(
+                out.stderr
+                    .contains("docs/superpowers/plans/2026-01-14-auth.md"),
+                "{name}: {}",
+                out.stderr
+            );
+            assert_eq!(bound_exist(&p), (true, true), "{name}");
+        }
+    }
+}

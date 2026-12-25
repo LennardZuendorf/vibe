@@ -8,10 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Removed
+## [0.9.1] — 2026-12-25
 
-- **The spec skill no longer ships its legacy bash scripts** (`validate.sh`, `check-drift.sh`,
-  `list-specs.sh`). A flat legacy root needs `vibe-spec`, which `vibe install` links, like any other root.
+Fixes hooks, the Stop gate and review, adds Codex and OpenCode reviewers, and **removes commands**:
+`vibe task register|flow|unit|pr` and the guided runtime (see Removed). Run `vibe install` after the
+upgrade. A review made by 0.9.0 has to be run again.
+
+Known limits: review reads every ignored file and embeds the whole diff; a repository with no commit,
+or with an unreadable ignored file, can be asked for a review that fails.
 
 ### Added
 
@@ -38,6 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The probe covers an upgrade** (#260): release 0.9.0, then the candidate over it. `eval/probe --crowded`
   shows that many installed skills or a 200k context window drop vibe's skill descriptions.
+
+- **A CI check that reads what an agent really receives** (#260, #280). CI installs a pinned Claude Code
+  and runs `eval/probe` for every pull request: every shipped skill must arrive with its own description
+  and the house rules must be there, in an adopted repository and in a guest one that stays untouched.
+  Free — no model, no secret.
+
+- **House rules in every agent** (#269). `vibe install` puts one page of at most 300 words into Claude Code,
+  Codex and OpenCode, so they follow it in any repository, also one without vibe. It is a marked region of
+  `~/.config/vibe/AGENTS.md`; your own text there stays as it is. After an upgrade the next session
+  updates it, and `vibe uninstall` removes it. A linked store file is never written.
+- **`vibe flow render active-rules [--write]`** writes the pinned lessons into the Active Rules block of
+  `AGENTS.md`. It replaces `regen-active-rules.sh`, which no install could run. `--check` says whether
+  the block is current. Both `render` commands keep the mode of the file.
+- **`eval/run` and `eval/probe`** (#259, #260). One runs real tasks with a real agent and compares them with
+  the recorded 0.9.0 baseline. The other shows, for free, what Claude Code receives after an install.
 
 ### Changed
 
@@ -81,22 +100,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The test suite passes in a cloud session** (#268), also as root and with injected git config.
   `tests/run.sh` runs up to four suites side by side (`VIBE_SUITE_JOBS`).
 
-### Added
-
-- **A CI check that reads what an agent really receives** (#260, #280). CI installs a pinned Claude Code
-  and runs `eval/probe` for every pull request: every shipped skill must arrive with its own description
-  and the house rules must be there, in an adopted repository and in a guest one that stays untouched.
-  Free — no model, no secret.
-
-- **House rules in every agent** (#269). `vibe install` puts one page of at most 300 words into Claude Code,
-  Codex and OpenCode, so they follow it in any repository, also one without vibe. It is a marked region of
-  `~/.config/vibe/AGENTS.md`; your own text there stays as it is. After an upgrade the next session
-  updates it, and `vibe uninstall` removes it. A linked store file is never written.
-- **`vibe flow render active-rules [--write]`** writes the pinned lessons into the Active Rules block of
-  `AGENTS.md`. It replaces `regen-active-rules.sh`, which no install could run. `--check` says whether
-  the block is current. Both `render` commands keep the mode of the file.
-- **`eval/run` and `eval/probe`** (#259, #260). One runs real tasks with a real agent and compares them with
-  the recorded 0.9.0 baseline. The other shows, for free, what Claude Code receives after an install.
+- **The Stop gate accepts only live, current evidence.** A receipt needs `run:`, the tree the review saw
+  and the current cycle. An old `passed` receipt, a hand-written one and a change made after the review
+  now block. The declared fallback needs `verdict: passed` and `independent: false` in its frontmatter. A
+  review made by an earlier version has to be run again.
 
 ### Fixed
 
@@ -126,7 +133,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A task member worktree names the active cursor of its workspace, a repository without specs is not
   told to read them, and `render agents-md` knows the current layout.
 
+- **`vibe flow review start` works through the installed links.** The child kept no `argv[0]` and its
+  error was discarded. It now says why when it dies before creating a run.
+- **`vibe-spec promote <feature> --done` keeps what git cannot restore.** It refuses when a plan, design or
+  feature file is untracked, ignored or edited since the last commit, and names them.
+- **Refusals print commands that exist.** Every printed transition is `vibe flow state set`, and a gated
+  edge says how a human approves it.
+- **No MCP notice with nothing to sync.** An empty `mcpServers` is up to date, and an install or sync
+  limited to Claude now records the hash it projected.
+- **Hooks in a Git worktree use the worktree's cursor** when it has one of its own.
+- **The Stop gate waits for a running subagent** on Claude Code.
+- **The `lessons.md` and root-spec shell warnings follow the write.** Reads, searches and commit messages
+  no longer warn, a write from an inline Python or Node script does, you are warned once, and not in a
+  state that may write the file.
+- **The delegate-return reminder prints only for a dispatched delegate** (a prompt from
+  `vibe flow dispatch`), worded as a check.
+- **`idle` blocks no more than no cursor** in a repository on the embedded flow data; the cursor file
+  stays protected. A blocked write names the states that allow it.
+
 ### Removed
+
+- **The spec skill no longer ships its legacy bash scripts** (`validate.sh`, `check-drift.sh`,
+  `list-specs.sh`). A flat legacy root needs `vibe-spec`, which `vibe install` links, like any other root.
 
 - **The Node engine and the bash scripts that vibe replaced** (#40, #166), with their oracles and the
   parity suite. Installs since 0.4 never used them. Building and testing vibe needs no Node; only the tests of
@@ -1103,7 +1131,8 @@ First public release of vibe — a self-hosting bash/Markdown/JSON workflow harn
 - **Install tooling** — `install.sh` with `--only`, `--dry-run`, and
   `--uninstall`, a `doctor.sh` health check, and a `deps.json` manifest.
 
-[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.1
 [0.9.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.0
 [0.8.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.8.0
 [0.7.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.7.1

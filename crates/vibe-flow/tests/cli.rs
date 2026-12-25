@@ -15,8 +15,8 @@ const IDLE_CURSOR: &str = "{\n  \"flow\": \"idle\",\n  \"phase\": \"idle\",\n  \
 
 // --- spec-less mode ---------------------------------------------------------------------
 
-const IDLE_FULL: &str = "state=idle · no active flow · pick a flow → vibe-flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}\n";
-const IDLE_SPEC_LESS: &str = "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init\n";
+const IDLE_FULL: &str = "state=idle · no active flow · pick a flow → vibe flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}\n";
+const IDLE_SPEC_LESS: &str = "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init\n";
 
 fn record_spec_less(root: &Path) {
     fs::create_dir_all(root.join(".vibe")).expect("config dir");
@@ -180,7 +180,7 @@ fn state_set_without_a_target_is_a_usage_error() {
     assert!(stdout.is_empty());
     assert_eq!(
         stderr,
-        "vibe state: ERROR: no target state given. Usage: vibe state set <flow.phase> [feature]\n"
+        "vibe state: ERROR: no target state given. Usage: vibe flow state set <flow.phase> [feature]\n"
     );
 }
 
@@ -224,7 +224,7 @@ fn state_set_warns_about_a_feature_state_without_a_feature() {
     assert_eq!(code, 0);
     assert_eq!(
         stderr,
-        "vibe state: WARN: entering 'feature.plan' with no feature set. Pass one: vibe state set feature.plan <feature>\n"
+        "vibe state: WARN: entering 'feature.plan' with no feature set. Pass one: vibe flow state set feature.plan <feature>\n"
     );
 }
 

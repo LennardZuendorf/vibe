@@ -16,8 +16,8 @@
       "delegates": [],
       "reads": ["docs/spec/lessons.md", "docs/spec/plan.md"],
       "writes": [],
-      "inject": "state=idle · no active flow · pick a flow → vibe-flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}",
-      "injectSpecLess": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+      "inject": "state=idle · no active flow · pick a flow → vibe flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}",
+      "injectSpecLess": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
       "next": ["setup.detect", "strategy.brainstorm", "feature.design", "quick.triage"],
       "exit": "user has named the work; agent has chosen a flow and run `vibe flow state set`"
     },
