@@ -140,7 +140,13 @@ cargo install --locked --force --path crates/vibe
 vibe --version           # confirms the install, with its revision
 ```
 
+cargo puts `vibe` in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs.
+
 `vibe-spec --version` works once `vibe install` or the bootstrapper has linked it. `./install.sh --from-source` builds with cargo only when no release binary fits your platform.
+
+### Release 0.9.0
+
+In release 0.9.0 vibe's skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, and its review runs on Claude Code only. All three are fixed on `main`: build [from source](#from-source) if one of them affects you.
 
 ### Hosts and scope
 

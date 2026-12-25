@@ -12,9 +12,9 @@ Index of the Vibe Kit brand assets.
 
 ## docs/img/
 
-- `banner.gif`: animated README hero, the matrix rendering (the same V lit pixel by pixel on a 6 px grid; for banners, heroes and splash from 200 px). Used by the root README.
-- `banner-still.png`: static hero frame, the `prefers-reduced-motion` fallback. Used by the root README.
-- `header.png`: static 1280x320 README header. Kept as the fallback if the GIF is dropped.
+- `banner.gif`: animated README hero, the matrix rendering (the same V lit pixel by pixel on a 6 px grid; for banners, heroes and splash from 200 px).
+- `banner-still.png`: static hero frame, the `prefers-reduced-motion` fallback.
+- `header.png`: static 4:1 README header. Used by the root README.
 - `social-preview.png`: 1280x640 image for GitHub Settings > Social preview.
 - `logo.png`: 512 px primary icon. Kept so the old `docs/img/logo.png` path still works.
 
