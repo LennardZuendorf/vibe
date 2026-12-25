@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-25
+
+Fixes hooks, the Stop gate and review, adds Codex and OpenCode reviewers, and **removes commands**:
+`vibe task register|flow|unit|pr` and the guided runtime (see Removed). Run `vibe install` after the
+upgrade. A review made by 0.9.0 has to be run again.
+
+Known limits: review reads every ignored file and embeds the whole diff; a repository with no commit,
+or with an unreadable ignored file, can be asked for a review that fails.
+
 ### Added
 
 - **The `ci` verdict gate has a test that can fail.** Its jq program lived inline in `ci.yml` and nothing
