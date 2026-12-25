@@ -328,3 +328,23 @@ fn hook_does_not_spawn_subprocesses() {
     assert!(home.read(".codex/AGENTS.md").contains("New rule."));
     assert!(home.claude_calls().is_empty());
 }
+
+/// A store with no MCP server and no recorded hash has nothing to sync: no notice.
+#[test]
+fn hook_is_silent_when_there_is_no_mcp_server_to_sync() {
+    let home = synced_home("hook-no-servers");
+    home.write_json(".config/vibe/mcp.json", r#"{"mcpServers":{}}"#);
+    let synced = home.vibe(&["config", "sync"], &[]);
+    assert_eq!(synced.code, 0, "{}", synced.stderr);
+    let text = home.read(".local/state/vibe/state.json");
+    let hash = state(&home);
+    let hash = hash.path(&["mcp_hash"]).unwrap().as_str().unwrap();
+    home.write(
+        ".local/state/vibe/state.json",
+        &text.replace(&format!("\"mcp_hash\": \"{hash}\""), "\"mcp_hash\": \"\"")
+            .replace(&format!("\"mcp_hash\":\"{hash}\""), "\"mcp_hash\":\"\""),
+    );
+    let out = hook(&home);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.is_empty(), "{}", out.text());
+}
