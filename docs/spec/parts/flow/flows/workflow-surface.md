@@ -1,6 +1,6 @@
 ---
 type: flow
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Workflow Surface
@@ -18,10 +18,19 @@ States, delegates, write surfaces and legal edges are **data** in `flow/state-ma
 | `strategy.brainstorm`, `strategy.spec` | Shape the direction in dialogue, then write it into the root specs. |
 | `feature.design`, `feature.plan` | Write a design, then a task plan with a check per task. |
 | `feature.impl`, `feature.verify` | Execute the plan test-first, then collect evidence and a review. |
-| `feature.compound` | Record the lesson, promote declared shape changes, finish the branch. |
+| `feature.compound` | Write the declared shape changes, then `vibe flow compound` records the lesson, removes the design and plan and returns to `idle`. |
 | `quick.triage`, `quick.fix`, `quick.verify` | Diagnose a small issue, fix it test-first, prove the fix. |
 
 Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate.
+
+Three edges also need a receipt (`requires` in the machine); `idle` needs none and stays reachable from every state.
+
+| Edge | Receipt |
+|---|---|
+| `feature.impl>feature.verify`, `quick.fix>quick.verify` | a simplify pass over the current files (`vibe flow simplify done --check "<command>"`); documents and lock files alone need none |
+| `feature.verify>feature.compound` | a current review receipt for the named feature, beside the human gate |
+
+Order: tests pass, simplify, tests again, review. **Wrap-up** (`vibe flow compound`, in `feature.compound` or `quick.verify`) checks everything it can before the first write, so a refusal changes nothing: open plan steps, the declared shape changes, tension notes, the `promote --done` preview and strict validation. Then it adds the lesson, renders the active rules, validates, runs `promote --done` and moves to `idle`. It writes no spec facts: that is the work before it, and `promote --done` only checks that the spec changed and deletes the documents. Run again after a stop, a feature wrap-up finishes the work. Leaving `feature.compound` for `idle` another way shows as `unfinished` in `vibe flow status`. It never pushes, merges or opens a pull request.
 
 ```mermaid
 flowchart LR

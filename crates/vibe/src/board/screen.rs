@@ -23,7 +23,7 @@ use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
 use vibe_core::dirs::Env;
 
-use super::facts::{self, Facts, GitFacts};
+use super::facts::{self, Facts, GitFacts, Limit};
 use super::input::Keys;
 use super::places::{self, Known, Place};
 use super::rows;
@@ -36,8 +36,8 @@ use crate::workspace::status::now_secs;
 
 const FILES_EVERY: Duration = Duration::from_secs(2);
 const GIT_EVERY: Duration = Duration::from_secs(10);
-/// How long Git may take the first time it is asked about a folder, so that a few repositories
-/// that hang do not hold the others back for long.
+/// How long all Git calls may take the first time a folder is asked about, so that a few
+/// repositories that hang do not hold the others back for long.
 const FIRST_TRY: Duration = Duration::from_secs(1);
 /// How long a folder may take for all its Git calls before the round goes on without it.
 const GIT_SILENT: Duration = Duration::from_secs(30);
@@ -419,7 +419,10 @@ fn ask(
                 if !idle_too && rows::is_idle(&facts::read(&own)) {
                     return None;
                 }
-                let limit = previous.as_ref().map_or(FIRST_TRY, |_| git::PROBE_LIMIT);
+                let limit = match previous {
+                    None => Limit::Folder(Instant::now() + FIRST_TRY, FIRST_TRY),
+                    Some(_) => Limit::Call(git::PROBE_LIMIT),
+                };
                 Some(facts::read_git_within(&own, previous.as_ref(), limit))
             });
             pending.wait(GIT_SILENT)
@@ -569,6 +572,54 @@ mod tests {
         };
         assert!(git.old);
         assert_eq!(git.repos[0].unsaved, None, "never clean");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_first_git_round_gives_a_folder_one_second_in_all() {
+        use crate::workspace::git::tests::{hang, init_repo};
+        use crate::workspace::registry::{Entry, Repo, State};
+        let owner = vibe_core::testscratch::scratch("vibe", "screen-first-total");
+        let base = owner.canonicalize().unwrap();
+        let repos: Vec<Repo> = ["a", "b", "c"]
+            .map(|name| {
+                let path = base.join(name);
+                init_repo(&path);
+                hang(&path);
+                Repo {
+                    name: name.to_string(),
+                    project: name.to_string(),
+                    base: "main".to_string(),
+                    path: path.clone(),
+                    spec_mode: "repo-first".to_string(),
+                    main_checkout: path,
+                }
+            })
+            .into();
+        let place = Place {
+            path: base.clone(),
+            kind: Kind::Workspace(Entry {
+                id: "ws".to_string(),
+                root: base,
+                branch: "task/ws".to_string(),
+                created: String::new(),
+                state: State::Ready,
+                repos,
+            }),
+            group: "a".to_string(),
+            global_first: false,
+        };
+        let mut known = Known::default();
+        known.places.push(place);
+        let (sender, _inbox) = mpsc::channel();
+        let mut before = HashMap::new();
+        let all = known.places.iter().collect();
+        let start = Instant::now();
+        ask(&known, all, true, &mut before, &Limited::new(), &sender);
+        assert!(start.elapsed() < Duration::from_millis(1_900));
+        let git = before.values().next().unwrap();
+        assert_eq!(git.problems.len(), 3);
+        assert!(git.problems[2].ends_with("within 1s"), "{:?}", git.problems);
     }
 
     #[test]

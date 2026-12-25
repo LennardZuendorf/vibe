@@ -25,6 +25,27 @@ LOGO = "\u2588\u2588      \u2588\u2588"
 SELECTED = "\u203a"
 
 
+# The XNU flag for input that has to be read again.
+PENDIN = 0x20000000
+
+
+def terminal_settings(text):
+    """`stty -g` as named fields. Darwin prints `gfmt1:name=value:...`, Linux four words of flags
+    and then the control characters."""
+    words = text.split(":")
+    if words[0] == "gfmt1":
+        fields = dict(word.split("=", 1) for word in words[1:])
+    else:
+        names = ["iflag", "oflag", "cflag", "lflag"]
+        names += ["cc%d" % index for index in range(len(words) - len(names))]
+        fields = dict(zip(names, words))
+    if sys.platform == "darwin":
+        # State of the kernel, not a setting: set when canonical mode comes back, cleared by
+        # the next read.
+        fields["lflag"] = "%x" % (int(fields["lflag"], 16) & ~PENDIN)
+    return fields
+
+
 class Screen:
     """What a terminal would show: cursor moves, erasing and text."""
 
@@ -299,7 +320,11 @@ class World:
                 return file.read().strip()
 
         assert read("code") == "0", "exit code %s\n%r" % (read("code"), term.raw[-400:])
-        assert read("before") == read("after"), "the terminal settings changed"
+        before, after = read("before"), read("after")
+        was, now = terminal_settings(before), terminal_settings(after)
+        changed = sorted(name for name in set(was) | set(now) if was.get(name) != now.get(name))
+        assert not changed, "the terminal settings changed: %s\nbefore %s\nafter  %s" % (
+            ", ".join(changed), before, after)
         assert term.raw.rfind(LEAVE_SCREEN) > term.raw.rfind(ENTER_SCREEN) >= 0, "alternate screen"
         assert term.raw.rfind(SHOW_CURSOR) > term.raw.rfind(HIDE_CURSOR), "hidden cursor"
 
@@ -493,9 +518,35 @@ def a_folder_that_does_not_answer_holds_no_other_row_back(world):
     stuck_folder(world)
     term = world.open()
     term.wait("the other tasks", lambda s: row(s, "typo") and row(s, "login"), 6)
-    term.wait("the stuck folder", lambda s: re.search("stuck-repo .*Broken", s.text()), 3)
+    term.wait("the stuck folder", lambda s: re.search("stuck-repo .*No answer", s.text()), 3)
     put(os.path.join(world.base, "login-repo", PLAN), plan("x"))
     term.wait("a reread", lambda s: "2/2" in row(s, "login"), 6)
+    term.send(b"q")
+    assert term.exit_code() == 0
+
+
+def a_folder_that_stops_answering_is_not_shown_as_before(world):
+    world.two_tasks()
+    stuck = world.repo("stuck-repo")
+    world.cursor(stuck, "feature", "verify", "ship")
+    put(os.path.join(world.base, "calls"), "")
+    calls = os.path.join(world.base, "calls")
+    world.shim('echo "$*" >>\'%s\'\nexec "$REAL" "$@"' % calls)
+    term = world.open()
+    term.wait("git facts", lambda s: "quick" in row(s, "typo") and row(s, "ship"), 6)
+    shutil.rmtree(os.path.join(stuck, ".git"))
+    os.mkfifo(os.path.join(stuck, ".git"))
+    term.wait("no answer", lambda s: "No answer" in row(s, "ship"), 10)
+    assert "needs you" in term.screen.text(), term.screen.text()
+    term.idle(1)
+    put(calls, "")
+    for _ in range(3):
+        term.send(b"r")
+        term.idle(1)
+    with open(calls) as file:
+        asked = file.read()
+    assert "typo-repo" in asked, "no git round ran: %r" % asked
+    assert "stuck-repo" not in asked, asked
     term.send(b"q")
     assert term.exit_code() == 0
 
@@ -522,6 +573,7 @@ TESTS = [
     pasted_text_presses_no_key,
     a_folder_that_does_not_answer_is_named_in_the_table,
     a_folder_that_does_not_answer_holds_no_other_row_back,
+    a_folder_that_stops_answering_is_not_shown_as_before,
     no_known_folder_gets_the_help,
 ]
 

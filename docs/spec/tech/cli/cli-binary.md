@@ -39,7 +39,7 @@ hooks ([adapter contract](../../platform/adapter-contract.md)).
 ## Status screen
 
 `vibe status` and bare `vibe` show every task on this machine, read-only ([D64](../../decisions/d64-one-status-screen.md)). The screen needs stdin and stdout terminals and `TERM` not `dumb`; `--plain` and pipes get a table. With no known folder, bare `vibe` prints the help and exits 2.
-Files are read every 2 s and Git every 10 s, off the key loop. Keys come from stdin, not `crossterm::event`, which loops for ever on a closed terminal. The terminal is given back on return, error and panic; `kill` leaves it as it is (`reset` restores it). A folder that does not answer within 2 s is named and keeps its last facts.
+Files are read every 2 s and Git every 10 s, off the key loop. Keys come from stdin, not `crossterm::event`, which loops for ever on a closed terminal. The terminal is given back on return, error and panic; `kill` leaves it as it is (`reset` restores it). If you quit while Git hangs, that Git process stays. A folder that does not answer within 2 s is named and keeps its last facts.
 
 ## Known guard gaps
 

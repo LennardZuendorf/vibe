@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use super::view::Key;
 
-/// How long an `ESC` waits for the rest of its sequence before it is the Escape key.
+/// How long an unfinished sequence waits for its rest. A lone `ESC` is then the Escape key;
+/// anything longer is dropped.
 const ESCAPE: Duration = Duration::from_millis(50);
 /// How long a paste may pause before its end is given up, so that keys work again.
 const PASTE: Duration = Duration::from_secs(1);
@@ -42,8 +43,10 @@ impl Keys {
             let (length, key) = match *self.pending.as_slice() {
                 [] | [0x1b] => break,
                 [0x1b, b'[' | b'O', ref sequence @ ..] => {
-                    // Parameters, then one byte from `@` to `~` that names the key.
-                    let end = sequence.iter().position(|b| (0x40..=0x7e).contains(b));
+                    // Parameters, then one byte from `@` to `~` that names the key. A control
+                    // byte breaks the sequence off and is a key of its own.
+                    let ends = |b: &u8| *b < 0x20 || (0x40..=0x7e).contains(b);
+                    let end = sequence.iter().position(ends);
                     let Some(end) = end else {
                         if sequence.len() > LONGEST {
                             self.pending.clear();
@@ -51,8 +54,12 @@ impl Keys {
                         break;
                     };
                     let (parameters, name) = (&sequence[..end], sequence[end]);
-                    self.pasting = (parameters, name) == (b"200", b'~');
-                    (end + 3, special(parameters, name))
+                    if name < 0x20 {
+                        (end + 2, None)
+                    } else {
+                        self.pasting = (parameters, name) == (b"200", b'~');
+                        (end + 3, special(parameters, name))
+                    }
                 }
                 [first, ..] => (1, plain(first)),
             };
@@ -67,17 +74,15 @@ impl Keys {
         if self.pasting {
             Some(PASTE)
         } else {
-            (self.pending == [0x1b]).then_some(ESCAPE)
+            (!self.pending.is_empty()).then_some(ESCAPE)
         }
     }
 
     /// No input came for that long.
     pub(super) fn idle(&mut self) -> Option<Key> {
         let escape = !self.pasting && self.pending == [0x1b];
-        if escape || self.pasting {
-            self.pending.clear();
-            self.pasting = false;
-        }
+        self.pending.clear();
+        self.pasting = false;
         escape.then_some(Key::Back)
     }
 }
@@ -162,8 +167,31 @@ mod tests {
         assert_eq!(keys.feed(b"q"), [Quit]);
         // The start of a longer sequence is not the Escape key.
         assert_eq!(keys.feed(b"\x1b["), []);
-        assert_eq!(keys.waits(), None);
         assert_eq!(keys.feed(b"B"), [Down]);
+    }
+
+    #[test]
+    fn an_unfinished_sequence_is_dropped_after_a_pause() {
+        for start in [&b"\x1b["[..], b"\x1bO", b"\x1b[1;"] {
+            let mut keys = Keys::default();
+            assert_eq!(keys.feed(start), []);
+            assert_eq!(keys.waits(), Some(Duration::from_millis(50)), "{start:?}");
+            assert_eq!(keys.idle(), None);
+            assert_eq!(keys.feed(b"q"), [Quit], "{start:?}");
+        }
+    }
+
+    #[test]
+    fn a_control_byte_ends_an_unfinished_sequence_and_counts() {
+        for start in [&b"\x1b["[..], b"\x1bO", b"\x1b[1;"] {
+            for (byte, want) in [
+                (&b"\x03"[..], vec![Quit]),
+                (b"\r", vec![Open]),
+                (b"\x1b[A", vec![Up]),
+            ] {
+                assert_eq!(read(&[start, byte]), want, "{start:?} {byte:?}");
+            }
+        }
     }
 
     #[test]

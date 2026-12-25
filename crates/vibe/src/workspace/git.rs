@@ -108,7 +108,18 @@ pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, 
 
 /// [`run_within`] with the bytes that Git printed, for paths that are not UTF-8.
 pub(crate) fn output_within(dir: &Path, args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
-    bytes_within(dir, args, limit, &start_thread)
+    output_by(dir, args, Instant::now() + limit, limit)
+}
+
+/// [`output_within`] up to `deadline`, which several calls can share; `limit` is what the error
+/// names.
+pub(crate) fn output_by(
+    dir: &Path,
+    args: &[&str],
+    deadline: Instant,
+    limit: Duration,
+) -> Result<Vec<u8>, String> {
+    bytes_by(dir, args, deadline, limit, &start_thread)
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -118,14 +129,22 @@ fn start_thread(job: Job) -> io::Result<()> {
 }
 
 /// The stdout of a successful Git call. `start` runs a job on a thread of its own, or fails.
-fn bytes_within(
+fn bytes_by(
     dir: &Path,
     args: &[&str],
+    deadline: Instant,
     limit: Duration,
     start: &dyn Fn(Job) -> io::Result<()>,
 ) -> Result<Vec<u8>, String> {
-    let deadline = Instant::now() + limit;
-    let mut child = probe(dir, args)
+    let late = || format!("git gave no answer within {limit:?}");
+    if Instant::now() >= deadline {
+        return Err(late());
+    }
+    let mut git = probe(dir, args);
+    // In a group of its own, so that [`stop`] reaches what Git has started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut git, 0);
+    let mut child = git
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -134,7 +153,7 @@ fn bytes_within(
     let error = match output_before(&mut child, deadline, start) {
         Ok(Some(out)) if out.status.success() => return Ok(out.stdout),
         Ok(Some(out)) => return Err(failure(&out)),
-        Ok(None) => format!("git gave no answer within {limit:?}"),
+        Ok(None) => late(),
         Err(e) => format!("cannot read the answer of git: {e}"),
     };
     stop(child, start);
@@ -188,9 +207,16 @@ fn drain(
     Ok(receiver)
 }
 
-/// Kills and reaps `child`. A process stuck in the kernel dies late, so a thread waits for it;
+/// Kills `child` with everything in its process group and reaps it. A process stuck in the kernel dies late, so a thread waits for it;
 /// without a thread the caller does.
 fn stop(mut child: Child, start: &dyn Fn(Job) -> io::Result<()>) {
+    // Not reaped yet, so the group id cannot belong to another process.
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let _ = child.kill();
     let (sender, receiver) = mpsc::channel::<Child>();
     let reaper = start(Box::new(move || {
@@ -759,6 +785,28 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_call_that_is_given_up_leaves_no_child_behind() {
+        let s = scratch("vibe", "git-group");
+        let repo = s.join("r");
+        init_repo(&repo);
+        let marker = format!("47.{}", std::process::id());
+        let alias = format!("alias.slow=!sleep {marker}; true");
+        let limit = Duration::from_millis(500);
+        run_within(&repo, &["-c", &alias, "slow"], limit).unwrap_err();
+        let sleeps = || {
+            let list = Command::new("ps").args(["-A", "-o", "command="]).output();
+            let text = String::from_utf8_lossy(&list.unwrap().stdout).into_owned();
+            text.lines().any(|line| line == format!("sleep {marker}"))
+        };
+        let end = Instant::now() + Duration::from_secs(3);
+        while sleeps() && Instant::now() < end {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!sleeps(), "the child of git still runs");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_call_without_a_thread_is_reaped_and_says_why() {
         use std::cell::Cell;
         let s = scratch("vibe", "git-no-thread");
@@ -777,7 +825,8 @@ pub(crate) mod tests {
             };
             let begin = Instant::now();
             let limit = Duration::from_millis(200);
-            let err = bytes_within(&repo, &["status"], limit, &start).unwrap_err();
+            let err =
+                bytes_by(&repo, &["status"], Instant::now() + limit, limit, &start).unwrap_err();
             assert!(err.contains(want), "{allowed}: {err}");
             assert!(begin.elapsed() < Duration::from_secs(5), "{allowed}");
         }

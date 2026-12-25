@@ -167,7 +167,10 @@ mod tests {
         let mut view = View::new(MONO, PathBuf::new());
         view.update(board(invented(), problems, NOW, false));
         let list = frame(&mut view, 80, 24);
-        assert!(list.contains("!  registry: broken  +1, press ?"), "{list}");
+        assert!(
+            list.contains("!  registry: broken  +1, ? for all"),
+            "{list}"
+        );
         view.key(Key::Help);
         let text = frame(&mut view, 80, 44);
         for want in ["Ctrl-C", "after its next flow move", "!  seen: broken"] {

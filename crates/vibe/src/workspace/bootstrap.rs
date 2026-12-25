@@ -206,6 +206,12 @@ fn move_artifacts(layout: &Layout, moves: &[ArtifactMove]) -> Result<(), String>
         remove_emptied(&old)?;
     }
     let docs = layout.spec_dir().join("docs");
+    let finder = docs.join(".DS_Store");
+    if let Some(meta) = lstat(&finder)?
+        && residue::is_finder_file(&finder, &meta)
+    {
+        fs::remove_file(&finder).map_err(|e| format!("{}: {e}", finder.display()))?;
+    }
     match fs::remove_dir(&docs) {
         Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => {
             Err(format!("{}: {e}", docs.display()))
@@ -225,7 +231,7 @@ fn refuse_existing(from: &Path, to: &Path) -> Result<(), String> {
     ))
 }
 
-/// Removes a folder tree that holds only empty `.gitkeep` files. Any other file stays, and so
+/// Removes a folder tree that holds only empty `.gitkeep` files and Finder files. Any other file stays, and so
 /// does its folder, which is an error.
 fn remove_emptied(dir: &Path) -> Result<(), String> {
     let at = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
@@ -234,7 +240,7 @@ fn remove_emptied(dir: &Path) -> Result<(), String> {
         let meta = fs::symlink_metadata(&path).map_err(|e| at(&path, e))?;
         if meta.is_dir() {
             remove_emptied(&path)?;
-        } else if residue::is_seed(&path, &meta) {
+        } else if residue::is_seed(&path, &meta) || residue::is_finder_file(&path, &meta) {
             fs::remove_file(&path).map_err(|e| at(&path, e))?;
         }
     }
