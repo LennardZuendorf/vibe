@@ -469,6 +469,31 @@ fn a_plan_is_not_ready_when_too_many_files_changed_to_check_them_all() {
 }
 
 #[test]
+fn a_plan_is_not_ready_while_a_submodule_has_changes_inside() {
+    let fx = Fx::new("board-submodule");
+    let lib = fx.base.join("code/lib");
+    init_repo(&lib);
+    let api = settled_plan(&fx, |api| {
+        let url = lib.to_str().unwrap();
+        let allow = ["-c", "protocol.file.allow=always"];
+        git(
+            api,
+            &[&allow[..], &["submodule", "add", "-q", url, "sub"]].concat(),
+        );
+    });
+    let old = SystemTime::now() - Duration::from_secs(3_000_000);
+    let settle = || {
+        let folder = fs::File::open(api.join("sub")).unwrap();
+        folder.set_modified(old).unwrap();
+    };
+    settle();
+    assert_eq!(cells(&status(&fx), "login")[4], "! Approve plan");
+    put(&api.join("sub/README.md"), "changed");
+    settle();
+    assert_eq!(cells(&status(&fx), "login")[4], "~ Planning");
+}
+
+#[test]
 fn a_changed_design_is_a_change() {
     let fx = Fx::new("board-design");
     let design = "docs/superpowers/specs/2026-12-20-login-design.md";
@@ -502,19 +527,49 @@ fn a_workspace_shows_a_plan_that_a_member_repository_holds() {
 }
 
 #[test]
-fn a_workspace_design_stops_the_search_in_its_members() {
+fn a_workspace_design_does_not_hide_the_plan_of_a_member() {
     let fx = Fx::new("board-ws-design");
     fx.registered_unique("api", "api", false, "repo-first");
     fx.start("big", &["--repo", "api"]);
     let ws = fx.ws("big");
     write_cursor(&ws, "feature", "plan", "login");
-    put(&ws.join("api").join(PLAN), HALF_DONE);
-    assert_eq!(cells(&status(&fx), "big")[3], "1/2");
     put(
         &ws.join("docs/superpowers/specs/2026-12-20-login-design.md"),
         "# Design\n",
     );
     assert_eq!(cells(&status(&fx), "big")[3], "no plan yet");
+    put(&ws.join("api").join(PLAN), HALF_DONE);
+    assert_eq!(cells(&status(&fx), "big")[3], "1/2");
+}
+
+#[test]
+fn an_unreadable_member_hides_no_plan_of_a_later_one() {
+    let fx = Fx::new("board-member-unreadable");
+    fx.registered_unique("api", "api", false, "repo-first");
+    fx.registered_unique("web", "web", false, "repo-first");
+    fx.start("big", &["--repo", "api", "--repo", "web"]);
+    let ws = fx.ws("big");
+    write_cursor(&ws, "feature", "impl", "login");
+    let link = ws.join("api").join(PLAN);
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("elsewhere.md", &link).unwrap();
+    let out = status(&fx);
+    assert_eq!(cells(&out, "big")[3], "unreadable");
+    assert_eq!(out.stderr.matches("is a symlink").count(), 1);
+
+    let web = ws.join("web");
+    put(&web.join("docs/spec/product.md"), "# P\n");
+    put(
+        &web.join("docs/spec/features/login/plan.md"),
+        "| Unit | Status |\n|---|---|\n| U1 | done |\n",
+    );
+    for want in ["1/1", "1/2"] {
+        let out = status(&fx);
+        assert_eq!(cells(&out, "big")[3], want);
+        assert!(out.stderr.contains("big: api: plan: "), "{}", out.stderr);
+        assert_eq!(out.stderr.matches("is a symlink").count(), 1);
+        put(&web.join(PLAN), HALF_DONE);
+    }
 }
 
 #[test]

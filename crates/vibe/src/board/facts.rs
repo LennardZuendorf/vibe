@@ -63,7 +63,7 @@ pub struct GitFacts {
     /// Whether an answer is missing, so that a value is from before, or absent.
     pub old: bool,
     /// Whether the time of a change is not known: Git gave no answer, more than 200 files
-    /// changed, or a file has no readable time. Then a newer change can exist.
+    /// changed, a submodule has changes inside, or a file has no readable time. Then a newer change can exist.
     pub times_missing: bool,
     /// Why `old` is set, one line per checkout.
     pub problems: Vec<String>,
@@ -178,7 +178,9 @@ fn read_workspace(place: &Place, entry: &Entry) -> Facts {
 
 fn facts(place: &Place, flow: Flow, plans: &Plans, mut problems: Vec<String>) -> Facts {
     let feature = flow.feature.as_deref().filter(|_| flow.state != IDLE);
-    let (plan, design) = feature.map_or((Plan::None, None), |feature| plans.of(feature));
+    let (plan, design) = feature.map_or((Plan::None, None), |feature| {
+        plans.of(feature, &mut problems)
+    });
     problems.extend(flow.problem);
     // A missing workspace reads as an absent cursor, but it is not an idle one.
     let state = if place.kind == Kind::Checkout || place.path.is_dir() {
@@ -266,26 +268,33 @@ struct Plans<'a> {
     /// The `docs/superpowers` folders, in the order in which they count.
     artifacts: Vec<PathBuf>,
     in_store: bool,
-    /// The repositories of a workspace. They are searched when the workspace itself has neither
-    /// a plan nor a design of the feature.
+    /// The repositories of a workspace. They are searched when the workspace itself has no plan
+    /// of the feature.
     members: Vec<&'a Repo>,
 }
 
 impl Plans<'_> {
-    /// The plan and the design of `feature`.
-    fn of(&self, feature: &str) -> (Plan, Option<PathBuf>) {
+    /// The plan and the design of `feature`. A member that cannot be read is a line in
+    /// `problems` when another plan is shown.
+    fn of(&self, feature: &str, problems: &mut Vec<String>) -> (Plan, Option<PathBuf>) {
         match self.own(feature) {
-            (Plan::None, None) => self.of_members(feature),
+            (Plan::None, design) => self.of_members(feature, design, problems),
             found => found,
         }
     }
 
     /// The first plan in the `docs/superpowers` of a member, else the first fallback plan in a
     /// spec root. Plans in the store are not read, so they count only when nothing is found.
-    fn of_members(&self, feature: &str) -> (Plan, Option<PathBuf>) {
+    fn of_members(
+        &self,
+        feature: &str,
+        own: Option<PathBuf>,
+        problems: &mut Vec<String>,
+    ) -> (Plan, Option<PathBuf>) {
         let (stored, readable): (Vec<&Repo>, Vec<&Repo>) =
             self.members.iter().partition(|repo| in_store(repo));
-        let mut fallback = None;
+        let mut unreadable = Vec::new();
+        let mut found = None;
         let mut design = None;
         for repo in readable {
             let home = artifacts(&repo.path);
@@ -295,19 +304,38 @@ impl Plans<'_> {
                 in_store: false,
                 members: Vec::new(),
             };
-            match plans.own(feature) {
-                (Plan::Read(plan), own) if plan.plan.starts_with(&home) => {
-                    return (Plan::Read(plan), own);
+            let (plan, beside) = plans.own(feature);
+            match plan {
+                Plan::Read(plan) => {
+                    let fallback = !plan.plan.starts_with(&home);
+                    if !fallback || found.is_none() {
+                        found = Some((Plan::Read(plan), beside));
+                    }
+                    if !fallback {
+                        break;
+                    }
                 }
-                (Plan::None, own) => design = design.or(own),
-                found => fallback = fallback.or(Some(found)),
+                Plan::Unreadable(why) => {
+                    unreadable.push((repo.name.as_str(), why));
+                    design = design.or(beside);
+                }
+                Plan::None | Plan::InStore => design = design.or(beside),
             }
         }
-        match fallback {
-            Some((plan, own)) => (plan, own.or(design)),
-            None if design.is_none() && !stored.is_empty() => (Plan::InStore, None),
-            None => (Plan::None, design),
-        }
+        let (plan, design) = match found {
+            Some((plan, beside)) => (plan, own.or(beside).or(design)),
+            None if !unreadable.is_empty() => {
+                let (name, why) = unreadable.remove(0);
+                (Plan::Unreadable(format!("{name}: {why}")), own.or(design))
+            }
+            None => match own.or(design) {
+                None if !stored.is_empty() => (Plan::InStore, None),
+                design => (Plan::None, design),
+            },
+        };
+        let lines = unreadable.iter();
+        problems.extend(lines.map(|(name, why)| format!("{name}: plan: {why}")));
+        (plan, design)
     }
 
     fn own(&self, feature: &str) -> (Plan, Option<PathBuf>) {
@@ -447,6 +475,8 @@ struct Change {
     folder: bool,
     /// Whether the file can be absent.
     deleted: bool,
+    /// Whether this is a submodule with changed files inside, which Git does not name.
+    hides_changes: bool,
 }
 
 fn parse_status(answer: &[u8]) -> Status {
@@ -483,6 +513,9 @@ fn parse_status(answer: &[u8]) -> Status {
                 path: git::path_from_git(path),
                 folder: !tracked && path.ends_with(b"/"),
                 deleted: tracked && rest.iter().take(2).any(|code| *code == b'D'),
+                // `XY S<commit><modified><untracked> …`
+                hides_changes: tracked
+                    && matches!(rest.get(3..7), Some([b'S', _, m, u]) if *m == b'M' || *u == b'U'),
             });
         }
     }
@@ -506,6 +539,7 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
         let Some(change) = queue.pop_front() else {
             break;
         };
+        complete &= !change.hides_changes;
         let meta = match fs::symlink_metadata(&change.path) {
             Ok(meta) => meta,
             Err(e) => {
@@ -529,6 +563,7 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
                         path: entry.path(),
                         folder: true,
                         deleted: false,
+                        hides_changes: false,
                     }),
                     Err(_) => complete = false,
                 }
@@ -577,6 +612,10 @@ mod tests {
             "old name.rs",
             "u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.rs",
             "1 .D N... 100644 100644 000000 aaaa bbbb gone.rs",
+            "1 .M S.M. 160000 160000 160000 aaaa aaaa edited",
+            "2 R. SC.U 160000 160000 160000 aaaa bbbb R100 with new file",
+            "old sub",
+            "1 .M SC.. 160000 160000 160000 aaaa bbbb moved on",
             "? fresh/",
             "",
         ]
@@ -585,6 +624,11 @@ mod tests {
             path: PathBuf::from(path),
             folder,
             deleted,
+            hides_changes: false,
+        };
+        let submodule = |path: &str, hides_changes| Change {
+            hides_changes,
+            ..change(path, false, false)
         };
         assert_eq!(
             parse_status(text.as_bytes()),
@@ -596,6 +640,9 @@ mod tests {
                     change("new name.rs", false, false),
                     change("both.rs", false, false),
                     change("gone.rs", false, true),
+                    submodule("edited", true),
+                    submodule("with new file", true),
+                    submodule("moved on", false),
                     change("fresh/", true, false),
                 ],
             }
@@ -648,6 +695,7 @@ mod tests {
                 path: PathBuf::from(name),
                 folder,
                 deleted: false,
+                hides_changes: false,
             };
             let mut changed = Vec::new();
             for index in 0..FILE_TIMES {
@@ -674,6 +722,7 @@ mod tests {
                 path: PathBuf::from("gone.rs"),
                 folder: false,
                 deleted,
+                hides_changes: false,
             };
             assert_eq!(newest(&owner, &[absent(true)]), (None, true));
             assert_eq!(newest(&owner, &[absent(false)]), (None, false));
