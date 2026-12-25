@@ -45,9 +45,9 @@ do_test() {
   # Some tests run the hook engine in-process and would follow a session's project.
   env -u CLAUDE_PROJECT_DIR cargo test --workspace --locked --no-fail-fast || failed+=("cargo test")
   # A Claude Code session exports CLAUDE_PROJECT_DIR; no script suite may depend on it.
-  for suite in scripts/changes.test.sh tests/install-bootstrap.sh tests/release-package.sh \
-    tests/release-homebrew.sh tests/release-publish-immutable.sh \
-    tests/ci-retry.sh; do
+  for suite in scripts/changes.test.sh tests/ci-verdict-gate.sh tests/install-bootstrap.sh \
+    tests/release-package.sh tests/release-homebrew.sh \
+    tests/release-publish-immutable.sh tests/ci-retry.sh; do
     echo "### $suite"
     CLAUDE_PROJECT_DIR="$ROOT" bash "$suite" || failed+=("$suite")
   done
