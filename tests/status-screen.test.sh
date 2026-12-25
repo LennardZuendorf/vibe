@@ -25,6 +25,27 @@ LOGO = "\u2588\u2588      \u2588\u2588"
 SELECTED = "\u203a"
 
 
+# The XNU flag for input that has to be read again.
+PENDIN = 0x20000000
+
+
+def terminal_settings(text):
+    """`stty -g` as named fields. Darwin prints `gfmt1:name=value:...`, Linux four words of flags
+    and then the control characters."""
+    words = text.split(":")
+    if words[0] == "gfmt1":
+        fields = dict(word.split("=", 1) for word in words[1:])
+    else:
+        names = ["iflag", "oflag", "cflag", "lflag"]
+        names += ["cc%d" % index for index in range(len(words) - len(names))]
+        fields = dict(zip(names, words))
+    if sys.platform == "darwin":
+        # State of the kernel, not a setting: set when canonical mode comes back, cleared by
+        # the next read.
+        fields["lflag"] = "%x" % (int(fields["lflag"], 16) & ~PENDIN)
+    return fields
+
+
 class Screen:
     """What a terminal would show: cursor moves, erasing and text."""
 
@@ -299,7 +320,11 @@ class World:
                 return file.read().strip()
 
         assert read("code") == "0", "exit code %s\n%r" % (read("code"), term.raw[-400:])
-        assert read("before") == read("after"), "the terminal settings changed"
+        before, after = read("before"), read("after")
+        was, now = terminal_settings(before), terminal_settings(after)
+        changed = sorted(name for name in set(was) | set(now) if was.get(name) != now.get(name))
+        assert not changed, "the terminal settings changed: %s\nbefore %s\nafter  %s" % (
+            ", ".join(changed), before, after)
         assert term.raw.rfind(LEAVE_SCREEN) > term.raw.rfind(ENTER_SCREEN) >= 0, "alternate screen"
         assert term.raw.rfind(SHOW_CURSOR) > term.raw.rfind(HIDE_CURSOR), "hidden cursor"
 
