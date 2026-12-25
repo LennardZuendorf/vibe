@@ -445,17 +445,21 @@ fn splice_refuses_an_edited_section() {
     }
 }
 
-/// A fence closed by a line indented less than its opener may belong to a list,
-/// where that line opens a new one instead.
+/// A fence with a line indented less than its opener may belong to a list, which
+/// that line leaves, so a later fence line can open a block instead of closing.
 #[test]
-fn splice_does_not_append_after_a_fence_closed_with_less_indent() {
-    const DEDENTED: &str = "the description has a code fence closed by a line indented less than its opening, so it may still be open; fix it by hand";
+fn splice_does_not_append_after_a_fence_with_a_less_indented_line() {
+    const DEDENTED: &str = "the description has a code fence with a line indented less than its opening, so it may still be open; fix it by hand";
     for body in [
         "- a\n  ```\n```\n",
         "1. Run:\n\n   ```sh\n   make\n  ```\n",
         "- a\n  ```\n```\n  ```\n  ```\n",
         "  ~~~\n~~~\n",
         "- a\r\n  ```\r\n```\r\n",
+        "1. Run:\n\n   ```sh\nmake\n   ```\n",
+        "- a\n  ```\nmake\n  ```\n",
+        "- a\n\n  ```\n~~~\n  ```\n",
+        "  ```\n\tx\n  ```\n",
     ] {
         assert_eq!(pr::splice(body, NEW), Err(DEDENTED.to_string()), "{body:?}");
     }
@@ -465,6 +469,8 @@ fn splice_does_not_append_after_a_fence_closed_with_less_indent() {
         "```\nx\n```\n",
         "~~~\nls\n   ~~~\n",
         "  ```\n  x\n  ```\n```\n```\n",
+        "- a\n\n  ```\n\n \t\n    x\n  ```\n",
+        "  ```\r\n\r\n  x\r\n  ```\r\n",
     ] {
         assert!(pr::splice(body, NEW).is_ok(), "{body:?}");
     }

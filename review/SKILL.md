@@ -58,7 +58,8 @@ pr='repos/{owner}/{repo}/pulls/<n>'
 d=$(mktemp -d)
 head=$(gh api "$pr" --jq .head.sha)
 gh api "$pr" --template '{{with .body}}{{.}}{{end}}' >"$d/old.md"
-if grep -q '[^[:space:]]' "$d/old.md"; then
+text=$(tr -d '[:space:]' <"$d/old.md")
+if [ -n "$text" ]; then
   vibe review pr-section <run> --root '<review dir>' --head "$head" --body "$d/old.md" >"$d/new.md"
 else
   vibe review pr-section <run> --root '<review dir>' --head "$head" >"$d/new.md"

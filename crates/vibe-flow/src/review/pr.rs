@@ -103,8 +103,8 @@ struct Walked<'a> {
     lines: Vec<Line<'a>>,
     /// A fence is still open after the last line.
     open: bool,
-    /// A line indented less than a fence's opener closed it. The opener may sit
-    /// in a list, which that line leaves, opening a fence of its own.
+    /// A non-blank line after a fence's opener, up to and including its closer,
+    /// is indented less than the opener.
     dedented: bool,
 }
 
@@ -126,7 +126,8 @@ fn walk(body: &str) -> Walked<'_> {
             span: end - text.len()..end,
             fenced: fenced(&mut open, text),
         });
-        dedented |= open.is_none() && opener.is_some_and(|(_, _, by)| indent(text) < by);
+        let blank = text.trim_matches([' ', '\t']).is_empty();
+        dedented |= !blank && opener.is_some_and(|(_, _, by)| indent(text) < by);
         at += raw.len();
     }
     Walked {
@@ -255,7 +256,7 @@ pub fn splice(body: &str, section: &str) -> Result<String, String> {
     let Some((first, last)) = found(&lines)? else {
         if dedented {
             return Err(by_hand(
-                "a code fence closed by a line indented less than its opening, so it may still be open",
+                "a code fence with a line indented less than its opening, so it may still be open",
             ));
         }
         return Ok(appended(body, &section, nl));
