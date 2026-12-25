@@ -1,6 +1,6 @@
 # Skills, plan tools and wrap-up — design
 
-Status: proposed, waiting for the maintainer. Nothing is built. Plan for parts 1 and 2: [skills-and-mcp](../plans/2026-12-25-skills-and-mcp.md).
+Status: approved by the maintainer on 2026-12-25. Plan for parts 1 and 2: [skills-and-mcp](../plans/2026-12-25-skills-and-mcp.md).
 
 ## Context
 
@@ -67,28 +67,36 @@ The eight skills stay.
 
 ## 3. Simplify and wrap-up in the flow
 
-This part gets its own plan once [#292](https://github.com/LennardZuendorf/vibe/pull/292) is merged, because it changes the same gate code.
+Plan: [simplify-and-wrap-up](../plans/2026-12-25-simplify-and-wrap-up.md). It builds on the receipt checks of [#292](https://github.com/LennardZuendorf/vibe/pull/292).
 
 **Simplify.** Order: tests pass, simplify, tests again, review.
 
-- `vibe flow simplify start` lists the changed files and prints the checklist. `vibe flow simplify done` runs the repository's check and writes a receipt for exactly those files.
-- `feature.impl` to `feature.verify` and `quick.fix` to `quick.verify` need that receipt. Changes to docs or lockfiles alone are exempt.
-- After review findings, a new pass covers only what changed since the last one.
+- `vibe flow simplify` lists the changed files and prints a short checklist. `vibe flow simplify done --check "<command>"` runs that check and writes a receipt for exactly those files.
+- `feature.impl` to `feature.verify` and `quick.fix` to `quick.verify` need that receipt. Changes to documents or lock files alone are exempt.
+- After review findings, the list holds only what changed since the last pass.
 - **Limit:** the receipt proves that a pass was declared and the checks passed. It cannot prove that the agent looked hard.
 
-**Wrap-up.** Ship approval stays with the maintainer. After it, one command does the rest:
+**Wrap-up.** Ship approval stays with the maintainer, and it now needs a current review receipt. After it, `vibe flow compound --lesson <file> | --no-lesson "<reason>"` does the rest:
 
-`vibe flow compound --lesson <file> | --no-lesson "<reason>"`
+1. It checks open plan steps, the declared shape changes and open tension notes. A refusal changes nothing.
+2. It adds the lesson, refreshes the active rules, validates the spec, removes the design and the plan, and returns to `idle`.
 
-1. Stops if the review receipt is missing, old or not `passed`, or if plan steps are open without a recorded reason.
-2. Checks that the declared shape changes are in the spec. The agent writes that text; anything undeclared still needs a yes.
-3. Adds the lesson, refreshes the active rules, removes the feature's documents and returns to `idle`.
-
-- It can be run again after an interruption.
-- `idle` stays reachable from everywhere as the way out. Leaving `feature.compound` that way is recorded as unfinished, and `vibe flow status` says so.
-- In `quick`, the same lesson choice is made when verify passes.
+- The approval covers the shape changes that the design declared in `## Shape changes`. Anything else still needs a yes.
+- A feature without durable facts closes with a stated reason instead of a fake edit.
+- A second run after an interruption finishes the work.
+- `idle` stays reachable from everywhere. Leaving `feature.compound` that way shows as unfinished in `vibe flow status`.
 - Pushing, merging and pull requests still need their own request.
-- The four finished documents on `main` are cleaned up once, after checking that their facts were promoted.
+
+**Other bundled skills.** The flow names a host skill where it fits: `simplify` before every review, `run` for a change that a person sees or runs, `security-review` for sign-in, secrets, permissions or untrusted input. Each has a fallback without the skill. `code-review` is not called, because `vibe flow review` is the independent review.
+
+## Shape changes
+
+- `areas/installer.md`
+- `tech/cli/cli-store.md`
+- `tech/spec/spec-projects-mcp.md`
+- `tech/spec/spec-feature-tools.md`
+- `tech/flow-review.md`
+- `parts/flow/flows/workflow-surface.md`
 
 ## Decisions that change
 
