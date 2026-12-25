@@ -165,6 +165,9 @@ Any later change to the tree ends it.
 - The receipt shows that a pass was declared and the check passed on those files. It cannot show that the agent
   looked hard.
 - Without Git the requirement warns and passes.
+- On a local `main` or `master` without an `origin` counterpart, or with no base branch at all, committed
+  changes cannot be seen. The move then warns and passes, unless a pass saw this very tree. Check them with
+  `vibe flow simplify --base <ref>`.
 
 ### `vibe flow compound`
 
@@ -189,7 +192,8 @@ In quick work it needs a current review receipt, records the lesson (in the rece
 renders the rules and returns to `idle`. If it stops after writing, finish with `vibe flow state set idle`.
 
 The command never commits, pushes, merges or opens a pull request. Leaving `feature.compound` with
-`state set idle` shows as `unfinished` in `vibe flow status`.
+`state set idle` shows as `unfinished` in `vibe flow status`; the line says that nothing is open if you wrapped
+up by hand.
 
 ## Projects from before the cursor moved
 
