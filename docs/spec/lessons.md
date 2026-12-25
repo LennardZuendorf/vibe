@@ -398,6 +398,11 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Tags:** review, hosts, guards
 **Date:** 2026-12-24
 
+### Unknown is not unchanged
+**Pattern:** The status screen read "Git did not answer", "too many files to check" and "the folder went silent" as "nothing changed", and asked for approval of work that was still moving. Reviews found it four times, in four places.
+**Rule:** Give a value that can be missing its own state, and carry it to the last line that prints it. Never fall back to zero, clean, still or the last good answer without saying so. Test each source with a failure, a timeout and a limit.
+**Tags:** cli, review, tests, feature.verify
+
 ### Test a published step by failing each command in it
 **Pattern:** Posting instructions passed three reviews, yet a missing `sha256sum` compared empty with empty and sent text nobody had seen.
 **Rule:** Treat a shell block in a skill as code. Run it against stubs that fail one command at a time. Assign a value before you compare it, so that a failure stops the block.

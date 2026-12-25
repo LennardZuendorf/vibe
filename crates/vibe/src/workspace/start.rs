@@ -593,7 +593,7 @@ fn check_docs_free(
         return Ok(());
     }
     Err(format!(
-        "docs holds this task's plans; a repository named {} cannot be added",
+        "the workspace keeps its designs and plans in docs; a repository named {} cannot be added",
         repo.name
     ))
 }

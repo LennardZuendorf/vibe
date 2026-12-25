@@ -28,7 +28,7 @@ cd ~/vibe-tasks/login-fix && claude
 | Command | What it does |
 |---|---|
 | `vibe task start <id>` | Creates the workspace. Run it again to resume a start or add a `--repo` |
-| `vibe status` | Shows all tasks on this machine, also outside workspaces |
+| `vibe status` | Shows the tasks vibe knows on this machine, also outside workspaces |
 | `vibe task list` | Shows every workspace with its state, feature and uncommitted files |
 | `vibe task status <id>` | Shows one workspace in detail; `stale` means the flow has not moved for 14 days |
 | `vibe task archive <id>` | Saves uncommitted spec files to `~/.config/vibe/archive/<id>/`, then removes the workspace |
@@ -49,7 +49,7 @@ without asking**. Use `archive` to keep designs, plans and specs. Commit any cod
 ~/vibe-tasks/login-fix/     # VIBE_WORKSPACES changes the parent
 ├── AGENTS.md               # generated instructions; CLAUDE.md links to it
 ├── brief.md                # your brief, when you gave one
-├── docs/superpowers/       # the task's designs and plans, outside every repository
+├── docs/superpowers/       # the task's designs and plans; in spec/ with a repository named docs
 ├── spec/                   # other spec files of the task
 ├── .vibe/                  # the one flow state for the task
 ├── api/                    # worktree on task/login-fix

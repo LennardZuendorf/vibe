@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use vibe_core::dirs::Env;
 use vibe_flow::cursor;
@@ -368,7 +368,7 @@ impl Plans<'_> {
         let design = || {
             self.artifacts
                 .iter()
-                .find_map(|home| vibe_spec::feature_design(home, feature))
+                .find_map(|home| vibe_spec::feature_design(self.project, home, feature))
         };
         for home in &self.artifacts {
             match vibe_spec::plan_progress(self.project, home, feature) {
@@ -395,13 +395,22 @@ fn artifacts(project: &Path) -> PathBuf {
 /// Asks Git about the checkout, or about every worktree of a workspace: two calls for each.
 /// A value that Git does not give comes from `previous`.
 pub fn read_git(place: &Place, previous: Option<&GitFacts>) -> GitFacts {
-    read_git_within(place, previous, git::PROBE_LIMIT)
+    read_git_within(place, previous, Limit::Call(git::PROBE_LIMIT))
+}
+
+/// How long Git may take for one folder.
+#[derive(Clone, Copy)]
+pub(super) enum Limit {
+    /// For each call.
+    Call(Duration),
+    /// For all calls together.
+    Folder(Instant, Duration),
 }
 
 pub(super) fn read_git_within(
     place: &Place,
     previous: Option<&GitFacts>,
-    limit: Duration,
+    limit: Limit,
 ) -> GitFacts {
     let checkouts: Vec<(String, &Path)> = match &place.kind {
         Kind::Checkout => {
@@ -453,14 +462,22 @@ pub(super) fn read_git_within(
 /// Fills `repo` with what Git answers, and tells whether every time is known. After an error the
 /// values that are missing stay as they were, and a repository that did not answer is not asked
 /// again.
-fn ask(repo: &mut RepoGit, top: &Path, limit: Duration) -> Result<bool, String> {
+fn ask(repo: &mut RepoGit, top: &Path, limit: Limit) -> Result<bool, String> {
+    let dir = repo.path.clone();
+    let run = |args: &[&str]| {
+        let (end, named) = match limit {
+            Limit::Call(limit) => (Instant::now() + limit, limit),
+            Limit::Folder(end, limit) => (end, limit),
+        };
+        git::output_by(&dir, args, end, named)
+    };
     // The file system monitor would start a daemon that stays.
     let mut args = vec!["-c", "core.fsmonitor=false", "status", "--porcelain=v2"];
     args.extend(["--branch", "-z", "--untracked-files=normal"]);
     if top != repo.path {
         args.extend(["--", "."]);
     }
-    let status = parse_status(&git::output_within(&repo.path, &args, limit)?);
+    let status = parse_status(&run(&args)?);
     repo.branch = status.branch;
     repo.unsaved = Some(status.changed.len());
     let (files, complete) = newest(top, &status.changed);
@@ -468,9 +485,11 @@ fn ask(repo: &mut RepoGit, top: &Path, limit: Duration) -> Result<bool, String> 
         repo.touched = files;
         return Ok(complete);
     }
-    let commit = git::run_within(&repo.path, &["log", "-1", "--format=%ct"], limit).and_then(
+    let log = run(&["log", "-1", "--format=%ct"]);
+    let commit = log.and_then(
         // `log.showSignature` prints more lines before it.
-        |text| {
+        |bytes| {
+            let text = String::from_utf8_lossy(&bytes);
             let time = text.lines().rev().find_map(|line| line.trim().parse().ok());
             time.ok_or_else(|| "git log gave no commit time".to_string())
         },
@@ -850,8 +869,8 @@ mod tests {
             hang(&repo);
             let limit = Duration::from_millis(300);
             let start = Instant::now();
-            let after = read_git_within(&checkout(&repo), Some(&before), limit);
-            let unknown = read_git_within(&checkout(&repo), None, limit);
+            let after = read_git_within(&checkout(&repo), Some(&before), Limit::Call(limit));
+            let unknown = read_git_within(&checkout(&repo), None, Limit::Call(limit));
             assert!(start.elapsed() < Duration::from_secs(3));
             assert!(after.old && after.times_missing);
             let kept = RepoGit {

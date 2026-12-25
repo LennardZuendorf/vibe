@@ -542,3 +542,25 @@ fn a_docs_repository_keeps_its_own_committed_plans_out_of_the_archive() {
         [format!("workspace-spec/{WS_PLAN}")]
     );
 }
+
+#[test]
+fn finder_files_are_neither_refused_nor_archived() {
+    let (fx, _main) = idle_workspace("ta-finder");
+    add_residue(&fx);
+    let ws = fx.ws(ID);
+    for folder in [
+        "",
+        "docs",
+        "docs/superpowers",
+        "docs/superpowers/plans",
+        "spec",
+    ] {
+        put(&ws.join(folder).join(".DS_Store"), "finder");
+    }
+    let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!out.stderr.contains(".DS_Store"), "{}", out.stderr);
+    let kept = files_under(&archive_dir(&fx));
+    assert!(!kept.iter().any(|f| f.ends_with(".DS_Store")), "{kept:?}");
+    assert!(!ws.exists());
+}

@@ -10,8 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A status screen.** `vibe` in a terminal lists every task on this machine with its flow state, its
-  plan progress and what waits for you, and stays up to date. It only reads.
+- **A status screen.** `vibe` in a terminal lists the tasks vibe knows on this machine with their
+  flow state, plan progress and what waits for you, and stays up to date. It only reads. A folder
+  whose flow last moved before this upgrade appears after its next move, unless it is a task
+  workspace or a registered project. From now on `vibe flow state set` notes the folder in
+  `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
 - **`vibe status`.** The same screen. Piped, or with `--plain`, it prints the rows once as a table.
 - **A review says what the change does.** The report summarizes it, `vibe review --diagram` also draws
   how it flows, and `vibe review pr-section` prints that drawing for a pull request description. vibe
@@ -20,14 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Bare `vibe` shows your tasks.** It printed the help before, and still does when it knows no
-  folder. `vibe --help` is unchanged.
+  folder. `vibe --help` now lists `status`.
 
 ### Fixed
 
 - **Plans in `vibe task` workspaces are visible to `vibe spec` and `vibe flow`.** New workspaces keep
-  designs and plans in `<workspace>/docs/superpowers`. Run `vibe task start <id>` again on an old one
-  to move its files there; if a target file exists, nothing moves. A workspace with a repository
-  folder named `docs` keeps the old place. The status screen reads both.
+  designs and plans in `<workspace>/docs/superpowers`. An old workspace keeps its plans where they
+  are, unseen by `vibe spec` and `vibe flow`, until you run `vibe task start <id>` again; that moves
+  the files, and if a target file exists, nothing moves. A workspace with a repository folder named
+  `docs` keeps the old place, so this fix does not apply to it. The status screen reads both.
 
 ## [0.9.1] — 2026-12-25
 

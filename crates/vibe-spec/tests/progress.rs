@@ -101,11 +101,11 @@ fn no_plan_is_not_an_error() {
     let p = project("progress-none");
     assert_eq!(progress(&p, "f"), None);
     let dir = p.join("docs/superpowers");
-    assert_eq!(feature_design(&dir, "f"), None);
+    assert_eq!(feature_design(&p, &dir, "f"), None);
     write(&dir, "specs/2026-01-01-f-design.md", "# Design\n");
     assert_eq!(progress(&p, "f"), None);
     assert_eq!(
-        feature_design(&dir, "f"),
+        feature_design(&p, &dir, "f"),
         Some(dir.join("specs/2026-01-01-f-design.md"))
     );
 }
@@ -154,7 +154,7 @@ fn a_feature_name_cannot_leave_the_folder() {
     write(&p, "docs/spec/features/x/plan.md", UNITS);
     for name in ["../x", "/etc/passwd"] {
         assert!(plan_progress(&p, &dir, name).is_err(), "{name}");
-        assert_eq!(feature_design(&dir, name), None, "{name}");
+        assert_eq!(feature_design(&p, &dir, name), None, "{name}");
     }
 }
 
@@ -312,9 +312,28 @@ mod links_and_special_files {
             write(&p, "elsewhere/2026-01-01-f-design.md", "# Design\n");
             write(&p, PLAN, HEADINGS);
             symlink(p.join(target), &link).unwrap();
-            assert_eq!(feature_design(&p.join("docs/superpowers"), "f"), None);
+            assert_eq!(feature_design(&p, &p.join("docs/superpowers"), "f"), None);
             let error = refused(&p);
             assert!(error.contains(&link.display().to_string()), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_linked_folder_above_the_documents_is_refused() {
+        for at in ["docs/superpowers", "docs"] {
+            let name = at.replace('/', "-");
+            let p = project(&format!("progress-link-above-{name}"));
+            let real = p.join("elsewhere");
+            let rest = "docs/superpowers".strip_prefix(at).unwrap();
+            let home = real.join(rest.trim_start_matches('/'));
+            write(&home, "plans/2026-01-01-f.md", HEADINGS);
+            write(&home, "specs/2026-01-01-f-design.md", "# Design\n");
+            let _ = std::fs::remove_dir_all(p.join(at));
+            std::fs::create_dir_all(p.join(at).parent().unwrap()).unwrap();
+            symlink(&real, p.join(at)).unwrap();
+            assert_eq!(feature_design(&p, &p.join("docs/superpowers"), "f"), None);
+            let error = refused(&p);
+            assert!(error.contains(&p.join(at).display().to_string()), "{error}");
         }
     }
 

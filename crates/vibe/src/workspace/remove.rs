@@ -389,6 +389,9 @@ fn classify(entry: &Entry, name: &str, path: &Path) -> Kind {
     if entry.repos.iter().any(|r| r.name == name) {
         return Kind::Worktree;
     }
+    if is_finder_file(path) {
+        return Kind::Owned;
+    }
     match name {
         ".vibe" | "spec" => Kind::Owned,
         "AGENTS.md" | "CLAUDE.md" | "brief.md" if !is_dir => Kind::Owned,
@@ -398,11 +401,16 @@ fn classify(entry: &Entry, name: &str, path: &Path) -> Kind {
     }
 }
 
+fn is_finder_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| residue::is_finder_file(path, &meta))
+}
+
 /// Whether `inner` is what the workspace itself puts in its shared folder `name`: the flow link
 /// in `.agents`, and the real folder of designs and plans in `docs`.
 fn owns_inner(name: &str, inner: &str, path: &Path) -> bool {
     let is_dir = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
     match (name, inner) {
+        ("docs", ".DS_Store") => is_finder_file(path),
         (".agents", "flow") => !is_dir,
         ("docs", "superpowers") => is_dir,
         _ => false,

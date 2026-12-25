@@ -70,7 +70,7 @@ vibe status --plain   # the same rows once, as a table; also what a pipe gets
 ```
 
 vibe never scans the disk. It knows the task workspaces, the registered projects, the folders where
-a flow moved, the folder you are in, and the other worktrees of those repositories. It cannot know
+a flow moved since you installed this version, the folder you are in, and the other worktrees of those repositories. It cannot know
 whether an agent is running: an age is the time since the last change.
 
 ## Shipped and working today
@@ -85,7 +85,7 @@ These ship today:
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
-Not in a release yet: the house rules (on `main`, see below). Windows builds do not exist.
+Not in a release yet: the house rules (on `main`, see below) and the status screen. Windows builds do not exist.
 
 ## Instruction delivery
 
