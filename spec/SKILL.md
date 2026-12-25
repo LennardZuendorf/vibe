@@ -119,10 +119,20 @@ In the default (superpowers) layer, with the cursor in `feature.compound` (`vibe
    [flow](../flow/SKILL.md#compound) has its options.
 4. Last: invoke `superpowers:finishing-a-development-branch` for the git close-out only.
 
-`vibe flow compound` refuses outside that state and with a global spec store. Wrap up by hand
-then, and in the fallback layer, with the steps below. Outside a flow,
-`vibe flow policy decide <path>` may block `lessons.md` and the root hubs. Do not write a
-blocked file: put the lesson in your report, and take a hub change to `strategy`.
+The steps below wrap up by hand. `promote --done` deletes the design and the plan, so use them only:
+
+- with the cursor `idle`, for work that was built outside a flow;
+- in `feature.compound`, when `vibe flow compound` refuses a global spec store;
+- in `feature.compound`, for the fallback layer. `compound` keeps its documents: do steps 1 and
+  3–6, then `vibe flow compound` with the lesson of step 2, then step 7.
+
+In any other flow state, do not wrap up by hand. Finish the flow and pass its ship gate first.
+In a root without Git, `compound` and `promote --done` both refuse: do steps 1–3, keep the design
+and the plan, tell the user, then `vibe flow state set idle`.
+
+With the cursor `idle`, `vibe flow policy decide <path>` may block `lessons.md` and the root hubs.
+Do not write a blocked file: put the lesson in your report, and take a hub change to `strategy`.
+
 1. Preview: `vibe spec promote <feature> --dry-run`; promote only declared shape
    changes, never rules (D56). Get a yes; apply via spec-promoter.
 2. Lesson: append one tagged entry to `<root>/lessons.md` only when a durable rule

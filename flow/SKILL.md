@@ -115,7 +115,7 @@ Write no source. Route targeted findings to the fix state and design drift to pl
 
 ## compound
 
-After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes. Commit the design and the plan, ticks included, before it: it does not delete what Git cannot restore.
+After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes. Commit the design and the plan, ticks included, before it: it does not delete what Git cannot restore. In any other flow state, finish the flow and pass its ship gate first; never remove the design or the plan by hand there.
 
 It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. Finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges. `quick` ends with the same command from `quick.verify`.
 

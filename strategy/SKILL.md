@@ -28,7 +28,7 @@ Enter when the work starts from nothing and changes the rules, not the code:
 - a spec root that exists but no longer states the direction.
 
 Not for one feature, however large: that is `flow`'s feature arc, and its design conforms
-to these rules. Not for a bounded repair: that is `quick`.
+to these rules. Not for a bounded repair outside the root spec documents: that is `quick`.
 
 This track needs a spec root. `vibe spec root` prints it. A spec-less repo has no strategy
 track: offer `vibe spec init` once, never create a root unasked, and route a bounded

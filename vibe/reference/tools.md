@@ -37,7 +37,7 @@ Read and edit spec notes as normal files.
 | Review and record the receipt | `vibe flow review --record`; the `review` skill has the rest |
 | Refresh the active rules | `vibe flow render active-rules --write`; it needs an `AGENTS.md` and adds its block there |
 | Wrap up a feature or quick work | `vibe flow compound --lesson <file>` or `--no-lesson "<why>"`; `--dry-run` previews |
-| Promote by hand, only where `compound` does not apply ([spec](../../spec/SKILL.md#wrap-up)) | `vibe spec promote <feature> --dry-run`, `vibe spec promote <feature> --done` |
+| Promote by hand, only when [spec](../../spec/SKILL.md#wrap-up) allows it | `vibe spec promote <feature> --dry-run`, `vibe spec promote <feature> --done` |
 | Task workspaces | `vibe task list --json`, `vibe task status <id> --json` |
 | Setup, drift and health | `vibe config status`, `vibe config sync`, `vibe doctor` |
 
@@ -76,6 +76,6 @@ error.
 ## Never
 
 - Cross a gate, or pass `--confirm`, on your own judgement.
-- Run `promote --done` before `feature.compound`: it deletes the design and the plan. The one
-  exception is the wrap-up by hand in [spec](../../spec/SKILL.md#wrap-up).
+- Run `promote --done` in an active flow before its ship gate: it deletes the design and the
+  plan. [spec](../../spec/SKILL.md#wrap-up) says when to wrap up by hand.
 - Edit `.vibe/run/flow/state.json`, or tick a step whose check you did not see pass.
