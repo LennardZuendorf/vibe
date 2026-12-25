@@ -91,6 +91,10 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
             .and_then(Value::as_str)
             != Some("completed")
         || payload.pointer("/tool_input/run_in_background") == Some(&Value::Bool(true))
+        || !payload
+            .pointer("/tool_input/prompt")
+            .and_then(Value::as_str)
+            .is_some_and(is_dispatch_packet)
     {
         return pass();
     }
@@ -129,11 +133,18 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
     Outcome::new(
         0,
         format!(
-            "[vibe · delegate returned] {} · {artifact}\naccept met → run the transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human\n",
+            "[vibe · delegate returned] {} · {artifact}\ncheck the artifact against the order's accept line before any transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human\n",
             cursor.state
         ),
         String::new(),
     )
+}
+
+/// Whether a subagent prompt carries what `vibe flow dispatch` prints. The conductor passes
+/// that output as the prompt; any other agent is not the state's delegate.
+fn is_dispatch_packet(prompt: &str) -> bool {
+    let starts = |label: &str| prompt.lines().any(|line| line.starts_with(label));
+    starts("orders:") && starts("write surface:")
 }
 
 // ---------------------------------------------------------------------------
@@ -201,7 +212,9 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
         if command.is_empty() {
             return pass();
         }
-        let Some(hit) = sniff_bash(command) else {
+        let state = read_cursor(paths).map_or_else(|_| "idle".to_string(), |c| c.state);
+        let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or("");
+        let Some(hit) = sniff_bash(paths, command, &state, cwd) else {
             return pass();
         };
         append_warn(
@@ -227,6 +240,14 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
     };
     let stripped = strip_leading_root(&raw, paths.root());
     let relative = stripped.strip_prefix("./").unwrap_or(&stripped).to_string();
+    if dormant(paths)
+        && decide_as(&load_policy_paths(paths).policy, &relative, "idle", actor)
+            .rule_id
+            .as_deref()
+            != Some(CURSOR_RULE)
+    {
+        return pass();
+    }
     let verdict = in_process_verdict(paths, &relative, actor)
         .unwrap_or_else(|| spawned_verdict(paths, &relative));
     if let Some(reason) = verdict.strip_prefix("block:") {
@@ -234,10 +255,7 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
         return Outcome::new(
             2,
             String::new(),
-            line(&format!("vibe-guard: BLOCKED — {reason}"))
-                + &line(
-                    "vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.",
-                ),
+            line(&format!("vibe-guard: BLOCKED — {reason}")) + &line(&way_out(paths, &relative)),
         );
     }
     if let Some(reason) = verdict.strip_prefix("warn:") {
@@ -250,6 +268,34 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
         );
     }
     pass()
+}
+
+/// The rule that protects the cursor file itself; it holds in every state.
+const CURSOR_RULE: &str = "cursor";
+
+/// A repository on the embedded data whose cursor says `idle` has no flow running: like one
+/// with no cursor, no state rule applies to it. The cursor file stays protected.
+fn dormant(paths: &FlowPaths) -> bool {
+    paths.uses_embedded()
+        && !paths.detect_script().exists()
+        && read_cursor(paths).is_ok_and(|cursor| cursor.state == "idle")
+}
+
+/// The second line of a block: where the write is allowed, when the rule names a state.
+fn way_out(paths: &FlowPaths, relative: &str) -> String {
+    let loaded = load_policy_paths(paths);
+    let state = read_cursor(paths).map_or_else(|_| "idle".to_string(), |cursor| cursor.state);
+    let allowed = decide_as(&loaded.policy, relative, &state, None)
+        .rule_id
+        .map(|id| loaded.policy.allowing_states(&id).join(", "))
+        .filter(|states| !states.is_empty());
+    match allowed {
+        Some(states) => format!(
+            "vibe-guard: this write is allowed in {states}; move there with vibe flow state set <state>."
+        ),
+        None => "vibe-guard: transition with vibe flow state set, or edit within the current state's write rules."
+            .to_string(),
+    }
 }
 
 /// `tool_input.file_path`, else `tool_input.notebook_path`; both must be a
@@ -363,10 +409,6 @@ fn is_verdict(text: &str) -> bool {
     false
 }
 
-/// The destructive verbs the sniffer treats as a write: a whitespace-delimited
-/// whole word, exactly as the original's `(^|\s)(tee|truncate|mv|cp|rm)(\s|$)`.
-const WRITE_WORDS: [&str; 5] = ["tee", "truncate", "mv", "cp", "rm"];
-
 const LESSONS: [&str; 2] = ["docs/spec/lessons.md", ".spec/lessons.md"];
 const ROOT_SPEC: [&str; 8] = [
     "docs/spec/product.md",
@@ -379,18 +421,32 @@ const ROOT_SPEC: [&str; 8] = [
     ".spec/plan.md",
 ];
 
-/// The warn-only `Bash` sniffer: the guarded path class a write-shaped command
-/// appears to touch, or `None`. False positives are certain (it is a text
-/// scan), which is exactly why it can only warn.
-fn sniff_bash(command: &str) -> Option<String> {
-    if !writes(command) {
-        return None;
+/// The warn-only `Bash` sniffer: the first guarded path class a command writes that `state` may
+/// not, or `None`. It reads the command's write targets, a relative one also from `cwd`, not
+/// every path it names.
+fn sniff_bash(paths: &FlowPaths, command: &str, state: &str, cwd: &str) -> Option<String> {
+    let mut targets = vibe_core::shell::write_targets(command);
+    if !cwd.is_empty() {
+        let joined: Vec<String> = targets
+            .iter()
+            .filter(|t| !t.starts_with(['/', '~', '$']))
+            .map(|t| format!("{cwd}/{}", t.strip_prefix("./").unwrap_or(t)))
+            .collect();
+        targets.extend(joined);
     }
-    if let Some(index) = find_guarded(command, &LESSONS) {
-        return Some(LESSONS[index].to_string());
+    let denied = |needles: &[&'static str]| {
+        needles.iter().copied().find(|needle| {
+            targets
+                .iter()
+                .any(|target| find_guarded(target, &[needle]).is_some())
+                && !allowed(paths, needle, state)
+        })
+    };
+    if let Some(path) = denied(&LESSONS) {
+        return Some(path.to_string());
     }
-    if let Some(index) = find_guarded(command, &ROOT_SPEC) {
-        let spelling = if ROOT_SPEC[index].starts_with("docs/") {
+    if let Some(path) = denied(&ROOT_SPEC) {
+        let spelling = if path.starts_with("docs/") {
             "docs/spec/"
         } else {
             ".spec/"
@@ -399,7 +455,7 @@ fn sniff_bash(command: &str) -> Option<String> {
             "a root {spelling}{{product,tech,design,plan}}.md doc"
         ));
     }
-    if hits_state_json(command) {
+    if targets.iter().any(|t| hits_state_json(t)) {
         if is_sanctioned_writer(command) {
             return None; // sanctioned writer: never warn
         }
@@ -408,44 +464,22 @@ fn sniff_bash(command: &str) -> Option<String> {
     None
 }
 
+/// Whether the policy lets `state` write `path`.
+fn allowed(paths: &FlowPaths, path: &str, state: &str) -> bool {
+    if dormant(paths) {
+        return true;
+    }
+    let loaded = load_policy_paths(paths);
+    loaded.errors.is_empty()
+        && decide_as(&loaded.policy, path, state, None).verdict == Verdict::Allow
+}
+
 /// The cursor's sanctioned writers: the retired script and its replacement, `vibe flow state set`
 /// (also spelled `vibe-flow state set`). A command driving one is never warned about the cursor.
 fn is_sanctioned_writer(command: &str) -> bool {
     command.contains("set-state.sh")
         || command.contains("vibe flow state set")
         || command.contains("vibe-flow state set")
-}
-
-/// A write-shaped operator anywhere: a redirect, a destructive verb, or an
-/// in-place `sed`. Evaluated per line because both originals saw one line at
-/// a time (`grep -E` here, `.` never matching `\n` in the engine).
-fn writes(command: &str) -> bool {
-    command.split('\n').any(|line| {
-        line.contains('>')
-            || line
-                .split_ascii_whitespace()
-                .any(|word| WRITE_WORDS.contains(&word))
-            || sed_in_place(line)
-    })
-}
-
-/// `(^|\s)sed(\s|$).*-i`: a `sed` word with `-i` anywhere after it on the line.
-fn sed_in_place(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    let mut index = 0;
-    while index < line.len() {
-        let start = index;
-        while index < line.len() && !bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if &line[start..index] == "sed" && line[index..].contains("-i") {
-            return true;
-        }
-        while index < line.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-    }
-    false
 }
 
 /// The original's `(^|[^A-Za-z0-9_])` guard: the match must not be glued to a
@@ -491,7 +525,7 @@ fn hits_state_json(command: &str) -> bool {
 /// The `Stop` gate: re-entry guard, TDD nudge (warn-only), evidence receipt
 /// (the one promoted block).
 pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
-    if stop_hook_active(stdin) {
+    if stop_hook_active(stdin) || subagent_running(stdin) {
         return pass();
     }
     if !paths.flow_enabled() {
@@ -570,6 +604,20 @@ fn stop_hook_active(stdin: &[u8]) -> bool {
         Some(Value::String(text)) => text == "true",
         _ => false,
     }
+}
+
+/// Whether the host says a subagent is still running (Claude Code's `background_tasks`). Its
+/// work is not done, so the gate asks at a later Stop. A host that sends no list has none.
+fn subagent_running(stdin: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(stdin) else {
+        return false;
+    };
+    value
+        .get("background_tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|task| task["type"] == "subagent" && task["status"] == "running")
 }
 
 /// The cursor's state and feature; any failure is `idle` with no feature.
@@ -911,7 +959,54 @@ fn evidence_receipt_check(
     if let Some(blocked) = receipt_staleness(paths, &receipt_stat, &shown, tree) {
         return Some(blocked);
     }
-    review_binding_check(paths, state, &receipt, &shown, warn)
+    if let Some(blocked) = receipt_cycle(paths, &receipt_stat, &shown) {
+        return Some(blocked);
+    }
+    review_binding_check(paths, state, &receipt, &shown, tree, warn)
+}
+
+/// The states whose entry starts new work; leaving `idle` does too. A receipt written before
+/// the last of them speaks for something else.
+const CYCLE_STARTS: [&str; 5] = [
+    "quick.triage",
+    "quick.fix",
+    "feature.design",
+    "feature.plan",
+    "feature.impl",
+];
+
+/// When the current cycle began, from the ledger; `None` when it records no start.
+fn cycle_start(paths: &FlowPaths) -> Option<String> {
+    let text = std::fs::read_to_string(paths.ledger_path()).ok()?;
+    text.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| {
+            event["from"] == "idle"
+                || event["to"]
+                    .as_str()
+                    .is_some_and(|to| CYCLE_STARTS.contains(&to))
+        })
+        .and_then(|event| event["ts"].as_str().map(str::to_string))
+}
+
+fn receipt_cycle(
+    paths: &FlowPaths,
+    receipt_stat: &std::fs::Metadata,
+    shown: &str,
+) -> Option<String> {
+    let start = cycle_start(paths)?;
+    let written = crate::cursor::utc_seconds(receipt_stat.modified().ok()?);
+    if written >= start {
+        return None;
+    }
+    Some(
+        line("vibe-gate: BLOCKED — the evidence receipt is from an earlier cycle.")
+            + &line(&format!("  receipt: {shown}"))
+            + &line(&format!("  written {written}; this work started {start}"))
+            + &line(RERUN_HINT)
+            + &line(ABORT_HINT),
+    )
 }
 
 /// The receipt and the review runs are this machine's word on the change. One
@@ -1098,23 +1193,51 @@ fn shown_front(value: Option<&str>) -> String {
     }
 }
 
-/// Predicate 2, review half (vibe-review/11): runs only after the receipt rule
-/// passed. A receipt with no `run:` frontmatter key keeps the receipt rule
-/// alone. A bound receipt passes only when `reviews/<run>/verdict.json` exists,
-/// has the one-line shape, agrees with the frontmatter on verdict and
-/// candidate, and the verdict is `passed`. A store that exists but cannot be
-/// read falls back to the receipt rule with a warn: losing one turn of
+/// Predicate 2, review half (vibe-review/11): runs only after the receipt rules passed. A
+/// receipt with no `run:` passes only as a declared fallback. A bound receipt passes only when
+/// `reviews/<run>/verdict.json` exists, has the one-line shape, agrees with the frontmatter on
+/// verdict and candidate, the verdict is `passed`, and the tree is the one that was reviewed. A
+/// verdict that cannot be read falls back to the receipt rules with a warn: losing one turn of
 /// enforcement is recoverable, wedging a session is not.
 fn review_binding_check(
     paths: &FlowPaths,
     state: &str,
     receipt: &Path,
     shown: &str,
+    tree: &Tree,
     warn: &mut dyn FnMut(&str),
 ) -> Option<String> {
     let bytes = std::fs::read(receipt).ok()?;
-    let body = frontmatter(&bytes)?;
-    let run = front_value(&body, "run")?;
+    let body = frontmatter(&bytes).unwrap_or_default();
+    let Some(run) = front_value(&body, "run") else {
+        // No review runs without Git, so a project without it keeps the receipt rules alone.
+        if tree.no_git {
+            return None;
+        }
+        if front_value(&body, "independent") == Some("false")
+            && front_value(&body, "verdict") == Some("passed")
+        {
+            return None;
+        }
+        // Nor where a review cannot snapshot the tree (a submodule, a root below the Git top):
+        // asking for one would shut the gate for good.
+        if let Err(why) = crate::candidate::snapshot_tracked_untracked(paths.root()) {
+            warn(&format!(
+                "no review can run here ({}) — applying the receipt rules only. (warn-only)",
+                diagnostic_value(&why)
+            ));
+            return None;
+        }
+        return Some(
+            line("vibe-gate: BLOCKED — the evidence receipt is not bound to a review run.")
+                + &line(&format!("  receipt: {shown}"))
+                + &line(RERUN_HINT)
+                + &line(
+                    "  only when no host can review: `verdict: passed` and `independent: false` in its frontmatter.",
+                )
+                + &line(ABORT_HINT),
+        );
+    };
     let head = |title: &str| {
         line(&format!("vibe-gate: BLOCKED — {title}")) + &line(&format!("  receipt: {shown}"))
     };
@@ -1193,7 +1316,18 @@ fn review_binding_check(
                 + &line(ABORT_HINT),
         );
     }
-    None
+    if tree.no_git {
+        return None;
+    }
+    let why = match crate::candidate::tree_is_current(&paths.reviews_dir().join(run)) {
+        Ok(true) => return None,
+        Ok(false) => "the code changed since the review.".to_string(),
+        Err(err) => format!(
+            "what the review saw cannot be compared ({}).",
+            diagnostic_value(&err)
+        ),
+    };
+    Some(head(&why) + &line(&format!("  run: {run}")) + &line(RERUN_HINT) + &line(ABORT_HINT))
 }
 
 #[cfg(test)]
@@ -1211,6 +1345,9 @@ mod tests {
             None
         }
     }
+
+    /// A receipt the binding half accepts, so a test can aim at the older receipt rules.
+    const FALLBACK: &str = "---\nverdict: passed\nindependent: false\n---\ncommands and output\n";
 
     fn scratch(name: &str) -> vibe_core::testscratch::Scratch {
         vibe_core::testscratch::scratch("vibe-flow", name)
@@ -1274,7 +1411,7 @@ mod tests {
         assert_eq!(
             out.stderr,
             "vibe-guard: BLOCKED — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)\n\
-             vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.\n"
+             vibe-guard: this write is allowed in feature.compound, setup.apply, strategy.spec, quick.verify; move there with vibe flow state set <state>.\n"
         );
     }
 
@@ -1347,7 +1484,7 @@ mod tests {
         assert!(out.stderr.is_empty(), "{}", out.stderr);
     }
 
-    const ACTOR_POLICY: &str = r#"{"version":1,"rules":[{"id":"src-actor","match":["src/*","tests/*"],"arms":[
+    const ACTOR_POLICY: &str = r#"{"version":1,"rules":[{"id":"lessons","match":["docs/spec/lessons.md"],"arms":[{"states":"*","verdict":"block","reason":"not here"}]},{"id":"src-actor","match":["src/*","tests/*"],"arms":[
         {"states":["feature.impl"],"actor":"root","verdict":"warn","reason":"root conducts; dispatch a delegate (current: {state})"},
         {"states":"*","verdict":"allow","reason":""}]}]}"#;
 
@@ -1540,6 +1677,79 @@ mod tests {
     }
 
     #[test]
+    fn the_bash_warning_follows_the_write_and_the_state() {
+        let (root, paths) = root_with_policy("guard-bash-target");
+        let run = |command: &str| {
+            let body = serde_json::json!({ "command": command }).to_string();
+            guard(&paths, &payload("Bash", &body)).stderr
+        };
+        let python = "python3 - <<'EOF'\nopen('docs/spec/lessons.md','a').write('x')\nEOF";
+        set_cursor(&root, "feature.impl", Some("x"));
+        assert!(
+            run(python).contains("docs/spec/lessons.md"),
+            "{}",
+            run(python)
+        );
+        for command in [
+            "cat docs/spec/lessons.md 2>/dev/null",
+            "git commit -m 'note > docs/spec/lessons.md'",
+        ] {
+            assert_eq!(run(command), "", "{command}");
+        }
+        // Where the policy allows the write there is nothing to warn about.
+        set_cursor(&root, "feature.compound", Some("x"));
+        assert_eq!(run(python), "");
+        assert_eq!(run("echo x >> docs/spec/lessons.md"), "");
+    }
+
+    #[test]
+    fn a_block_names_the_states_that_allow_the_write() {
+        let (root, paths) = root_with_policy("guard-names-state");
+        set_cursor(&root, "idle", None);
+        for (file, allowed) in [
+            (
+                "docs/spec/lessons.md",
+                "feature.compound, setup.apply, strategy.spec, quick.verify",
+            ),
+            ("docs/spec/product.md", "strategy.spec, setup.apply"),
+        ] {
+            let body = serde_json::json!({ "file_path": file }).to_string();
+            let out = guard(&paths, &payload("Write", &body));
+            assert_eq!(out.code, 2, "{file}");
+            assert!(
+                out.stderr.contains(&format!("this write is allowed in {allowed}; move there with vibe flow state set <state>.")),
+                "{file}: {}",
+                out.stderr
+            );
+        }
+    }
+
+    #[test]
+    fn an_allowed_write_does_not_hide_the_next_one_and_cwd_counts() {
+        let (root, paths) = root_with_policy("guard-bash-several");
+        let run = |command: &str, cwd: &str| {
+            let body = serde_json::json!({"tool_name": "Bash", "cwd": root.join(cwd),
+                "tool_input": {"command": command}});
+            guard(&paths, body.to_string().as_bytes()).stderr
+        };
+        set_cursor(&root, "feature.compound", Some("x"));
+        let both = run(
+            "echo x >> docs/spec/lessons.md; echo y > docs/spec/tech.md",
+            "",
+        );
+        assert!(both.contains("a root docs/spec/"), "{both}");
+        set_cursor(&root, "strategy.spec", None);
+        let cursor = run(
+            "echo y > docs/spec/tech.md; echo {} > .vibe/run/flow/state.json",
+            "",
+        );
+        assert!(cursor.contains("state.json"), "{cursor}");
+        set_cursor(&root, "idle", None);
+        let relative = run("echo x >> lessons.md", "docs/spec");
+        assert!(relative.contains("docs/spec/lessons.md"), "{relative}");
+    }
+
+    #[test]
     fn the_guard_needs_the_policy_data_not_a_script() {
         let (root, paths) = root_with_policy("guard-no-policy");
         let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
@@ -1650,49 +1860,54 @@ mod tests {
 
     // -- the bash sniffer ----------------------------------------------------
 
+    fn sniff(command: &str) -> Option<String> {
+        let (_root, paths) = root_with_policy("sniff");
+        sniff_bash(&paths, command, "idle", "")
+    }
+
     #[test]
     fn the_sniffer_names_the_first_guarded_class() {
         assert_eq!(
-            sniff_bash("echo x >> docs/spec/lessons.md").as_deref(),
+            sniff("echo x >> docs/spec/lessons.md").as_deref(),
             Some("docs/spec/lessons.md")
         );
         assert_eq!(
-            sniff_bash("cp a .spec/lessons.md").as_deref(),
+            sniff("cp a .spec/lessons.md").as_deref(),
             Some(".spec/lessons.md")
         );
         assert_eq!(
-            sniff_bash("sed -i 's/a/b/' docs/spec/tech.md").as_deref(),
+            sniff("sed -i 's/a/b/' docs/spec/tech.md").as_deref(),
             Some("a root docs/spec/{product,tech,design,plan}.md doc")
         );
         assert_eq!(
-            sniff_bash("rm .spec/plan.md").as_deref(),
+            sniff("rm .spec/plan.md").as_deref(),
             Some("a root .spec/{product,tech,design,plan}.md doc")
         );
         assert_eq!(
-            sniff_bash("echo x > .agents/skills/vibe/state.json").as_deref(),
+            sniff("echo x > .agents/skills/vibe/state.json").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
         );
         assert_eq!(
-            sniff_bash("echo x > flow/state.json").as_deref(),
+            sniff("echo x > flow/state.json").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
         );
     }
 
     #[test]
     fn the_sniffer_needs_a_write_op_and_a_boundary() {
-        assert_eq!(sniff_bash("cat docs/spec/lessons.md"), None);
-        assert_eq!(sniff_bash("grep -n x .spec/plan.md"), None);
-        assert_eq!(sniff_bash("echo x > notes.md"), None);
-        assert_eq!(sniff_bash("echo x > xdocs/spec/lessons.md"), None);
+        assert_eq!(sniff("cat docs/spec/lessons.md"), None);
+        assert_eq!(sniff("grep -n x .spec/plan.md"), None);
+        assert_eq!(sniff("echo x > notes.md"), None);
+        assert_eq!(sniff("echo x > xdocs/spec/lessons.md"), None);
         // Unanchored on purpose: the original's `state\.json` has no boundary
         // guard, so a longer name that contains it still counts.
         assert_eq!(
-            sniff_bash("echo x > .agents/skills/vibe/state.jsonx").as_deref(),
+            sniff("echo x > .agents/skills/vibe/state.jsonx").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
         );
-        assert_eq!(sniff_bash("sed docs/spec/plan.md"), None);
+        assert_eq!(sniff("sed docs/spec/plan.md"), None);
         assert_eq!(
-            sniff_bash("echo x > docs/spec/lessons.md\n&& tee .agents/skills/vibe/state.json")
+            sniff("echo x > docs/spec/lessons.md\n&& tee .agents/skills/vibe/state.json")
                 .as_deref(),
             Some("docs/spec/lessons.md")
         );
@@ -1882,7 +2097,7 @@ mod tests {
         let dir = paths.legacy_evidence_dir();
         fs::create_dir_all(&dir).expect("evidence dir");
         let receipt = dir.join("feature-auth.md");
-        fs::write(&receipt, "commands and output\n").expect("receipt");
+        fs::write(&receipt, FALLBACK).expect("receipt");
         stamp(&receipt, 1_600_000_000);
         (root, paths, receipt)
     }
@@ -2186,7 +2401,7 @@ mod tests {
         fs::write(&source, "changed").unwrap();
         stamp(&new, 1_600_000_000);
         stamp(&source, 1_600_000_001);
-        fs::write(&legacy, "fresh old receipt").unwrap();
+        fs::write(&legacy, FALLBACK).unwrap();
         stamp(&legacy, 1_600_000_002);
         let tree = tree_from(true, Status::Output(b" M src/new.rs\0".to_vec()));
         assert!(
@@ -2283,11 +2498,11 @@ mod tests {
                 let name = format!("feature-{feature}.md");
                 let legacy = paths.legacy_evidence_dir().join(&name);
                 fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-                fs::write(&legacy, "legacy").unwrap();
+                fs::write(&legacy, FALLBACK).unwrap();
                 let current = paths.evidence_dir().join(&name);
                 let dir = current.parent().unwrap().to_path_buf();
                 fs::create_dir_all(&dir).unwrap();
-                fs::write(&current, "current").unwrap();
+                fs::write(&current, FALLBACK).unwrap();
                 match kind {
                     "denied-parent" => {
                         fs::set_permissions(&dir, fs::Permissions::from_mode(0o0)).unwrap()
@@ -2365,7 +2580,7 @@ mod tests {
                     _ => current.clone(),
                 };
                 fs::create_dir_all(receipt.parent().unwrap()).unwrap();
-                fs::write(&receipt, "observed output").unwrap();
+                fs::write(&receipt, FALLBACK).unwrap();
                 let tree = tree_from(false, Status::Failed(String::new()));
                 let block = evidence_receipt_check(
                     &paths,

@@ -30,7 +30,7 @@ const REVIEWING: [&str; 3] = ["flow/SKILL.md", "quick/SKILL.md", "review/SKILL.m
 
 #[test]
 fn the_fallback_is_one_sentence_and_narrow() {
-    const FALLBACK: &str = "Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.";
+    const FALLBACK: &str = "Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.";
     const HOST: &str =
         "A request for `--host` alone is not \"no host is named\": pass the host you run on.";
     for rel in REVIEWING {

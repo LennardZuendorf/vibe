@@ -116,7 +116,8 @@ Todo each step; mark done once its check passes.
    surfaced ([strategy.md](strategy.md) § Lessons).
 3. Resolve each `questions/tension-*` note in strategy or move it to the PR body; delete it.
    Fallback only: mark the feature DONE in the root Feature Sequence.
-4. Remove the feature layer: superpowers → `vibe-spec promote <feature> --done`;
+4. Remove the feature layer: superpowers → `vibe-spec promote <feature> --done`
+   (commit the plan and design first; it refuses what git cannot restore);
    fallback → `git mv <root>/features/<feature> <root>/archive/<feature>`.
 5. Check: `vibe-spec validate` and `vibe-spec check-drift --pre-merge`. Fix and
    re-run until both exit 0.

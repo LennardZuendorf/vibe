@@ -62,7 +62,7 @@ Know what exists before you read or create files.
 | `.vibe/run/flow/state.json` | **Often absent** — gitignored runtime cursor; missing is normal |
 | `.vibe/run/flow/evidence/` (`flow/evidence/`) | **Often absent** — gitignored `*.verify` receipts (`feature-<feature>.md`, `quick.md`); written during verify, missing is normal |
 | `.agents/skills/flow/` | **Present** — workflow skill (SKILL.md router + phase files) |
-| `.claude/{commands,skills,settings.json}` | **Present** — this repo's own Claude Code wiring: links to the shipped skills and `/flow`, and `vibe hook` for the five events. Without `vibe` on `PATH` the hooks do nothing; build it with `cargo install --path crates/vibe` |
+| `.claude/{commands,skills,settings.json}` | **Present** — this repo's own Claude Code wiring: links to the shipped skills and `/flow`, and `vibe hook` for the five events. They stand down when the user-level plugin `vibe@vibe` is enabled, so hooks run once. Without `vibe` on `PATH` they do nothing; build it with `cargo install --path crates/vibe` |
 | `crates/vibe/payload/`, `crates/vibe/build.rs` | **Live** — the plugin payload the `vibe` binary embeds (Claude, Codex, Droid trees, OpenCode/OMP shims) plus the allowlisted `spec/` and `flow/` skill files |
 | `install.sh` | **Live** — POSIX bootstrapper only: fetches and verifies the `vibe` release tarball; then run `vibe install` |
 | **`flow.json`** | **Does not exist** — never expect, read, or create this file |

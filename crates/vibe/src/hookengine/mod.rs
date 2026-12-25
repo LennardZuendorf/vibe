@@ -22,6 +22,7 @@
 //! cannot prove is a block all end as exit 0 with no output (D26).
 mod event;
 mod render;
+mod worktree;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
@@ -324,13 +325,20 @@ fn spec(host: Harness, event: &Event, sub: &str, payload: &[u8], root: Option<&P
 }
 
 fn flow_paths(event: &Event, root: Option<&Path>) -> vibe_flow::paths::FlowPaths {
-    vibe_flow::paths::FlowPaths::resolve(
-        root,
-        None,
-        &absolute(&event.cwd),
-        &vibe_flow::paths::Process,
-    )
-    .with_embedded(crate::payload::flow_embedding())
+    let resolve = |root: Option<&Path>| {
+        vibe_flow::paths::FlowPaths::resolve(
+            root,
+            None,
+            &absolute(&event.cwd),
+            &vibe_flow::paths::Process,
+        )
+        .with_embedded(crate::payload::flow_embedding())
+    };
+    let paths = resolve(root);
+    match root {
+        None => worktree::of(event, paths.root()).map_or(paths, |tree| resolve(Some(&tree))),
+        Some(_) => paths,
+    }
 }
 
 fn flow_owned(out: vibe_flow::cmd::Outcome) -> Owned {
@@ -414,8 +422,15 @@ fn pre_tool_owners(
     payload: &[u8],
     root: Option<&Path>,
 ) -> (Verdict, String) {
+    let flow_owns_lessons = flow_paths(event, root).flow_enabled();
     chain(vec![
-        Box::new(|| spec(host, event, "guard", payload, root)),
+        Box::new(move || {
+            let mut owned = spec(host, event, "guard", payload, root);
+            if flow_owns_lessons {
+                owned.diag = without_lessons_warning(&owned.diag);
+            }
+            owned
+        }),
         Box::new(|| {
             let paths = flow_paths(event, root);
             flow_owned(if host == Harness::Claude {
@@ -425,6 +440,18 @@ fn pre_tool_owners(
             })
         }),
     ])
+}
+
+/// The spec guard's shell warning about a repository's `lessons.md`, dropped: the flow guard
+/// warns about that file itself, and only in a state that may not write it. A global store's
+/// lessons are outside the flow guard's paths and keep their warning.
+fn without_lessons_warning(diag: &str) -> String {
+    diag.split_inclusive('\n')
+        .filter(|line| {
+            !(line.contains("a shell write to")
+                && (line.contains("docs/spec/lessons.md") || line.contains(".spec/lessons.md")))
+        })
+        .collect()
 }
 
 /// The pre-tool decision. A patch (Hermes V4A `patch`, OpenCode/OMP patches, Codex `apply_patch`,

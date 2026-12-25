@@ -153,5 +153,14 @@ A present stale or invalid new receipt cannot fall back to an older location.
 Legacy-only projects retain legacy missing-receipt diagnostics.
 
 Stop also blocks when Git tracks anything under `.vibe/run/flow`, or the receipt itself, because it
-may have come with the change. A receipt that names a review run (`run:`) must match that run and
-have the verdict `passed` ([review](../review/README.md)).
+may have come with the change.
+
+In a Git repository the receipt must come from a review ([review](../review/README.md)): it names a run
+(`run:`), that run's verdict is `passed`, the code is still what the run saw, and the receipt belongs to
+the current cycle. Where no host can review, a receipt with `verdict: passed` and `independent: false`
+in its frontmatter passes instead. Without Git, or where no review can snapshot the tree (a submodule,
+a root below the Git top), the existence and cycle rules apply alone.
+
+The gate waits while Claude Code reports a running subagent. In a Git worktree with a cursor of its own,
+the hooks use that cursor. In a repository on the embedded flow data, an `idle` cursor applies no state
+rule, like no cursor; the cursor file itself stays protected.
