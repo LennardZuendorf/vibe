@@ -3,7 +3,7 @@ type: hub
 applies:
   - "crates/**"
   - "tests/behaviour/**"
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Rust Workspace — Tech
@@ -20,5 +20,5 @@ build or at run time needs Node.
 - [Behaviour tests](rust/rust-behaviour-tests.md) — literal transcripts, schema checks, what still needs Node
 - [Flow runtime](rust/rust-flow-runtime.md) — surface, repo-local layout, skill contracts, pending targets
 - [Machine teeth and ledger](rust/rust-flow-gates.md) — the transition check and ledger events
-- [Distribution and CI matrix](rust/rust-distribution-ci.md) — cargo-dist targets, installer steps, CI jobs
+- [Distribution](rust/rust-distribution-ci.md) — release targets, asset contract, installer steps
 - [Homebrew tap](rust/rust-homebrew-tap.md) — stable formula, renderer, shared-tap file ownership

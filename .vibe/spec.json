@@ -10,7 +10,6 @@
       "AGENTS.md"
     ],
     "exclude": [
-      "spec/scripts/**",
       "docs/superpowers/**",
       "CHANGELOG.md",
       "target/**",

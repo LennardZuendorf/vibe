@@ -105,7 +105,7 @@ pub const ITEMS: &[Item] = &[
     },
     Item {
         id: "bash",
-        what: "the shipped skills' legacy scripts",
+        what: "the shell commands the skills run",
         mechanism: Mechanism::OnPath,
         hosts: EVERY,
         required: false,

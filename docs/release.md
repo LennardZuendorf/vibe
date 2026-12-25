@@ -12,7 +12,7 @@ vX.Y.Z tag on a merged main commit
        -> notify-tap      (after publish, stable tags only)
 ```
 
-The release run does not write the Homebrew tap, and `brew-install.yml` is not one of its jobs.
+The release run does not write the Homebrew tap, and the Homebrew install check is not one of its jobs.
 
 ## 0. Set the values used below
 
@@ -54,14 +54,12 @@ Write the changelog section by hand in the existing style (`### Added`, `### Cha
 
 ```bash
 cargo test -p vibe --test workspace_graph   # exact package/version/edge graph
-bash tests/release-gates.sh                        # gates stay wired the way they are
 bash tests/release-publish-immutable.sh            # publish refuses a published release
 bash tests/release-homebrew.sh                     # renders the formula from a fixture dist
 ```
 
-`release-gates.sh` fails if `clean-install` stops being a job of the release run, or if
-`brew-install` is made one again. `release-publish-immutable.sh` extracts the real `publish` step
-and runs it against a stub `gh`. `release-homebrew.sh` renders the formula from a fixture dist.
+`release-publish-immutable.sh` extracts the real `publish` step and runs it against a stub `gh`.
+`release-homebrew.sh` renders the formula from a fixture dist.
 
 ## 3. Open and merge the release PR
 
@@ -128,11 +126,11 @@ gh api repos/LennardZuendorf/homebrew-tap/contents/Formula/vibe-kit.rb \
 
 ## 7. Re-check the Homebrew install path
 
-`brew-install.yml` runs daily at 04:17 UTC against `releases/latest`. Dispatch it once the tap
+`weekly.yml` checks it every Monday at 04:17 UTC against `releases/latest`. Dispatch it once the tap
 carries the tag, or any time the formula is in doubt (stable tags only):
 
 ```bash
-gh workflow run brew-install.yml -f tag="$TAG"
+gh workflow run weekly.yml -f tag="$TAG"
 ```
 
 The tap only ever carries the newest stable version, so an older tag will fail this gate.
@@ -169,10 +167,9 @@ An earlier `vibe` on `PATH` shadows the Homebrew one: usually `~/.cargo/bin/vibe
   `repository_dispatch` (`event_type=release`, project and tag). The tap renders
   `packaging/homebrew/render <release-dir> <out-dir>` from the source at the release tag, opens
   its own auto-merge PR, and merges once `Verify tap` passes.
-- **`brew-install.yml` is not a release job.** It is a daily schedule plus dispatch against
+- **The Homebrew check is not a release job.** It lives in `weekly.yml`, a schedule plus dispatch against
   `releases/latest`, because the tap trails `publish` by tens of minutes (v0.6.3 was published at
-  11:22Z; its formula reached tap main at 11:58Z). `scripts/check-release-gates.sh` fails if it is
-  wired back into `release.yml`.
+  11:22Z; its formula reached tap main at 11:58Z).
 - **The renderer refuses a formula line over 118 characters** (`url` lines exempt) because
   `brew style` rejects it. The guard lives in `scripts/release/homebrew.sh`; the tap renders from
   the tag, so a bad line cannot be fixed after the tag exists — only cut again.
@@ -187,7 +184,7 @@ An earlier `vibe` on `PATH` shadows the Homebrew one: usually `~/.cargo/bin/vibe
 | `publish` red before the release existed, or while it was still a draft | Safe to re-run the `publish` job only: `gh run rerun "$RUN" --job "$(gh run view "$RUN" --json jobs --jq '.jobs[] \| select(.name=="publish release") \| .databaseId')"`. Confirm with `gh release view "$TAG" --json isDraft` first — a draft may still take assets. |
 | `notify-tap`: `HOMEBREW_TAP_TOKEN is not set` or `tap dispatch failed` | Add the secret (`gh secret set HOMEBREW_TAP_TOKEN`), then re-run only that job (command below). The step only dispatches, so re-running is safe. |
 | `clean-install` red | The published assets or `install.sh` at the tag are broken; the release is already public. Re-run the gate alone: `gh workflow run clean-install.yml -f tag="$TAG"`. If the assets are wrong, cut the next patch. |
-| `brew-install` red (daily or dispatch) | The tap does not carry a working formula. Check the tap PR and its `Verify tap` run. If the formula for that version never lands, fix `packaging/homebrew/Formula/vibe-kit.rb.in` and cut a patch; the tag's render cannot be edited. |
+| `brew install` red (weekly or dispatch) | The tap does not carry a working formula. Check the tap PR and its `Verify tap` run. If the formula for that version never lands, fix `packaging/homebrew/Formula/vibe-kit.rb.in` and cut a patch; the tag's render cannot be edited. |
 | Tap still on the previous version minutes after a green release | Normal: the tap opens an auto-merge PR and lands it after `Verify tap`. Do not re-run the release. |
 | Renderer: `is N characters (Homebrew rejects over 118)` | Wrap the line in the template, run `bash tests/release-homebrew.sh`, cut the next patch. |
 | `brew upgrade` says the latest is already installed, or `vibe` is the old version | `brew update` first, then `brew upgrade vibe-kit`; then `command -v vibe` to find a shadowing `~/.cargo/bin/vibe`. |

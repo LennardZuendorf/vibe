@@ -8,7 +8,7 @@ Two questions, two tools. Python 3.10+, standard library only.
 | You changed a skill's description | `eval/probe --crowded` | free; the 100-skills case fails today |
 | You changed what vibe tells the agent | `eval/run go-void:1 --vibe target/debug` | ~$0.20 and ~40 s a run |
 | Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
-| You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `tests/run.sh` |
+| You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
 
 Build first: `cargo build -p vibe`. `eval/probe` is free and meant for CI (#260). `eval/run` never runs there.
 

@@ -6,12 +6,12 @@
 # skill invoked — before any write — is in its accept set. A near-miss row (accept
 # `none`) passes only if that first skill is neither `spec` nor `vibe`.
 # The sandbox is seeded by `vibe-spec init` (binary from $VIBE_SPEC_BIN, else built
-# with cargo); `--root legacy` seeds the flat legacy root with the frozen setup.sh.
+# with cargo).
 # The model is $PRESSURE_MODEL (default claude-sonnet-5-5).
 # Transcripts and stderr go to a timestamped folder under $PRESSURE_LOG_DIR
 # (default .superpowers/p1/pressure).
 #
-# Usage: run.sh [--sp present|absent|both] [--root default|legacy]
+# Usage: run.sh [--sp present|absent|both]
 #        run.sh --score <accept> <sp> <first-skill>   (scorer only; exit 0 PASS, 1 FAIL)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,16 +35,14 @@ if [[ "${1:-}" == "--score" ]]; then
   exit 1
 fi
 
-mode="both" root="default"
+mode="both"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --sp) [[ $# -ge 2 ]] || { echo "pressure: --sp needs present|absent|both" >&2; exit 2; }; mode="$2"; shift 2 ;;
-    --root) [[ $# -ge 2 ]] || { echo "pressure: --root needs default|legacy" >&2; exit 2; }; root="$2"; shift 2 ;;
     *) echo "pressure: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
 case "$mode" in present|absent|both) ;; *) echo "pressure: bad --sp value '$mode'" >&2; exit 2 ;; esac
-case "$root" in default|legacy) ;; *) echo "pressure: bad --root value '$root' (default|legacy)" >&2; exit 2 ;; esac
 [[ -n "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]] || { echo "pressure: set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token); not run" >&2; exit 2; }
 command -v claude >/dev/null 2>&1 || { echo "pressure: claude CLI not found on PATH; not run" >&2; exit 2; }
 
@@ -65,12 +63,12 @@ if [[ "$mode" != absent ]]; then
 fi
 
 MODEL="${PRESSURE_MODEL:-claude-sonnet-5-5}"
-LOG_DIR="${PRESSURE_LOG_DIR:-$REPO/.superpowers/p1/pressure}/$(date +%Y%m%dT%H%M%S)-$root-$mode"
+LOG_DIR="${PRESSURE_LOG_DIR:-$REPO/.superpowers/p1/pressure}/$(date +%Y%m%dT%H%M%S)-$mode"
 if ! mkdir -p "$LOG_DIR"; then
   echo "pressure: cannot create log dir '$LOG_DIR'; set PRESSURE_LOG_DIR; not run" >&2; exit 2
 fi
 LOG_DIR="$(cd "$LOG_DIR" && pwd)"
-echo "pressure: model $MODEL; root $root; logs $LOG_DIR"
+echo "pressure: model $MODEL; logs $LOG_DIR"
 
 SANDBOX=""
 trap '[[ -z "$SANDBOX" ]] || rm -rf "$SANDBOX"' EXIT
@@ -83,11 +81,8 @@ make_sandbox() { # populates dir $1: proj/ plugin/ config/
   printf '{"name":"spec-under-test","version":"0.0.0"}\n' >"$d/plugin/.claude-plugin/plugin.json"
   ln -s "$REPO/spec" "$d/plugin/skills/spec"
   (cd "$d/proj" && git init -q .) || true
-  case "$root" in
-    default) (cd "$d/proj" && "$VSB" init >/dev/null 2>&1) || true ;;
-    legacy) (cd "$d/proj" && bash "$REPO/spec/scripts/setup.sh" >/dev/null 2>&1) || true ;;
-  esac
-  (cd "$d/proj" && "$VSB" root >/dev/null 2>&1) || { echo "pressure: sandbox has no spec root after the $root seed (vibe-spec root failed); not run" >&2; exit 2; }
+  (cd "$d/proj" && "$VSB" init >/dev/null 2>&1) || true
+  (cd "$d/proj" && "$VSB" root >/dev/null 2>&1) || { echo "pressure: sandbox has no spec root after init (vibe-spec root failed); not run" >&2; exit 2; }
 }
 claude_iso() { # cfg plugin-args... prompt
   local cfg="$1"; shift

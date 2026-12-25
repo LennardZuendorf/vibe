@@ -221,7 +221,7 @@ Vibe Kit is pre-1.0, so commands and formats can still change. Windows is not su
 
 ```bash
 cargo build -p vibe
-bash tests/run.sh
+task check              # or: bash scripts/check.sh check
 ```
 
 [AGENTS.md](AGENTS.md) is the engineering guide, for people and agents. The design lives in [docs/spec/](docs/spec/README.md); this repository is built with its own tools.

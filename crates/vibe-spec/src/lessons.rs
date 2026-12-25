@@ -1,4 +1,4 @@
-//! `vibe-spec lessons-for` — port of `spec/scripts/lessons-for.sh`, plus
+//! `vibe-spec lessons-for` — port of the former `lessons-for.sh`, plus
 //! `--json` (Spec JSON v1 `lessons-for`) and `--tag <t>`.
 //!
 //! Deliberate divergences (pinned in tests/behaviour/spec.txt): tags match as

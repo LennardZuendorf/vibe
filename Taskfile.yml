@@ -1,0 +1,22 @@
+# The names CI uses for its jobs. Each runs scripts/check.sh, which CI calls directly.
+version: '3'
+
+tasks:
+  spec:
+    desc: Validate this repository's spec tree with the validator built from this source
+    cmd: bash scripts/check.sh spec
+  lint:
+    desc: Format, clippy, cargo-deny, shellcheck, actionlint
+    cmd: bash scripts/check.sh lint
+  test:
+    desc: The whole test suite
+    cmd: bash scripts/check.sh test
+  e2e:
+    desc: What the built binary makes a real Claude Code receive
+    cmd: bash scripts/check.sh e2e
+  audit:
+    desc: Known-vulnerable dependencies
+    cmd: bash scripts/check.sh audit
+  check:
+    desc: What a pull request runs for your changes (-- --all for everything)
+    cmd: bash scripts/check.sh check {{.CLI_ARGS}}

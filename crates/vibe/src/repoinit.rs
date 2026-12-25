@@ -585,7 +585,7 @@ mod tests {
         for rule in [
             "Invoke `vibe` before you read files, plan or edit",
             "No `vibe` skill?",
-            "Get explicit user approval before implementing a planned feature",
+            "Get explicit user approval before implementing a planned feature, shipping it, or changing spec rules.",
             "Never create one unasked",
         ] {
             assert!(
@@ -628,6 +628,19 @@ mod tests {
     const QUICK: &str = include_str!("../../../quick/SKILL.md");
     const FLOW: &str = include_str!("../../../flow/SKILL.md");
     const GLOBAL: &str = include_str!("../../../flow/reference/templates/agents-global.md");
+
+    /// The managed block is short (D59, amended), so what counts as an approval is
+    /// written in the `flow` skill.
+    #[test]
+    fn the_flow_skill_carries_the_approval_rules() {
+        let flow = FLOW.split_whitespace().collect::<Vec<_>>().join(" ");
+        for rule in [
+            "Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval.",
+            "plan approved: yes|no",
+        ] {
+            assert!(flow.contains(rule), "flow skill is missing: {rule}");
+        }
+    }
 
     /// D59: what a direct request needs, and when to stop, is written once, in the
     /// `quick` skill. The global template and the house rules carry those exact bytes, the managed block a short form, the repo's

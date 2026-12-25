@@ -143,7 +143,7 @@ fi
 
 TIMEOUT_BIN=""
 if command -v timeout >/dev/null 2>&1; then
-  TIMEOUT_BIN=timeout
+  TIMEOUT_BIN="timeout"
 elif command -v gtimeout >/dev/null 2>&1; then
   TIMEOUT_BIN=gtimeout
 else

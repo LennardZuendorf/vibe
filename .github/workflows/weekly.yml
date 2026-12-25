@@ -1,0 +1,122 @@
+name: weekly
+
+# Checks of things that change without a commit here: the published release as Homebrew
+# installs it, OpenSpec's validator, and advisories against the locked dependencies.
+#
+# brew-install is not a job of the release run: the tap renders the formula only after its
+# own human-approved run, tens of minutes after `publish` (v0.6.3: published 11:22Z, formula
+# on tap main 11:58Z), so a release job would fail on every correct release. A red run here
+# is a real defect: the tap carries a version users install and it did not install.
+# Re-check a tag now: `gh workflow run weekly.yml -f tag=v0.6.3`.
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag to verify. Empty checks the latest stable release.
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One run at a time: two runs would fight over the same tap and Homebrew.
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  openspec:
+    # OpenSpec's own validator accepts vibe-spec's export and rejects a broken one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19'
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        run: rustup toolchain install
+      - run: bash tests/openspec/run.sh
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
+
+  resolve:
+    name: resolve the tag under test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Resolve the tag under test
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          tag=${INPUT_TAG:-}
+          if [ -z "$tag" ]; then
+            tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) ||
+              { echo "::error::no latest stable release to check; dispatch with -f tag=v<version>"; exit 1; }
+          fi
+          # Stable only: the tap renders a formula for stable releases.
+          grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tag" ||
+            { echo "::error::'$tag' is not a stable tag (v<major>.<minor>.<patch>); the tap follows stable only"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "==> checking the Homebrew install path for $tag"
+
+  brew-install:
+    name: brew install (${{ matrix.os }})
+    needs: resolve
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both hosted hosts, because a cask that only parses on macOS breaks the tap load on
+        # Linux and nothing else reports it (homebrew-tap#5).
+        os: [ubuntu-latest, macos-latest]
+    env:
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      # Checkout only for the gate script; the gate installs from the published release.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # macOS runners ship Homebrew; ubuntu runners do not.
+      - name: Install Homebrew (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          NONINTERACTIVE=1 /bin/bash -c \
+            "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+          echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+          echo "/home/linuxbrew/.linuxbrew/sbin" >> "$GITHUB_PATH"
+
+      - name: Homebrew is present
+        run: brew --version
+
+      - name: Prove the tap installs this release
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: bash scripts/check-brew-install.sh

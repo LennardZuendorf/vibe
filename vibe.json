@@ -19,7 +19,7 @@
       "channels": [
         "session-start"
       ],
-      "summary": "evidence: run `bash tests/run.sh` and `vibe-spec validate` before claiming any work is done — quote the output, never the intent"
+      "summary": "evidence: run `bash scripts/check.sh check` and `vibe-spec validate` before claiming any work is done — quote the output, never the intent"
     },
     "local.delegation-policy": {
       "title": "Delegation policy (maintainer)",

@@ -60,9 +60,6 @@ const SKILLS: &[Skill] = &[
             "strategy.md",
             "reference/",
             "agents/",
-            "scripts/validate.sh",
-            "scripts/check-drift.sh",
-            "scripts/list-specs.sh",
         ],
     },
     Skill {

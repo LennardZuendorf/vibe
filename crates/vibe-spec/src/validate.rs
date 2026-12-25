@@ -1,4 +1,4 @@
-//! `vibe-spec validate` — port of `spec/scripts/validate.sh`.
+//! `vibe-spec validate` — port of the former `validate.sh`.
 //!
 //! F16 ports it byte for byte: ANSI colours, `echo -e` escapes, the error
 //! and warning counters (including the one warning the original prints from a

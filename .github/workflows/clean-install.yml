@@ -10,8 +10,7 @@ name: clean-install
 # Measured before this change (#219): zero workflow runs with `event=release` in the whole
 # history, and this workflow's single run was a manual dispatch — a gate nobody triggers cannot
 # report its own failure. The call is the wiring now: the gate runs inside the release run, so a
-# failing gate fails the run that published, and `tests/release-gates.sh` fails if the call or
-# the trigger is ever put back. Manual runs stay, for re-checking an old tag:
+# failing gate fails the run that published. Manual runs stay, for re-checking an old tag:
 #   gh workflow run clean-install.yml -f tag=v0.4.0-rc
 
 on:
@@ -54,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
+          if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$' <<<"$TAG"; then
             echo "malformed tag: $TAG" >&2; exit 1
           fi
           VERSION=${TAG#v}

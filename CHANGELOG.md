@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The spec skill no longer ships its legacy bash scripts** (`validate.sh`, `check-drift.sh`,
+  `list-specs.sh`). A flat legacy root needs `vibe-spec`, which `vibe install` links, like any other root.
+
 ### Added
 
 - **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux, with your
@@ -29,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI is one job per check** (`spec`, `lint`, `test`, `test (macos)`, `e2e`, `ci`), picked by the changed
+  files. `task check` (or `bash scripts/check.sh check`) replaces `bash tests/run.sh`. The OpenSpec, Homebrew
+  install and advisory checks run weekly.
+
 - **Agents find vibe in an adopted repository.** The managed `AGENTS.md` block is short, sits at
   the top (an install moves an older one there) and says what to do without vibe. `vibe install --local` imports it from `CLAUDE.md`,
   which Claude Code reads instead of `AGENTS.md`, and no longer writes the `instructionFiles`
@@ -42,10 +51,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tracked files under `target/` are reviewed.** They used to be left out of the diff and the candidate
   digest. Committing a staged deletion no longer makes a passed review stale. The first review after the
   upgrade may run again, because digests can differ.
-
-- **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
-  skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
-  Rust matrix is two named jobs (#280).
 
 - **Shorter READMEs.** The root README and the guides for spec, flow, review and tasks now say what each
   part does and how to start. The reference text moved to `docs/cli.md`, `docs/flow.md` and

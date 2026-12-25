@@ -143,10 +143,7 @@ The install links `vibe-spec` beside the `vibe` binary. If it is absent: say
 links):
 
 - `<root>` without the binary is `docs/spec/` if present, else the legacy flat root.
-- Flat legacy root: `bash <skill-dir>/scripts/{validate,check-drift,list-specs}.sh`
-  still run (`<skill-dir>` holds this file).
-- Any other root: no validator runs; say "validation unavailable" in the finish
-  line; never claim a pass.
+- No validator runs; say "validation unavailable" in the finish line; never claim a pass.
 
 ## Config
 

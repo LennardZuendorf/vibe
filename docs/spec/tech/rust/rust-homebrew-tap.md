@@ -5,9 +5,8 @@ applies:
   - "scripts/release/homebrew.sh"
   - "scripts/check-brew-install.sh"
   - "tests/release-homebrew.sh"
-  - "tests/check-brew-install.sh"
-  - ".github/workflows/brew-install.yml"
-updated: 2026-12-17
+  - ".github/workflows/weekly.yml"
+updated: 2026-12-24
 ---
 
 # Homebrew Tap
@@ -44,12 +43,12 @@ leaves every other tap file byte-identical and creates no other file:
 ## Prove the install
 
 The tap's own workflow proves the tap parses and packages install; it cannot prove *this
-repository's release*. `scripts/check-brew-install.sh` does, in its own run — daily against
+repository's release*. `scripts/check-brew-install.sh` does, in `weekly.yml` — against
 `releases/latest`, plus dispatch, never a job of the release run: the tap's merge is
 gated on its own verify run, so an in-run wait only reds the release. It taps from nothing, confirms the tap
 carries that version and loads on every OS and arch (`brew readall` — homebrew-tap#5/#6), installs
 `<tap>/vibe-kit`, asserts `vibe --version` and the aliases, `brew test`, then a clean uninstall.
-Version resolved, never a literal; `TAP_URL` proves it can fail; the tests pin the shape.
+Version resolved, never a literal; `TAP_URL` proves it can fail.
 
 ## Formula
 

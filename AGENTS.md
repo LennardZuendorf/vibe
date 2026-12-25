@@ -149,6 +149,21 @@ CLAUDE.md              # symlink → AGENTS.md
 - Clobber user-owned content outside managed blocks.
 - Treat `.claude/` as canonical.
 
+## CI and tests
+
+CI runs only what the changed files can affect. The contract is [docs/spec/tech/ci.md](docs/spec/tech/ci.md). Keep it that way:
+
+- **One pull request workflow.** Add a step or job to `ci.yml`, never a second workflow for pull requests. Scheduled checks go in
+  `weekly.yml`; `release.yml` runs on tags.
+- **Shared names only.** Jobs are `changes`, `spec`, `lint`, `test`, `test (macos)`, `e2e` and `ci`. `ci` is the one check a ruleset requires.
+- **The rules say what to skip.** They live in `scripts/changes.sh`. When you add a top-level folder, add a
+  rule and a case in `scripts/changes.test.sh`. A path without a rule runs everything.
+- **Tests have a place.** Rust tests sit in their crate, script suites in `tests/*.sh`, runs with a real agent in
+  `eval/`. Name a test after the behaviour it covers.
+- **Test the product.** Do not add tests that pin docs wording, source text or the shape of CI. Skill and
+  template text ships to users, so its rules may have tests.
+- **Run `task check` before you push.** It picks the same checks as a pull request.
+
 ## Commits
 
 Conventional Commits. Imperative, lowercase, ≤50-char subject, no trailing period.

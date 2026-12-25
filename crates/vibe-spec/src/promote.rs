@@ -1,6 +1,6 @@
 //! `vibe-spec promote <feature> [--dry-run] [--target <file>] [--done]
 //! [--base <ref>] [--json]` — port of
-//! `spec/scripts/promote.sh` (F18, P3c-R6): `<!-- merge -->` blocks of a
+//! the former `promote.sh` (F18, P3c-R6): `<!-- merge -->` blocks of a
 //! fallback feature's tech.md are appended to the root tech doc. Byte
 //! parity: messages, the `while read` loop (an unterminated last line is
 //! dropped), whole-line markers, abort on the first marker error, empty

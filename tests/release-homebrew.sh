@@ -103,7 +103,7 @@ F1="$T1/Formula/vibe-kit.rb"
 [[ -f "$F1" ]] && pass "render-file" "wrote Formula/vibe-kit.rb" || fail "render-file" "missing Formula/vibe-kit.rb"
 F1_TXT="$(cat "$F1" 2>/dev/null)"
 has "$F1_TXT" "class VibeKit < Formula" && pass "formula-class" "formula class is VibeKit" || fail "formula-class" "no class"
-if printf '%s\n' "$F1_TXT" | grep -q '^  version "'; then
+if grep -q '^  version "' <<<"$F1_TXT"; then
   fail "formula-version" "explicit version stanza alongside a versioned URL"
 elif has "$F1_TXT" "/download/v$VER/"; then
   pass "formula-version" "version $VER comes from the URL, no redundant stanza"
@@ -207,7 +207,7 @@ if grep -q 'homebrew-tap/dispatches' <<<"$W"; then
 else
   pass "wf-notify-single" "the only dispatch is the shared workflow's"
 fi
-if has "$W" "homebrew.sh dist tap" || printf '%s\n' "$W" | grep -Eq 'git -C tap|tap_git|repository: LennardZuendorf/homebrew-tap'; then
+if has "$W" "homebrew.sh dist tap" || grep -Eq 'git -C tap|tap_git|repository: LennardZuendorf/homebrew-tap' <<<"$W"; then
   fail "wf-no-tap-push" "the workflow still renders into or pushes to the tap"
 else
   pass "wf-no-tap-push" "the workflow no longer renders into or pushes to the tap"
