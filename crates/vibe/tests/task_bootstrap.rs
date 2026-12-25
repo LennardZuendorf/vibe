@@ -619,7 +619,13 @@ fn starting_an_old_workspace_again_moves_its_plans() {
     std::os::unix::fs::symlink("2026-12-14-login.md", old.join("plans/latest.md")).unwrap();
     fs::write(fx.root.join("spec/product.md"), "# Product\n").unwrap();
 
-    fx.run(&entry, None).unwrap();
+    let moved = "moved 4 files from spec/docs/superpowers to docs/superpowers";
+    let advice = fx.run(&entry, None).unwrap();
+    assert_eq!(
+        advice.iter().filter(|l| *l == moved).count(),
+        1,
+        "{advice:?}"
+    );
     let new = fx.root.join("docs/superpowers");
     for (rel, text) in [
         ("specs/2026-12-14-login-design.md", "# Design\n"),
@@ -648,7 +654,8 @@ fn starting_an_old_workspace_again_moves_its_plans() {
     assert!(!text.contains("spec/docs/superpowers"), "{text}");
 
     let before = snapshot(&fx.root);
-    fx.run(&entry, None).unwrap();
+    let advice = fx.run(&entry, None).unwrap();
+    assert!(!advice.iter().any(|l| l.contains("moved")), "{advice:?}");
     assert_eq!(snapshot(&fx.root), before, "a second run changes nothing");
 }
 
@@ -691,6 +698,8 @@ fn a_linked_docs_folder_refuses_before_anything_is_written() {
         ("new", "docs"),
         ("new-inner", "docs/superpowers/plans"),
         ("old", "spec/docs"),
+        ("old-specs", "spec/docs/superpowers/specs"),
+        ("old-plans", "spec/docs/superpowers/plans"),
     ] {
         let fx = Fixture::new(&format!("bs-link-{name}"));
         let entry = fx.entry(vec![fx.repo("api", true)]);
@@ -700,6 +709,9 @@ fn a_linked_docs_folder_refuses_before_anything_is_written() {
         let link = fx.root.join(linked);
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&outside, &link).unwrap();
+        if linked.starts_with("spec/docs/superpowers") {
+            fs::write(link.with_file_name("loose.md"), "loose\n").unwrap();
+        }
         let before = (snapshot(&fx.root), snapshot(&outside));
 
         let err = fx.run(&entry, None).unwrap_err();

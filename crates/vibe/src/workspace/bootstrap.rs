@@ -69,6 +69,14 @@ pub fn run(
     if home != layout.old_artifacts() {
         move_artifacts(&layout, &moves)?;
     }
+    if !moves.is_empty() {
+        advice.push(format!(
+            "moved {} files from {} to {}",
+            moves.len(),
+            below(&layout.root, &layout.old_artifacts())?.display(),
+            below(&layout.root, &home)?.display()
+        ));
+    }
     for dir in ARTIFACT_DIRS {
         let dir = home.join(dir);
         ensure_dirs(&layout.root, below(&layout.root, &dir)?)?;
@@ -164,8 +172,8 @@ pub(super) struct ArtifactMove {
 pub(super) fn plan_artifacts(layout: &Layout, repos: &[Repo]) -> Result<Vec<ArtifactMove>, String> {
     let home = layout.artifact_home(repos);
     let old = layout.old_artifacts();
-    check_dirs(&layout.root, &old)?;
     for dir in ARTIFACT_DIRS {
+        check_dirs(&layout.root, &old.join(dir))?;
         check_dirs(&layout.root, &home.join(dir))?;
     }
     if home == old {

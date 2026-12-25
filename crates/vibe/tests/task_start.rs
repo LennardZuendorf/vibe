@@ -1008,3 +1008,25 @@ fn a_docs_repository_can_join_a_workspace_that_keeps_plans_in_the_old_place() {
         assert_eq!(git(&ws.join("docs"), &["status", "--porcelain"]), "");
     }
 }
+
+#[test]
+fn a_start_that_moves_plans_says_so_once() {
+    let fx = Fx::new("ts-move-says");
+    fx.registered("api", "api", true);
+    let start = ["task", "start", ID, "--repo", "api"];
+    let first = fx.vibe(&fx.plain_dir(), &start);
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    assert!(!first.text().contains("moved"), "{}", first.text());
+    let quiet = fx.vibe(&fx.plain_dir(), &start).text();
+
+    let old = fx.ws(ID).join("spec/docs/superpowers/plans");
+    fs::create_dir_all(&old).unwrap();
+    for name in ["a.md", "b.md", "c.md"] {
+        fs::write(old.join(name), "x\n").unwrap();
+    }
+    let moving = fx.vibe(&fx.plain_dir(), &start);
+    assert_eq!(moving.code, 0, "{}", moving.stderr);
+    let line = "advice: moved 3 files from spec/docs/superpowers to docs/superpowers";
+    assert!(lines(&moving.text()).contains(&line), "{}", moving.text());
+    assert_eq!(fx.vibe(&fx.plain_dir(), &start).text(), quiet);
+}

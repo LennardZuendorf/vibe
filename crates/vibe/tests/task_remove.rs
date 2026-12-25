@@ -624,19 +624,31 @@ fn remove_warns_about_plans_in_both_places() {
     assert!(!ws.exists());
 }
 
+/// The names a refusal lists as not made by the workspace.
+fn strays(stderr: &str) -> Vec<&str> {
+    stderr
+        .split_once("did not create: ")
+        .and_then(|(_, rest)| rest.split_once(" — kept"))
+        .map(|(names, _)| names.split(", ").collect())
+        .unwrap_or_default()
+}
+
 #[test]
 fn remove_keeps_a_docs_folder_it_did_not_make() {
     let (fx, main) = idle_workspace("tr-docs-stray");
     let ws = fx.ws(ID);
     put(&ws.join("docs/notes.txt"), "mine\n");
+    put(&ws.join("docs/guide/intro.md"), "mine\n");
     put(&ws.join("docs/superpowers/plans/a.md"), "a\n");
     let before = snapshot(&ws);
 
     for verb in ["remove", "archive"] {
         let out = fx.vibe(&fx.plain_dir(), &["task", verb, ID]);
         assert_eq!(out.code, 1, "{verb}: {}", out.stderr);
-        assert!(
-            out.stderr.contains("did not create: docs — kept"),
+        // The advice is to delete what is listed, so the plans must not be in it.
+        assert_eq!(
+            strays(&out.stderr),
+            ["docs/guide", "docs/notes.txt"],
             "{verb}: {}",
             out.stderr
         );
@@ -644,6 +656,19 @@ fn remove_keeps_a_docs_folder_it_did_not_make() {
         assert!(fx.has_entry(ID), "{verb}");
         assert_eq!(worktrees(&main).len(), 2, "{verb}");
     }
+
+    // Following the advice keeps the plan, and the retry rescues it.
+    fs::remove_file(ws.join("docs/notes.txt")).unwrap();
+    fs::remove_dir_all(ws.join("docs/guide")).unwrap();
+    let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let kept = fx
+        .store()
+        .join("archive")
+        .join(ID)
+        .join("workspace-docs/superpowers/plans/a.md");
+    assert_eq!(fs::read_to_string(kept).unwrap(), "a\n");
+    assert!(!ws.exists());
 }
 
 #[test]
@@ -660,11 +685,7 @@ fn a_linked_docs_folder_is_a_stray() {
         for verb in ["remove", "archive"] {
             let out = fx.vibe(&fx.plain_dir(), &["task", verb, ID]);
             assert_eq!(out.code, 1, "{name} {verb}: {}", out.stderr);
-            assert!(
-                out.stderr.contains("did not create: docs — kept"),
-                "{name} {verb}: {}",
-                out.stderr
-            );
+            assert_eq!(strays(&out.stderr), [linked], "{verb}: {}", out.stderr);
             assert_eq!((snapshot(&ws), snapshot(&outside)), before, "{name} {verb}");
         }
     }
