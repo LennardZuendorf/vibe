@@ -53,8 +53,8 @@ It is a separate agent for three reasons:
   reach a public page.
 - **What it describes.** It works in its own scratch copy. When nothing had to be laid over that copy, the
   copy is exactly one commit, and its diff is made from that commit. Only then the diagram gets a `commit`.
-  An edit, stash or commit elsewhere during the run cannot make this false. When the branch got another
-  branch point during the run, for example by merging main, there is no diagram.
+  An edit, stash or commit elsewhere during the run cannot make this false. When that commit has
+  another branch point than the run, for example after merging main, there is no diagram.
 - **What it can break.** Its failure is only a note: findings and stages are already settled. It gets one
   attempt of at most 5 minutes. It does make the run longer: an edit in that time makes the review stale,
   and a run that is killed has no result, both as in any other stage.
@@ -107,7 +107,7 @@ not count toward `runs_per_feature`, like those of `--continue`.
 - One entry in `diagrams` per worktree when `--diagram` was given: a drawing, or `worktree` and `note`.
 - `commit` is the commit the diagram's scratch copy was, and is absent when anything was laid over it.
 - `report.md` starts with a "What this change does" section: `did`, the points, "Also carries: …" and the
-  diagram as a Mermaid block. Reviewer text is escaped so that it opens no code block, heading, link, image or HTML. The text output of `vibe flow review` prints `did` for each part.
+  diagram as a Mermaid block. Reviewer text is escaped so that it opens no code block, heading, image, HTML or Markdown link; a bare URL stays visible and may link itself. The text output of `vibe flow review` prints `did` for each part.
 
 ## 4. The pull request section
 

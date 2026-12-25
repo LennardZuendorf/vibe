@@ -4,10 +4,10 @@ applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/cmd/review.rs"
 updated: 2026-12-25
 ---
 # Independent review (`vibe-flow review`)
-Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-trusted-verification.md).
+Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-trusted-verification.md), [summary and pull request diagram](flow-review-summary.md).
 
 ## Commands and exit codes
-- `vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue]` runs to the end. `start` prints the run id and returns; `fetch <run> --wait <s>` polls `status.json` (wait capped at 120 s); `dismiss <finding_id>... [--feature <f>]` stops a finding being raised again.
+- `vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram]` runs to the end. `start` prints the run id and returns; `fetch <run> --wait <s>` polls `status.json` (wait capped at 120 s); `dismiss <finding_id>... [--feature <f>]` stops a finding being raised again; `pr-section` prints a pull request section ([summary and diagram](flow-review-summary.md)).
 - `vibe review <args>` is the optional front door: it execs `vibe-flow review <args>` unchanged (sibling of `vibe`, else `PATH`) and relays the exit code; `vibe-flow` absent gives exit 1. See [the vibe binary](cli/cli-binary.md).
 - It never moves the cursor and never writes source. The cursor only defaults `--feature` and picks the `--record` target.
 - Exit 0 clean, 1 blocking, 2 usage, 3 incomplete. `review` parses its own arguments because `cli.rs` maps clap errors to 1. Pinned in the `review` context of `contracts/exit-codes.json` and `review/mod.rs`; the result shape is `contracts/review.schema.json`.
@@ -15,7 +15,7 @@ Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-truste
 ## Run store
 `.vibe/run/flow/reviews/<run>/`: `status.json`, `stages/`, `latest.json`, `report.md`, `verdict.json` (every closed run) and `run.lock`; per-feature `dismissed-<feature>.json` sits beside the runs. Run ids are `rev-<12 hex of candidate>-<n>`. `run.lock` is per run, never the runtime lock.
 - The store lies in the reviewed tree, so a change could ship its own dismissals, runs or receipts. When Git tracks anything under `.vibe/run/flow` (index or HEAD of the project root or a reviewed worktree, or the diff from the branch point to HEAD, removals included; letter case ignored; a tracked file or link in place of a folder on that path counts), every stage is `could_not_run`, naming the path, and no run, dismissal or prior finding is read. A refused run counts against no cap. When something tracked is found and a link leads to the store, nothing is written and the command exits 3. To clear it, delete the path (`git rm -r`) and `.vibe/run/flow/reviews`, since files that were only untracked are trusted again; a branch that removes one its base still holds stays `could_not_run` until the base drops it.
-- Reuse: a new request returns an existing run only when it is running, or done with `passed` or `gaps_found`, on the same candidate, base, host and feature. A `human_needed`, failed or stalled run is never reused, and a done run is not reused once a finding of its feature was dismissed after it finished (the answer says `reused run` and points to `--continue`). `--continue` always starts a fresh run and is exempt from the per-feature cap on automatic runs (`runs_per_feature`, default 5).
+- Reuse: a new request returns an existing run only when it is running, or done with `passed` or `gaps_found`, on the same candidate, base, host and feature. A `human_needed`, failed or stalled run is never reused, and a done run is not reused once a finding of its feature was dismissed after it finished (the answer says `reused run` and points to `--continue`). `--continue` always starts a fresh run and is exempt from the per-feature cap on automatic runs (`runs_per_feature`, default 5), as is a `--diagram` run.
 
 ## Isolation
 - Each agent works in a scratch copy under the vibe state directory, never in the builder's tree: `git worktree add --detach` at HEAD plus an overlay of modified and untracked, non-ignored files. A mismatch of the tracked-and-untracked digest refuses the run.

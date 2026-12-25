@@ -397,3 +397,15 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
 **Tags:** review, hosts, guards
 **Date:** 2026-12-24
+
+### Test a published step by failing each command in it
+**Pattern:** Posting instructions passed three reviews, yet a missing `sha256sum` compared empty with empty and sent text nobody had seen.
+**Rule:** Treat a shell block in a skill as code. Run it against stubs that fail one command at a time. Assign a value before you compare it, so that a failure stops the block.
+**Tags:** skills, review, safety, bash
+**Date:** 2026-12-25
+
+### Name the state in which a guarantee is false, then test it
+**Pattern:** "This copy is exactly that commit" held for edits and untracked files, and was false in a sparse checkout.
+**Rule:** For a claim that others will trust, list the ways Git or the host can make it untrue (sparse, submodules, filters, replace refs, HEAD moving) and test or document each.
+**Tags:** git, review, guards
+**Date:** 2026-12-25
