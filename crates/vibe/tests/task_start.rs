@@ -973,7 +973,7 @@ fn a_docs_repository_cannot_join_a_workspace_that_keeps_plans_there() {
     assert_eq!(out.code, 1);
     assert_eq!(
         out.stderr,
-        "vibe: docs holds this task's plans; a repository named docs cannot be added\n"
+        "vibe: the workspace keeps its designs and plans in docs; a repository named docs cannot be added\n"
     );
     assert_eq!((snapshot(&ws), fx.registry_bytes()), before);
 }
