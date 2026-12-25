@@ -1261,10 +1261,12 @@ pub(super) fn request(
         if let Some(text) = p.as_str()
             && !std::path::Path::new(text).is_absolute()
         {
-            return Err(invalid(format!(
+            let mut refused = invalid(format!(
                 "`checkout` must be an absolute path. You sent {}.",
                 super::explain::sent(p, false)
-            )));
+            ));
+            refused.details = json!({"field":"checkout","problem":"wrong_value"});
+            return Err(refused);
         }
         sel.checkout = Some(crate::registry::path(p)?);
         sel.branch = None;

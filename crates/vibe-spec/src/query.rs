@@ -174,7 +174,8 @@ pub(crate) struct Lookup<'a> {
     /// `openspec/changes/<f>`, displayed, when that directory exists.
     pub openspec: Option<String>,
     /// The feature names that do exist, listed when `name` is not one of them.
-    pub known: BTreeSet<String>,
+    /// Built only for a miss.
+    pub known: &'a dyn Fn() -> BTreeSet<String>,
 }
 
 /// Why a lookup must refuse before any artifact is read.
@@ -235,8 +236,9 @@ impl Lookup<'_> {
     /// both selectors and both entry points.
     pub fn miss(&self) -> String {
         let mut message = self.searched();
-        if !self.known.is_empty() && !self.known.contains(self.name) {
-            let known: Vec<String> = self.known.iter().cloned().collect();
+        let known = (self.known)();
+        if !known.is_empty() && !known.contains(self.name) {
+            let known: Vec<String> = known.into_iter().collect();
             message.push_str(&format!("; known features: {}", listed(&known)));
         }
         message
@@ -329,7 +331,7 @@ pub fn plan(
         superpowers: superpowers.iter().map(|p| rel(&root.project, p)).collect(),
         fallback: fallback.is_file().then(|| rel(&root.project, &fallback)),
         openspec: openspec_change(&root.project, feature).map(|p| rel(&root.project, &p)),
-        known: disk_features(&root.project, root),
+        known: &|| disk_features(&root.project, root),
     };
     if let Some(refusal) = lookup.refusal() {
         diag!(cx, "vibe-spec plan: {}", lookup.refusal_message(refusal));
@@ -690,7 +692,7 @@ pub(crate) fn feature_data(
             .any(|kind| files.contains_key(&format!("{fallback}/{kind}.md")))
             .then(|| fallback.clone()),
         openspec: openspec_change_of(project, name),
-        known: crate::transaction::features(files),
+        known: &|| crate::transaction::features(files),
     };
     if let Some(refusal) = lookup.refusal() {
         return Err(crate::SpecError::new(
@@ -770,7 +772,7 @@ pub(crate) fn plan_data(
         superpowers: superpowers.iter().cloned().collect(),
         fallback: files.contains_key(&fallback).then(|| fallback.clone()),
         openspec: openspec_change_of(project, name),
-        known: crate::transaction::features(files),
+        known: &|| crate::transaction::features(files),
     };
     if let Some(refusal) = lookup.refusal() {
         return Err(crate::SpecError::new(

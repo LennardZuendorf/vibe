@@ -2542,6 +2542,42 @@ fn a_wrong_argument_is_named() {
             "Missing field `op`. It must be one of status, read, write, task, check, close.",
         ),
         (json!({"op":long}), "op", "wrong_value", cut.as_str()),
+        (
+            json!({"feature":"alpha","id":"Task 1","done":true,"expected_revision":"r"}),
+            "op",
+            "missing",
+            "Missing field `op`. It must be one of status, read, write, task, check, close.",
+        ),
+        (
+            json!({"feature":"alpha","path":ALPHA_PATH,"content":"x","expected_revision":"r"}),
+            "op",
+            "missing",
+            "Missing field `op`. It must be one of status, read, write, task, check, close.",
+        ),
+        (
+            json!({"op":"status","checkout":{"unix_byte":[1]}}),
+            "checkout.unix_byte",
+            "unknown",
+            "Unknown field `checkout.unix_byte`. Allowed: unix_bytes, windows_wide.",
+        ),
+        (
+            json!({"op":"status","checkout":{"unix_bytes":[300]}}),
+            "checkout.unix_bytes[0]",
+            "wrong_value",
+            "`checkout.unix_bytes[0]` must be a whole number from 0 to 255. You sent 300.",
+        ),
+        (
+            json!({"op":"status","checkout":{}}),
+            "checkout",
+            "wrong_value",
+            "`checkout` must be a string or an object with `unix_bytes` or `windows_wide`. You sent {}.",
+        ),
+        (
+            json!({"op":"status","checkout":"../wt"}),
+            "checkout",
+            "wrong_value",
+            "`checkout` must be an absolute path. You sent \"../wt\".",
+        ),
     ] {
         let error = refusal(&mut c, args);
         assert_eq!(error["code"], "invalid_arguments", "{error}");
@@ -2569,12 +2605,6 @@ fn a_refusal_says_what_would_work() {
 
     let (_s, code, store) = feature_repo();
     let mut c = Client::new(&code, &store, false, &[]);
-    let error = refusal(&mut c, json!({"op":"status","checkout":"../wt"}));
-    assert_eq!(error["code"], "invalid_arguments", "{error}");
-    assert_eq!(
-        error["message"],
-        "`checkout` must be an absolute path. You sent \"../wt\"."
-    );
     let gone = code.join("gone");
     let error = refusal(&mut c, json!({"op":"status","checkout":gone}));
     assert_eq!(error["code"], "checkout_unavailable", "{error}");

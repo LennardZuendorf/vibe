@@ -28,6 +28,7 @@ pub(super) fn explain(schema: &Value, value: &Value) -> Option<Problem> {
                 branches.iter().find(|b| {
                     b["properties"].get("op").is_none()
                         && names(&b["required"]).all(|k| object.contains_key(k))
+                        && object.keys().all(|k| b["properties"].get(k).is_some())
                 })
             };
             match object.get("op") {
@@ -144,6 +145,11 @@ fn in_value(schema: &Value, value: &Value, field: &str) -> Option<Problem> {
         return None;
     }
     let right_type = has_type(schema, value);
+    if let Some(object) = value.as_object()
+        && let Some(found) = in_object_variants(schema, object, field)
+    {
+        return Some(found);
+    }
     if right_type {
         if let Some(object) = value.as_object()
             && let Some(found) = in_object(schema, object, &format!("{field}."), None)
@@ -173,6 +179,37 @@ fn in_value(schema: &Value, value: &Value, field: &str) -> Option<Problem> {
             sent(value, !right_type)
         ),
     ))
+}
+
+/// An object where an `anyOf` allows one: explain it against the variant that
+/// shares a key with it, else name the key that no variant takes.
+fn in_object_variants(schema: &Value, object: &Map<String, Value>, field: &str) -> Option<Problem> {
+    let variants = object_variants(schema);
+    let prefix = format!("{field}.");
+    if let Some(variant) = variants
+        .iter()
+        .find(|v| object.keys().any(|k| v["properties"].get(k).is_some()))
+    {
+        return in_object(variant, object, &prefix, None);
+    }
+    let allowed: Vec<&str> = variants.iter().flat_map(|v| order(v)).collect();
+    let key = object.keys().next().filter(|_| !allowed.is_empty())?;
+    let unknown = format!("{prefix}{key}");
+    let message = format!(
+        "Unknown field `{}`. Allowed: {}.",
+        clip(&unknown),
+        list(allowed.into_iter())
+    );
+    Some(Problem::new(&unknown, "unknown", message))
+}
+
+fn object_variants(schema: &Value) -> Vec<&Value> {
+    schema["anyOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v["type"] == "object")
+        .collect()
 }
 
 fn has_type(schema: &Value, value: &Value) -> bool {
@@ -205,8 +242,19 @@ fn kind(value: &Value) -> &'static str {
 
 fn expected(schema: &Value) -> String {
     if let Some(variants) = schema["anyOf"].as_array() {
-        let mut all: Vec<String> = variants.iter().map(expected).collect();
-        all.dedup();
+        let keys: Vec<String> = object_variants(schema)
+            .iter()
+            .flat_map(|v| order(v))
+            .map(|k| format!("`{k}`"))
+            .collect();
+        let mut all: Vec<String> = variants
+            .iter()
+            .filter(|v| v["type"] != "object")
+            .map(expected)
+            .collect();
+        if !keys.is_empty() {
+            all.push(format!("an object with {}", keys.join(" or ")));
+        }
         return all.join(" or ");
     }
     if let Some(c) = schema.get("const") {
