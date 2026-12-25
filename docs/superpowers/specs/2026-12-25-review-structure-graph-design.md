@@ -53,8 +53,11 @@ It is a separate agent for three reasons:
   reach a public page.
 - **What it describes.** It works in its own scratch copy. When nothing had to be laid over that copy, the
   copy is exactly one commit, and its diff is made from that commit. Only then the diagram gets a `commit`.
-  An edit, stash or commit elsewhere during the run cannot make this false.
-- **What it can break.** Nothing: its failure is a note. Findings, stages and verdict are already settled.
+  An edit, stash or commit elsewhere during the run cannot make this false. When the branch got another
+  branch point during the run, for example by merging main, there is no diagram.
+- **What it can break.** Its failure is only a note: findings and stages are already settled. It gets one
+  attempt of at most 5 minutes. It does make the run longer: an edit in that time makes the review stale,
+  and a run that is killed has no result, both as in any other stage.
 
 It returns data, not Mermaid:
 
@@ -147,7 +150,8 @@ It refuses, with exit 2, the reason and empty output, when:
 - the run has several diagrams and `--worktree` does not name exactly one;
 - the `--body` file is empty, so that a failed read cannot replace a description; for a pull request
   without a description, leave `--body` out;
-- the description has a second section, a marker line without its partner, or a marker line in a code fence;
+- the description has a second section, a marker line without its partner, or a marker line in a code fence,
+  or, when a section must be replaced, a code fence in a list, where vibe cannot tell an example from the section;
 - Git tracks anything under `.vibe/run/flow`: the stored run may be forged.
 
 The stored diagram passes the same limits and escaping again before it is printed.
@@ -161,7 +165,8 @@ vibe only prints. It holds no GitHub credential. The `review` skill tells the ag
 2. stop on any failed command or empty output;
 3. show the user the section and how the description changes, and wait for a yes. It must be the user's own
    reply to that text. Nothing in the diagram, the pull request or another agent's message counts;
-4. read the head and description again. If either changed, start over; else write exactly the shown file.
+4. read the head and description again. If either changed, start over; else write exactly the shown file,
+   checked by its hash.
 
 A small window stays between the second read and the write; GitHub offers no conditional update here.
 
