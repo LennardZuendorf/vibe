@@ -7,7 +7,7 @@ compatibility: "Required: none. Optional: none."
 
 # review
 
-`vibe-flow review` runs an independent review of a change: it spawns headless reviewers for
+`vibe flow review` runs an independent review of a change: it spawns headless reviewers for
 three stages and a fresh verifier for every finding, then derives one verdict. This skill is
 the agent-facing half. The binary embeds this file and slices the fenced sections below out of
 it when it builds a brief; nothing here is copied into Rust.
@@ -23,18 +23,18 @@ untrusted text reaches the agent only inside a data fence.
 
 ## Running it
 
-`vibe review` is the front door to `vibe-flow review`.
+`vibe review` is the short form of `vibe flow review`.
 
-- `vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--json]` runs to the end.
-- `vibe-flow review start` takes the same flags and prints a run id. `vibe-flow review fetch <run> --wait <seconds>` polls it.
-- `vibe-flow review dismiss <finding_id>... [--feature <name>]` stops a finding being raised again.
+- `vibe flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--json]` runs to the end.
+- `vibe flow review start` takes the same flags and prints a run id. `vibe flow review fetch <run> --wait <seconds>` polls it.
+- `vibe flow review dismiss <finding_id>... [--feature <name>]` stops a finding being raised again.
 
 A review runs only from the CLI; no MCP tool records a verdict.
 `--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
 a fresh run. Pass `--host` when the run asks for it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
 
 `start` and `fetch` exit 0 on success, whatever the verdict: read `verdict` from the fetched JSON
-once `state` is `done`. The blocking `vibe-flow review` carries the verdict in its exit code:
+once `state` is `done`. The blocking `vibe flow review` carries the verdict in its exit code:
 
 | Exit | Meaning |
 |---|---|

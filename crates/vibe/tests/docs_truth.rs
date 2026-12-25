@@ -277,6 +277,29 @@ fn the_docs_name_only_commands_that_exist() {
     }
 }
 
+/// Skills name the commands one way: `vibe flow …`, `vibe spec …`.
+#[test]
+fn skills_use_one_spelling() {
+    for dir in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config",
+    ] {
+        let file = format!("{dir}/SKILL.md");
+        let text = read(&file);
+        let body = text.split_once("\n---\n").expect("frontmatter").1;
+        let old: Vec<&str> = body
+            .lines()
+            .filter(|line| {
+                ["vibe-flow ", "vibe-spec "].iter().any(|old| {
+                    line.split(old)
+                        .skip(1)
+                        .any(|rest| rest.starts_with(|c: char| c.is_ascii_lowercase()))
+                })
+            })
+            .collect();
+        assert_eq!(old, Vec::<&str>::new(), "{file}");
+    }
+}
+
 #[test]
 fn a_false_path_or_command_is_found() {
     let home = Home::new("docs-false");

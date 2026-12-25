@@ -29,7 +29,7 @@ Enter when the work starts from nothing and changes the rules, not the code:
 Not for one feature, however large: that is `flow`'s feature arc, and its design conforms
 to these rules. Not for a bounded repair: that is `quick`.
 
-This track needs a spec root. `vibe-spec root` prints it. A spec-less repo has no strategy
+This track needs a spec root. `vibe spec root` prints it. A spec-less repo has no strategy
 track: offer `vibe spec init` once, never create a root unasked, and route a bounded
 change to `quick`. If the direction narrows to one feature, hand it to `flow`.
 
@@ -51,14 +51,14 @@ change to `quick`. If the direction narrows to one feature, hand it to `flow`.
 5. Settle each tension note: resolve it, or carry it with a named owner. Delete a note
    once it is resolved. A feature never edits a rule, so an unsettled conflict stays a
    note for the next session.
-6. Run `vibe-spec validate --strict`, bump `updated:` on every file written, and append
+6. Run `vibe spec validate --strict`, bump `updated:` on every file written, and append
    a tagged lesson to `lessons.md` when a durable one surfaced.
 
 ## Exit verdict
 
 The arc is done only when all of these hold:
 
-- `vibe-spec validate --strict` reports 0 errors and 0 warnings;
+- `vibe spec validate --strict` reports 0 errors and 0 warnings;
 - every open tension note is resolved or explicitly carried;
 - the root hubs state the direction, and no feature detail or backlog leaked into them;
 - a durable lesson is recorded if one surfaced.

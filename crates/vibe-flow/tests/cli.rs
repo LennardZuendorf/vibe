@@ -15,8 +15,8 @@ const IDLE_CURSOR: &str = "{\n  \"flow\": \"idle\",\n  \"phase\": \"idle\",\n  \
 
 // --- spec-less mode ---------------------------------------------------------------------
 
-const IDLE_FULL: &str = "state=idle · no active flow · pick a flow → vibe flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}\n";
-const IDLE_SPEC_LESS: &str = "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init\n";
+const IDLE_FULL: &str = "state=idle · do: quick.triage | plan: feature.design | rules: strategy.brainstorm | setup: setup.detect → vibe flow state set <state>\n";
+const IDLE_SPEC_LESS: &str = "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init\n";
 
 fn record_spec_less(root: &Path) {
     fs::create_dir_all(root.join(".vibe")).expect("config dir");

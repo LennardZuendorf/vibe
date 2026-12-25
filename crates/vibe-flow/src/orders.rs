@@ -408,7 +408,7 @@ mod tests {
         assert_eq!(out.code, 0);
         assert_eq!(
             out.stdout,
-            "state=idle · no active flow · pick a flow → vibe flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}\n"
+            "state=idle · do: quick.triage | plan: feature.design | rules: strategy.brainstorm | setup: setup.detect → vibe flow state set <state>\n"
         );
         assert!(out.stderr.is_empty());
     }
