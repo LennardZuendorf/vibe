@@ -193,7 +193,7 @@ Fallback features: `docs/spec/features/<feature>/{product,tech}.md` required;
 - 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
 - **Name the state in which a guarantee is false, then test it** — For a claim that others will trust, list the ways Git or the host can make it untrue (sparse, submodules, filters, replace refs, HEAD moving) and test or document each.
 - **Test a published step by failing each command in it** — Treat a shell block in a skill as code. Run it against stubs that fail one command at a time. Assign a value before you compare it, so that a failure stops the block.
-- **A reviewer CLI runs the change it reads** — Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
+- **Unknown is not unchanged** — Give a value that can be missing its own state, and carry it to the last line that prints it. Never fall back to zero, clean, still or the last good answer without saying so. Test each source with a failure, a timeout and a limit.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->

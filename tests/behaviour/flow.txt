@@ -499,7 +499,7 @@ exit 0
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: bash command appears to write .agents/skills/vibe/state.json (use vibe flow state set) (warn-only)"}]
 |}
@@ -521,7 +521,7 @@ exit 0
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: bash command appears to write docs/spec/lessons.md (warn-only)"}]
 |}
@@ -542,7 +542,7 @@ exit 2
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked .agents/skills/vibe/state.json — state.json is written only via vibe flow state set, never by direct edit"}]
 |}
@@ -563,7 +563,7 @@ exit 2
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/lessons.md — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)"}]
 |}
@@ -584,7 +584,7 @@ exit 2
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/tech.md — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)"}]
 |}
@@ -622,7 +622,7 @@ exit 2
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/plan.md — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)"}]
 |}

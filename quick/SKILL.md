@@ -29,22 +29,28 @@ its own workspace, across repositories or sessions, to `task`.
 ## The order
 
 1. Triage. Run `vibe flow state set quick.triage`. With a spec root, run
-   `vibe-spec lessons-for <area>`; no tag lists the tags.
+   `vibe spec lessons-for <area>`; an unknown tag lists the real ones.
    Diagnose a defect with `superpowers:systematic-debugging` (opus): find the root cause, not
    the symptom. For anything else, name the change and the check that proves it.
 2. Fix. Run `vibe flow state set quick.fix`, then use `superpowers:test-driven-development`
-   (sonnet). A bug gets one reproducing test first. Then update everything the change makes
+   (sonnet). Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report.
+   A bug gets one reproducing test first. Then update everything the change makes
    untrue or incomplete. With a spec root, a note may go to `docs/spec/quick/<slug>.md`; never
    edit root specs here. On review re-entry, use `superpowers:receiving-code-review`.
-3. Verify. A docs-only change needs no review: check it, then go to `idle`. Otherwise run the
+3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
+   `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code
+   change. [Other skills that help](../flow/SKILL.md#other-skills-that-help) lists more.
+4. Verify. A docs-only change needs no review: check it, then go to `idle`. Otherwise run the
    real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 (in quick there is no gate: state it in the reported verdict)
 
-4. Record a durable lesson, if one surfaced: tagged in `lessons.md` with a spec root, in the
-   receipt without one.
+5. Wrap up. Run `vibe flow compound --lesson <file>` if a durable lesson surfaced, else
+   `vibe flow compound --no-lesson "<why>"`. The lesson is a `### ` block with `**Rule:**` and
+   `**Tags:**` lines. It goes to `lessons.md` with a spec root, to the receipt without one. The
+   command returns to `idle`.
 
 ## Exit verdict
 
@@ -52,7 +58,7 @@ Done means the new test failed before the change and passes now, or the named ch
 nothing the change touched is left untrue; and the receipt records `passed`, from the review or
 from the fallback above (docs-only: no receipt).
 
-Report the verdict. When done, run `vibe flow state set idle`. `gaps_found` routes back to
+Report the verdict. `gaps_found` routes back to
 `quick.fix` with the finding named, and so does `human_needed` unless the fallback applies; never
 leave the cursor in `quick.verify` without a verdict.
 

@@ -52,7 +52,13 @@ fn failed(e: SpecError) -> CallToolResult {
 /// A refusal only an MCP caller can act on by passing `checkout`.
 fn hinted(mut e: SpecError, selector: &ContextSelector) -> SpecError {
     match (e.code.as_str(), &selector.checkout) {
-        ("no_spec_root", _) => {
+        ("no_spec_root", Some(checkout)) => {
+            e.message = format!(
+                "The folder {} has no spec root. A spec root is never created without being asked.",
+                checkout.display()
+            );
+        }
+        ("no_spec_root", None) => {
             e.message.push_str(
                 ". Pass `checkout` with the absolute path of the repository or worktree you work in.",
             );

@@ -45,7 +45,7 @@ fn the_fallback_is_one_sentence_and_narrow() {
         let orders = flow.lines().skip_while(|l| *l != open).nth(1).unwrap();
         assert!(
             orders.contains(
-                "vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus))"
+                "vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus))"
             ),
             "{state}: {orders}"
         );

@@ -47,7 +47,7 @@ const SKILLS: &[Skill] = &[
         name: "vibe",
         dir: "vibe",
         source: "vibe",
-        allow: &["SKILL.md"],
+        allow: &["SKILL.md", "reference/"],
     },
     Skill {
         name: "spec",

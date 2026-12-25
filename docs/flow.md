@@ -139,6 +139,58 @@ this page deliberately does not copy them.
    outside `next`, and a gated edge without `--confirm`, and appends one ledger
    line per accepted write.
 
+## Simplify, review and wrap-up
+
+The order in a feature or a quick fix is: tests pass, simplify, tests again, review.
+
+### Moves that need a receipt
+
+| Move | What it needs |
+|---|---|
+| `feature.impl` → `feature.verify`, `quick.fix` → `quick.verify` | a simplify pass over the current files |
+| `feature.verify` → `feature.compound` | `--confirm`, a feature name and a current review receipt |
+
+`state set idle` needs nothing. Leaving `feature.verify` backwards (to `impl` or `plan`) needs nothing either.
+
+### `vibe flow simplify`
+
+`vibe flow simplify` lists the files the branch changes (committed or not, plus untracked ones) and prints a
+short checklist. After a pass it lists only what changed since. `vibe flow simplify done --check "<command>"`
+runs the command in the project root and, when it passes and leaves the tree as it was, records the pass.
+Any later change to the tree ends it.
+
+- A change of only documents and lock files needs no pass: everything under `docs/`, `*.md` and `*.rst`
+  (`SKILL.md` counts as code), and the usual lock files. A `*.txt` file outside `docs/` counts as code.
+- The receipt covers the project's own tree. With the change in worktrees, pass `--worktree <path>` for each.
+- The receipt shows that a pass was declared and the check passed on those files. It cannot show that the agent
+  looked hard.
+- Without Git the requirement warns and passes.
+
+### `vibe flow compound`
+
+Run it in `feature.compound` or `quick.verify`, with `--lesson <file|->` or `--no-lesson "<reason>"`. A lesson
+is one `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` prints the plan and changes nothing.
+
+For a feature, it first checks, and a refusal changes nothing:
+
+- every plan step is ticked (or `--open-steps "<reason>"`);
+- each file named in the design's `## Shape changes` section differs from the branch base;
+- no `questions/tension-*.md` is open;
+- the spec root changed, the design declares `none`, or you pass `--no-facts "<reason>"`; and `vibe spec validate --strict` passes.
+
+Before you run it, write the shape changes that the design declared; a rule change needs the strategy track
+([D56](spec/decisions/d56-the-spec-is-context.md)). The command writes no spec facts, it only checks them.
+Then it adds the lesson to `lessons.md`, renders the active rules into `AGENTS.md` and validates.
+Last it removes the design and plan and returns to `idle`. After an interruption, run it again.
+A project whose spec lives in the global
+store is wrapped up with `vibe-spec` instead.
+
+In quick work it needs a current review receipt, records the lesson (in the receipt when there is no spec root),
+renders the rules and returns to `idle`. If it stops after writing, finish with `vibe flow state set idle`.
+
+The command never commits, pushes, merges or opens a pull request. Leaving `feature.compound` with
+`state set idle` shows as `unfinished` in `vibe flow status`.
+
 ## Projects from before the cursor moved
 
 Rust `state set` writes `.vibe/run/flow/state.json`. Every reader

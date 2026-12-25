@@ -1,4 +1,4 @@
 orders:
-skill=vibe · delegate verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-widget.md · accept: verdict set · human gate · ship → vibe flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
+skill=vibe · delegate verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-widget.md · accept: verdict set · human gate · ship → vibe flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
 model: opus
 write surface: .vibe/run/flow/evidence/feature-widget.md, evidence: review notes

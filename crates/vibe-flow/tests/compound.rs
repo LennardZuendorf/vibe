@@ -36,6 +36,7 @@ case "$1 $2" in
   "promote demo")
     case "$*" in
       *--dry-run*) [ -f "$d/preview.fail" ] && fail "$d/preview.fail"
+        case "$*" in *--no-facts*) ;; *) [ -f "$d/unchanged" ] && fail "$d/unchanged" ;; esac
         echo "WOULD DELETE docs/superpowers/specs/2026-01-01-demo-design.md" ;;
       *) rm -f docs/superpowers/specs/2026-01-01-demo-design.md
         echo "DELETED docs/superpowers/specs/2026-01-01-demo-design.md" ;;
@@ -603,6 +604,58 @@ fn boxes_outside_task_headings_are_reported() {
         err.contains("2 checkboxes in the plan belong to no task and were not checked"),
         "{err}"
     );
+}
+
+const UNCHANGED: &str = "promote: refused \u{2014} docs/spec/ is unchanged since 1234567; promote the durable facts, or pass --no-facts \"<reason>\"; nothing deleted\n";
+const NONE_DECLARED: &str = "the design declares no shape changes";
+
+#[test]
+fn a_design_that_declares_none_needs_no_flag_for_an_unchanged_spec() {
+    for body in ["none\n", "none \u{2014} only code moved\n"] {
+        let fx = Fx::new("compound-declared-none");
+        fx.design(&format!("## Shape changes\n\n{body}"));
+        put(&fx.stub, "unchanged", UNCHANGED);
+        let (code, out, err) = fx.compound(&["--no-lesson", "x", "--dry-run"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            out.contains(&format!("passing --no-facts: {NONE_DECLARED}\n")),
+            "{out}"
+        );
+
+        let (code, out, err) = fx.compound(&["--no-lesson", "x"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            out.contains(&format!("passing --no-facts: {NONE_DECLARED}\n")),
+            "{out}"
+        );
+        assert!(
+            fx.calls()
+                .contains(&format!("promote demo --done --no-facts {NONE_DECLARED}")),
+            "{:?}",
+            fx.calls()
+        );
+        assert_eq!(fx.last_event()["compound"]["no_facts"], NONE_DECLARED);
+    }
+}
+
+#[test]
+fn a_given_reason_wins_over_the_declaration() {
+    let fx = Fx::new("compound-own-reason");
+    put(&fx.stub, "unchanged", UNCHANGED);
+    let (code, out, err) = fx.compound(&["--no-lesson", "x", "--no-facts", "mine"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("passing --no-facts"), "{out}");
+    assert!(!fx.calls().iter().any(|c| c.contains(NONE_DECLARED)));
+    assert_eq!(fx.last_event()["compound"]["no_facts"], "mine");
+}
+
+#[test]
+fn without_the_section_an_unchanged_spec_still_needs_the_flag() {
+    let fx = Fx::new("compound-undeclared");
+    fx.design("nothing declared\n");
+    put(&fx.stub, "unchanged", UNCHANGED);
+    fx.refused(&["--no-lesson", "x"], "", "pass --no-facts");
+    assert!(!fx.calls().iter().any(|c| c.contains(NONE_DECLARED)));
 }
 
 #[test]

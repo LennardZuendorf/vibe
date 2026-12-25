@@ -149,6 +149,8 @@ fn compound_removes_the_documents_and_returns_to_idle() {
 #[test]
 fn the_lesson_of_this_run_does_not_count_as_a_promotion() {
     let fx = Fx::new("compound-no-facts");
+    fx.put(DESIGN, "# Demo design\n");
+    fx.commit();
     fx.refused(&[], "promote the durable facts, or pass --no-facts");
     fx.refused(&["--dry-run"], "--no-facts");
 }
@@ -195,4 +197,35 @@ fn a_mistyped_feature_is_refused_and_the_others_are_named() {
     );
     fx.refused(&["--no-facts", "x"], "no documents of 'demmo'");
     fx.refused(&["--no-facts", "x"], "features with documents: demo");
+}
+
+#[test]
+fn a_design_that_declares_none_closes_an_unchanged_spec() {
+    let fx = Fx::new("compound-declared-none");
+    let dry = fx.compound(&["--dry-run"]);
+    assert_eq!(dry.code, 0, "{}{}", dry.text(), dry.stderr);
+    let out = fx.compound(&[]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+    for text in [dry.text(), out.text()] {
+        assert!(
+            text.contains("NO FACTS the design declares no shape changes\n"),
+            "{text}"
+        );
+    }
+    assert!(!fx.root.join(PLAN).exists());
+    assert!(
+        fx.read(".vibe/run/flow/ledger.jsonl")
+            .contains("\"no_facts\":\"the design declares no shape changes\"")
+    );
+}
+
+#[test]
+fn a_changed_spec_gets_no_reason_of_its_own() {
+    let fx = Fx::new("compound-changed-spec");
+    let tech = fx.read("docs/spec/tech.md");
+    fx.put("docs/spec/tech.md", &format!("{tech}\nA new fact.\n"));
+    fx.commit();
+    let out = fx.compound(&[]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+    assert!(!out.text().contains("NO FACTS"), "{}", out.text());
 }
