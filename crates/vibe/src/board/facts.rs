@@ -24,6 +24,8 @@ use crate::workspace::status::{ledger, parse_ts};
 pub const IDLE: &str = "idle";
 /// The state of a folder that is missing or whose cursor cannot be read.
 pub const UNKNOWN: &str = "unknown";
+/// The problem of a folder whose files could not be read in time.
+pub const NO_ANSWER: &str = "the folder does not answer";
 /// How many changed files are checked for their time, per repository.
 const FILE_TIMES: usize = 200;
 
@@ -100,6 +102,27 @@ pub struct Facts {
     pub git: Option<GitFacts>,
     /// What is wrong with the folder, one line each.
     pub problems: Vec<String>,
+}
+
+impl Facts {
+    /// A folder of which nothing has been read.
+    pub fn unread(place: &Place) -> Facts {
+        Facts {
+            place: place.clone(),
+            state: UNKNOWN.to_string(),
+            feature: None,
+            moved: None,
+            plan: Plan::None,
+            design: None,
+            plan_touched: None,
+            design_touched: None,
+            verdict: None,
+            verdict_at: None,
+            moves: Vec::new(),
+            git: None,
+            problems: Vec::new(),
+        }
+    }
 }
 
 /// Reads the files of one folder. Runs no Git, writes nothing, never fails: what cannot be read
@@ -375,7 +398,11 @@ pub fn read_git(place: &Place, previous: Option<&GitFacts>) -> GitFacts {
     read_git_within(place, previous, git::PROBE_LIMIT)
 }
 
-fn read_git_within(place: &Place, previous: Option<&GitFacts>, limit: Duration) -> GitFacts {
+pub(super) fn read_git_within(
+    place: &Place,
+    previous: Option<&GitFacts>,
+    limit: Duration,
+) -> GitFacts {
     let checkouts: Vec<(String, &Path)> = match &place.kind {
         Kind::Checkout => {
             let name = place.path.file_name().unwrap_or_default();

@@ -1,6 +1,6 @@
 //! The folders that can hold a task. They come from the workspace registry, the project
 //! registry, the notes in `<state>/seen` and `git worktree list`; the disk is never scanned.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use vibe_core::dirs::Env;
 use vibe_core::markers::hash_bytes;
 
-use super::in_parallel;
+use super::{Limited, in_parallel};
 use crate::paths::Paths;
 use crate::workspace::git;
 use crate::workspace::registry::{self, Entry};
@@ -21,6 +21,12 @@ use crate::workspace::status::parse_ts;
 const NOTE_LIFE: u64 = 90 * 86_400;
 /// How long Git may take when vibe knows no folder but the one it runs in.
 const VISIT_LIMIT: Duration = Duration::from_secs(1);
+
+/// How long a folder may take to answer before vibe goes on without it.
+pub const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+
+/// Every look at a folder that the lists name; shared, so that a hung one is looked at once.
+static LOOKS: Limited<Look> = Limited::new();
 
 /// What a folder is to vibe.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,58 +62,139 @@ pub struct Known {
     /// The places that no list names: the folder where vibe runs, and the other worktrees of its
     /// repository.
     visited: Vec<PathBuf>,
+    /// The places that did not answer in time.
+    silent: BTreeSet<PathBuf>,
+    /// The worktrees that belong to a workspace.
+    members: BTreeSet<PathBuf>,
 }
 
-/// Every folder that the files name, plus the one around `cwd`. Runs no Git, writes nothing.
+/// What the disk says about a folder.
+#[derive(Clone)]
+struct Look {
+    /// The physical path.
+    path: PathBuf,
+    is_dir: bool,
+    /// Whether it holds a `.git`.
+    checkout: bool,
+    common: Option<PathBuf>,
+    group: String,
+}
+
+/// A look at a folder, and whether it did not answer in time.
+type Seeing = (Look, bool);
+
+fn look(folder: &Path) -> Look {
+    let path = physical(folder);
+    let common = git::common_from_files(&path);
+    Look {
+        is_dir: path.is_dir(),
+        checkout: path.join(".git").exists(),
+        group: group(&path, common.as_deref()),
+        common,
+        path,
+    }
+}
+
+/// Looks at all `folders` at once, within [`ANSWER_LIMIT`]. A folder that does not answer is
+/// what it was the last time; one that never did counts as a checkout.
+fn look_at<'a>(folders: impl IntoIterator<Item = &'a Path>) -> BTreeMap<PathBuf, Seeing> {
+    let pending: Vec<_> = BTreeSet::from_iter(folders)
+        .into_iter()
+        .map(|folder| {
+            let own = folder.to_path_buf();
+            (folder, LOOKS.start(folder, move || look(&own)))
+        })
+        .collect();
+    pending
+        .into_iter()
+        .map(|(folder, pending)| {
+            let (last, answered) = pending.wait(ANSWER_LIMIT);
+            let silent = !answered || last.is_none();
+            let seen = last.unwrap_or_else(|| Look {
+                path: folder.to_path_buf(),
+                is_dir: true,
+                checkout: true,
+                common: None,
+                group: folder_name(folder).unwrap_or_default(),
+            });
+            (folder.to_path_buf(), (seen, silent))
+        })
+        .collect()
+}
+
+/// Every folder that the files name, plus the one around `cwd`. Runs no Git, writes nothing, and
+/// waits at most [`ANSWER_LIMIT`] for the folders.
 pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
     let mut known = Known {
         home: physical(&paths.home),
         ..Known::default()
     };
-    match registry::load(paths) {
-        Ok(found) => {
-            for entry in found.workspaces {
-                known.add_workspace(entry);
-            }
-        }
-        Err(e) => known.problems.push(e),
-    }
-    let mut in_store = BTreeSet::new();
-    match vibe_spec::known_projects(&spec_runtime(env, cwd)) {
-        Ok(projects) => {
-            for project in projects {
-                for path in std::iter::once(&project.main_checkout).chain(&project.checkouts) {
-                    if project.global_first {
-                        in_store.extend(git::common_from_files(path));
-                    }
-                    known.add_checkout(path, project.global_first);
-                }
-            }
-        }
-        Err(e) => known.problems.push(format!("project registry: {e}")),
-    }
-    match notes(paths) {
-        Ok(notes) => {
-            for note in notes {
-                known.add_checkout(&note.folder, false);
-            }
-        }
-        Err(e) => known.problems.push(e),
-    }
-    if let Some(folder) = physical(cwd)
+    let workspaces = registry::load(paths).map_or_else(
+        |e| {
+            known.problems.push(e);
+            Vec::new()
+        },
+        |found| found.workspaces,
+    );
+    let projects = vibe_spec::known_projects(&spec_runtime(env, cwd)).unwrap_or_else(|e| {
+        known.problems.push(format!("project registry: {e}"));
+        Vec::new()
+    });
+    let noted = notes(paths).unwrap_or_else(|e| {
+        known.problems.push(e);
+        Vec::new()
+    });
+    let around = physical(cwd)
         .ancestors()
         .find(|dir| dir.join(".git").exists() || dir.join(".vibe").exists())
-    {
+        .map(Path::to_path_buf);
+    let registered: Vec<(&PathBuf, bool)> = projects
+        .iter()
+        .flat_map(|project| {
+            (std::iter::once(&project.main_checkout).chain(&project.checkouts))
+                .map(|path| (path, project.global_first))
+        })
+        .collect();
+    let seen = look_at(
+        (workspaces.iter())
+            .flat_map(|entry| {
+                std::iter::once(&entry.root).chain(entry.repos.iter().map(|r| &r.path))
+            })
+            .chain(registered.iter().map(|(path, _)| *path))
+            .chain(noted.iter().map(|note| &note.folder))
+            .chain(around.as_ref())
+            .map(PathBuf::as_path),
+    );
+    for entry in workspaces {
+        known.add_workspace(entry, &seen);
+    }
+    let mut in_store = BTreeSet::new();
+    for (path, global_first) in registered {
+        if let Some(seeing) = seen.get(path) {
+            if global_first {
+                in_store.extend(seeing.0.common.clone());
+            }
+            known.add_checkout(seeing, global_first);
+        }
+    }
+    for seeing in noted.iter().filter_map(|note| seen.get(&note.folder)) {
+        known.add_checkout(seeing, false);
+    }
+    if let Some(seeing) = around.and_then(|folder| seen.get(&folder)) {
         let listed = known.places.len();
-        known.add_checkout(folder, false);
+        known.add_checkout(seeing, false);
         known.visited = known.places[listed..]
             .iter()
             .map(|place| place.path.clone())
             .collect();
     }
+    let commons: BTreeMap<&Path, &Path> = seen
+        .values()
+        .filter_map(|(look, _)| Some((look.path.as_path(), look.common.as_deref()?)))
+        .collect();
     for place in &mut known.places {
         if place.kind == Kind::Checkout
-            && git::common_from_files(&place.path).is_some_and(|common| in_store.contains(&common))
+            && (commons.get(place.path.as_path())).is_some_and(|common| in_store.contains(*common))
         {
             place.global_first = true;
         }
@@ -145,18 +232,17 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
     }
     // Checkouts first: the project registry knows the storage mode better than an old workspace.
     candidates.sort_by_key(|(path, _)| !known.has(path));
+    let seen = look_at(candidates.iter().map(|(path, _)| path.as_path()));
+    let common = |path: &Path| seen.get(path).and_then(|(look, _)| look.common.clone());
     let listed: BTreeSet<PathBuf> = candidates
         .iter()
         .filter(|(path, _)| !known.is_visited(path))
-        .filter_map(|(path, _)| git::common_from_files(path))
+        .filter_map(|(path, _)| common(path))
         .collect();
-    let is_listed =
-        |path: &Path| git::common_from_files(path).is_some_and(|common| listed.contains(&common));
+    let is_listed = |path: &Path| common(path).is_some_and(|common| listed.contains(&common));
     known.visited.retain(|path| !is_listed(path));
     let mut asked = BTreeSet::new();
-    candidates.retain(|(folder, _)| {
-        git::common_from_files(folder).is_some_and(|common| asked.insert(common))
-    });
+    candidates.retain(|(folder, _)| common(folder).is_some_and(|common| asked.insert(common)));
     let answers = in_parallel(&candidates, |(folder, _)| {
         git::worktrees_within(folder, limit)
     });
@@ -164,10 +250,11 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
         match answer {
             Ok(found) => {
                 let before = known.places.len();
-                for path in found {
+                let worktrees = look_at(found.iter().map(PathBuf::as_path));
+                for path in &found {
                     // For a submodule Git lists its Git directory, not its checkout.
-                    if path.join(".git").exists() {
-                        known.add_checkout(&path, *global_first);
+                    if let Some(seeing) = worktrees.get(path).filter(|(look, _)| look.checkout) {
+                        known.add_checkout(seeing, *global_first);
                     }
                 }
                 if known.is_visited(folder) {
@@ -271,9 +358,16 @@ impl Known {
         // Git can have found that a list names the repository around a visited folder.
         self.visited
             .retain(|path| !earlier.has(path) || earlier.is_visited(path));
-        for place in &earlier.places {
-            let still_there = place.kind == Kind::Checkout && place.path.join(".git").exists();
-            if still_there && !self.has(&place.path) && !self.is_member(&place.path) {
+        let worktrees: Vec<&Place> = (earlier.places.iter())
+            .filter(|place| place.kind == Kind::Checkout && !self.has(&place.path))
+            .collect();
+        let seen = look_at(worktrees.iter().map(|place| place.path.as_path()));
+        for place in worktrees {
+            let there = seen.get(&place.path).filter(|(look, _)| look.checkout);
+            if let Some((_, silent)) = there.filter(|_| !self.members.contains(&place.path)) {
+                if *silent {
+                    self.silent.insert(place.path.clone());
+                }
                 if earlier.is_visited(&place.path) {
                     self.visited.push(place.path.clone());
                 }
@@ -288,15 +382,29 @@ impl Known {
         self
     }
 
+    /// Whether the folder did not answer in time.
+    pub fn is_silent(&self, path: &Path) -> bool {
+        self.silent.contains(path)
+    }
+
     fn has(&self, path: &Path) -> bool {
         self.places.iter().any(|place| place.path == path)
     }
 
-    fn add_workspace(&mut self, entry: Entry) {
-        let path = physical(&entry.root);
+    fn add_workspace(&mut self, entry: Entry, seen: &BTreeMap<PathBuf, Seeing>) {
+        let Some((root, silent)) = seen.get(&entry.root) else {
+            return;
+        };
+        let path = root.path.clone();
         if never_a_place(&path, &self.home) || self.has(&path) {
             return;
         }
+        if *silent {
+            self.silent.insert(path.clone());
+        }
+        let members = entry.repos.iter().filter_map(|repo| seen.get(&repo.path));
+        self.members
+            .extend(members.map(|(look, _)| look.path.clone()));
         self.places.push(Place {
             path,
             group: entry
@@ -309,31 +417,24 @@ impl Known {
         });
     }
 
-    fn add_checkout(&mut self, folder: &Path, global_first: bool) {
-        let Ok(path) = folder.canonicalize() else {
-            return;
-        };
-        if !path.is_dir()
-            || never_a_place(&path, &self.home)
-            || self.has(&path)
-            || self.is_member(&path)
+    fn add_checkout(&mut self, (look, silent): &Seeing, global_first: bool) {
+        let path = &look.path;
+        if !look.is_dir
+            || never_a_place(path, &self.home)
+            || self.has(path)
+            || self.members.contains(path)
         {
             return;
         }
+        if *silent {
+            self.silent.insert(path.clone());
+        }
         self.places.push(Place {
-            group: group(&path),
-            path,
+            group: look.group.clone(),
+            path: path.clone(),
             kind: Kind::Checkout,
             global_first,
         });
-    }
-
-    /// Whether `path` is the worktree of one repository inside a workspace.
-    fn is_member(&self, path: &Path) -> bool {
-        self.places.iter().any(|place| match &place.kind {
-            Kind::Checkout => false,
-            Kind::Workspace(entry) => entry.repos.iter().any(|r| physical(&r.path) == path),
-        })
     }
 }
 
@@ -429,9 +530,9 @@ fn folder_name(path: &Path) -> Option<String> {
 }
 
 /// The folder name of the main checkout of `checkout`, or the name of its bare repository.
-fn group(checkout: &Path) -> String {
-    let main = match git::common_from_files(checkout) {
-        Some(common) if !common.starts_with(checkout) => common,
+fn group(checkout: &Path, common: Option<&Path>) -> String {
+    let main = match common {
+        Some(common) if !common.starts_with(checkout) => common.to_path_buf(),
         _ => checkout.to_path_buf(),
     };
     let name = folder_name(&main).unwrap_or_default();
@@ -476,7 +577,9 @@ mod tests {
             ("web/z", "web"),
             ("plain", "plain"),
         ] {
-            assert_eq!(group(&s.join(folder)), want, "{folder}");
+            let at = s.join(folder);
+            let common = git::common_from_files(&at);
+            assert_eq!(group(&at, common.as_deref()), want, "{folder}");
         }
     }
 

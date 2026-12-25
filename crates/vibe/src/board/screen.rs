@@ -3,7 +3,7 @@
 //!
 //! The keys are read from stdin here, not through `crossterm::event`, which loops for ever when
 //! the terminal is gone.
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufWriter, ErrorKind, Read};
 use std::panic;
 use std::path::PathBuf;
@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossterm::cursor::{Hide, Show};
+use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -23,16 +24,25 @@ use ratatui_crossterm::CrosstermBackend;
 use vibe_core::dirs::Env;
 
 use super::facts::{self, Facts, GitFacts};
+use super::input::Keys;
 use super::places::{self, Known, Place};
 use super::rows;
 use super::view::{Effect, Key, View};
-use super::{gather, in_parallel};
+use super::{Limited, gather, in_parallel};
 use crate::paths::Paths;
 use crate::ui::style::Style;
+use crate::workspace::git;
 use crate::workspace::status::now_secs;
 
 const FILES_EVERY: Duration = Duration::from_secs(2);
 const GIT_EVERY: Duration = Duration::from_secs(10);
+/// How long Git may take the first time it is asked about a folder, so that a few repositories
+/// that hang do not hold the others back for long.
+const FIRST_TRY: Duration = Duration::from_secs(1);
+/// How long a folder may take for all its Git calls before the round goes on without it.
+const GIT_SILENT: Duration = Duration::from_secs(30);
+/// After how long without news from the files the screen says so.
+const STALE: Duration = Duration::from_secs(10);
 /// How often the screen looks for a new size and a new second.
 const TICK: Duration = Duration::from_millis(100);
 
@@ -48,6 +58,8 @@ enum Message {
     },
     /// What Git says about one folder.
     Git(PathBuf, GitFacts),
+    /// What one read of stdin gave.
+    Input(Vec<u8>),
     Key(Key),
     /// Stdin ended, or failed with the error.
     InputEnded(Option<io::Error>),
@@ -70,6 +82,8 @@ struct Latest {
     files: Option<(Vec<Facts>, Vec<String>)>,
     git: HashMap<PathBuf, GitFacts>,
     show_idle: bool,
+    /// When the files were last read, or the screen opened.
+    heard: Instant,
 }
 
 impl Latest {
@@ -79,12 +93,22 @@ impl Latest {
             files: None,
             git: HashMap::new(),
             show_idle: false,
+            heard: Instant::now(),
         }
+    }
+
+    /// The seconds without news, when that is worth a line.
+    fn stale(&self, at: Instant) -> Option<u64> {
+        let quiet = at.saturating_duration_since(self.heard);
+        (quiet >= STALE).then_some(quiet.as_secs())
     }
 
     fn apply(&mut self, message: Message) -> Step {
         match message {
-            Message::Files { facts, problems } => self.files = Some((facts, problems)),
+            Message::Files { facts, problems } => {
+                self.files = Some((facts, problems));
+                self.heard = Instant::now();
+            }
             Message::Git(path, git) => {
                 self.git.insert(path, git);
             }
@@ -98,7 +122,13 @@ impl Latest {
                 }
                 Effect::None => return Step::Draw,
             },
-            Message::InputEnded(error) => return Step::Stop(error.map_or(Ok(()), Err)),
+            // The screen loop reads the keys out of it.
+            Message::Input(_) => return Step::Draw,
+            // Raw mode has no end of input: only a terminal that is gone ends it.
+            Message::InputEnded(error) => {
+                let gone = || io::Error::new(ErrorKind::UnexpectedEof, "the terminal is closed");
+                return Step::Stop(Err(error.unwrap_or_else(gone)));
+            }
             Message::Panicked(why) => return Step::Stop(Err(io::Error::other(why))),
         }
         self.rebuild();
@@ -121,50 +151,6 @@ impl Latest {
             self.show_idle,
         );
         self.view.update(board);
-    }
-}
-
-/// The keys in one read of a terminal in raw mode.
-fn keys(mut input: &[u8]) -> Vec<Key> {
-    let mut keys = Vec::new();
-    while let Some((&first, rest)) = input.split_first() {
-        input = rest;
-        keys.extend(match first {
-            0x1b => match rest {
-                [b'[' | b'O', sequence @ ..] => {
-                    // Parameters, then one byte from `@` to `~` that names the key.
-                    let end = sequence.iter().position(|b| (0x40..=0x7e).contains(b));
-                    let Some(end) = end else {
-                        break;
-                    };
-                    input = &sequence[end + 1..];
-                    special(&sequence[..end], sequence[end])
-                }
-                _ => Some(Key::Back),
-            },
-            b'\r' | b'\n' => Some(Key::Open),
-            b'q' | 0x03 => Some(Key::Quit),
-            b'j' => Some(Key::Down),
-            b'k' => Some(Key::Up),
-            b'a' => Some(Key::ToggleIdle),
-            b'r' => Some(Key::Refresh),
-            b'?' => Some(Key::Help),
-            _ => None,
-        });
-    }
-    keys
-}
-
-/// The key of the sequence `ESC [ <parameters> <name>`.
-fn special(parameters: &[u8], name: u8) -> Option<Key> {
-    match (name, parameters) {
-        (b'A', _) => Some(Key::Up),
-        (b'B', _) => Some(Key::Down),
-        (b'H', _) | (b'~', b"1" | b"7") => Some(Key::Home),
-        (b'F', _) | (b'~', b"4" | b"8") => Some(Key::End),
-        (b'~', b"5") => Some(Key::PageUp),
-        (b'~', b"6") => Some(Key::PageDown),
-        _ => None,
     }
 }
 
@@ -194,17 +180,40 @@ fn show<W: io::Write>(
 ) -> io::Result<()> {
     let mut drawn = None;
     let mut dirty = true;
+    let mut typed = Keys::default();
+    let mut keys = VecDeque::new();
+    let mut last_input = Instant::now();
     loop {
+        latest.view.not_updated(latest.stale(Instant::now()));
         let now = now_secs();
         let current = (now, terminal.size()?);
         if dirty || drawn != Some(current) {
             terminal.draw(|frame| latest.view.draw(frame, now))?;
             (drawn, dirty) = (Some(current), false);
         }
-        let message = match inbox.recv_timeout(TICK) {
-            Ok(message) => message,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        // One key at a time: the frame between two keys decides how far a page key moves.
+        let message = if let Some(key) = keys.pop_front() {
+            Message::Key(key)
+        } else {
+            let due = (typed.waits()).map(|wait| wait.saturating_sub(last_input.elapsed()));
+            match inbox.recv_timeout(due.map_or(TICK, |due| due.min(TICK))) {
+                Ok(Message::Input(input)) => {
+                    keys.extend(typed.feed(&input));
+                    last_input = Instant::now();
+                    continue;
+                }
+                Ok(message) => message,
+                Err(RecvTimeoutError::Timeout) => {
+                    if typed
+                        .waits()
+                        .is_some_and(|wait| last_input.elapsed() >= wait)
+                    {
+                        keys.extend(typed.idle());
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
         };
         match latest.apply(message) {
             Step::Draw => {}
@@ -234,7 +243,12 @@ impl Guard {
         enable_raw_mode()?;
         ON_SCREEN.store(true, Ordering::SeqCst);
         let guard = Guard;
-        execute!(io::stdout(), EnterAlternateScreen, Hide)?;
+        execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableBracketedPaste,
+            Hide
+        )?;
         Ok(guard)
     }
 }
@@ -247,7 +261,12 @@ impl Drop for Guard {
 
 fn restore() {
     if ON_SCREEN.swap(false, Ordering::SeqCst) {
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
+        let _ = execute!(
+            io::stdout(),
+            DisableBracketedPaste,
+            LeaveAlternateScreen,
+            Show
+        );
         let _ = disable_raw_mode();
     }
 }
@@ -263,10 +282,8 @@ fn read_keys(sender: &Sender<Message>) {
         match stdin.read(&mut input) {
             Ok(0) => break None,
             Ok(length) => {
-                for key in keys(&input[..length]) {
-                    if sender.send(Message::Key(key)).is_err() {
-                        return;
-                    }
+                if (sender.send(Message::Input(input[..length].to_vec()))).is_err() {
+                    return;
                 }
             }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -335,9 +352,11 @@ fn read_files(
     sender: &Sender<Message>,
     asked: &Receiver<()>,
 ) {
+    let reads = Limited::new();
     loop {
         let earlier = found.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let (facts, problems) = gather(&source.known().with_found(&earlier), facts::read);
+        let known = source.known().with_found(&earlier);
+        let (facts, problems) = gather(&known, &reads, facts::read, places::ANSWER_LIMIT);
         if sender.send(Message::Files { facts, problems }).is_err() || !wait(asked, FILES_EVERY) {
             return;
         }
@@ -355,17 +374,14 @@ fn ask_git(
     asked: &Receiver<()>,
 ) {
     let mut before: HashMap<PathBuf, GitFacts> = HashMap::new();
+    let asks = Limited::new();
     loop {
         let started = Instant::now();
         let idle_too = show_idle.load(Ordering::SeqCst);
         let earlier = found.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let listed = source.known().with_found(&earlier);
-        ask(
-            listed.places.iter().collect(),
-            idle_too,
-            &mut before,
-            sender,
-        );
+        let all = listed.places.iter().collect();
+        ask(&listed, all, idle_too, &mut before, &asks, sender);
         let known = places::with_worktrees(source.known());
         {
             let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
@@ -376,7 +392,7 @@ fn ask_git(
         }
         let new = (known.places.iter())
             .filter(|place| !listed.places.iter().any(|asked| asked.path == place.path));
-        ask(new.collect(), idle_too, &mut before, sender);
+        ask(&known, new.collect(), idle_too, &mut before, &asks, sender);
         if !wait(asked, GIT_EVERY.saturating_sub(started.elapsed())) {
             return;
         }
@@ -386,22 +402,44 @@ fn ask_git(
 /// Asks Git about each folder and sends every answer as it comes. Idle folders are not shown,
 /// so they are not asked about.
 fn ask(
+    known: &Known,
     mut places: Vec<&Place>,
     idle_too: bool,
     before: &mut HashMap<PathBuf, GitFacts>,
+    asks: &Limited<Option<GitFacts>>,
     sender: &Sender<Message>,
 ) {
     // A folder that gave no answer goes last, so that it cannot hold the others back.
     places.sort_by_key(|place| before.get(&place.path).is_some_and(|git| git.old));
     let answers = in_parallel(&places, |place| {
-        if !idle_too && rows::is_idle(&facts::read(place)) {
-            return None;
-        }
-        let git = facts::read_git(place, before.get(&place.path));
+        let previous = before.get(&place.path).cloned();
+        let answer = (!known.is_silent(&place.path)).then(|| {
+            let (own, previous) = ((*place).clone(), previous.clone());
+            let pending = asks.start(&place.path, move || {
+                if !idle_too && rows::is_idle(&facts::read(&own)) {
+                    return None;
+                }
+                let limit = previous.as_ref().map_or(FIRST_TRY, |_| git::PROBE_LIMIT);
+                Some(facts::read_git_within(&own, previous.as_ref(), limit))
+            });
+            pending.wait(GIT_SILENT)
+        });
+        let git = match answer {
+            Some((Some(git), true)) => git?,
+            _ => unanswered(previous),
+        };
         let _ = sender.send(Message::Git(place.path.clone(), git.clone()));
         Some((place.path.clone(), git))
     });
     before.extend(answers.into_iter().flatten());
+}
+
+/// What is known of a folder that gave Git no answer: the values from before, marked old.
+fn unanswered(previous: Option<GitFacts>) -> GitFacts {
+    let mut git = previous.unwrap_or_default();
+    (git.old, git.times_missing) = (true, true);
+    git.repos.iter_mut().for_each(|repo| repo.old = true);
+    git
 }
 
 #[cfg(test)]
@@ -485,7 +523,8 @@ mod tests {
             _ => None,
         };
         assert_eq!(stops(Message::Key(Key::Quit)), Some(Ok(())));
-        assert_eq!(stops(Message::InputEnded(None)), Some(Ok(())));
+        let closed = Some(Err("the terminal is closed".to_string()));
+        assert_eq!(stops(Message::InputEnded(None)), closed);
         let failed = Message::InputEnded(Some(io::Error::other("gone")));
         assert_eq!(stops(failed), Some(Err("gone".to_string())));
         assert!(matches!(
@@ -495,30 +534,49 @@ mod tests {
     }
 
     #[test]
+    fn a_long_silence_of_the_files_is_told_until_they_are_read() {
+        let mut latest = screen();
+        let opened = latest.heard;
+        assert_eq!(latest.stale(opened + Duration::from_secs(9)), None);
+        assert_eq!(latest.stale(opened + Duration::from_secs(30)), Some(30));
+        latest.apply(files(Vec::new()));
+        assert_eq!(latest.stale(latest.heard), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_first_git_call_of_a_folder_gets_little_time() {
+        use crate::workspace::git::tests::{hang, init_repo};
+        let owner = vibe_core::testscratch::scratch("vibe", "screen-first-try");
+        let repo = owner.canonicalize().unwrap().join("api");
+        init_repo(&repo);
+        hang(&repo);
+        let mut known = Known::default();
+        known.places.push(Place {
+            path: repo.clone(),
+            kind: Kind::Checkout,
+            group: "api".to_string(),
+            global_first: false,
+        });
+        let (sender, inbox) = mpsc::channel();
+        let mut before = HashMap::new();
+        let all = known.places.iter().collect();
+        let start = Instant::now();
+        ask(&known, all, true, &mut before, &Limited::new(), &sender);
+        assert!(start.elapsed() < Duration::from_secs(3));
+        let Ok(Message::Git(_, git)) = inbox.try_recv() else {
+            panic!("no answer was sent");
+        };
+        assert!(git.old);
+        assert_eq!(git.repos[0].unsaved, None, "never clean");
+    }
+
+    #[test]
     fn a_panic_on_a_reader_thread_ends_the_screen_with_an_error() {
         let step = screen().apply(Message::Panicked("panicked at x".to_string()));
         let Step::Stop(Err(error)) = step else {
             panic!("the screen went on");
         };
         assert_eq!(error.to_string(), "panicked at x");
-    }
-
-    #[test]
-    fn terminal_bytes_become_keys() {
-        use Key::*;
-        assert_eq!(
-            keys(b"jkar?q\r\n\x03"),
-            [Down, Up, ToggleIdle, Refresh, Help, Quit, Open, Open, Quit]
-        );
-        assert_eq!(keys(b"\x1b[A\x1b[B\x1bOA\x1b[1;5B"), [Up, Down, Up, Down]);
-        assert_eq!(
-            keys(b"\x1b[5~\x1b[6~\x1b[H\x1b[F\x1b[1~\x1b[4~\x1bOH\x1bOF"),
-            [PageUp, PageDown, Home, End, Home, End, Home, End]
-        );
-        assert_eq!(keys(b"\x1b"), [Back]);
-        assert_eq!(keys(b"\x1bq"), [Back, Quit]);
-        assert_eq!(keys(b"\x1b\x1b[B"), [Back, Down]);
-        // Other keys and other sequences are not keys of the screen.
-        assert_eq!(keys(b"xz \x1b[3~\x1b[Z\x1b["), []);
     }
 }

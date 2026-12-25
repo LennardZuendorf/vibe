@@ -8,7 +8,8 @@ use std::time::Duration;
 use vibe_core::dirs::Env;
 use vibe_core::exit;
 
-use crate::board::{facts, gather, places, plain, rows, screen};
+use crate::board::places::{ANSWER_LIMIT, Known};
+use crate::board::{Limited, facts, gather, in_parallel, places, plain, rows, screen};
 use crate::paths::Paths;
 use crate::ui;
 use crate::ui::style::Style;
@@ -61,8 +62,10 @@ fn no_folder(env: Env, paths: Paths, cwd: PathBuf) -> Option<Vec<String>> {
     let look = move || {
         let known = places::known(&env, &paths, &cwd);
         let listed = (known.places.iter()).any(|place| !known.is_visited(&place.path));
-        let none = !listed && gather(&known, facts::read).0.is_empty();
-        let problems = none.then(|| gather(&places::with_worktrees(known), facts::read));
+        let reads = Limited::new();
+        let read = |known: &Known| gather(known, &reads, facts::read, ANSWER_LIMIT);
+        let none = !listed && read(&known).0.is_empty();
+        let problems = none.then(|| read(&places::with_worktrees(known)));
         let _ = sender.send(problems.and_then(|(found, lines)| found.is_empty().then_some(lines)));
     };
     thread::Builder::new().spawn(look).ok()?;
@@ -71,13 +74,15 @@ fn no_folder(env: Env, paths: Paths, cwd: PathBuf) -> Option<Vec<String>> {
 
 fn table(env: &Env, paths: &Paths, cwd: &Path, bare: bool) -> u8 {
     let known = places::with_worktrees(places::known(env, paths, cwd));
-    let (read, problems) = gather(&known, |place| {
-        let mut facts = facts::read(place);
-        if !rows::is_idle(&facts) {
-            facts.git = Some(facts::read_git(place, None));
-        }
-        facts
+    let (mut read, problems) = gather(&known, &Limited::new(), facts::read, ANSWER_LIMIT);
+    // A folder whose files did not answer is not asked about with Git either.
+    let answers = in_parallel(&read, |facts| {
+        let unanswered = facts.problems.iter().any(|line| line == facts::NO_ANSWER);
+        (!unanswered && !rows::is_idle(facts)).then(|| facts::read_git(&facts.place, None))
     });
+    for (facts, git) in read.iter_mut().zip(answers) {
+        facts.git = git;
+    }
     if read.is_empty() {
         return nothing(&problems, bare);
     }

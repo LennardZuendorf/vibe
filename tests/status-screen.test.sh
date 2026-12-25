@@ -177,9 +177,10 @@ class Term:
             os.killpg(self.child.pid, signal.SIGKILL)
         except OSError:
             pass
-        self.child.wait()
+        # On macOS a process with unread output can stay until the other end is closed.
         if self.master is not None:
             self.hang_up()
+        self.child.wait()
 
 
 def put(path, text):
@@ -443,6 +444,8 @@ def a_closed_terminal_ends_the_process(world):
             term.child.wait(timeout=3)
         except subprocess.TimeoutExpired:
             raise AssertionError("still running, hangup ignored: %s" % ignore_hangup)
+        if ignore_hangup:
+            assert term.child.returncode == 1, "exit code %s" % term.child.returncode
 
 
 def a_dumb_terminal_and_plain_get_the_table(world):
@@ -452,6 +455,49 @@ def a_dumb_terminal_and_plain_get_the_table(world):
         term = world.open(*args)
         assert term.exit_code() == 0
         assert b"TASK" in term.raw and ENTER_SCREEN not in term.raw, term.raw
+
+
+def pasted_text_presses_no_key(world):
+    world.two_tasks()
+    term = world.open_checked()
+    term.wait("both tasks", both_rows)
+    assert b"\x1b[?2004h" in term.raw, "bracketed paste is off"
+    term.send(b"\x1b[200~q\x1b[201~")
+    term.idle(0.5)
+    assert term.child.poll() is None, "a pasted q quit"
+    term.send(b"q")
+    world.assert_given_back(term)
+    assert term.raw.rfind(b"\x1b[?2004l") > term.raw.rfind(b"\x1b[?2004h")
+
+
+def stuck_folder(world):
+    """A remembered folder whose `.git` is a pipe that nobody writes: a read of it never ends."""
+    world.two_tasks()
+    stuck = world.repo("stuck-repo")
+    shutil.rmtree(os.path.join(stuck, ".git"))
+    os.mkfifo(os.path.join(stuck, ".git"))
+
+
+def a_folder_that_does_not_answer_is_named_in_the_table(world):
+    stuck_folder(world)
+    started = time.monotonic()
+    term = world.open("status", "--plain")
+    assert term.exit_code(8) == 0, term.screen.text()
+    assert time.monotonic() - started < 6, "vibe status waited too long"
+    text = term.screen.text()
+    assert "login" in text and "typo" in text, text
+    assert "stuck-repo: the folder does not answer" in text, text
+
+
+def a_folder_that_does_not_answer_holds_no_other_row_back(world):
+    stuck_folder(world)
+    term = world.open()
+    term.wait("the other tasks", lambda s: row(s, "typo") and row(s, "login"), 6)
+    term.wait("the stuck folder", lambda s: re.search("stuck-repo .*Broken", s.text()), 3)
+    put(os.path.join(world.base, "login-repo", PLAN), plan("x"))
+    term.wait("a reread", lambda s: "2/2" in row(s, "login"), 6)
+    term.send(b"q")
+    assert term.exit_code() == 0
 
 
 def no_known_folder_gets_the_help(world):
@@ -473,14 +519,37 @@ TESTS = [
     git_rounds_never_overlap,
     a_closed_terminal_ends_the_process,
     a_dumb_terminal_and_plain_get_the_table,
+    pasted_text_presses_no_key,
+    a_folder_that_does_not_answer_is_named_in_the_table,
+    a_folder_that_does_not_answer_holds_no_other_row_back,
     no_known_folder_gets_the_help,
 ]
+
+# A test that hangs where no deadline looks must not hang the job.
+SUITE_LIMIT = 120
+running = []
+
+
+def give_up(*_):
+    name, world = running[-1]
+    print("FAIL %s: hung; the suite has %ss" % (name, SUITE_LIMIT), flush=True)
+    for term in world.terms:
+        try:
+            os.killpg(term.child.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    os._exit(1)
+
+
+signal.signal(signal.SIGALRM, give_up)
+signal.alarm(SUITE_LIMIT)
 
 failed = 0
 for test in TESTS:
     if ONLY and test.__name__ != ONLY:
         continue
     world = World(test.__name__)
+    running.append((test.__name__, world))
     began = time.monotonic()
     try:
         test(world)

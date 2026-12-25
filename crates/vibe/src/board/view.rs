@@ -62,6 +62,10 @@ pub struct View {
     details: bool,
     help: bool,
     show_idle: bool,
+    /// Whether a key was pressed. Until then the marker stays on the first row.
+    touched: bool,
+    /// How long no news has come, when that is worth a line.
+    stale: Option<u64>,
     /// The first visible line of the list.
     top: usize,
     /// The first visible line of the details or the help.
@@ -81,22 +85,29 @@ impl View {
             details: false,
             help: false,
             show_idle: false,
+            touched: false,
+            stale: None,
             top: 0,
             scroll: 0,
             page: 1,
         }
     }
 
-    /// Takes a new board. The selected folder stays selected; when it is gone, the row in its
-    /// place is.
+    /// Takes a new board. Until the first key the first row is selected. After that the selected
+    /// folder stays selected; when it is gone, the row in its place is.
     pub fn update(&mut self, board: Board) {
         let folder = |row: &Row| row.facts.place.path.clone();
-        let old = self.row().map(folder);
+        let old = self.row().filter(|_| self.touched).map(folder);
         let same = old.and_then(|old| board.rows.iter().position(|row| folder(row) == old));
         if let Some(index) = same {
             self.selected = index;
         } else {
-            self.selected = self.selected.min(board.rows.len().saturating_sub(1));
+            let last = board.rows.len().saturating_sub(1);
+            self.selected = if self.touched {
+                self.selected.min(last)
+            } else {
+                0
+            };
             if self.details {
                 self.details = false;
                 self.scroll = 0;
@@ -105,8 +116,14 @@ impl View {
         self.board = Some(board);
     }
 
+    /// How long no news has come from the files, when that is worth a line.
+    pub fn not_updated(&mut self, seconds: Option<u64>) {
+        self.stale = seconds;
+    }
+
     /// Applies one key.
     pub fn key(&mut self, key: Key) -> Effect {
+        self.touched = true;
         match key {
             Key::Quit => return Effect::Quit,
             Key::Refresh => return Effect::Refresh,
@@ -195,7 +212,9 @@ impl View {
         let height = usize::from(area.height);
         let rule = height >= 12;
         let mut lines = pen.header(self.board.as_ref(), height);
-        let room = height - lines.len() - 1 - usize::from(rule);
+        // The lines below the page: the rule, the notice of old news and the keys.
+        let below = 1 + usize::from(rule) + usize::from(self.stale.is_some());
+        let room = height.saturating_sub(lines.len() + below);
 
         let mut position = String::new();
         match (
@@ -210,7 +229,7 @@ impl View {
                     }
                     _ => pen.help(board.as_ref()),
                 };
-                let room = height - lines.len() - 1 - usize::from(rule);
+                let room = height.saturating_sub(lines.len() + below);
                 self.page = room.saturating_sub(1).max(1);
                 self.scroll = self.scroll.min(page.len().saturating_sub(room));
                 if page.len() > room {
@@ -239,12 +258,15 @@ impl View {
                 };
                 lines.extend(body.into_iter().take(room));
                 if let Some(notice) = notice {
-                    lines.resize(height - 2 - usize::from(rule), Line::default());
+                    lines.resize(height - below - 1, Line::default());
                     lines.push(notice);
                 }
             }
         }
-        lines.resize(height - 1 - usize::from(rule), Line::default());
+        lines.resize(height - below, Line::default());
+        if let Some(seconds) = self.stale {
+            lines.push(pen.not_updated(seconds));
+        }
         if rule {
             lines.push(pen.rule().into());
         }
@@ -318,6 +340,13 @@ impl Pen<'_> {
 
     fn dot(&self) -> &'static str {
         self.style.glyphs().mute
+    }
+
+    fn not_updated(&self, seconds: u64) -> Line<'static> {
+        let short = format!("! Not updated for {}", age(0, seconds));
+        let long = format!("{short}. A folder does not answer.");
+        let fits = long.len() <= self.width;
+        self.paint(WARN, if fits { long } else { short }).into()
     }
 
     fn tint(&self, tone: Tone) -> Look {
@@ -1548,6 +1577,52 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_marker_stays_on_top_until_the_first_key() {
+        let mut view = shown(MONO, invented());
+        assert!(frame(&mut view, 80, 24).contains("\u{203a}  login-fix"));
+        let mut facts = invented();
+        facts.push(task("new", "first", "feature.verify", 1));
+        facts[8].verdict = Some("passed".to_string());
+        facts[8].verdict_at = Some(NOW);
+        view.update(board(facts.clone(), Vec::new(), NOW, false));
+        let text = frame(&mut view, 80, 24);
+        assert!(text.contains("\u{203a}  first"), "{text}");
+        press(&mut view, &[Key::Back]);
+        view.update(board(invented(), Vec::new(), NOW, false));
+        view.update(board(facts, Vec::new(), NOW, false));
+        press(&mut view, &[Key::Down]);
+        view.update(board(invented(), Vec::new(), NOW, false));
+        let text = frame(&mut view, 80, 24);
+        assert!(!text.contains("\u{203a}  first"), "{text}");
+    }
+
+    #[test]
+    fn a_line_says_how_long_nothing_was_updated() {
+        const LINE_80: &str = "! Not updated for 30s. A folder does not answer.";
+        let mut early = View::new(MONO, PathBuf::new());
+        early.not_updated(Some(30));
+        let text = frame(&mut early, 80, 24);
+        assert!(
+            text.contains("Reading the folders") && text.contains(LINE_80),
+            "{text}"
+        );
+        let mut view = shown(MONO, invented());
+        view.not_updated(Some(30));
+        for (width, height) in [(80, 24), (48, 18), (24, 5)] {
+            let text = frame(&mut view, width, height);
+            assert!(
+                text.contains("! Not updated for 30s"),
+                "{width}x{height}: {text}"
+            );
+            assert!(text.contains("q Quit"), "{width}x{height}: {text}");
+        }
+        press(&mut view, &[Key::Open]);
+        assert!(frame(&mut view, 80, 24).contains(LINE_80));
+        view.not_updated(None);
+        assert!(!frame(&mut view, 80, 24).contains("Not updated"));
+    }
+
+    #[test]
     fn the_selected_row_stays_visible() {
         let facts = (0..60)
             .map(|n| {
@@ -2010,6 +2085,7 @@ pub(super) mod tests {
             let mut view = View::new(style, PathBuf::from("/home/me"));
             frame(&mut view, 24, 5);
             view.update(board.clone());
+            view.not_updated(style.unicode.then_some(30));
             press(&mut view, keys);
             view
         });
