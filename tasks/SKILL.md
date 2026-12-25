@@ -62,7 +62,10 @@ ID, workspace readiness, `flow_root` and repository identity. Pause if the entry
 unavailable, status reports a problem, or the paths or records disagree. Use the same
 workspace root across repository folders.
 
-In MCP calls, pass `checkout` as in [tools](../vibe/reference/tools.md#in-a-worktree-or-another-folder).
+In MCP calls, pass `$CODE`, the workspace root, as `checkout`. Never pass a repository worktree
+inside it: the plan list is then empty, with no error
+([tools](../vibe/reference/tools.md#in-a-worktree-or-another-folder)).
+
 Every conductor turn, run `vibe flow --root "$CODE" status` and
 `vibe flow --root "$CODE" orders`. Cross-check with Task status. Use those pinned results
 after matching, missing or mismatched hooks.

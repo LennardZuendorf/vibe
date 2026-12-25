@@ -2418,6 +2418,27 @@ fn a_plan_without_task_headings_says_so() {
 }
 
 #[test]
+fn a_started_table_plan_is_listed_as_in_progress() {
+    let p = project("ft-plan-table-started");
+    common::write(
+        &p,
+        "docs/spec/features/delta/plan.md",
+        "| Unit | Status |\n|---|---|\n| delta/1 | in-progress |\n| delta/2 | todo |\n",
+    );
+    let data = plan_steps(&p, None).unwrap();
+    let delta = data["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["feature"] == "delta")
+        .unwrap();
+    assert_eq!(
+        delta,
+        &serde_json::json!({"feature": "delta", "status": "in-progress", "done": 0, "total": 2})
+    );
+}
+
+#[test]
 fn a_table_plan_says_so() {
     let p = project("ft-plan-table");
     common::write(

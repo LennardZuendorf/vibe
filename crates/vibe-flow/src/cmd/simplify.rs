@@ -25,6 +25,7 @@ fn failed(why: &str) -> Outcome {
 pub fn list(paths: &FlowPaths, base: Option<&str>, worktrees: &[PathBuf]) -> Outcome {
     let receipt = simplify::receipt(paths);
     let found = simplify::roots(paths, worktrees).and_then(|roots| {
+        simplify::repositories(paths, &roots)?;
         let files = simplify::to_review(&roots, base, receipt.as_ref())?;
         Ok((roots, files))
     });

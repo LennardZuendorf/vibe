@@ -14,12 +14,12 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::cmd::Outcome;
-use crate::cursor::read_cursor;
+use crate::cursor::{Cursor, read_cursor};
 use crate::hook::diagnostic_value;
 use crate::machine::Requirement;
 use crate::paths::FlowPaths;
 use crate::review::finding::id_ok;
-use crate::review::settings::{branch_point, git};
+use crate::review::settings::{base_point, git};
 use crate::review::spawn::Answer;
 use crate::{active_rules, candidate, ledger, orders, payload, requires, spec_tool};
 
@@ -31,17 +31,37 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(120);
 const DECLARED_NONE: &str = "the design declares no shape changes";
 /// How `vibe-spec` refuses a close that has nothing to promote and no reason.
 const NEEDS_REASON: &str = "promote the durable facts, or pass --no-facts";
+/// What the loser of two runs at once is told.
+pub(crate) const MOVED_ON: &str =
+    "the state changed while this ran; another run may have finished it: run vibe flow status";
 const NEXT: &str =
     "next: commit the wrap-up. Push, merge or open a pull request only when asked.\n";
 
-/// The command line of one run.
-#[derive(Debug, Default)]
+// The command line of one run; `cli.rs` words the command's help.
+#[derive(Debug, Default, clap::Args)]
 pub struct Args {
+    /// The lesson to add: a `### ` block with `**Rule:**` and `**Tags:**`; `-` reads stdin.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with = "no_lesson",
+        required_unless_present = "no_lesson"
+    )]
     pub lesson: Option<PathBuf>,
+    /// Why there is no lesson.
+    #[arg(long, value_name = "REASON")]
     pub no_lesson: Option<String>,
+    /// Why there is nothing to promote into the spec.
+    #[arg(long, value_name = "REASON")]
     pub no_facts: Option<String>,
+    /// Why open plan steps may stay open.
+    #[arg(long, value_name = "REASON")]
     pub open_steps: Option<String>,
+    /// The base ref of the branch; defaults to the review's.
+    #[arg(long, value_name = "REF")]
     pub base: Option<String>,
+    /// Print what would happen and change nothing.
+    #[arg(long)]
     pub dry_run: bool,
 }
 
@@ -62,6 +82,8 @@ struct Target {
 struct Run {
     out: String,
     err: String,
+    /// The move to idle has begun, so a changed cursor may be this run's own.
+    closing: bool,
 }
 
 impl Run {
@@ -79,18 +101,25 @@ impl Run {
 /// Runs the command: 0 when the work is wrapped up, 1 with the reason otherwise.
 pub fn run(paths: &FlowPaths, args: &Args) -> Outcome {
     let mut run = Run::default();
-    match wrap_up(paths, args, &mut run) {
+    let start = read_cursor(paths);
+    let result = start
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|start| wrap_up(paths, args, start, &mut run));
+    match result {
         Ok(()) => Outcome::new(0, run.out, run.err),
         Err(why) => {
-            let why = why.trim_end();
+            let mut why = why.trim_end().to_string();
+            if !run.closing && start.is_ok_and(|start| read_cursor(paths) != Ok(start)) {
+                why = format!("{why}\n{MOVED_ON}");
+            }
             run.err.push_str(&format!("vibe flow compound: {why}\n"));
             Outcome::new(1, run.out, run.err)
         }
     }
 }
 
-fn wrap_up(paths: &FlowPaths, args: &Args, run: &mut Run) -> Result<(), String> {
-    let cursor = read_cursor(paths)?;
+fn wrap_up(paths: &FlowPaths, args: &Args, cursor: &Cursor, run: &mut Run) -> Result<(), String> {
     let feature = match cursor.state.as_str() {
         "feature.compound" => Some(
             cursor
@@ -123,14 +152,15 @@ fn wrap_up(paths: &FlowPaths, args: &Args, run: &mut Run) -> Result<(), String> 
         "open_steps": args.open_steps,
     });
     match feature {
-        Some(feature) => finish_feature(paths, args, feature, lesson.as_ref(), record, run),
-        None => finish_quick(paths, args, lesson.as_ref(), &record, run),
+        Some(feature) => finish_feature(paths, args, cursor, feature, lesson.as_ref(), record, run),
+        None => finish_quick(paths, args, cursor, lesson.as_ref(), &record, run),
     }
 }
 
 fn finish_quick(
     paths: &FlowPaths,
     args: &Args,
+    start: &Cursor,
     lesson: Option<&Lesson>,
     record: &Value,
     run: &mut Run,
@@ -189,7 +219,7 @@ fn finish_quick(
         spec_root.is_none(),
         run,
     )?;
-    close(paths, record, run)
+    close(paths, start, record, run)
 }
 
 /// Where a quick wrap-up notes the tree that its review receipt was checked against.
@@ -243,14 +273,21 @@ fn stopped_run(
 fn finish_feature(
     paths: &FlowPaths,
     args: &Args,
+    start: &Cursor,
     feature: &str,
     lesson: Option<&Lesson>,
     mut record: Value,
     run: &mut Run,
 ) -> Result<(), String> {
-    let spec_root = orders::spec_root(paths)
-        .ok_or("no spec root found; a feature is wrapped up into its spec root")?;
     let tool = Tool::new(paths);
+    let Some(spec_root) = orders::spec_root(paths) else {
+        // A global-first project keeps its spec root in the store.
+        return Err(if tool.global_first() {
+            global_store(feature)
+        } else {
+            "no spec root found; a feature is wrapped up into its spec root".to_string()
+        });
+    };
     let target = lesson
         .map(|lesson| target(spec_root.join("lessons.md"), lesson))
         .transpose()?;
@@ -272,10 +309,7 @@ fn finish_feature(
         }
         Some(status) => {
             if status["store"] != "repo" {
-                return Err(
-                    "this project keeps a global spec store, which this command does not write; wrap up with vibe-spec"
-                        .to_string(),
-                );
+                return Err(global_store(feature));
             }
             check_steps(status, feature, args)?;
             report_loose_boxes(&tool, status, feature, run)?;
@@ -294,6 +328,10 @@ fn finish_feature(
                 ));
             }
         }
+    }
+    // `promote --done` reads the branch base from Git, and a task workspace has none.
+    if promote && git(paths.root(), &["rev-parse", "--is-inside-work-tree"]).is_err() {
+        return Err(no_git(feature));
     }
     let declared_none = status.is_some()
         && check_shape_changes(paths, &tool, &spec_root, feature, &designs, args, run)?;
@@ -322,6 +360,12 @@ fn finish_feature(
             (answer, asked) = tool.preview(&close_args)?;
         }
         if !answer.success() {
+            if unknown_no_facts(&answer.stderr) {
+                return Err(
+                    "vibe-spec is older than vibe-flow and does not know --no-facts; update vibe-spec, then run this again"
+                        .to_string(),
+                );
+            }
             return Err(refusal(&[asked.as_str()], &answer));
         }
         preview = answer.stdout;
@@ -355,7 +399,33 @@ fn finish_feature(
         run.out.push_str(&done.stdout);
         run.err.push_str(&done.stderr);
     }
-    close(paths, &record, run)
+    close(paths, start, &record, run)
+}
+
+fn global_store(feature: &str) -> String {
+    format!(
+        "this project keeps a global spec store, which this command does not write. Wrap up by hand:
+  1. write the durable facts into the store's spec; each `--expect` takes the revision_token that `vibe spec context` prints at that moment
+  2. vibe spec snapshot --expect <revision_token>
+  3. vibe spec promote {feature} --done --expect <revision_token>
+     (add --no-facts \"<reason>\" when there are no facts to write)
+  4. vibe flow state set idle"
+    )
+}
+
+fn no_git(feature: &str) -> String {
+    format!(
+        "this folder is no Git repository, so `vibe-spec promote --done` finds no branch base and no command closes {feature} here. Wrap up by hand:
+  1. write the durable facts and any lesson into the spec of the repository they concern, and commit them there
+  2. vibe flow state set idle
+The design and plan stay where they are. In a task workspace, `vibe task archive <id>` saves them when the task ends. It removes the workspace with every uncommitted file in its repositories: commit your work first."
+    )
+}
+
+/// How a `vibe-spec` without `--no-facts` refuses it.
+fn unknown_no_facts(stderr: &str) -> bool {
+    stderr.contains("Unknown option: --no-facts")
+        || stderr.contains("unexpected argument '--no-facts'")
 }
 
 /// `vibe-spec` at the project root, under this process's environment.
@@ -399,9 +469,7 @@ impl<'a> Tool<'a> {
     }
 
     fn json(&self, args: &[&str]) -> Result<Value, String> {
-        let answer = self.accept(args, READ_DEADLINE)?;
-        serde_json::from_str(answer.stdout.trim())
-            .map_err(|_| format!("{}: vibe-spec printed no JSON", named(args)))
+        parsed(args, &self.accept(args, READ_DEADLINE)?)
     }
 
     /// The dry run of `close`, with the command as it was asked.
@@ -426,6 +494,12 @@ impl<'a> Tool<'a> {
         })
     }
 
+    /// Whether the project's spec lives in the store. `false` when `vibe-spec` does not say.
+    fn global_first(&self) -> bool {
+        self.json(&["context"])
+            .is_ok_and(|context| context["mode"] == "global-first")
+    }
+
     /// `feature status`; `None` when no document of the feature is left.
     fn status(&self, feature: &str) -> Result<Option<Value>, String> {
         let args = ["feature", "status", feature, "--json"];
@@ -437,14 +511,17 @@ impl<'a> Tool<'a> {
                 Err(refusal(&args, &answer))
             };
         }
-        serde_json::from_str(answer.stdout.trim())
-            .map(Some)
-            .map_err(|_| format!("{}: vibe-spec printed no JSON", named(&args)))
+        parsed(&args, &answer).map(Some)
     }
 }
 
 fn named(args: &[&str]) -> String {
     format!("vibe-spec {}", args.join(" "))
+}
+
+fn parsed(args: &[&str], answer: &Answer) -> Result<Value, String> {
+    serde_json::from_str(answer.stdout.trim())
+        .map_err(|_| format!("{}: vibe-spec printed no JSON", named(args)))
 }
 
 fn refusal(args: &[&str], answer: &Answer) -> String {
@@ -486,11 +563,7 @@ fn documents_removed(
     base: Option<&str>,
 ) -> bool {
     let root = paths.root();
-    let base = base
-        .map(str::to_string)
-        .or_else(|| crate::review::run::default_base(root))
-        .unwrap_or_else(|| "HEAD".to_string());
-    let Ok(base) = branch_point(root, &base) else {
+    let Ok(base) = base_point(root, base) else {
         return false;
     };
     let layered = paths.posix_relative(&spec_root.join("features").join(feature));
@@ -819,8 +892,9 @@ fn prepare(paths: &FlowPaths) -> Result<(), String> {
     payload::prepare(paths)
 }
 
-fn close(paths: &FlowPaths, record: &Value, run: &mut Run) -> Result<(), String> {
-    let moved = crate::cmd::state::finish(paths, record);
+fn close(paths: &FlowPaths, start: &Cursor, record: &Value, run: &mut Run) -> Result<(), String> {
+    run.closing = true;
+    let moved = crate::cmd::state::finish(paths, start, record);
     run.out.push_str(&moved.stdout);
     run.err.push_str(&moved.stderr);
     if moved.code != 0 {
@@ -964,12 +1038,7 @@ fn check_shape_changes(
         run.warn("Git does not answer, so the declared shape changes are not checked");
         return Ok(false);
     }
-    let base = args
-        .base
-        .clone()
-        .or_else(|| crate::review::run::default_base(spec_root))
-        .unwrap_or_else(|| "HEAD".to_string());
-    let base = branch_point(spec_root, &base)?;
+    let base = base_point(spec_root, args.base.as_deref())?;
     let mut same = Vec::new();
     for path in &named {
         let then = git(

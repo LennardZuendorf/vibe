@@ -110,3 +110,28 @@ pub fn run_argv(cwd: &Path, argv: &[std::ffi::OsString], env: &dyn Env) -> (u8, 
 pub fn paths_for(root: &Path) -> FlowPaths {
     FlowPaths::resolve(Some(root), None, root, &NoEnv)
 }
+
+/// Runs `git` in `dir` as a test identity; local submodules are allowed.
+pub fn git(dir: &Path, args: &[&str]) {
+    let ok = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "protocol.file.allow=always",
+        ])
+        .args(args)
+        .status()
+        .expect("git");
+    assert!(ok.success(), "git {args:?}");
+}
+
+/// Writes `body` at `path` below `root`, with its folders.
+pub fn put(root: &Path, path: &str, body: &str) {
+    let full = root.join(path);
+    fs::create_dir_all(full.parent().expect("parent")).expect("dir");
+    fs::write(full, body).expect("write");
+}

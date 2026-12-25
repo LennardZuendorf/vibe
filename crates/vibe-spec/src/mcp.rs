@@ -20,7 +20,7 @@ pub enum ToolSet {
 macro_rules! instructions {
     ($tail:literal) => {
         concat!(
-            "vibe keeps this repository's feature plans: files with tasks and checkbox steps. Use these tools to follow a plan while you build. Call spec_plan before you start or resume planned work: it lists the plans, or shows one plan with its steps and the next open step. Call spec_tick after a step is done and its check has passed. Use spec_tick instead of editing the checkbox by hand. If you work in a git worktree, or a tool answers no_spec_root, pass checkout with the absolute path of your folder. These tools do not approve a plan, move the workflow, or finish a feature; use the vibe skill or `vibe flow status` for that. ",
+            "vibe keeps this repository's feature plans: files with tasks and checkbox steps. Use these tools to follow a plan while you build. Call spec_plan before you start or resume planned work: it lists the plans, or shows one plan with its steps and the next open step. Call spec_tick after a step is done and its check has passed. Use spec_tick instead of editing the checkbox by hand. If you work in a git worktree, or a tool answers no_spec_root, pass checkout with the absolute path of your folder (a task workspace: its root). These tools do not approve a plan, move the workflow, or finish a feature; use the vibe skill or `vibe flow status` for that. ",
             $tail
         )
     };
