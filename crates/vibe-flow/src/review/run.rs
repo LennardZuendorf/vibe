@@ -102,6 +102,14 @@ fn candidate_of(roots: &[PathBuf]) -> Result<String, String> {
     candidate::digest(first, &bytes)
 }
 
+/// Whether run `id` is still running, or saw the tree that is on disk now.
+fn comparable(cx: &Context, store: &Store, id: &str) -> bool {
+    let done = store
+        .status(id)
+        .is_ok_and(|status| status["state"] == "done");
+    !done || candidate::tree_is_current(&cx.paths.reviews_dir().join(id)).unwrap_or(false)
+}
+
 fn default_base(root: &Path) -> Option<String> {
     ["origin/main", "main", "origin/master", "master"]
         .into_iter()
@@ -345,11 +353,13 @@ pub fn execute_with_profile(
     let store = Store::new(cx.paths);
     if trusted && !opts.explicit {
         match store.existing_run(&candidate, &loaded.branch_point, profile.id, opts.feature) {
-            Ok(Some(id)) => {
+            // A closed run that cannot say the tree is still what it saw would leave the Stop
+            // gate shut for good, so a fresh one replaces it.
+            Ok(Some(id)) if comparable(cx, &store, &id) => {
                 on_run(&id, true);
                 return existing(cx, &store, &id, opts.record);
             }
-            Ok(None) => {}
+            Ok(_) => {}
             Err(e) => return failed(e),
         }
     }

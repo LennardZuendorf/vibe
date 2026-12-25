@@ -181,7 +181,6 @@ fn allow(cx: &crate::api::Execution<'_>, cause: &str) -> (u8, Vec<u8>) {
     (0, Vec::new())
 }
 
-/// A shell command that writes (redirect, `tee`, `sed -i`, `cp`, `mv`)?
 #[derive(Clone, Copy)]
 pub(crate) enum GuardHost<'a> {
     Standalone,

@@ -213,7 +213,8 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
             return pass();
         }
         let state = read_cursor(paths).map_or_else(|_| "idle".to_string(), |c| c.state);
-        let Some(hit) = sniff_bash(paths, command, &state) else {
+        let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or("");
+        let Some(hit) = sniff_bash(paths, command, &state, cwd) else {
             return pass();
         };
         append_warn(
@@ -420,35 +421,39 @@ const ROOT_SPEC: [&str; 8] = [
     ".spec/plan.md",
 ];
 
-/// The warn-only `Bash` sniffer: the guarded path class a command writes, or `None`. It reads
-/// the command's write targets, not every path it names, and stays silent where the policy
-/// allows the write in `state`.
-fn sniff_bash(paths: &FlowPaths, command: &str, state: &str) -> Option<String> {
-    let targets = vibe_core::shell::write_targets(command);
-    let find = |needles: &[&'static str]| {
-        targets
+/// The warn-only `Bash` sniffer: the first guarded path class a command writes that `state` may
+/// not, or `None`. It reads the command's write targets, a relative one also from `cwd`, not
+/// every path it names.
+fn sniff_bash(paths: &FlowPaths, command: &str, state: &str, cwd: &str) -> Option<String> {
+    let mut targets = vibe_core::shell::write_targets(command);
+    if !cwd.is_empty() {
+        let joined: Vec<String> = targets
             .iter()
-            .find_map(|target| find_guarded(target, needles).map(|at| needles[at]))
-    };
-    let allowed = |path: &str| {
-        if dormant(paths) {
-            return true;
-        }
-        let loaded = load_policy_paths(paths);
-        loaded.errors.is_empty()
-            && decide_as(&loaded.policy, path, state, None).verdict == Verdict::Allow
-    };
-    if let Some(path) = find(&LESSONS) {
-        return (!allowed(path)).then(|| path.to_string());
+            .filter(|t| !t.starts_with(['/', '~', '$']))
+            .map(|t| format!("{cwd}/{}", t.strip_prefix("./").unwrap_or(t)))
+            .collect();
+        targets.extend(joined);
     }
-    if let Some(path) = find(&ROOT_SPEC) {
+    let denied = |needles: &[&'static str]| {
+        needles.iter().copied().find(|needle| {
+            targets
+                .iter()
+                .any(|target| find_guarded(target, &[needle]).is_some())
+                && !allowed(paths, needle, state)
+        })
+    };
+    if let Some(path) = denied(&LESSONS) {
+        return Some(path.to_string());
+    }
+    if let Some(path) = denied(&ROOT_SPEC) {
         let spelling = if path.starts_with("docs/") {
             "docs/spec/"
         } else {
             ".spec/"
         };
-        return (!allowed(path))
-            .then(|| format!("a root {spelling}{{product,tech,design,plan}}.md doc"));
+        return Some(format!(
+            "a root {spelling}{{product,tech,design,plan}}.md doc"
+        ));
     }
     if targets.iter().any(|t| hits_state_json(t)) {
         if is_sanctioned_writer(command) {
@@ -457,6 +462,16 @@ fn sniff_bash(paths: &FlowPaths, command: &str, state: &str) -> Option<String> {
         return Some(".agents/skills/vibe/state.json (use vibe flow state set)".to_string());
     }
     None
+}
+
+/// Whether the policy lets `state` write `path`.
+fn allowed(paths: &FlowPaths, path: &str, state: &str) -> bool {
+    if dormant(paths) {
+        return true;
+    }
+    let loaded = load_policy_paths(paths);
+    loaded.errors.is_empty()
+        && decide_as(&loaded.policy, path, state, None).verdict == Verdict::Allow
 }
 
 /// The cursor's sanctioned writers: the retired script and its replacement, `vibe flow state set`
@@ -1701,6 +1716,31 @@ mod tests {
     }
 
     #[test]
+    fn an_allowed_write_does_not_hide_the_next_one_and_cwd_counts() {
+        let (root, paths) = root_with_policy("guard-bash-several");
+        let run = |command: &str, cwd: &str| {
+            let body = serde_json::json!({"tool_name": "Bash", "cwd": root.join(cwd),
+                "tool_input": {"command": command}});
+            guard(&paths, body.to_string().as_bytes()).stderr
+        };
+        set_cursor(&root, "feature.compound", Some("x"));
+        let both = run(
+            "echo x >> docs/spec/lessons.md; echo y > docs/spec/tech.md",
+            "",
+        );
+        assert!(both.contains("a root docs/spec/"), "{both}");
+        set_cursor(&root, "strategy.spec", None);
+        let cursor = run(
+            "echo y > docs/spec/tech.md; echo {} > .vibe/run/flow/state.json",
+            "",
+        );
+        assert!(cursor.contains("state.json"), "{cursor}");
+        set_cursor(&root, "idle", None);
+        let relative = run("echo x >> lessons.md", "docs/spec");
+        assert!(relative.contains("docs/spec/lessons.md"), "{relative}");
+    }
+
+    #[test]
     fn the_guard_needs_the_policy_data_not_a_script() {
         let (root, paths) = root_with_policy("guard-no-policy");
         let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
@@ -1813,7 +1853,7 @@ mod tests {
 
     fn sniff(command: &str) -> Option<String> {
         let (_root, paths) = root_with_policy("sniff");
-        sniff_bash(&paths, command, "idle")
+        sniff_bash(&paths, command, "idle", "")
     }
 
     #[test]

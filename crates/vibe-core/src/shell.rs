@@ -29,36 +29,115 @@ struct Heredoc {
     body: String,
 }
 
-/// The command without here-document bodies, and the bodies.
+/// What surrounds a position in a command: quotes, `$( )` and `$(( ))`, across lines.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Single,
+    Double,
+    Sub,
+    Arith,
+}
+
+/// The here-document delimiters `line` opens. `<<` in quotes, in a comment or in arithmetic is
+/// none.
+fn delimiters(line: &str, open: &mut Vec<Open>) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut names = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        let next = chars.get(at + 1).copied();
+        match open.last() {
+            Some(Open::Single) => {
+                if c == '\'' {
+                    open.pop();
+                }
+            }
+            _ if c == '\\' => at += 1,
+            _ if c == '$' && next == Some('(') => {
+                let arithmetic = chars.get(at + 2) == Some(&'(');
+                open.push(if arithmetic { Open::Arith } else { Open::Sub });
+                at += if arithmetic { 2 } else { 1 };
+            }
+            Some(Open::Double) => {
+                if c == '"' {
+                    open.pop();
+                }
+            }
+            Some(Open::Arith) => {
+                if c == ')' && next == Some(')') {
+                    open.pop();
+                    at += 1;
+                }
+            }
+            _ => match c {
+                '\'' => open.push(Open::Single),
+                '"' => open.push(Open::Double),
+                '(' if next == Some('(') => {
+                    open.push(Open::Arith);
+                    at += 1;
+                }
+                '(' => open.push(Open::Sub),
+                ')' => {
+                    open.pop();
+                }
+                '#' if at == 0 || chars[at - 1].is_whitespace() => break,
+                '<' if next == Some('<') => {
+                    if chars.get(at + 2) == Some(&'<') {
+                        at += 3;
+                        continue;
+                    }
+                    let name: String = chars[at + 2..]
+                        .iter()
+                        .skip_while(|c| matches!(c, '-' | ' ' | '\t' | '\'' | '"' | '\\'))
+                        .take_while(|c| c.is_alphanumeric() || **c == '_')
+                        .collect();
+                    if !name.is_empty() {
+                        names.push(name);
+                    }
+                    // Past the delimiter and its quotes, which open nothing.
+                    at += 2;
+                    while chars
+                        .get(at)
+                        .is_some_and(|c| matches!(c, '-' | ' ' | '\t' | '\'' | '"' | '\\'))
+                        || chars
+                            .get(at)
+                            .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+                    {
+                        at += 1;
+                    }
+                    continue;
+                }
+                _ => {}
+            },
+        }
+        at += 1;
+    }
+    names
+}
+
+/// The command without here-document bodies, and the bodies. A here-document that never ends
+/// keeps its lines as command text: better a warning too many than a write unseen.
 fn split_heredocs(command: &str) -> (String, Vec<Heredoc>) {
     let mut text = String::new();
     let mut docs = Vec::new();
-    let mut lines = command.split('\n');
-    while let Some(line) = lines.next() {
+    let mut open = Vec::new();
+    let lines: Vec<&str> = command.split('\n').collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        at += 1;
         text.push_str(line);
         text.push('\n');
-        let mut rest = line;
-        while let Some(at) = rest.find("<<") {
-            rest = &rest[at + 2..];
-            if rest.starts_with('<') {
-                rest = &rest[1..];
+        for name in delimiters(line, &mut open) {
+            let Some(length) = lines[at..].iter().position(|l| l.trim() == name) else {
                 continue;
-            }
-            let name: String = rest
-                .trim_start_matches('-')
-                .trim_start()
-                .trim_start_matches(['\'', '"', '\\'])
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
-                continue;
-            }
-            let body: Vec<&str> = lines.by_ref().take_while(|l| l.trim() != name).collect();
+            };
             docs.push(Heredoc {
                 opener: line.to_string(),
-                body: body.join("\n"),
+                body: lines[at..at + length].join("\n"),
             });
+            at += length + 1;
         }
     }
     (text, docs)
@@ -129,17 +208,49 @@ fn tokens(text: &str) -> Vec<Token> {
     out
 }
 
-/// The program a simple command runs, past `VAR=x`, `sudo`, `env` and the like.
+/// The program a simple command runs, past `VAR=x`, shell keywords and wrappers such as `sudo`,
+/// `timeout 5` or `xargs -n1`.
 fn program(words: &[String]) -> Option<(&str, &[String])> {
-    let at = words.iter().position(|w| {
-        (!w.contains('=') || w.starts_with('-'))
-            && !matches!(
-                w.as_str(),
-                "sudo" | "env" | "command" | "exec" | "nohup" | "time" | "then" | "do" | "else"
-            )
-    })?;
-    let name = words[at].rsplit('/').next()?;
-    Some((name, &words[at + 1..]))
+    let mut at = 0;
+    loop {
+        let word = words.get(at)?;
+        let name = word.rsplit('/').next()?;
+        at += 1;
+        match name {
+            "then" | "do" | "else" | "elif" | "if" | "while" | "until" | "!" | "{" => {}
+            "sudo" | "env" | "command" | "exec" | "nohup" | "time" | "timeout" | "nice"
+            | "xargs" => {
+                // Its options, and the value of those that take one; `timeout` takes a time.
+                while let Some(option) = words.get(at).filter(|w| w.starts_with('-')) {
+                    at += 1;
+                    if matches!(option.as_str(), "-u" | "-g" | "-I" | "-n" | "-s" | "-k") {
+                        at += 1;
+                    }
+                }
+                if name == "timeout" {
+                    at += 1;
+                }
+            }
+            _ if word.contains('=') && !word.starts_with('-') => {}
+            _ => return Some((name, words.get(at..)?)),
+        }
+    }
+}
+
+/// `git rm` and `git mv` remove or move files; every other `git` command is left alone.
+fn git_targets(args: &[String]) -> Vec<String> {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-C" | "-c" => {
+                rest.next();
+            }
+            "rm" | "mv" => return rest.filter(|a| !a.starts_with('-')).cloned().collect(),
+            a if a.starts_with('-') => {}
+            _ => break,
+        }
+    }
+    Vec::new()
 }
 
 fn is_shell(name: &str) -> bool {
@@ -187,6 +298,7 @@ fn simple_command(words: &[String], depth: u8, out: &mut Vec<String>) {
     let operands = || args.iter().filter(|a| !a.starts_with('-')).cloned();
     match name {
         "tee" | "rm" | "truncate" | "mv" => out.extend(operands()),
+        "git" => out.extend(git_targets(args)),
         "cp" | "install" | "ln" | "rsync" => out.extend(operands().next_back()),
         "sed"
             if args
@@ -280,6 +392,19 @@ mod tests {
             "cd . && sudo rm data/notes.md",
             "bash -c 'echo x >> data/notes.md'",
             "bash <<EOF\necho x >> data/notes.md\nEOF",
+            "git rm data/notes.md",
+            "git mv data/notes.md /tmp/a",
+            "git -C . rm data/notes.md",
+            "timeout 5 rm data/notes.md",
+            "sudo -u me tee data/notes.md",
+            "ls | xargs -n1 rm data/notes.md",
+            "if cp a data/notes.md; then true; fi",
+            "{ rm data/notes.md; }",
+            "echo $((1 << n))\nrm data/notes.md",
+            "git commit -m 'a << b'\nrm data/notes.md",
+            "git commit -m 'one\nsee << b'\nrm data/notes.md",
+            "echo \"x << y\" # << z\nrm data/notes.md",
+            "cat <<NEVER\nrm data/notes.md",
             "python3 -c \"open('data/notes.md','a').write('x')\"",
             "python3 - <<'EOF'\nimport pathlib\npathlib.Path(\"data/notes.md\").write_text(\"x\")\nEOF",
             "node -e \"require('fs').appendFileSync('data/notes.md','x')\"",
