@@ -25,7 +25,7 @@ use vibe_core::dirs::Env;
 
 use super::facts::{self, Facts, GitFacts, Limit};
 use super::input::Keys;
-use super::places::{self, Known, Place};
+use super::places::{self, Kind, Known, Place};
 use super::rows;
 use super::view::{Effect, Key, View};
 use super::{Limited, gather, in_parallel};
@@ -58,6 +58,8 @@ enum Message {
     },
     /// What Git says about one folder.
     Git(PathBuf, GitFacts),
+    /// Git is no longer asked about the folder, so what it said before is not kept.
+    GitNotAsked(PathBuf),
     /// What one read of stdin gave.
     Input(Vec<u8>),
     Key(Key),
@@ -112,6 +114,9 @@ impl Latest {
             Message::Git(path, git) => {
                 self.git.insert(path, git);
             }
+            Message::GitNotAsked(path) => {
+                self.git.remove(&path);
+            }
             Message::Key(key) => match self.view.key(key) {
                 Effect::Quit => return Step::Stop(Ok(())),
                 Effect::Refresh => return Step::Reread,
@@ -141,7 +146,16 @@ impl Latest {
             return;
         };
         let facts = facts.iter().cloned().map(|mut facts| {
+            // Also drops an answer that comes after the folder went idle.
+            if !self.show_idle && rows::is_idle(&facts) {
+                self.git.remove(&facts.place.path);
+            }
             facts.git = self.git.get(&facts.place.path).cloned();
+            // `vibe task start` can have added a repository since Git was asked.
+            if let (Kind::Workspace(entry), Some(git)) = (&facts.place.kind, &mut facts.git) {
+                let asked = |path| git.repos.iter().any(|repo| repo.path == path);
+                git.times_missing |= !entry.repos.iter().all(|repo| asked(repo.path.clone()));
+            }
             facts
         });
         let board = rows::board(
@@ -393,14 +407,31 @@ fn ask_git(
         let new = (known.places.iter())
             .filter(|place| !listed.places.iter().any(|asked| asked.path == place.path));
         ask(&known, new.collect(), idle_too, &mut before, &asks, sender);
+        forget_unlisted(&[&listed, &known], &mut before, sender);
         if !wait(asked, GIT_EVERY.saturating_sub(started.elapsed())) {
             return;
         }
     }
 }
 
+/// Forgets the Git facts of folders that are in none of the lists of this round.
+fn forget_unlisted(
+    lists: &[&Known],
+    before: &mut HashMap<PathBuf, GitFacts>,
+    sender: &Sender<Message>,
+) {
+    before.retain(|path, _| {
+        let mut places = lists.iter().flat_map(|known| &known.places);
+        let listed = places.any(|place| place.path == *path);
+        if !listed {
+            let _ = sender.send(Message::GitNotAsked(path.clone()));
+        }
+        listed
+    });
+}
+
 /// Asks Git about each folder and sends every answer as it comes. Idle folders are not shown,
-/// so they are not asked about.
+/// so they are not asked about, and what Git said of them before is forgotten.
 fn ask(
     known: &Known,
     mut places: Vec<&Place>,
@@ -428,13 +459,22 @@ fn ask(
             pending.wait(GIT_SILENT)
         });
         let git = match answer {
-            Some((Some(git), true)) => git?,
-            _ => unanswered(previous),
+            Some((Some(git), true)) => git,
+            _ => Some(unanswered(previous)),
         };
-        let _ = sender.send(Message::Git(place.path.clone(), git.clone()));
-        Some((place.path.clone(), git))
+        let path = place.path.clone();
+        let _ = sender.send(match &git {
+            Some(git) => Message::Git(path.clone(), git.clone()),
+            None => Message::GitNotAsked(path.clone()),
+        });
+        (path, git)
     });
-    before.extend(answers.into_iter().flatten());
+    for (path, git) in answers {
+        match git {
+            Some(git) => before.insert(path, git),
+            None => before.remove(&path),
+        };
+    }
 }
 
 /// What is known of a folder that gave Git no answer: the values from before, marked old.
@@ -449,8 +489,8 @@ fn unanswered(previous: Option<GitFacts>) -> GitFacts {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
-    use crate::board::places::Kind;
     use ratatui_core::backend::TestBackend;
+    use std::path::Path;
 
     fn folder(name: &str, state: &str) -> Facts {
         let place = Place {
@@ -504,6 +544,119 @@ mod tests {
         assert!(text(&mut latest).contains("Reading the folders"));
         latest.apply(files(vec![folder("api", "quick.fix")]));
         assert!(text(&mut latest).contains("3 unsaved files"));
+    }
+
+    fn failed(branch: &str) -> GitFacts {
+        GitFacts {
+            repos: vec![facts::RepoGit {
+                name: "api".to_string(),
+                path: PathBuf::from("/x/api"),
+                branch: Some(branch.to_string()),
+                unsaved: Some(3),
+                touched: None,
+                old: false,
+            }],
+            problems: vec!["api: git gave no answer".to_string()],
+            ..GitFacts::default()
+        }
+    }
+
+    #[test]
+    fn git_of_a_folder_that_went_idle_is_forgotten() {
+        let api = || PathBuf::from("/x/api");
+        let mut latest = screen();
+        latest.apply(files(vec![folder("api", "quick.fix")]));
+        latest.apply(Message::Git(api(), failed("topic")));
+        assert!(text(&mut latest).contains("gave no answer"));
+        latest.apply(files(vec![folder("api", "idle")]));
+        let idle = text(&mut latest);
+        assert!(!idle.contains("gave no answer"), "{idle}");
+        assert!(idle.contains("nothing needs you"), "{idle}");
+        latest.apply(Message::Git(api(), failed("topic")));
+        assert!(!text(&mut latest).contains("gave no answer"), "a late one");
+        latest.apply(files(vec![folder("api", "quick.fix")]));
+        let again = text(&mut latest);
+        assert!(!again.contains("3 unsaved"), "{again}");
+    }
+
+    #[test]
+    fn git_of_an_idle_folder_is_kept_while_idle_folders_are_shown() {
+        let mut latest = screen();
+        latest.apply(files(vec![folder("api", "idle")]));
+        latest.apply(Message::Key(Key::ToggleIdle));
+        latest.apply(Message::Git(PathBuf::from("/x/api"), failed("topic")));
+        latest.apply(files(vec![folder("api", "idle")]));
+        assert!(latest.git.contains_key(Path::new("/x/api")));
+        latest.apply(Message::Key(Key::ToggleIdle));
+        assert!(latest.git.is_empty());
+    }
+
+    #[test]
+    fn git_that_is_no_longer_asked_about_a_folder_is_forgotten_on_both_sides() {
+        let owner = vibe_core::testscratch::scratch("vibe", "screen-forget");
+        let place = |path: PathBuf| Place {
+            path,
+            kind: Kind::Checkout,
+            group: "api".to_string(),
+            global_first: false,
+        };
+        let idle = owner.join("idle");
+        let gone = owner.join("gone");
+        std::fs::create_dir(&idle).unwrap();
+        let mut known = Known::default();
+        known.places.push(place(idle.clone()));
+        let (sender, inbox) = mpsc::channel();
+        let mut before = HashMap::from([
+            (idle.clone(), failed("topic")),
+            (gone.clone(), failed("topic")),
+        ]);
+        let mut latest = screen();
+        latest.git = before.clone();
+        let all = known.places.iter().collect();
+        ask(&known, all, false, &mut before, &Limited::new(), &sender);
+        assert!(!before.contains_key(&idle), "it went idle");
+        forget_unlisted(&[&known], &mut before, &sender);
+        assert!(before.is_empty(), "it is in no list");
+        inbox.try_iter().for_each(|message| {
+            latest.apply(message);
+        });
+        assert!(latest.git.is_empty());
+    }
+
+    #[test]
+    fn git_that_has_not_seen_a_new_repository_of_a_workspace_is_not_complete() {
+        use crate::workspace::registry::{Entry, Repo, State};
+        let repo = |name: &str| Repo {
+            name: name.to_string(),
+            project: name.to_string(),
+            base: "main".to_string(),
+            path: PathBuf::from("/x/ws").join(name),
+            spec_mode: "repo-first".to_string(),
+            main_checkout: PathBuf::from("/x").join(name),
+        };
+        let mut workspace = folder("ws", "quick.fix");
+        workspace.place.kind = Kind::Workspace(Entry {
+            id: "ws".to_string(),
+            root: PathBuf::from("/x/ws"),
+            branch: "task/ws".to_string(),
+            created: String::new(),
+            state: State::Ready,
+            repos: vec![repo("api"), repo("web")],
+        });
+        workspace.moved = Some(1);
+        let mut git = failed("task/ws");
+        git.problems.clear();
+        git.repos[0].path = PathBuf::from("/x/ws/api");
+        let mut latest = screen();
+        latest.apply(Message::Git(PathBuf::from("/x/ws"), git.clone()));
+        latest.apply(files(vec![workspace.clone()]));
+        assert!(!text(&mut latest).contains("Quiet"));
+        git.repos.push(facts::RepoGit {
+            path: PathBuf::from("/x/ws/web"),
+            ..git.repos[0].clone()
+        });
+        latest.apply(Message::Git(PathBuf::from("/x/ws"), git));
+        assert!(text(&mut latest).contains("Quiet"));
     }
 
     #[test]

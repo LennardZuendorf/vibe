@@ -494,6 +494,65 @@ fn a_plan_is_not_ready_while_a_submodule_has_changes_inside() {
 }
 
 #[test]
+fn a_new_commit_inside_a_submodule_is_a_change_until_it_is_old() {
+    let fx = Fx::new("board-submodule-commit");
+    let lib = fx.base.join("code/lib");
+    init_repo(&lib);
+    let api = settled_plan(&fx, |api| {
+        let url = lib.to_str().unwrap();
+        let allow = ["-c", "protocol.file.allow=always"];
+        git(
+            api,
+            &[&allow[..], &["submodule", "add", "-q", url, "sub"]].concat(),
+        );
+    });
+    put(&api.join("sub/README.md"), "changed");
+    commit_all_at(&api.join("sub"), "2001-01-01T00:00:00Z");
+    let settle = || {
+        let folder = fs::File::open(api.join("sub")).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3_000_000);
+        folder.set_modified(old).unwrap();
+    };
+    settle();
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Planning - "), "{row:?}");
+    for file in ["logs/HEAD", "HEAD"] {
+        touch(&api.join(".git/modules/sub").join(file), 3_000_000);
+    }
+    assert_eq!(cells(&status(&fx), "login")[4], "! Approve plan");
+}
+
+#[test]
+fn a_fresh_deletion_holds_back_quiet_and_approval_and_an_old_one_does_not() {
+    let fx = Fx::new("board-deletion");
+    let api = settled_plan(&fx, |api| put(&api.join("src/gone.rs"), "a"));
+    assert_eq!(cells(&status(&fx), "login")[4], "! Approve plan");
+    fs::remove_file(api.join("src/gone.rs")).unwrap();
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Planning - "), "{row:?}");
+    cursor(&api, "feature", "impl", "login", "2025-11-29T10:00:00Z");
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Building - "), "{row:?}");
+
+    let old = SystemTime::now() - Duration::from_secs(3_000_000);
+    let folder = fs::File::open(api.join("src")).unwrap();
+    folder.set_modified(old).unwrap();
+    assert_eq!(cells(&status(&fx), "login")[4], "= Quiet 34d");
+    cursor(&api, "feature", "plan", "login", "2025-11-29T10:00:00Z");
+    assert_eq!(cells(&status(&fx), "login")[4], "! Approve plan");
+}
+
+#[test]
+fn a_fresh_rename_holds_back_approval() {
+    let fx = Fx::new("board-rename");
+    let api = settled_plan(&fx, |api| put(&api.join("old.rs"), "a"));
+    touch(&api.join("old.rs"), 3_000_000);
+    git(&api, &["mv", "old.rs", "new.rs"]);
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Planning - "), "{row:?}");
+}
+
+#[test]
 fn a_changed_design_is_a_change() {
     let fx = Fx::new("board-design");
     let design = "docs/superpowers/specs/2026-12-20-login-design.md";
