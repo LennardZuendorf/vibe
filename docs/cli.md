@@ -14,7 +14,8 @@ The spec is the project's durable brain: `product.md`, `tech.md`, `design.md`, `
 vibe spec project init --mode repo-first   # specs live beside the code
 vibe spec init                             # seed the four hubs and lessons
 vibe spec validate --strict                # fail on structure, links or drift
-vibe spec mcp --stdio                      # serve the spec to any MCP client
+vibe spec mcp --stdio                      # serve the spec to any MCP client, every tool
+vibe spec mcp --stdio --tools agent        # only spec_plan and spec_tick
 ```
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.
@@ -42,6 +43,16 @@ vibe install --local         # this repository only
 vibe config sync             # after editing the store
 vibe config status           # drift, skips and conflicts, per host
 ```
+
+`vibe install` also registers vibe's own MCP server, `vibe`, which lets an agent read and tick plan steps (`vibe spec mcp --stdio --tools agent`). It is not a store entry:
+
+| Host | Registered in |
+|---|---|
+| Claude Code, Codex, Factory Droid, OMP | the vibe plugin |
+| OpenCode | the hook plugin |
+| Hermes | vibe's block in `config.yaml` |
+
+A server you call `vibe` yourself wins on Codex, Droid, OpenCode and Hermes. To switch it off, see [the MCP server per host](spec/areas/installer-mcp.md).
 
 Agents get the same model from the `vibe:config` skill: edit the store, then `vibe config sync`; a host's own config file is never the place to edit, because the next sync overwrites it and `status` then reports drift the user never caused.
 

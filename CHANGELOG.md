@@ -13,11 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A status screen.** `vibe` in a terminal lists every task on this machine with its flow state, its
   plan progress and what waits for you, and stays up to date. It only reads.
 - **`vibe status`.** The same screen. Piped, or with `--plain`, it prints the rows once as a table.
+- **Your agent gets vibe's MCP server.** `vibe install` registers a server called `vibe` on all six
+  hosts, with two tools: `spec_plan` and `spec_tick`. Run `vibe install` after the upgrade.
+- **`spec_tick`** ticks or unticks one plan step. It checks the step's text, so it needs no revision.
+- **`vibe spec mcp --tools agent`** serves only the two plan tools. Without it the server serves all 30.
 
 ### Changed
 
 - **Bare `vibe` shows your tasks.** It printed the help before, and still does when it knows no
   folder. `vibe --help` is unchanged.
+- **`spec_plan` over MCP shows the steps.** With a feature it returns each task's steps and the next
+  open one; a feature without a plan answers `feature_not_found` or `plan_not_found`. `vibe spec plan`
+  is unchanged.
+- **MCP `spec_validate` and `spec_drift` check with code by default,** as the CLI does.
+- **MCP tools say when to use them,** carry correct read-only and destructive hints, and name a wrong
+  argument. A relative `checkout` is now refused.
 
 ### Fixed
 
@@ -25,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   designs and plans in `<workspace>/docs/superpowers`. Run `vibe task start <id>` again on an old one
   to move its files there; if a target file exists, nothing moves. A workspace with a repository
   folder named `docs` keeps the old place. The status screen reads both.
+- **Parallel ticks no longer fail for no reason.** Two agents ticking different steps do not get
+  "the spec or its registration changed".
 
 ## [0.9.1] — 2026-12-25
 
