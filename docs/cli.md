@@ -58,6 +58,21 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
 
+### Status — `vibe status`
+
+`vibe` alone, or `vibe status`, shows every task on this machine: flow state, plan progress and what
+waits for you. In a terminal it is a screen that stays up to date (`?` lists the keys, `q` quits).
+It reads and never writes.
+
+```bash
+vibe                  # the screen; the help when vibe knows no folder
+vibe status --plain   # the same rows once, as a table; also what a pipe gets
+```
+
+vibe never scans the disk. It knows the task workspaces, the registered projects, the folders where
+a flow moved, the folder you are in, and the other worktrees of those repositories. It cannot know
+whether an agent is running: an age is the time since the last change.
+
 ## Shipped and working today
 
 The first release is `v0.4.0`, published 2026-12-02: prebuilt tarballs for macOS and Linux on x86_64 and aarch64, `SHA256SUMS` beside them, and a one-line installer verified end to end.

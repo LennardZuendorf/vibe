@@ -378,7 +378,7 @@ enum Kind {
     Worktree,
     /// A file or folder the workspace creates, removed as a whole.
     Owned,
-    /// A folder the workspace creates but shares (`.agents`).
+    /// A folder the workspace creates but shares (`.agents`, `docs`).
     Shared,
     /// Anything else.
     Stray,
@@ -393,11 +393,23 @@ fn classify(entry: &Entry, name: &str, path: &Path) -> Kind {
         ".vibe" | "spec" => Kind::Owned,
         "AGENTS.md" | "CLAUDE.md" | "brief.md" if !is_dir => Kind::Owned,
         ".agents" if is_dir => Kind::Shared,
+        "docs" if is_dir && !entry.repos.iter().any(layout::takes_docs) => Kind::Shared,
         _ => Kind::Stray,
     }
 }
 
-/// Top-level names (and `.agents/<x>`) that the workspace did not create, sorted.
+/// Whether `inner` is what the workspace itself puts in its shared folder `name`: the flow link
+/// in `.agents`, and the real folder of designs and plans in `docs`.
+fn owns_inner(name: &str, inner: &str, path: &Path) -> bool {
+    let is_dir = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+    match (name, inner) {
+        (".agents", "flow") => !is_dir,
+        ("docs", "superpowers") => is_dir,
+        _ => false,
+    }
+}
+
+/// Top-level names (and `.agents/<x>`, `docs/<x>`) that the workspace did not create, sorted.
 fn unrecognised(entry: &Entry) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for (name, path) in entries(&entry.root)? {
@@ -406,8 +418,7 @@ fn unrecognised(entry: &Entry) -> Result<Vec<String>, String> {
             Kind::Stray => out.push(name),
             Kind::Shared => {
                 for (inner, inner_path) in entries(&path)? {
-                    let is_dir = fs::symlink_metadata(&inner_path).is_ok_and(|m| m.is_dir());
-                    if inner != "flow" || is_dir {
+                    if !owns_inner(&name, &inner, &inner_path) {
                         out.push(format!("{name}/{inner}"));
                     }
                 }
@@ -478,15 +489,14 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
     let layout = Layout {
         root: entry.root.clone(),
     };
-    let spec_files = residue::workspace_files(&layout.spec_dir())?;
-    if !spec_files.is_empty() {
-        let _ = writeln!(
-            err,
-            "warn: workspace spec holds {} files:",
-            spec_files.len()
-        );
-        for file in &spec_files {
-            let rel = file.strip_prefix(layout.spec_dir()).unwrap_or(file);
+    for (name, folder) in residue::workspace_folders(&layout, &entry.repos) {
+        let files = residue::workspace_files(&folder)?;
+        if files.is_empty() {
+            continue;
+        }
+        let _ = writeln!(err, "warn: workspace {name} holds {} files:", files.len());
+        for file in &files {
+            let rel = file.strip_prefix(&entry.root).unwrap_or(file);
             let _ = writeln!(err, "  spec  {}", rel.display());
         }
         spec_at_risk = true;
@@ -596,11 +606,12 @@ fn remove_workspace_files(entry: &Entry) -> Result<(), String> {
         match classify(entry, &name, &path) {
             Kind::Owned => remove_tree(&path)?,
             Kind::Shared => {
-                let link = path.join("flow");
-                if residue::exists(&link) {
-                    remove_tree(&link)?;
+                for (inner, inner_path) in entries(&path)? {
+                    if owns_inner(&name, &inner, &inner_path) {
+                        remove_tree(&inner_path)?;
+                    }
                 }
-                // Only an empty `.agents` goes; anything else was reported by the scan.
+                // Only an empty folder goes; anything else was reported by the scan.
                 let _ = fs::remove_dir(&path);
             }
             Kind::Worktree | Kind::Stray => {}

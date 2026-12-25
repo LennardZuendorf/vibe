@@ -128,7 +128,7 @@ fn the_cursors_are_still_read_before_the_first_delete() {
         let fx = workspace(&format!("tl-cursor-{name}"));
         let (env, paths) = env_of(&fx);
         put(
-            &fx.ws(ID).join("spec/docs/superpowers/specs/x-login-fix.md"),
+            &fx.ws(ID).join("docs/superpowers/specs/x-login-fix.md"),
             "x\n",
         );
         common::ws::write_cursor(&fx.ws(ID), "feature", "impl", ID);
@@ -139,8 +139,7 @@ fn the_cursors_are_still_read_before_the_first_delete() {
         assert!(fx.ws(ID).join("api").is_dir(), "{name}");
         assert!(fx.has_entry(ID), "{name}");
         assert_eq!(
-            fs::read_to_string(fx.ws(ID).join("spec/docs/superpowers/specs/x-login-fix.md"))
-                .unwrap(),
+            fs::read_to_string(fx.ws(ID).join("docs/superpowers/specs/x-login-fix.md")).unwrap(),
             "x\n"
         );
     }

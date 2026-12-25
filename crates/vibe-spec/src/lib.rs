@@ -38,6 +38,10 @@ pub mod mcp;
 mod migrate;
 mod openspec;
 mod pattern;
+mod progress;
+pub use progress::{
+    KnownProject, PlanProgress, PlanTask, TaskStatus, feature_design, known_projects, plan_progress,
+};
 mod promote;
 mod query;
 pub mod reconcile;
