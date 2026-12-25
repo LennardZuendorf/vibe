@@ -3939,7 +3939,7 @@
   },
   {
     "name": "vibe",
-    "version": "0.9.0",
+    "version": "0.9.1",
     "source": null,
     "features": [],
     "dependencies": [
@@ -4004,7 +4004,7 @@
         ]
       },
       {
-        "package": "vibe-core@0.9.0",
+        "package": "vibe-core@0.9.1",
         "name": "vibe_core",
         "kinds": [
           {
@@ -4014,7 +4014,7 @@
         ]
       },
       {
-        "package": "vibe-flow@0.9.0",
+        "package": "vibe-flow@0.9.1",
         "name": "vibe_flow",
         "kinds": [
           {
@@ -4024,7 +4024,7 @@
         ]
       },
       {
-        "package": "vibe-spec@0.9.0",
+        "package": "vibe-spec@0.9.1",
         "name": "vibe_spec",
         "kinds": [
           {
@@ -4037,7 +4037,7 @@
   },
   {
     "name": "vibe-core",
-    "version": "0.9.0",
+    "version": "0.9.1",
     "source": null,
     "features": [],
     "dependencies": [
@@ -4065,7 +4065,7 @@
   },
   {
     "name": "vibe-flow",
-    "version": "0.9.0",
+    "version": "0.9.1",
     "source": null,
     "features": [],
     "dependencies": [
@@ -4090,7 +4090,7 @@
         ]
       },
       {
-        "package": "vibe-core@0.9.0",
+        "package": "vibe-core@0.9.1",
         "name": "vibe_core",
         "kinds": [
           {
@@ -4103,7 +4103,7 @@
   },
   {
     "name": "vibe-spec",
-    "version": "0.9.0",
+    "version": "0.9.1",
     "source": null,
     "features": [],
     "dependencies": [
@@ -4148,7 +4148,7 @@
         ]
       },
       {
-        "package": "vibe-core@0.9.0",
+        "package": "vibe-core@0.9.1",
         "name": "vibe_core",
         "kinds": [
           {

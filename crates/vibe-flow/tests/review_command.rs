@@ -552,6 +552,22 @@ fn command_record_in_a_verify_state_writes_the_derived_evidence() {
     assert!(text.contains("verdict: passed"), "{text}");
     assert!(text.contains("run: rev-"), "{text}");
     assert!(text.contains("candidate: git-object:"), "{text}");
+    // What a real run records is what the Stop gate accepts, until the code changes.
+    let gate = || {
+        let paths = vibe_flow::paths::FlowPaths::resolve(
+            Some(&fx.repo),
+            None,
+            &fx.repo,
+            &vibe_flow::paths::Process,
+        )
+        .with_embedded(vibe_flow::paths::Embedded(|_| None));
+        vibe_flow::hook::stop(&paths, b"{}")
+    };
+    let open = gate();
+    assert_eq!(open.code, 0, "{}", open.stderr);
+    fx.touch_source(9);
+    let shut = gate();
+    assert_eq!(shut.code, 2, "{}", shut.stderr);
     // Blocking findings are recorded as such: the verdict is derived, not chosen.
     fx.touch_source(1);
     blocking(&fx);
@@ -859,4 +875,28 @@ fn command_without_a_dismissal_the_unchanged_tree_reuses_the_run_and_says_how_to
     assert!(text.contains(&first_id), "{text}");
     assert!(text.contains("reused run"), "{text}");
     assert!(text.contains("--continue"), "{text}");
+}
+
+/// A run that cannot say what it saw (an older version wrote it) is not reused: the gate's own
+/// remedy, `review --record`, has to open the gate.
+#[test]
+fn command_record_replaces_a_passed_run_the_gate_cannot_compare() {
+    let fx = Fx::new("record-no-tree");
+    fx.cursor("feature", "verify", Some("login"));
+    let o = fx.review(&["--record"]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    let reviews = fx.repo.join(".vibe/run/flow/reviews");
+    let runs = || -> Vec<PathBuf> {
+        fs::read_dir(&reviews)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect()
+    };
+    let first = runs();
+    assert_eq!(first.len(), 1);
+    fs::remove_file(first[0].join("tree.json")).unwrap();
+    let o = fx.review(&["--record"]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    assert_eq!(runs().len(), 2, "a fresh run");
 }

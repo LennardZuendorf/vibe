@@ -108,7 +108,7 @@ exit 1
 @copy flow/state-machine.json .agents/skills/vibe/state-machine.json
 $ ["state", "set"]
 exit 1
-!vibe state: ERROR: no target state given. Usage: vibe state set <flow.phase> [feature]
+!vibe state: ERROR: no target state given. Usage: vibe flow state set <flow.phase> [feature]
 
 === errors/unknown-target
 @copy flow/state-machine.json .agents/skills/vibe/state-machine.json
@@ -499,7 +499,7 @@ exit 0
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: bash command appears to write .agents/skills/vibe/state.json (use vibe flow state set) (warn-only)"}]
 |}
@@ -521,7 +521,7 @@ exit 0
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: bash command appears to write docs/spec/lessons.md (warn-only)"}]
 |}
@@ -542,7 +542,7 @@ exit 2
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked .agents/skills/vibe/state.json — state.json is written only via vibe flow state set, never by direct edit"}]
 |}
@@ -556,14 +556,14 @@ $ ["hook", "pre-tool-use-guard"]
 <{"tool_name":"Write","tool_input":{"file_path":"docs/spec/lessons.md"}}\
 exit 2
 !vibe-guard: BLOCKED — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)
-!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
+!vibe-guard: this write is allowed in feature.compound, setup.apply, strategy.spec, quick.verify; move there with vibe flow state set <state>.
 + .vibe/run/inject/flow.json
 |{
 |  "v": 1,
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/lessons.md — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)"}]
 |}
@@ -577,14 +577,14 @@ $ ["hook", "pre-tool-use-guard"]
 <{"tool_name":"Write","tool_input":{"file_path":"docs/spec/tech.md"}}\
 exit 2
 !vibe-guard: BLOCKED — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)
-!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
+!vibe-guard: this write is allowed in strategy.spec, setup.apply; move there with vibe flow state set <state>.
 + .vibe/run/inject/flow.json
 |{
 |  "v": 1,
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/tech.md — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)"}]
 |}
@@ -615,14 +615,14 @@ $ ["hook", "pre-tool-use-guard"]
 <{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"docs/spec/plan.md"}}\
 exit 2
 !vibe-guard: BLOCKED — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)
-!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
+!vibe-guard: this write is allowed in strategy.spec, setup.apply; move there with vibe flow state set <state>.
 + .vibe/run/inject/flow.json
 |{
 |  "v": 1,
 |  "provider": "flow",
 |  "seq": 0,
 |  "level": "flow: idle · next: setup.detect, strategy.brainstorm, feature.design, quick.triage",
-|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe-flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+|  "edge": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
 |  "session": [],
 |  "events": [{"id":"e0-1","ts":"{now}","text":"guard: blocked docs/spec/plan.md — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)"}]
 |}

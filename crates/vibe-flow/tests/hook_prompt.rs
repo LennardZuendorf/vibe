@@ -341,7 +341,7 @@ fn session_start_emits_doctrine() {
         "strategy.brainstorm>strategy.spec",
         "lessons.md",
         ".vibe/run/flow/state.json",
-        "vibe-flow state set",
+        "vibe flow state set",
         "vibe-flow policy decide",
     ] {
         assert!(out.stdout.contains(fact), "{fact}: {}", out.stdout);
