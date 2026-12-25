@@ -436,6 +436,12 @@ test("a_vibe_server_of_the_user_or_the_store_wins", async () => {
   user.runTransform();
   assert.deepEqual(user.sets, {});
 
+  // A server the user switched off stays off.
+  const off = { type: "local", command: ["keep"], enabled: false };
+  const config = { mcp: { vibe: { ...off } } };
+  await (await user.plugin.server({ directory: "/work/proj" })).config(config);
+  assert.deepEqual(config.mcp.vibe, off);
+
   storeDir(mcpFile({ vibe: { command: "theirs" } }));
   const stored = await oc();
   stored.runTransform();

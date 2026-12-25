@@ -559,11 +559,12 @@ fn plan(ctx: &Ctx, with_hooks: Option<bool>) -> Projection {
         Ok(m) => m,
         Err(e) => {
             // vibe's own server alone must not cost the user the hooks.
-            let without = builtin.then(|| {
+            let mut without = None;
+            if builtin {
                 want.servers.pop();
-                merge(&doc, &want)
-            });
-            let Some(Ok(m)) = without else {
+                without = merge(&doc, &want).ok();
+            }
+            let Some(m) = without else {
                 return refuse(&path, &format!("cannot take vibe's blocks: {e}"));
             };
             notes.push(Note::Skipped(format!("hermes: vibe MCP server ({e})")));
