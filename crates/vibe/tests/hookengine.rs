@@ -2247,3 +2247,30 @@ fn a_worktree_with_its_own_cursor_is_judged_by_it() {
     let (code, text) = stop(&tree);
     assert_eq!(code, 2, "{text}");
 }
+
+/// Claude Code lists what still runs; a subagent may yet write the evidence the gate wants.
+#[test]
+fn the_stop_gate_waits_while_a_subagent_runs() {
+    let (home, proj) = project("engine-stop-subagent");
+    git(&proj, &["init", "-q"]);
+    set_cursor(&proj, "feature", "verify");
+    let stop = |tasks: serde_json::Value| {
+        let payload = serde_json::json!({
+            "hook_event_name": "Stop", "cwd": &proj, "stop_hook_active": false,
+            "background_tasks": tasks,
+        });
+        vibe_hook(
+            &["hook", "stop", "--host", "claude"],
+            payload.to_string().as_bytes(),
+            &proj,
+            &home.dir,
+        )
+        .0
+    };
+    let task = |kind: &str, status: &str| serde_json::json!([{"id": "a", "type": kind, "status": status}]);
+    assert_eq!(stop(task("subagent", "running")), 0);
+    assert_eq!(stop(task("subagent", "completed")), 2);
+    assert_eq!(stop(task("shell", "running")), 2);
+    assert_eq!(stop(serde_json::json!([])), 2);
+    assert_eq!(stop(serde_json::Value::Null), 2);
+}

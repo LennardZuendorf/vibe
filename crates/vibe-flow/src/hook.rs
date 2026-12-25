@@ -502,7 +502,7 @@ fn hits_state_json(command: &str) -> bool {
 /// The `Stop` gate: re-entry guard, TDD nudge (warn-only), evidence receipt
 /// (the one promoted block).
 pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
-    if stop_hook_active(stdin) {
+    if stop_hook_active(stdin) || subagent_running(stdin) {
         return pass();
     }
     if !paths.flow_enabled() {
@@ -581,6 +581,20 @@ fn stop_hook_active(stdin: &[u8]) -> bool {
         Some(Value::String(text)) => text == "true",
         _ => false,
     }
+}
+
+/// Whether the host says a subagent is still running (Claude Code's `background_tasks`). Its
+/// work is not done, so the gate asks at a later Stop. A host that sends no list has none.
+fn subagent_running(stdin: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(stdin) else {
+        return false;
+    };
+    value
+        .get("background_tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|task| task["type"] == "subagent" && task["status"] == "running")
 }
 
 /// The cursor's state and feature; any failure is `idle` with no feature.
