@@ -152,6 +152,24 @@ missing/deleted refs and ambiguous or edited evidence require explicit reconcile
 No daemon or network fetch runs, and code merges never wait. Repo-first relies on
 the code repository's normal Git merge; it does not use global reconciliation.
 
+## Close a feature
+
+```bash
+vibe spec promote "$FEATURE" --done
+vibe spec promote "$FEATURE" --done --no-facts "typo fix, nothing durable to record"
+```
+
+`--done` removes the feature's design and plan, and only after the durable spec
+changed: since the branch base in repo-first, since the feature was introduced in
+global-first (add `--expect "$REVISION"`). Blank lines and whitespace within
+lines do not count, so a change of only those is refused. In repo-first, a design
+or plan that Git cannot restore is never removed.
+
+When a feature leaves no durable fact, pass `--no-facts "<reason>"`. The reason
+is printed as `NO FACTS <reason>` (`no_facts` with `--json`); it is not stored.
+The flag is CLI only: `spec_promote` and `spec_feature` apply the same rule and
+cannot waive it.
+
 ## Local MCP
 
 ```bash

@@ -1626,7 +1626,7 @@ pub(crate) fn feature_baseline(
     api: &SpecApi,
     context: &SpecContext,
     feature: &str,
-) -> Result<String, SpecError> {
+) -> Result<(String, crate::git::SpecChange), SpecError> {
     let registry = registry::load(&api.runtime)?;
     let id = context
         .project_id
@@ -1674,24 +1674,34 @@ pub(crate) fn feature_baseline(
             "selected revision has no durable spec tree",
         )
     })?;
-    let durable = |revision: &str| -> Result<Vec<Vec<u8>>, SpecError> {
+    // Path to (tree entry, object id).
+    type Tree = BTreeMap<Vec<u8>, (Vec<u8>, String)>;
+    let durable = |revision: &str| -> Result<Tree, SpecError> {
         let entries = git(&["ls-tree", "-r", "-z", revision, "--", "spec"])?;
         Ok(entries
             .split(|b| *b == 0)
             .filter(|e| !e.is_empty())
             .filter_map(|entry| {
                 let at = entry.iter().position(|b| *b == b'\t')?;
-                (!entry[at + 1..].starts_with(b"spec/features/")).then(|| entry.to_vec())
+                let (meta, path) = (&entry[..at], &entry[at + 1..]);
+                let id = String::from_utf8_lossy(meta.rsplit(|b| *b == b' ').next()?);
+                (!path.starts_with(b"spec/features/"))
+                    .then(|| (path.to_vec(), (meta.to_vec(), id.into_owned())))
             })
             .collect())
     };
-    if durable(&baseline)? == durable(head)? {
-        return Err(error(
-            "promotion_required",
-            "durable spec is unchanged since feature introduction",
-        ));
+    let (old, new) = (durable(&baseline)?, durable(head)?);
+    let blob = |side: Option<&(Vec<u8>, String)>| match side {
+        Some((_, id)) => git(&["cat-file", "blob", id]),
+        None => Ok(Vec::new()),
+    };
+    let mut change = crate::git::SpecChange::Unchanged;
+    for path in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+        if old.get(path) != new.get(path) {
+            change = change.with(&blob(old.get(path))?, &blob(new.get(path))?);
+        }
     }
-    Ok(baseline)
+    Ok((baseline, change))
 }
 
 /// Changed managed paths in the selected spec commit; caller owns the project lock.

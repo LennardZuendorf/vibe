@@ -484,8 +484,9 @@ exit 1
 !check-drift: FAIL — 1 error(s), 1 warning(s).
 $ ["promote"]
 exit 2
-!usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--base <ref>] [--json]
+!usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--no-facts <reason>] [--base <ref>] [--json]
 !  --done only deletes the bound superpowers artifacts and ignores --target; --base applies to --done only
+!  --no-facts closes with --done when there is nothing to promote
 
 === features/long-preview
 @like features/base

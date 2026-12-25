@@ -397,7 +397,151 @@ fn done_refuses_when_the_spec_root_is_unchanged() {
         "{}",
         out.stderr
     );
+    assert!(
+        out.stderr.contains(r#"--no-facts "<reason>""#),
+        "{}",
+        out.stderr
+    );
     assert_eq!(bound_exist(&p), (true, true));
+}
+
+#[test]
+fn a_blank_line_is_no_promotion() {
+    type Setup = fn(&std::path::Path);
+    let blank: [(&str, Setup); 6] = [
+        ("line", |p| write(p, ".spec/plan.md", "# Plan\n\n\n")),
+        ("spaces", |p| write(p, ".spec/plan.md", "  #  Plan \t\r\n")),
+        ("committed", |p| {
+            write(p, ".spec/plan.md", "\n# Plan\n");
+            git(p, STAMP, &["commit", "-q", "-am", "blank"]);
+        }),
+        ("untracked", |p| write(p, ".spec/decisions.md", " \n\n\t\n")),
+        ("empty", |p| write(p, ".spec/decisions.md", "")),
+        ("staged", |p| {
+            write(p, ".spec/decisions.md", "\n");
+            git(p, STAMP, &["add", ".spec/decisions.md"]);
+        }),
+    ];
+    for (name, setup) in blank {
+        let p = sp_repo(&format!("pr-done-blank-{name}"));
+        setup(&p);
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec!["promote", "auth", "--done"];
+            args.extend(extra);
+            let out = spec(&p, &args, &[]);
+            assert_eq!(out.code, 1, "{name}: {}", out.stderr);
+            assert!(out.text().is_empty(), "{name}: {}", out.text());
+            let (head, tail) = out
+                .stderr
+                .split_once(" has only blank changes since ")
+                .unwrap_or_else(|| panic!("{name}: {}", out.stderr));
+            assert_eq!(head, "promote: refused \u{2014} .spec/", "{name}");
+            assert_eq!(
+                &tail[7..],
+                "; promote the durable facts, or pass --no-facts \"<reason>\"; nothing deleted\n",
+                "{name}"
+            );
+            assert_eq!(bound_exist(&p), (true, true), "{name}");
+        }
+    }
+    let content: [(&str, Setup); 4] = [
+        ("removed", |p| {
+            fs::remove_file(p.join(".spec/plan.md")).unwrap();
+        }),
+        ("renamed", |p| {
+            git(p, STAMP, &["mv", ".spec/plan.md", ".spec/roadmap.md"]);
+        }),
+        ("split", |p| write(p, ".spec/plan.md", "#\nPlan\n")),
+        ("sub", |p| write(p, ".spec/areas/a b.md", "fact\n")),
+    ];
+    for (name, setup) in content {
+        let p = sp_repo(&format!("pr-done-content-{name}"));
+        setup(&p);
+        let out = spec(&p, &["promote", "auth", "--done"], &[]);
+        assert_eq!(out.code, 0, "{name}: {}", out.stderr);
+        assert_eq!(bound_exist(&p), (false, false), "{name}");
+    }
+}
+
+#[test]
+fn no_facts_needs_a_reason() {
+    let p = sp_repo("pr-nofacts-usage");
+    let cases: [(&[&str], &str); 5] = [
+        (&["--done", "--no-facts"], "--no-facts requires a reason"),
+        (
+            &["--done", "--no-facts", ""],
+            "--no-facts requires a reason",
+        ),
+        (
+            &["--done", "--no-facts", " \t"],
+            "--no-facts requires a reason",
+        ),
+        (
+            &["--done", "--no-facts", "--dry-run"],
+            "--no-facts requires a reason",
+        ),
+        (&["--no-facts", "typo fix"], "--no-facts requires --done"),
+    ];
+    for (extra, message) in cases {
+        let mut args = vec!["promote", "auth"];
+        args.extend(extra);
+        let out = spec(&p, &args, &[]);
+        assert_eq!(out.code, 2, "{extra:?}: {}", out.stderr);
+        assert!(out.text().is_empty(), "{extra:?}: {}", out.text());
+        assert!(out.stderr.contains(message), "{extra:?}: {}", out.stderr);
+        assert_eq!(bound_exist(&p), (true, true), "{extra:?}");
+    }
+}
+
+#[test]
+fn no_facts_closes_a_feature_without_spec_changes() {
+    let deleted = "DELETED docs/superpowers/plans/2026-01-14-auth.md\nDELETED docs/superpowers/specs/2026-01-02-auth-design.md\n";
+    let args = ["promote", "auth", "--done", "--no-facts", "typo fix only"];
+    let p = sp_repo("pr-nofacts");
+    let dry = spec(&p, &[&args[..], &["--dry-run"]].concat(), &[]);
+    assert_eq!(dry.code, 0, "{}", dry.stderr);
+    assert_eq!(
+        dry.text(),
+        format!(
+            "NO FACTS typo fix only\n{}",
+            deleted.replace("DELETED", "WOULD DELETE")
+        )
+    );
+    assert_eq!(bound_exist(&p), (true, true));
+    let out = spec(&p, &args, &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.text(), format!("NO FACTS typo fix only\n{deleted}"));
+    assert_eq!(bound_exist(&p), (false, false));
+
+    let p = sp_repo("pr-nofacts-json");
+    write(&p, ".spec/plan.md", "# Plan\n\n");
+    for extra in [&["--json", "--dry-run"][..], &["--json"]] {
+        let out = spec(&p, &[&args[..], extra].concat(), &[]);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_spec_json("promote", &out.text());
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["no_facts"], "typo fix only", "{extra:?}");
+    }
+    assert_eq!(bound_exist(&p), (false, false));
+}
+
+#[test]
+fn no_facts_still_refuses_uncommitted_documents() {
+    let p = sp_repo("pr-nofacts-keep");
+    write(
+        &p,
+        "docs/superpowers/plans/2026-01-14-auth.md",
+        "new notes\n",
+    );
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec!["promote", "auth", "--done", "--no-facts", "none"];
+        args.extend(extra);
+        let out = spec(&p, &args, &[]);
+        assert_eq!(out.code, 1, "{}", out.stderr);
+        assert!(out.text().is_empty(), "{}", out.text());
+        assert!(out.stderr.contains("not committed"), "{}", out.stderr);
+        assert_eq!(bound_exist(&p), (true, true));
+    }
 }
 
 #[test]

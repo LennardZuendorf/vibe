@@ -290,19 +290,124 @@ pub fn branch_base(
     (!hash.is_empty()).then_some(hash)
 }
 
-/// Whether the tree under `dir` differs from `base`: tracked changes,
-/// committed or not, or untracked files. None when git fails.
-pub fn changed_since(cx: &crate::api::Execution<'_>, dir: &Path, base: &str) -> Option<bool> {
-    let diff = git(cx, dir, &["diff", "--name-only", base, "--", "."])?;
-    if !diff.is_empty() {
-        return Some(true);
+/// How a spec tree differs from its base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SpecChange {
+    Unchanged,
+    /// Only whitespace within lines, blank lines, file modes or blank files.
+    Blank,
+    Content,
+}
+
+impl SpecChange {
+    /// Counts one changed file; an absent side is empty.
+    pub(crate) fn with(self, before: &[u8], after: &[u8]) -> Self {
+        // Not `git diff -w --ignore-blank-lines`: `--name-only` ignores both,
+        // and `diff` does not see untracked files.
+        fn text(bytes: &[u8]) -> impl Iterator<Item = Vec<u8>> {
+            bytes.split(|&b| b == b'\n').filter_map(|line| {
+                let kept: Vec<u8> = line
+                    .iter()
+                    .copied()
+                    .filter(|b| !b.is_ascii_whitespace())
+                    .collect();
+                (!kept.is_empty()).then_some(kept)
+            })
+        }
+        if self == Self::Content || !text(before).eq(text(after)) {
+            Self::Content
+        } else {
+            Self::Blank
+        }
     }
+}
+
+/// What the work tree holds at `path`; empty when nothing is there.
+fn on_disk(path: &Path) -> Option<Vec<u8>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => Some(
+            std::fs::read_link(path)
+                .ok()?
+                .into_os_string()
+                .into_encoded_bytes(),
+        ),
+        Ok(_) => std::fs::read(path).ok(),
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Some(Vec::new()),
+        Err(_) => None,
+    }
+}
+
+/// How the tree under `dir` differs from `base`: tracked changes, committed or
+/// not, and untracked files. None when git or a read fails.
+pub(crate) fn changed_since(
+    cx: &crate::api::Execution<'_>,
+    dir: &Path,
+    base: &str,
+) -> Option<SpecChange> {
+    // `--no-renames`: a rename is a removal and an addition.
+    let diff = git(
+        cx,
+        dir,
+        &[
+            "diff",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "--relative",
+            "-z",
+            base,
+            "--",
+            ".",
+        ],
+    )?;
     let untracked = git(
         cx,
         dir,
-        &["ls-files", "--others", "--exclude-standard", "--", "."],
+        &[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+        ],
     )?;
-    Some(!untracked.is_empty())
+    let mut change = SpecChange::Unchanged;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut tokens = diff.split(|&b| b == 0).filter(|t| !t.is_empty());
+    while let Some(meta) = tokens.next() {
+        let name = tokens.next()?;
+        seen.insert(name);
+        // `:<old mode> <new mode> <old id> <new id> <status>`
+        let meta = std::str::from_utf8(meta).ok()?;
+        let mut fields = meta.trim_start_matches(':').split(' ');
+        let (old_mode, new_mode, old_id) = (fields.next()?, fields.next()?, fields.next()?);
+        if old_mode == "160000" || new_mode == "160000" {
+            change = SpecChange::Content;
+            continue;
+        }
+        let before = if old_id.bytes().all(|b| b == b'0') {
+            Vec::new()
+        } else {
+            git(cx, dir, &["cat-file", "blob", old_id])?
+        };
+        change = change.with(&before, &on_disk(&dir.join(output_path(name)?))?);
+    }
+    for name in untracked.split(|&b| b == 0).filter(|t| !t.is_empty()) {
+        // A path dropped from the index but kept on disk is already compared.
+        if seen.contains(name) {
+            continue;
+        }
+        // A directory here is a nested repository.
+        let path = dir.join(output_path(name)?);
+        change = if path.is_dir() {
+            SpecChange::Content
+        } else {
+            change.with(&[], &on_disk(&path)?)
+        };
+    }
+    Some(change)
 }
 
 /// Staged, unstaged and untracked files in the work tree at `top`
