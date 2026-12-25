@@ -239,8 +239,12 @@ pub struct Receipt {
     pub written: SystemTime,
 }
 
-/// The review receipt that the orders of `state` name, for `feature`.
+/// The review receipt that the orders of `state` name, for `feature`. A feature
+/// that could name another folder has none.
 pub fn receipt(paths: &FlowPaths, state: &str, feature: Option<&str>) -> Option<Receipt> {
+    if feature.is_some_and(|f| f.is_empty() || f.contains(['/', '\\']) || f.contains("..")) {
+        return None;
+    }
     let feature = feature.map_or(Value::Null, Value::from);
     let named = receipt_in(&orders_text(paths, state, &feature))?;
     let (file, verdict) = judged(paths, &named)?;
@@ -391,6 +395,22 @@ mod tests {
         assert!(receipt(&paths, "feature.impl", Some("login")).is_none());
         assert!(receipt(&paths, "feature.verify", Some("other")).is_none());
         assert!(receipt(&paths, "feature.verify", None).is_none());
+    }
+
+    #[test]
+    fn a_feature_that_is_not_a_slug_has_no_receipt() {
+        let (root, paths) = flow_repo("escaping-receipt");
+        let evidence = root.join(".vibe/run/flow/evidence");
+        for (dir, file) in [("feature-..", "x.md"), ("feature-a", "b.md")] {
+            std::fs::create_dir_all(evidence.join(dir)).unwrap();
+            std::fs::write(evidence.join(dir).join(file), "---\nverdict: passed\n---\n").unwrap();
+        }
+        for feature in ["../x", "a/b", "..", "a\\b", ""] {
+            assert!(
+                receipt(&paths, "feature.verify", Some(feature)).is_none(),
+                "{feature}"
+            );
+        }
     }
 
     #[test]

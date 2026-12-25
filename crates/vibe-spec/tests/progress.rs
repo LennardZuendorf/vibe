@@ -245,3 +245,101 @@ fn known_projects_reports_mode_and_checkouts() {
     write(&p, "store/spec/registry.json", "{ nope");
     assert!(known_projects(&runtime(&p, &p.join("store"))).is_err());
 }
+
+#[cfg(unix)]
+mod links_and_special_files {
+    use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    const PLAN: &str = "docs/superpowers/plans/2026-01-01-f.md";
+    const DESIGN: &str = "docs/superpowers/specs/2026-01-01-f-design.md";
+    const FALLBACK: &str = "docs/spec/features/f/plan.md";
+
+    /// Fails instead of hanging when the read blocks.
+    fn refused(project: &Path) -> String {
+        let (send, receive) = mpsc::channel();
+        let project = project.to_path_buf();
+        std::thread::spawn(move || {
+            send.send(plan_progress(
+                &project,
+                &project.join("docs/superpowers"),
+                "f",
+            ))
+        });
+        receive
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read blocked")
+            .unwrap_err()
+    }
+
+    fn linked(name: &str, at: &str) -> (vibe_core::testscratch::Scratch, PathBuf) {
+        let p = project(name);
+        write(&p, "elsewhere/2026-01-01-f.md", HEADINGS);
+        write(&p, "elsewhere/plan.md", UNITS);
+        let link = p.join(at);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        (p, link)
+    }
+
+    #[test]
+    fn a_linked_plan_is_refused() {
+        for (name, at, target) in [
+            ("plan", PLAN, "elsewhere/2026-01-01-f.md"),
+            ("dangling", PLAN, "elsewhere/gone.md"),
+            ("plans", "docs/superpowers/plans", "elsewhere"),
+            ("fallback", FALLBACK, "elsewhere/plan.md"),
+            ("feature", "docs/spec/features/f", "elsewhere"),
+            ("features", "docs/spec/features", "elsewhere"),
+        ] {
+            let (p, link) = linked(&format!("progress-link-{name}"), at);
+            symlink(p.join(target), &link).unwrap();
+            let error = refused(&p);
+            assert!(error.contains(&link.display().to_string()), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_linked_design_is_refused() {
+        for (name, at, target) in [
+            ("design", DESIGN, "elsewhere/2026-01-01-f.md"),
+            ("specs", "docs/superpowers/specs", "elsewhere"),
+        ] {
+            let (p, link) = linked(&format!("progress-link-{name}"), at);
+            write(&p, "elsewhere/2026-01-01-f-design.md", "# Design\n");
+            write(&p, PLAN, HEADINGS);
+            symlink(p.join(target), &link).unwrap();
+            assert_eq!(feature_design(&p.join("docs/superpowers"), "f"), None);
+            let error = refused(&p);
+            assert!(error.contains(&link.display().to_string()), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_special_file_is_refused_without_blocking() {
+        for (name, rel) in [("plan", PLAN), ("fallback", FALLBACK)] {
+            let p = project(&format!("progress-fifo-{name}"));
+            let fifo = p.join(rel);
+            std::fs::create_dir_all(fifo.parent().unwrap()).unwrap();
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(made.unwrap().success());
+            let error = refused(&p);
+            assert!(error.contains(&fifo.display().to_string()), "{error}");
+        }
+    }
+
+    #[test]
+    fn links_above_the_anchor_are_followed() {
+        let p = project("progress-link-above");
+        write(&p, "real/.git/keep", "");
+        write(&p, "real/docs/superpowers/plans/2026-01-01-f.md", HEADINGS);
+        write(&p, "real/docs/spec/features/g/plan.md", "### g/1\n");
+        let alias = p.join("alias");
+        symlink(p.join("real"), &alias).unwrap();
+        assert_eq!(progress(&alias, "f").unwrap().tasks.len(), 3);
+        assert_eq!(progress(&alias, "g").unwrap().tasks.len(), 1);
+    }
+}

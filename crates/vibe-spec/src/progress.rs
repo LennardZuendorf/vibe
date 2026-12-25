@@ -45,7 +45,9 @@ pub struct KnownProject {
 
 /// Reads the plan of `feature` below `project`. Never runs Git. `Ok(None)`: there is no plan.
 ///
-/// `artifacts` is the `docs/superpowers` folder to read.
+/// `artifacts` is the `docs/superpowers` folder to read. A link or a special file
+/// below it, or below the spec root, is an `Err`. Global-first plans are not read:
+/// the caller shows "plan in store" instead of calling this.
 pub fn plan_progress(
     project: &Path,
     artifacts: &Path,
@@ -60,8 +62,7 @@ pub fn plan_progress(
     let mut others = if forced == Some(FeatureLayer::Fallback) {
         Vec::new()
     } else {
-        let plans = artifacts.join("plans");
-        dated(&plans, feature, ".md").map_err(|e| format!("{}: {e}", plans.display()))?
+        documents(artifacts, "plans", feature, ".md")?
     };
     let superpowers = others.pop();
     others.reverse();
@@ -70,7 +71,11 @@ pub fn plan_progress(
         Some(plan) => plan,
         None if forced == Some(FeatureLayer::Superpowers) => return Ok(None),
         None => match root::discover(project, None, None) {
-            Ok(found) => found.dir.join("features").join(feature).join("plan.md"),
+            Ok(found) => {
+                let plan = found.dir.join("features").join(feature).join("plan.md");
+                refuse_links(&found.dir, &plan)?;
+                plan
+            }
             Err(Miss::NotFound) => return Ok(None),
             Err(miss) => return Err(miss.message()),
         },
@@ -81,7 +86,7 @@ pub fn plan_progress(
         Err(e) => return Err(format!("{}: {e}", plan.display())),
     };
     Ok(Some(PlanProgress {
-        design: feature_design(artifacts, feature),
+        design: documents(artifacts, "specs", feature, "-design.md")?.pop(),
         others,
         tasks: plan_rows(is_superpowers, &text, feature)
             .into_iter()
@@ -96,9 +101,46 @@ pub fn feature_design(artifacts: &Path, feature: &str) -> Option<PathBuf> {
     if !valid_name(feature) {
         return None;
     }
-    dated(&artifacts.join("specs"), feature, "-design.md")
+    documents(artifacts, "specs", feature, "-design.md")
         .ok()?
         .pop()
+}
+
+/// The dated documents of `feature` in `artifacts/<folder>`, oldest first.
+fn documents(
+    artifacts: &Path,
+    folder: &str,
+    feature: &str,
+    suffix: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let dir = artifacts.join(folder);
+    refuse_links(artifacts, &dir)?;
+    let found = dated(&dir, feature, suffix).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for path in &found {
+        refuse_links(artifacts, path)?;
+    }
+    Ok(found)
+}
+
+/// Refuses a link or a special file at any component of `path` below `anchor`, as
+/// `feature status` does. `anchor` and the folders above it may be links.
+fn refuse_links(anchor: &Path, path: &Path) -> Result<(), String> {
+    let mut here = anchor.to_path_buf();
+    for part in path.strip_prefix(anchor).into_iter().flatten() {
+        here.push(part);
+        let kind = match std::fs::symlink_metadata(&here) {
+            Ok(metadata) => metadata.file_type(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{}: {e}", here.display())),
+        };
+        if kind.is_symlink() {
+            return Err(format!("{}: is a symlink", here.display()));
+        }
+        if !(kind.is_file() || kind.is_dir()) {
+            return Err(format!("{}: not a regular file", here.display()));
+        }
+    }
+    Ok(())
 }
 
 /// Reads `<store>/spec/registry.json`. A missing file is an empty list.
