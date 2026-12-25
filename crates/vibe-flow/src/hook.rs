@@ -91,6 +91,10 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
             .and_then(Value::as_str)
             != Some("completed")
         || payload.pointer("/tool_input/run_in_background") == Some(&Value::Bool(true))
+        || !payload
+            .pointer("/tool_input/prompt")
+            .and_then(Value::as_str)
+            .is_some_and(is_dispatch_packet)
     {
         return pass();
     }
@@ -129,11 +133,18 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
     Outcome::new(
         0,
         format!(
-            "[vibe · delegate returned] {} · {artifact}\naccept met → run the transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human\n",
+            "[vibe · delegate returned] {} · {artifact}\ncheck the artifact against the order's accept line before any transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human\n",
             cursor.state
         ),
         String::new(),
     )
+}
+
+/// Whether a subagent prompt carries what `vibe flow dispatch` prints. The conductor passes
+/// that output as the prompt; any other agent is not the state's delegate.
+fn is_dispatch_packet(prompt: &str) -> bool {
+    let starts = |label: &str| prompt.lines().any(|line| line.starts_with(label));
+    starts("orders:") && starts("write surface:")
 }
 
 // ---------------------------------------------------------------------------

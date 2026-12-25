@@ -833,7 +833,7 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
     for tool in ["Agent", "Task"] {
         let payload = serde_json::json!({
             "hook_event_name":"PostToolUse", "cwd":proj, "tool_name":tool,
-            "tool_input":{"prompt":"PRIVATE PROMPT"},
+            "tool_input":{"prompt":"orders:\nPRIVATE PROMPT\nmodel: sonnet\nwrite surface: src/**\n"},
             "tool_response":{"status":"completed","content":"PRIVATE RESPONSE"}
         });
         let (code, out, err) = vibe_hook(
@@ -847,7 +847,7 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
             json(&out),
             serde_json::json!({"hookSpecificOutput":{
                 "hookEventName":"PostToolUse",
-                "additionalContext":"[vibe · delegate returned] feature.impl · artifact src/**, tests/**\naccept met → run the transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human"
+                "additionalContext":"[vibe · delegate returned] feature.impl · artifact src/**, tests/**\ncheck the artifact against the order's accept line before any transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human"
             }})
         );
         assert!(err.is_empty(), "{err}");
@@ -861,6 +861,9 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
             serde_json::json!({"tool_response":{}}),
             serde_json::json!({"tool_response":[]}),
             serde_json::json!({"tool_input":{"run_in_background":true}}),
+            // An agent the conductor did not dispatch from `vibe flow dispatch`.
+            serde_json::json!({"tool_input":{"prompt":"find the callers of foo"}}),
+            serde_json::json!({"tool_input":{}}),
         ] {
             let mut bad = payload.clone();
             for (key, value) in extra.as_object().unwrap() {
@@ -943,7 +946,8 @@ fn cli_delegate_return_sanitizes_the_cursor_feature() {
         )
         .unwrap();
         let payload = serde_json::json!({"hook_event_name":"PostToolUse","cwd":proj,
-            "tool_name":"Task","tool_response":{"status":"completed","text":"NEVER ECHO"}});
+            "tool_name":"Task","tool_input":{"prompt":"orders:\nx\nmodel: opus\nwrite surface: none\n"},
+            "tool_response":{"status":"completed","text":"NEVER ECHO"}});
         let (code, out, err) = vibe_hook(
             &["hook", "post-tool", "--host", "claude"],
             payload.to_string().as_bytes(),
