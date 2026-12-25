@@ -438,7 +438,7 @@ fn a_blank_line_is_no_promotion() {
             assert_eq!(head, "promote: refused \u{2014} .spec/", "{name}");
             assert_eq!(
                 &tail[7..],
-                "; promote the durable facts, or pass --no-facts \"<reason>\"; nothing deleted\n",
+                "; promote the durable facts, or pass --no-facts: `vibe spec promote auth --done --no-facts \"<reason>\"`; nothing deleted\n",
                 "{name}"
             );
             assert_eq!(bound_exist(&p), (true, true), "{name}");

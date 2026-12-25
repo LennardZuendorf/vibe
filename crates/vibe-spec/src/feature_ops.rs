@@ -460,7 +460,7 @@ impl SpecApi {
                 }
                 None => {
                     let listed = entries(files, layer, project.as_deref());
-                    data["features"] = Value::Array(listed.into_iter().map(|(e, _)| e).collect());
+                    data["features"] = Value::Array(listed.into_iter().map(|(e, ..)| e).collect());
                 }
             }
             Ok(data)
@@ -468,7 +468,7 @@ impl SpecApi {
     }
 
     /// The plan of one feature step by step, or without a name the counts of
-    /// every feature `status` lists.
+    /// every feature `status` lists that has a plan or cannot be read.
     pub(crate) fn plan_steps(&self, request: &PlanStepsRequest) -> Result<SpecResponse, SpecError> {
         self.read_domain(&request.selector, |context, files| {
             let layer = self.feature_layer(context, &request.selector)?;
@@ -478,7 +478,9 @@ impl SpecApi {
                 None => {
                     let features: Vec<Value> = entries(files, layer, project.as_deref())
                         .into_iter()
-                        .map(summary)
+                        .filter_map(|(entry, rows, planned)| {
+                            planned.then(|| summary((entry, rows)))
+                        })
                         .collect();
                     Ok(json!({"v": 1, "features": features}))
                 }
@@ -1065,18 +1067,24 @@ fn names(files: &Files) -> BTreeSet<String> {
     out
 }
 
-/// The status entry and task rows of every listed feature. One unreadable name must not hide
-/// the others: it is listed with its code.
+/// The status entry and task rows of every listed feature, and whether it may have a plan.
+/// One unreadable name must not hide the others: it is listed with its code.
 fn entries(
     files: &Files,
     layer: Option<FeatureLayer>,
     project: Option<&std::path::Path>,
-) -> Vec<(Value, Vec<Value>)> {
+) -> Vec<(Value, Vec<Value>, bool)> {
     names(files)
         .into_iter()
         .map(|name| match resolve(files, &name, layer, project) {
-            Ok(found) => (found.entry, found.rows),
-            Err(e) => (json!({"feature": name, "error": e.code}), Vec::new()),
+            Ok(found) => {
+                let planned = found
+                    .docs
+                    .as_array()
+                    .is_some_and(|docs| docs.iter().any(|d| d["kind"] == "plan"));
+                (found.entry, found.rows, planned)
+            }
+            Err(e) => (json!({"feature": name, "error": e.code}), Vec::new(), true),
         })
         .collect()
 }

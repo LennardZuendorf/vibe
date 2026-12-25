@@ -1525,6 +1525,8 @@ fn managed_legacy(
             let args = raw_tail(argv.iter().cloned());
             let (_, result) = read_contextual(&api, selector, cx, |context| {
                 crate::lessons::render_managed(
+                    cx,
+                    &context.spec_root.display().to_string(),
                     &crate::documents::bytes(context, "spec/lessons.md")?.unwrap_or_default(),
                     &args,
                 )

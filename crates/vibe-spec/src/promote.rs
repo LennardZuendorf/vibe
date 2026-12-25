@@ -376,6 +376,7 @@ fn keep_message(shown: &[String]) -> String {
 /// does, or when `--no-facts` says there is nothing to promote.
 fn unpromoted(
     change: git::SpecChange,
+    feature: &str,
     root: &str,
     since: &str,
     no_facts: Option<&str>,
@@ -390,7 +391,7 @@ fn unpromoted(
         git::SpecChange::Unchanged => "is unchanged",
     };
     Some(format!(
-        "{root}/ {state} since {short}; promote the durable facts, or pass --no-facts \"<reason>\""
+        "{root}/ {state} since {short}; promote the durable facts, or pass --no-facts: `vibe spec promote {feature} --done --no-facts \"<reason>\"`"
     ))
 }
 
@@ -468,7 +469,14 @@ fn done(
             &format!("cannot compare {}/ with {short}", root.display()),
         );
     };
-    if let Some(why) = unpromoted(change, &root.display(), &base, a.no_facts.as_deref()) {
+    let shown_root = root.display();
+    if let Some(why) = unpromoted(
+        change,
+        &a.feature,
+        &shown_root,
+        &base,
+        a.no_facts.as_deref(),
+    ) {
         return refuse(cx, &why);
     }
     let lost: Vec<String> = unrestorable(cx, &root.project, &artifacts)
@@ -787,11 +795,16 @@ fn managed_plan(
         if artifacts.is_empty() {
             return Err(err("no bound feature artifacts".into()));
         }
-        let promotion =
-            |change, root: &str, since: &str| match unpromoted(change, root, since, no_facts) {
-                Some(why) => Err(crate::SpecError::new("promotion_required", why)),
-                None => Ok(()),
-            };
+        let promotion = |change, root: &str, since: &str| match unpromoted(
+            change,
+            &request.feature,
+            root,
+            since,
+            no_facts,
+        ) {
+            Some(why) => Err(crate::SpecError::new("promotion_required", why)),
+            None => Ok(()),
+        };
         let baseline = if context.mode == crate::StorageMode::GlobalFirst {
             let (baseline, change) =
                 crate::transaction::feature_baseline(api, context, &request.feature)?;
