@@ -505,10 +505,12 @@ pub(crate) fn lock_controlled(
                 #[cfg(test)]
                 crate::transaction::tests::waiting(path);
             }
-            // A releasing holder removed the empty lock folder under this
-            // attempt, which shows as either kind; the next one creates it
-            // again. A lock file that exists is `Busy`, not `AlreadyExists`.
-            Err(error) if vanished(&error) => broken = Some(error),
+            // The next attempt creates the folder again. A lock file that
+            // exists is `Busy`, not `AlreadyExists`.
+            Err(error) if matches!(&error, vibe_core::Error::Io { source, .. } if vanished(source.kind())) =>
+            {
+                broken = Some(error);
+            }
             Err(error) => return Err(invalid(error.to_string())),
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -521,9 +523,12 @@ pub(crate) fn lock_controlled(
         ),
     })
 }
-fn vanished(error: &vibe_core::Error) -> bool {
-    use std::io::ErrorKind::{AlreadyExists, NotFound};
-    matches!(error, vibe_core::Error::Io { source, .. } if matches!(source.kind(), NotFound | AlreadyExists))
+/// The errors of creating something in a folder that a releasing holder is
+/// removing, worth another attempt: `NotFound`, `AlreadyExists` from
+/// `create_dir_all`, and on macOS (APFS) `InvalidInput` (`EINVAL`).
+pub(crate) fn vanished(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::{AlreadyExists, InvalidInput, NotFound};
+    matches!(kind, NotFound | AlreadyExists | InvalidInput)
 }
 pub(crate) fn expect(actual: &str, expected: &str) -> Result<(), SpecError> {
     if actual == expected {
@@ -549,6 +554,14 @@ mod tests {
         {
             sender.send(()).unwrap();
         }
+    }
+    #[test]
+    fn only_the_errors_of_a_vanishing_folder_are_retried() {
+        use std::io::ErrorKind::{AlreadyExists, InvalidInput, NotFound, PermissionDenied};
+        for kind in [NotFound, AlreadyExists, InvalidInput] {
+            assert!(super::vanished(kind), "{kind:?}");
+        }
+        assert!(!super::vanished(PermissionDenied));
     }
     #[test]
     fn a_lock_folder_that_vanishes_is_retried() {

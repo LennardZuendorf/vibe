@@ -23,15 +23,25 @@ impl OwnedDirectories {
     fn create(anchor: &std::path::Path) -> Result<Self, SpecError> {
         // A releasing holder removes the directories it created, which can take
         // a parent from under this one.
-        for _ in 0..100 {
-            if let Some(owned) = Self::attempt(anchor)? {
-                return Ok(owned);
+        let mut attempts = 100;
+        loop {
+            match Self::attempt(anchor)? {
+                Ok(owned) => return Ok(owned),
+                Err(error) if attempts == 0 => return Err(io(error)),
+                Err(_) => attempts -= 1,
             }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        Err(io("runtime directory keeps disappearing"))
     }
-    /// `None` when a directory vanished while this one was being created.
-    fn attempt(anchor: &std::path::Path) -> Result<Option<Self>, SpecError> {
+    /// The inner error is one a vanishing directory causes; try again.
+    fn attempt(anchor: &std::path::Path) -> Result<Result<Self, std::io::Error>, SpecError> {
+        let retry = |error: std::io::Error| {
+            if registry::vanished(error.kind()) {
+                Ok(Err(error))
+            } else {
+                Err(io(error))
+            }
+        };
         let mut missing = Vec::new();
         let mut current = Some(anchor);
         while let Some(path) = current {
@@ -42,33 +52,29 @@ impl OwnedDirectories {
                     missing.push(path.to_owned());
                     current = path.parent();
                 }
-                Err(error) => return Err(io(error)),
+                Err(error) => return retry(error),
             }
         }
         let mut owned = Self(Vec::new());
         for path in missing.into_iter().rev() {
             match fs::create_dir(&path) {
-                Ok(()) => {
-                    let metadata = fs::symlink_metadata(&path).map_err(io)?;
-                    owned.0.push((path, metadata));
-                }
+                Ok(()) => match fs::symlink_metadata(&path) {
+                    Ok(metadata) => owned.0.push((path, metadata)),
+                    Err(error) => return retry(error),
+                },
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     let metadata = match fs::symlink_metadata(&path) {
                         Ok(metadata) => metadata,
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                            return Ok(None);
-                        }
-                        Err(error) => return Err(io(error)),
+                        Err(error) => return retry(error),
                     };
                     if !metadata.is_dir() || metadata.file_type().is_symlink() {
                         return Err(io("runtime directory changed during creation"));
                     }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(io(error)),
+                Err(error) => return retry(error),
             }
         }
-        Ok(Some(owned))
+        Ok(Ok(owned))
     }
 }
 impl Drop for OwnedDirectories {
