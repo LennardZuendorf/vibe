@@ -1,164 +1,184 @@
-# Review structure and PR graph: design
+# Review summary and PR diagram: design
 
-Status: draft, not approved. Issue: [#293](https://github.com/LennardZuendorf/vibe/issues/293).
-Builds on [#292](https://github.com/LennardZuendorf/vibe/pull/292) once it is merged. Its receipt checks stay untouched.
+Status: rev 2, direction confirmed by the maintainer on 2026-12-25. The plan is not approved yet.
+Issue: [#293](https://github.com/LennardZuendorf/vibe/issues/293). Builds on
+[#292](https://github.com/LennardZuendorf/vibe/pull/292) once it is merged; its receipt checks stay untouched.
 
 ## Context
 
 Serves: [requirements](../../spec/concepts/requirements.md), [flow review](../../spec/tech/flow-review.md).
-Constrained-by: [D20](../../spec/decisions/d20-contracts-are-the-only-coupling.md) (versioned contracts), [D62](../../spec/decisions/d62-autopilot-on-a-leash.md) (GitHub writes follow the leash), [layers](../../spec/platform/layers.md).
+Constrained-by: [D20](../../spec/decisions/d20-contracts-are-the-only-coupling.md) (versioned contracts), [D62](../../spec/decisions/d62-autopilot-on-a-leash.md) (GitHub writes follow the leash).
 
 ## Goal
 
-A review says what the change is made of: which layers it touches, what it does in each, and how
-they connect. On request, the same structure becomes a graph for the pull request.
+`vibe flow review` answers with findings and a verdict. It does not say what the change does. As in
+the review of the Layer app, it should:
 
-"Layer" means a part of the architecture. The maintainer has not confirmed this reading yet.
+- say in a sentence and a few points what the change does, and what it carries that nobody asked for;
+- on request, draw how the change flows, for the report and for the pull request.
 
-Not goals: a graph of the whole codebase, a call graph, a new verdict input, a new dependency.
+Not goals: Layer's risk rating, fixed-findings count and review history; a graph of the codebase; a
+new verdict input; a new dependency; a network call from vibe.
 
-## 1. Where layers come from
+## 1. The summary: always on
 
-The engine sorts every changed file into one layer. No model decides this.
+The S-2 reviewer already reads every changed file of one worktree. Its answer gains an optional
+`summary`, so no extra agent runs:
 
-A repository may declare its layers in `vibe.json`. The first matching pattern wins, and the rest is `other`:
+| Field | Holds | Limit |
+|---|---|---|
+| `did` | one sentence: what the change does, not how well | 300 characters |
+| `points` | short points under it | 4, of 200 characters each |
 
-```json
-{ "review": { "layers": [
-  { "name": "Flow", "role": "cursor, state machine, evidence, review", "paths": ["crates/vibe-flow/**", "flow/**", "review/**"] },
-  { "name": "Core", "role": "root resolution, atomic writes, hook input", "paths": ["crates/vibe-core/**"] }
-] } }
-```
+`unrelated` lists what the change carries that the requirement does not ask for: at most 4 entries of
+200 characters. It comes from S-1, the only stage that sees the requirement, so it is absent when S-1 did not run.
 
-- It is read at the branch point, like the other review settings, so a change cannot rename its own layers.
-- It cannot loosen a review, so the "may only tighten" rule does not limit it. A malformed map is ignored and listed in `settings_ignored`.
-- Without a map, each top-level folder is a layer.
+Longer text is cut and extra points are dropped. Control and invisible characters are removed.
 
-## 2. What the reviewer adds
+**The summary never decides anything.** A missing or malformed `summary`, `unrelated` or `diagram` is
+left out. It causes no retry, does not fail its stage and does not change the verdict or exit code.
 
-The S-2 reviewer already reads every changed file. Its brief gets the layer list, and its answer may add
-one sentence per layer (`does`) and links between layers. No extra agent runs.
+## 2. The diagram: only with `--diagram`
 
-The engine keeps a link only when both ends are known layers, the kind is `calls`, `reads`, `writes` or
-`configures`, and the evidence names an existing file and line in the `from` layer. The engine does not
-check that the claim is true: no verifier judges it, so it is marked as unverified.
-
-A bad layer answer is dropped and counted. It never causes a retry, fails S-2 or changes the verdict.
-
-## 3. The structured result
-
-`latest.json` gains an optional `structure`. This is an additive change to review v1. Example from the
-files of #292 (shortened; `does` is written by hand here):
+`vibe flow review --diagram` (also on `start`) asks the S-2 reviewer for the calls or events the change
+adds or alters. The reviewer returns data, not Mermaid:
 
 ```json
-"structure": {
-  "source": "vibe.json",
-  "layers": [
-    { "name": "Flow", "role": "cursor, state machine, evidence, review",
-      "files": { "added": 0, "changed": 14, "removed": 0 },
-      "does": "The Stop gate accepts only a receipt bound to a run of the current tree.",
-      "findings": [] },
-    { "name": "Core", "role": "root resolution, atomic writes, hook input",
-      "files": { "added": 1, "changed": 1, "removed": 0 },
-      "does": "Adds a reader for the files a shell command writes.",
-      "findings": [] }
-  ],
-  "links": [
-    { "from": "Flow", "to": "Core", "kind": "calls",
-      "evidence": [{ "file": "crates/vibe-flow/src/hook.rs", "line": 428 }] }
-  ],
-  "dropped": 0
+"diagram": {
+  "participants": ["vibe hook", "flow policy", "core shell reader"],
+  "messages": [
+    { "from": "vibe hook", "to": "flow policy", "text": "pre-tool check" },
+    { "from": "flow policy", "to": "core shell reader", "text": "which files does it write" }
+  ]
 }
 ```
 
-`findings` holds finding ids. `report.md` gets a "What each layer does" section above the findings.
-A run with several worktrees prefixes each layer with its worktree label.
+- 2 to 8 distinct participants and 1 to 15 messages, as in Layer. Names have at most 40 characters, texts 80.
+- `null` means there is no flow to show, for example a rename.
+- A diagram outside these limits, or with a message to an unknown participant, is dropped whole. A
+  shortened flow would be a wrong one. `diagram_note` says why there is no diagram.
+- The brief asks for a diagram only when the flag is set.
 
-## 4. The graph
+A finished run without a diagram request cannot answer a request for one, so `--diagram` never reuses
+such a run. A request without the flag may reuse a run that has a diagram.
 
-`vibe flow review graph [<run>]` prints Markdown for a finished run, by default the latest one for the
-current tree. It starts no agent and makes no network call. For #292 it would print:
+## 3. The result
 
-````markdown
-<!-- vibe:review-graph -->
-**What this change touches** (commit `b6f391c`)
+`latest.json` gains `parts` and `unrelated`, both optional: an additive change to review v1. Example for
+#292 (written by hand):
 
-```mermaid
-flowchart LR
-  L1["Steering and hosts<br/>7 files"]
-  L2["Flow<br/>14 files"]
-  L3["Memory<br/>5 files"]
-  L4["Core<br/>2 files"]
-  L5["Tests<br/>27 files"]
-  L6["other<br/>4 files"]
-  L1 -->|calls| L2
-  L2 -->|calls| L4
-  L3 -->|calls| L4
+```json
+"parts": [
+  { "worktree": "vibe",
+    "commit": "b6f391c12c264342a45afc1d810bbe1e2d55ecd8",
+    "did": "Fixes hook, gate and review bugs found in the 0.9 field audit.",
+    "points": [
+      "The Stop gate accepts only a receipt for the tree on disk.",
+      "Shell commands are read for the files they write, not for every path they name."
+    ],
+    "diagram": { "participants": ["…"], "messages": ["…"] } }
+],
+"unrelated": []
 ```
 
-Links were suggested by a reviewer and not verified.
+- One part per reviewed worktree whose reviewer gave a usable `did`.
+- `commit` is HEAD of that worktree. It is present only when the worktree had no uncommitted or untracked
+  files and stayed on that commit until the run closed.
+- `report.md` starts with a "What this change does" section: `did`, the points, "Also carries: …" and the
+  diagram as a Mermaid block. The text output of `vibe flow review` prints `did` for each part.
+
+## 4. The pull request section
+
+`vibe flow review pr-section <run> [--worktree <label>] [--body <file>]` prints Markdown. It starts no
+agent and makes no network call:
+
+````markdown
+<!-- vibe-review:start -->
+<details><summary>How it flows (at `b6f391c`)</summary>
+
+```mermaid
+sequenceDiagram
+  participant P1 as Agent host
+  participant P2 as vibe hook
+  participant P3 as flow policy
+  participant P4 as core shell reader
+  P1->>P2: shell command
+  P2->>P3: pre-tool check
+  P3->>P4: which files does it write
+  P4->>P3: file list
+  P3->>P1: warning when a file is protected
+```
+
+Drawn by a reviewer agent, not verified.
+
+</details>
+<!-- vibe-review:end -->
 ````
 
-At most 20 layers are drawn; the rest become one "N more" box.
+With `--body`, it prints the given description with this section replaced, or appended when there is
+none. Everything outside the markers stays byte for byte. When the markers are doubled, reversed or
+unpaired it refuses, so it cannot delete the author's text.
 
-## 5. Safety
+It refuses, with exit 2 and the reason, when:
 
-A pull request comment is public. The reviewer reads untrusted code and, on some hosts, runs without an
-OS sandbox. A hostile change could make it write a secret or a link into free text. Escaping does not
-stop that, so the graph carries no free text from a reviewer.
+- the run is not finished, or has no diagram;
+- the part has no `commit`: the diagram could show work that is not on the pull request;
+- the run has several parts and `--worktree` does not name one;
+- Git tracks anything under `.vibe/run/flow`: the stored run may be forged.
 
-| In the graph | Comes from |
-|---|---|
-| Layer names | `vibe.json` at the branch point, or folder names of the change |
-| File counts, commit | the engine |
-| Link kinds | a fixed list of four words |
+The stored diagram passes the same limits and escaping again before it is printed.
 
-**Never in the graph:** the `does` sentences, findings or their number, the verdict, fix prompts, commit
-messages, the report path, the host, local paths, ignored files.
+## 5. Who posts
 
-**Escaping.** Box ids are generated (`L1`). A name keeps ASCII letters, digits, space, `.`, `_`, `-` and
-`/`; every other character becomes `_`, and it is cut at 40. No quote, bracket, backtick, `@`, `#`, `<`
-or newline can remain. Names appear only inside the Mermaid block, where GitHub makes no links or mentions.
+**The agent posts, with the user's own `gh`, and only when the user asks for it on that pull request.**
+vibe only prints. It holds no GitHub credential. The `review` skill tells the agent to:
 
-**Refusals.** `graph` prints nothing and says why when:
+1. check that the pull request's head is the part's `commit`;
+2. show the user the section and wait for a yes;
+3. read the description, run `pr-section --body`, and write the output back unchanged.
 
-- the tree has uncommitted or untracked files, or differs from the reviewed one: it would describe work that is not on the pull request;
-- the run covered several worktrees: it could name a private repository on a public one;
-- Git tracks anything under `.vibe/run/flow`: the stored run may be forged;
-- the run has no `structure`, as with older runs: run again with `--continue`.
+## 6. Safety
 
-## 6. Who posts
+A pull request is public, and the reviewer reads untrusted code.
 
-The agent posts, with the user's own `gh`, only when the user asks for it on that pull request. vibe only
-prints: it holds no GitHub credential and makes no network call. The `review` skill tells the agent to:
+**Escaping.** vibe writes all Mermaid syntax itself. Participant ids are generated (`P1`). Reviewer text
+keeps ASCII letters, digits, space and `. _ , ( ) / : -`; every other character becomes `_`, so there is
+no newline, backtick, quote, `<`, `>`, `;`, `#`, `%` or `@`.
 
-1. check that the pull request's head is the printed commit;
-2. post the output unchanged as one comment;
-3. on a repeat, update the comment that has the marker and that the same account wrote.
+**Never in the section:** `did`, `points`, `unrelated`, findings, the verdict, fix prompts, commit
+messages, the host, the worktree label, local paths.
+
+**What escaping does not solve.** Names and messages are still a reviewer's words. A hostile change could
+make a reviewer write something false, or something it read on the machine, into them. The limits keep
+that small, and the user sees the section before it is posted. The README keeps its advice to review
+untrusted pull requests in a container.
 
 ## Approaches
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A, recommended** | The engine sorts files into declared layers; the S-2 reviewer adds text and links; a separate command prints the graph | Same layers every run, no extra agent cost. A useful picture needs a short map per repository |
-| B | A new reviewer works out layers, text and links by itself | No setup. Layers differ from run to run, names become untrusted text, one more agent per review |
-| C | The engine alone: folders and counts, no reviewer text | Safest and free. It cannot say what a layer does, which is the request |
+| **A, chosen** | The reviewer returns participants and messages; vibe draws them | Safe syntax and a testable shape. Only sequence diagrams |
+| B | The reviewer writes Mermaid and vibe checks it, as Layer does | Freer diagrams. A text filter on a whole language is hard to get right |
+| C | The first draft: a map of architecture layers in `vibe.json` | Rests on a wrong reading of "layer", and needs setup per repository |
 
-Posting by vibe itself was considered. It needs a GitHub credential inside the review command, next to
-untrusted input, so it is left to the planned autopilot (D62).
+Calls made here, open to change:
+
+- **The section goes into the description**, as in Layer, not into a comment.
+- **Findings stay off the pull request.** Layer lists them there; this request was for the graph.
 
 ## Checks
 
-- Contract test: a result with and without `structure` validates.
-- Engine tests: sorting, first match, `other`, no map, malformed map, a map changed by the change itself.
-- A malformed layer answer leaves the S-2 outcome and the verdict the same.
-- Graph golden test, one test per refusal, and hostile names (quotes, `%%{init}`, `click`, `@name`, HTML, bidi characters).
+- Contract: results with and without the new fields validate; old results still read.
+- A malformed `summary`, `unrelated` or `diagram` leaves outcome, verdict, exit code and retry count the same.
+- Without `--diagram` the prompt does not mention a diagram.
+- Reuse: all four combinations of request and stored run.
+- `commit` is absent with an uncommitted file, an untracked file, or a commit made during the run.
+- `pr-section`: a golden file, each refusal, hostile text, and a description with CRLF or odd markers.
 
-A throwaway check already rendered the example above and nine hostile names with Mermaid in Chromium:
-each name stayed one box, with no added link, script or edge. GitHub's own renderer was not tested.
+A throwaway check rendered the example and 21 hostile strings with Mermaid in Chromium: no parse error,
+no extra message, link, image or script. GitHub's own renderer was not tested.
 
 ## Shape changes for the spec
 
-At wrap-up `tech/flow-review.md` gains the layer map, `structure` and `review graph`. This repository
-gets its own map in `vibe.json`, taken from [layers](../../spec/platform/layers.md). Edits to the
+At wrap-up `tech/flow-review.md` gains the summary, `--diagram` and `pr-section`. The edits to the
 `review` skill come last and stay small, because another branch is revising the skills.
