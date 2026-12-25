@@ -2148,7 +2148,7 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
         let plan = &find("spec_plan")["inputSchema"];
         assert_eq!(plan["required"], json!([]));
         assert_eq!(
-            plan["properties"],
+            undescribed(&plan["properties"]),
             json!({"feature":{"type":"string"},"checkout":{"type":"string"},"project":{"type":"string"},"branch":{"type":"string"}})
         );
         for key in ["oneOf", "anyOf", "allOf", "not"] {
@@ -2160,7 +2160,7 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
             json!(["feature", "task", "step", "step_text"])
         );
         assert_eq!(
-            tick["properties"],
+            undescribed(&tick["properties"]),
             json!({"feature":{"type":"string"},"task":{"type":"string"},"step":{"type":"integer","minimum":1},"step_text":{"type":"string"},"done":{"type":"boolean"},"checkout":{"type":"string"},"project":{"type":"string"},"branch":{"type":"string"}})
         );
         for key in ["oneOf", "anyOf", "allOf", "not"] {
@@ -2963,4 +2963,255 @@ fn a_wrong_set_name_is_a_usage_error() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
+}
+
+fn undescribed(properties: &Value) -> Value {
+    let mut properties = properties.clone();
+    for field in properties.as_object_mut().unwrap().values_mut() {
+        field.as_object_mut().unwrap().remove("description");
+    }
+    properties
+}
+
+fn all_tools(c: &mut Client) -> Vec<Value> {
+    c.rpc("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn every_tool_has_its_own_description() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let tools = all_tools(&mut c);
+    let mut seen = std::collections::BTreeSet::new();
+    for tool in &tools {
+        let text = tool["description"].as_str().unwrap();
+        assert!(seen.insert(text), "shared description: {tool}");
+        assert!(text.len() <= 700, "{} is {} long", tool["name"], text.len());
+    }
+    assert_eq!(seen.len(), 30);
+    c.close();
+}
+
+#[test]
+fn read_tools_say_so() {
+    let read = [
+        "spec_plan",
+        "spec_projects",
+        "spec_project_show",
+        "spec_context",
+        "spec_documents",
+        "spec_read",
+        "spec_validate",
+        "spec_lessons",
+        "spec_list_specs",
+        "spec_scan_merges",
+        "spec_trace",
+        "spec_drift",
+        "spec_export",
+        "spec_reconciliation_status",
+        "spec_reconciliation_read",
+    ];
+    let add = [
+        "spec_tick",
+        "spec_project_init",
+        "spec_project_attach",
+        "spec_branch_init",
+        "spec_snapshot",
+        "spec_init",
+        "spec_refresh",
+    ];
+    let change = [
+        "spec_write",
+        "spec_remove",
+        "spec_feature",
+        "spec_strategy",
+        "spec_promote",
+        "spec_import",
+        "spec_reconcile",
+        "spec_reconciliation_resolve",
+    ];
+    let (_s, code, store) = fixture();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let tools = all_tools(&mut c);
+    assert_eq!(read.len() + add.len() + change.len(), tools.len());
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap();
+        let reads = read.contains(&name);
+        assert!(
+            reads || add.contains(&name) || change.contains(&name),
+            "{name}"
+        );
+        assert_eq!(
+            tool["annotations"],
+            json!({
+                "readOnlyHint": reads,
+                "destructiveHint": change.contains(&name),
+                "idempotentHint": reads || matches!(name, "spec_tick" | "spec_refresh"),
+                "openWorldHint": false,
+            }),
+            "{name}"
+        );
+        let title = match name {
+            "spec_plan" => json!("Show a plan"),
+            "spec_tick" => json!("Tick a plan step"),
+            _ => Value::Null,
+        };
+        assert_eq!(tool["title"], title, "{name}");
+    }
+    c.close();
+}
+
+#[test]
+fn every_agent_parameter_is_described() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::agent(&code, &store, false);
+    for tool in all_tools(&mut c) {
+        for (name, field) in tool["inputSchema"]["properties"].as_object().unwrap() {
+            assert!(
+                field["description"].as_str().is_some_and(|d| !d.is_empty()),
+                "{} {name}",
+                tool["name"]
+            );
+        }
+    }
+    c.close();
+}
+
+fn cli_errors(code: &std::path::Path, store: &std::path::Path, args: &[&str]) -> u64 {
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-spec"))
+        .current_dir(code)
+        .env("VIBE_STORE", store)
+        .args(args)
+        .output()
+        .unwrap();
+    serde_json::from_slice::<Value>(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {out:?}"))["errors"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn validate_and_drift_match_the_cli() {
+    let (_s, code, store) = fixture();
+    git(&code, &["init", "-b", "main"]);
+    for (rel, text) in [
+        (
+            "docs/spec/product.md",
+            "# Product\n\nSee [the code](../../src/lib.rs).\n",
+        ),
+        ("src/lib.rs", "// code\n"),
+        // Both are read only with the code.
+        ("CLAUDE.md", "See [gone](docs/spec/gone.md).\n"),
+        ("README.md", "12 passed\n"),
+    ] {
+        let path = code.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let mut c = Client::new(&code, &store, false, &[]);
+    for (tool, cli) in [
+        ("spec_validate", &["validate", "--format", "json"][..]),
+        ("spec_drift", &["check-drift", "--json"][..]),
+    ] {
+        let found = |c: &mut Client, args: Value| data(&c.call(tool, args))["errors"].as_u64();
+        let spec_only: Vec<&str> = cli.iter().copied().chain(["--spec-only"]).collect();
+        let (with, without) = (
+            cli_errors(&code, &store, cli),
+            cli_errors(&code, &store, &spec_only),
+        );
+        assert!(with > without, "{tool}: the fixture needs a code finding");
+        assert_eq!(found(&mut c, json!({})), Some(with), "{tool}");
+        assert_eq!(
+            found(&mut c, json!({"scope":"with-code"})),
+            Some(with),
+            "{tool}"
+        );
+        assert_eq!(
+            found(&mut c, json!({"scope":"spec-only"})),
+            Some(without),
+            "{tool}"
+        );
+    }
+    c.close();
+}
+
+#[test]
+fn without_the_code_the_default_scope_checks_the_spec_alone() {
+    let (_s, code, store) = fixture();
+    git(&code, &["init", "-b", "main"]);
+    git(
+        &code,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        ],
+    );
+    let mut c = Client::new(&code, &store, false, &[]);
+    let init = c.call(
+        "spec_project_init",
+        json!({"mode":"global-first","expected_revision":"absent"}),
+    );
+    let project = data(&init)["project"]["id"].clone();
+    let show = c.call("spec_project_show", json!({"project":project}));
+    data(&c.call("spec_branch_init",json!({"project":project,"name":"topic","from":"main","expected_revision":data(&show)["revision"],"expected_project_revision":data(&show)["project_revision"]})));
+    for tool in ["spec_validate", "spec_drift"] {
+        let args = json!({"project":project,"branch":"topic"});
+        let found = c.call(tool, args.clone());
+        assert!(
+            data(&found)["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "code_checks_skipped"),
+            "{found}"
+        );
+        let mut with_code = args;
+        with_code["scope"] = json!("with-code");
+        let refused = c.call(tool, with_code);
+        assert_eq!(
+            failure(&refused)["code"],
+            "code_context_unavailable",
+            "{refused}"
+        );
+    }
+    c.close();
+}
+
+#[test]
+fn an_unknown_tag_lists_the_real_ones() {
+    let (_s, code, store) = feature_repo();
+    std::fs::write(
+        code.join("docs/spec/lessons.md"),
+        "# Lessons\n\n### One\n**Rule:** a\n**Tags:** rust, mcp\n\n### Two\n**Rule:** b\n**Tags:** ci\n",
+    )
+    .unwrap();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let none = c.call("spec_lessons", json!({"tags":["nope"]}));
+    assert_eq!(data(&none)["lessons"], json!([]));
+    assert_eq!(data(&none)["available_tags"], json!(["ci", "mcp", "rust"]));
+    let some = c.call("spec_lessons", json!({"tags":["ci"]}));
+    assert_eq!(data(&some)["lessons"][0]["title"], "Two");
+    assert!(data(&some).get("available_tags").is_none(), "{some}");
+    c.close();
+    // The CLI's Spec JSON v1 keeps its fields.
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-spec"))
+        .current_dir(&code)
+        .env("VIBE_STORE", &store)
+        .args(["lessons-for", "--json", "nope"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        json!({"v":1,"tags":["nope"],"lessons":[]}),
+        "{out:?}"
+    );
 }

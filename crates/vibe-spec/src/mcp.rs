@@ -1,4 +1,5 @@
 //! Local stdio adapter. The SDK owns framing, lifecycle and cancellation delivery.
+mod about;
 mod explain;
 mod schema;
 use crate::*;
@@ -194,6 +195,10 @@ impl Server {
                 "MCP response cannot fit the request ID",
             ));
         }
+        let spec_only = request
+            .as_ref()
+            .filter(|_| arguments.get("scope").is_none())
+            .and_then(schema::spec_only);
         let token = context.ct.clone();
         let mut control = crate::InvocationControl::new(move || token.is_cancelled());
         control.limited = true;
@@ -209,7 +214,13 @@ impl Server {
         let work = tokio::task::spawn_blocking(move || {
             let _permits = (permit, management_guard, project_guard);
             let output = api.check_control().and_then(|()| match request {
-                Some(r) => api.execute(r).map(response),
+                Some(r) => api
+                    .execute(r)
+                    .or_else(|e| match spec_only {
+                        Some(r) if e.code == "code_context_unavailable" => api.execute(r),
+                        _ => Err(e),
+                    })
+                    .map(response),
                 None => api.refresh(&selector).map(|r|json!({"context":r.context.as_ref().map(crate::storage::context_value),"data":r.value()})),
             });
             let result = match output.and_then(|v|{schema::validate_output(&operation_name,&v)?;Ok(v)}) { Ok(v) => CallToolResult::structured(v), Err(e) => failed(hinted(e, &selector)) };

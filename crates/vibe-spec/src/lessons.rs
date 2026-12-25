@@ -156,13 +156,16 @@ pub fn run(
 
 /// Names the file's tags on stderr, so a caller can pick one without reading the file.
 fn name_tags(cx: &crate::api::Execution<'_>, found: &Result<Root, Miss>, text: &[u8]) {
-    let tags: std::collections::BTreeSet<String> =
-        blocks(text).iter().flat_map(|b| tags_of(b)).collect();
+    let tags = all_tags(text);
     if !tags.is_empty() {
         let show = found.as_ref().map(Root::display).unwrap_or_default();
         let tags = tags.into_iter().collect::<Vec<_>>().join(", ");
         diag!(cx, "lessons-for: tags in {show}/lessons.md: {tags}");
     }
+}
+
+fn all_tags(text: &[u8]) -> std::collections::BTreeSet<String> {
+    blocks(text).iter().flat_map(|b| tags_of(b)).collect()
 }
 
 /// `^###[[:space:]]`.
@@ -313,7 +316,16 @@ pub struct LessonsRequest {
     pub selector: crate::ContextSelector,
     pub tags: Vec<String>,
 }
+/// The typed answer: with no match, it also names the tags there are.
 pub(crate) fn data(text: &[u8], tags: &[String]) -> Result<Value, crate::SpecError> {
+    let mut answer = spec_json(text, tags)?;
+    if answer["lessons"].as_array().is_some_and(Vec::is_empty) {
+        answer["available_tags"] = json!(all_tags(text));
+    }
+    Ok(answer)
+}
+
+fn spec_json(text: &[u8], tags: &[String]) -> Result<Value, crate::SpecError> {
     if tags.is_empty() || tags.iter().any(String::is_empty) {
         return Err(crate::SpecError::new(
             "invalid_tags",
@@ -376,7 +388,7 @@ pub(crate) fn render_managed(
     }
     let tags = managed_tags(args)?;
     if args.iter().any(|a| a == "--json") {
-        return Ok((0, format!("{}\n", data(text, &tags)?).into_bytes()));
+        return Ok((0, format!("{}\n", spec_json(text, &tags)?).into_bytes()));
     }
     if tags.is_empty() {
         return Err(crate::SpecError::new(

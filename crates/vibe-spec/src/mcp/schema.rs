@@ -1,4 +1,5 @@
 //! Strict transport contracts and typed request conversion.
+use super::about::{self, Effect};
 use super::*;
 use serde_json::Map;
 
@@ -424,6 +425,11 @@ fn input(name: &str) -> Value {
         _ => {}
     }
     let mut result = ordered(object(&fields, &required), &fields);
+    if AGENT.contains(&name) {
+        for (key, _) in &fields {
+            result["properties"][key]["description"] = json!(about::parameter(key));
+        }
+    }
     // The plan tools have no root `not`; `request` refuses the pair for them.
     if !matches!(name, "spec_plan" | "spec_tick")
         && fields.iter().any(|(k, _)| *k == "checkout")
@@ -980,6 +986,7 @@ fn data(name: &str) -> Value {
                         &["title", "rule", "tags"],
                     )),
                 ),
+                ("available_tags", strings()),
             ],
             &["v", "tags", "lessons"],
         ),
@@ -1148,12 +1155,29 @@ fn output(name: &str) -> Value {
     )
 }
 pub(super) fn tools(set: ToolSet) -> Vec<Tool> {
-    names(set).iter().map(|&name|{
-    let mut tool=Tool::new(name,format!("Typed local spec operation: {name}. Immutable launch selectors are defaults. A per-call project replaces project and inherited checkout/branch; per-call checkout or branch replaces the other anchor. Attach uses its explicit destination project and inherits launch checkout when omitted. Projects lists the global registry. Project show/branch setup select project/checkout metadata, not a stored branch. Saved reconciliation apply uses only its complete captured plan; launch defaults never retarget it. No current project is stored."),listed(input(name)).as_object().cloned().unwrap_or_default());
-    tool.output_schema=Some(Arc::new(output(name).as_object().cloned().unwrap_or_default()));
-    tool.annotations=Some(ToolAnnotations::new().read_only(matches!(name,"spec_projects"|"spec_project_show")).destructive(!matches!(name,"spec_projects"|"spec_project_show")).idempotent(false).open_world(false));
-    tool
-}).collect()
+    names(set)
+        .iter()
+        .map(|&name| {
+            let about = about::about(name);
+            let mut tool = Tool::new(
+                name,
+                about.text,
+                listed(input(name)).as_object().cloned().unwrap_or_default(),
+            );
+            tool.title = about.title.map(str::to_owned);
+            tool.output_schema = Some(Arc::new(
+                output(name).as_object().cloned().unwrap_or_default(),
+            ));
+            tool.annotations = Some(
+                ToolAnnotations::new()
+                    .read_only(about.effect == Effect::Read)
+                    .destructive(about.effect == Effect::Change)
+                    .idempotent(about.idempotent)
+                    .open_world(false),
+            );
+            tool
+        })
+        .collect()
 }
 
 fn invalid(message: impl Into<String>) -> SpecError {
@@ -1361,10 +1385,11 @@ pub(super) fn request(
         refused.details = json!({"field":"checkout","problem":"conflict"});
         return Err(refused);
     }
-    let scope = if opt(v, "scope").as_deref() == Some("with-code") {
-        ValidationScope::WithCode
-    } else {
+    // As the CLI without `--spec-only`; `spec_only` covers a call with no code.
+    let scope = if opt(v, "scope").as_deref() == Some("spec-only") {
         ValidationScope::SpecOnly
+    } else {
+        ValidationScope::WithCode
     };
     let expected = || text(v, "expected_revision");
     let request = match name {
@@ -1558,6 +1583,18 @@ pub(super) fn request(
     ))
 }
 
+/// The same check without the code, for a request that looks at it.
+pub(super) fn spec_only(request: &SpecRequest) -> Option<SpecRequest> {
+    let scope = ValidationScope::SpecOnly;
+    match request {
+        SpecRequest::Validate(r) => Some(SpecRequest::Validate(ValidateRequest {
+            scope,
+            ..r.clone()
+        })),
+        SpecRequest::Drift(r) => Some(SpecRequest::Drift(DriftRequest { scope, ..r.clone() })),
+        _ => None,
+    }
+}
 pub(super) fn validate_output(name: &str, value: &Value) -> Result<(), SpecError> {
     let schema = output(name);
     if validate(&schema, value) {
