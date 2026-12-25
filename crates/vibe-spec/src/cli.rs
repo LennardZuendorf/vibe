@@ -177,7 +177,7 @@ enum Command {
     /// Merge a feature's durable facts into the root spec.
     #[command(disable_help_flag = true)]
     Promote {
-        /// `<feature> [--dry-run] [--target <file>] [--done] [--base <ref>] [--json]`.
+        /// `<feature> [--dry-run] [--target <file>] [--done] [--no-facts <reason>] [--base <ref>] [--json]`.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },

@@ -12,6 +12,15 @@ use serde_json::Value;
 /// The one state every state may move to: the flow's abort.
 pub const IDLE: &str = "idle";
 
+/// A receipt an edge asks for (`requires` in the machine).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Requirement {
+    /// A recorded simplify pass over the current files.
+    Simplify,
+    /// A passed review, as the Stop gate reads it.
+    Review,
+}
+
 /// A loaded `state-machine.json`. Queries are own-key lookups only, so a
 /// state key spelled like an inherited member resolves to nothing.
 #[derive(Debug, Clone)]
@@ -142,6 +151,28 @@ impl Machine {
             .unwrap_or_default();
         keys.sort_unstable();
         keys
+    }
+
+    /// What `from > to` requires; `None` for an edge without one. An unknown
+    /// word is an error that names it.
+    pub fn requirement(&self, from: &str, to: &str) -> Result<Option<Requirement>, String> {
+        let Some(requires) = self.value.get("requires") else {
+            return Ok(None);
+        };
+        let requires = requires
+            .as_object()
+            .ok_or("`requires` in state-machine.json is not an object")?;
+        let key = format!("{from}>{to}");
+        let Some(word) = requires.get(&key) else {
+            return Ok(None);
+        };
+        match word.as_str() {
+            Some("simplify") => Ok(Some(Requirement::Simplify)),
+            Some("review") => Ok(Some(Requirement::Review)),
+            _ => Err(format!(
+                "state-machine.json requires {word} on '{key}'; known: \"simplify\", \"review\""
+            )),
+        }
     }
 
     /// The one transition check (D27). Pure: a refusal writes nothing, and an

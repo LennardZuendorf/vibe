@@ -242,7 +242,7 @@ fn zero_residue_archives_cleanly() {
     let (fx, _main) = idle_workspace("ta-zero");
     let ws = fx.ws(ID);
     // The seeded `.gitkeep` files are not residue.
-    assert!(ws.join("spec/docs/superpowers/specs/.gitkeep").is_file());
+    assert!(ws.join("docs/superpowers/specs/.gitkeep").is_file());
 
     let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
     assert_eq!(out.code, 0, "{}", out.stderr);
@@ -494,4 +494,51 @@ fn ignored_spec_files_are_residue() {
         out.stderr
     );
     assert!(!fx.ws(ID).exists());
+}
+
+#[test]
+fn archive_rescues_plans_from_both_places() {
+    let (fx, _main) = idle_workspace("ta-both-places");
+    let ws = fx.ws(ID);
+    put(&ws.join("spec").join(WS_PLAN), "old\n");
+    put(&ws.join(WS_PLAN), "new\n");
+    put(&ws.join("docs/superpowers/loose.md"), "loose\n");
+
+    let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.text().starts_with("archived 3 files\n"),
+        "{}",
+        out.text()
+    );
+    assert_eq!(out.stderr, "", "nothing is left to lose");
+    let dest = archive_dir(&fx);
+    let in_docs = WS_PLAN.strip_prefix("docs/").unwrap();
+    for (rel, text) in [
+        (format!("workspace-spec/{WS_PLAN}"), "old\n"),
+        (format!("workspace-docs/{in_docs}"), "new\n"),
+        ("workspace-docs/superpowers/loose.md".to_string(), "loose\n"),
+    ] {
+        assert_eq!(fs::read_to_string(dest.join(&rel)).unwrap(), text, "{rel}");
+    }
+    assert_eq!(files_under(&dest).len(), 3);
+    assert_private(&dest);
+    assert!(!ws.exists());
+}
+
+#[test]
+fn a_docs_repository_keeps_its_own_committed_plans_out_of_the_archive() {
+    let fx = Fx::new("ta-docs-repo");
+    let docs = fx.registered("handbook", "docs", false);
+    put(&docs.join("superpowers/plans/own.md"), "own\n");
+    commit_all(&docs, "own plans");
+    fx.start(ID, &["--repo", "docs"]);
+    put(&fx.ws(ID).join("spec").join(WS_PLAN), "task\n");
+
+    let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        files_under(&archive_dir(&fx)),
+        [format!("workspace-spec/{WS_PLAN}")]
+    );
 }

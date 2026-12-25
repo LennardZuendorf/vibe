@@ -63,6 +63,44 @@ enum Command {
     Doctor,
     /// Print the inject payload for the live cursor.
     Emit,
+    /// List the change and the simplify checklist; `simplify done` records the pass.
+    Simplify {
+        #[command(subcommand)]
+        command: Option<SimplifyCommand>,
+        /// The base ref of the branch; defaults to the review's.
+        #[arg(long, value_name = "REF", global = true)]
+        base: Option<String>,
+        /// A worktree the change is in; repeatable. Defaults to the project root.
+        #[arg(long, value_name = "PATH", global = true)]
+        worktree: Vec<PathBuf>,
+    },
+    /// Wrap up in `feature.compound` or `quick.verify`: check, add the lesson, render the
+    /// rules, remove the design and plan, return to `idle`.
+    Compound {
+        /// The lesson to add: a `### ` block with `**Rule:**` and `**Tags:**`; `-` reads stdin.
+        #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with = "no_lesson",
+            required_unless_present = "no_lesson"
+        )]
+        lesson: Option<PathBuf>,
+        /// Why there is no lesson.
+        #[arg(long, value_name = "REASON")]
+        no_lesson: Option<String>,
+        /// Why there is nothing to promote into the spec.
+        #[arg(long, value_name = "REASON")]
+        no_facts: Option<String>,
+        /// Why open plan steps may stay open.
+        #[arg(long, value_name = "REASON")]
+        open_steps: Option<String>,
+        /// The base ref of the branch; defaults to the review's.
+        #[arg(long, value_name = "REF")]
+        base: Option<String>,
+        /// Print what would happen and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Write the provider manifest and seed the payload.
     Init,
     /// Render the flow's own managed content.
@@ -101,6 +139,16 @@ enum RenderCommand {
         /// Exit 1 when AGENTS.md does not hold the current digest (CI).
         #[arg(long)]
         check: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum SimplifyCommand {
+    /// Run the tests and, when they pass, record the pass.
+    Done {
+        /// The test command, run with `sh -c` in the project root.
+        #[arg(long, value_name = "COMMAND")]
+        check: String,
     },
 }
 
@@ -258,6 +306,34 @@ fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
         Command::Doctor => doctor::run(paths, &doctor::Options::default()),
         Command::Emit => emit::run(paths),
         Command::Init => init::run(paths),
+        Command::Compound {
+            lesson,
+            no_lesson,
+            no_facts,
+            open_steps,
+            base,
+            dry_run,
+        } => cmd::compound::run(
+            paths,
+            &cmd::compound::Args {
+                lesson,
+                no_lesson,
+                no_facts,
+                open_steps,
+                base,
+                dry_run,
+            },
+        ),
+        Command::Simplify {
+            command,
+            base,
+            worktree,
+        } => match command {
+            None => cmd::simplify::list(paths, base.as_deref(), &worktree),
+            Some(SimplifyCommand::Done { check }) => {
+                cmd::simplify::done(paths, &check, base.as_deref(), &worktree)
+            }
+        },
         Command::Render { command } => {
             let (write, check, run): (bool, bool, fn(&FlowPaths, agents_md::Mode) -> Outcome) =
                 match command {

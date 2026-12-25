@@ -3,6 +3,7 @@
 //! and `spec_tick`. Every op resolves one feature name through
 //! `query::feature_data` (`Lookup` refusals and miss), so the CLI, MCP and
 //! typed callers cannot disagree on routing.
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -150,6 +151,11 @@ struct WriteCall {
     expected_revision: String,
 }
 
+/// Whether a logical plan path lies in the superpowers layer.
+fn is_superpowers(path: &str) -> bool {
+    path.starts_with("superpowers/")
+}
+
 /// How a plan keeps its tasks.
 enum PlanForm {
     /// Task or unit headings with checkboxes under them.
@@ -158,8 +164,8 @@ enum PlanForm {
     Table(Vec<Row>),
 }
 
-fn plan_form(path: &str, text: &[u8]) -> PlanForm {
-    if path.starts_with("superpowers/") {
+fn plan_form(superpowers: bool, text: &[u8]) -> PlanForm {
+    if superpowers {
         return PlanForm::Headings(Form::Task);
     }
     let rows = query::table_rows(text);
@@ -703,7 +709,7 @@ impl SpecApi {
             )
         })?;
         let text = files.get(&path).map_or(&[][..], Vec::as_slice);
-        let PlanForm::Headings(form) = plan_form(&path, text) else {
+        let PlanForm::Headings(form) = plan_form(is_superpowers(&path), text) else {
             return Err(SpecError::new(
                 "task_form_unsupported",
                 format!(
@@ -1115,16 +1121,14 @@ fn plan_view(
         }
     }
     let mut steps = Vec::new();
-    let (tasks, done, total, note) = match plan_form(&plan, text) {
+    let (tasks, done, total, note) = match plan_form(is_superpowers(&plan), text) {
         PlanForm::Table(_) => {
-            let rows = plan_rows(&plan, text, name);
-            let done = rows.iter().map(|r| r.1).sum::<usize>();
-            let total = rows.iter().map(|r| r.2).sum::<usize>();
+            let rows = plan_rows(false, text, name);
+            let done = rows.iter().map(|r| r.done).sum::<usize>();
+            let total = rows.iter().map(|r| r.total).sum::<usize>();
             let tasks: Vec<Value> = rows
                 .into_iter()
-                .map(|(r, ..)| {
-                    json!({"id": r["id"], "title": r["title"], "status": r["status"], "steps": []})
-                })
+                .map(|r| json!({"id": r.id, "title": r.title, "status": r.status, "steps": []}))
                 .collect();
             (tasks, done, total, Some(TABLE_NOTE))
         }
@@ -1252,11 +1256,11 @@ fn resolve(
         .as_deref()
         .and_then(|p| files.get(p).map(|t| (p, t)))
     {
-        Some((path, text)) => plan_rows(path, text, name),
+        Some((path, text)) => plan_rows(is_superpowers(path), text, name),
         None => Vec::new(),
     };
-    let done: usize = rows.iter().map(|r| r.1).sum();
-    let total: usize = rows.iter().map(|r| r.2).sum();
+    let done: usize = rows.iter().map(|r| r.done).sum();
+    let total: usize = rows.iter().map(|r| r.total).sum();
     Ok(Resolved {
         entry: json!({
             "feature": name,
@@ -1267,44 +1271,60 @@ fn resolve(
             "total": total,
             "digest": digest(&located.source),
         }),
-        rows: rows.into_iter().map(|r| r.0).collect(),
+        rows: rows.iter().map(row).collect(),
         layer: located.layer,
         docs: located.docs,
     })
 }
 
-/// Task rows of a plan as `(json, done, total)`. A superpowers plan reads
-/// `### Task <n>` headings; a fallback plan reads the `| Unit | Status |`
-/// table (no boxes: a `done` cell counts 1/1, any other 0/1) or, without a
-/// table, `### <f>/<n>` headings. Counts are `- [x]`/`- [ ]` boxes.
-fn plan_rows(path: &str, text: &[u8], name: &str) -> Vec<(Value, usize, usize)> {
-    let form = match plan_form(path, text) {
+/// One row of a plan, as `feature status` and `plan_progress` report it.
+pub(crate) struct PlanRow {
+    pub id: String,
+    pub title: Option<String>,
+    /// A table plan's status cell verbatim, else the status derived from the boxes.
+    pub status: Cow<'static, str>,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Task rows of a plan. A superpowers plan reads `### Task <n>` headings; a
+/// fallback plan reads the `| Unit | Status |` table (no boxes: a `done` cell
+/// counts 1/1, any other 0/1) or, without a table, `### <f>/<n>` headings.
+/// Counts are `- [x]`/`- [ ]` boxes.
+pub(crate) fn plan_rows(superpowers: bool, text: &[u8], name: &str) -> Vec<PlanRow> {
+    let form = match plan_form(superpowers, text) {
         PlanForm::Headings(form) => form,
         PlanForm::Table(table) => {
             return table
                 .into_iter()
                 .map(|r| {
                     let done = usize::from(r.status == "done");
-                    (row(&r.id, &r.status, r.title.as_deref(), done, 1), done, 1)
+                    PlanRow {
+                        id: r.id,
+                        title: r.title,
+                        status: r.status.into(),
+                        done,
+                        total: 1,
+                    }
                 })
                 .collect();
         }
     };
     tasks(text, form, name)
         .into_iter()
-        .map(|t| {
-            (
-                row(&t.id, t.status, t.title.as_deref(), t.done, t.total),
-                t.done,
-                t.total,
-            )
+        .map(|t| PlanRow {
+            id: t.id,
+            title: t.title,
+            status: t.status.into(),
+            done: t.done,
+            total: t.total,
         })
         .collect()
 }
 
-fn row(id: &str, status: &str, title: Option<&str>, done: usize, total: usize) -> Value {
-    let mut v = json!({"id": id, "status": status, "done": done, "total": total});
-    if let Some(title) = title {
+fn row(r: &PlanRow) -> Value {
+    let mut v = json!({"id": r.id, "status": r.status, "done": r.done, "total": r.total});
+    if let Some(title) = &r.title {
         v["title"] = json!(title);
     }
     v

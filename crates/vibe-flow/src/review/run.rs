@@ -110,7 +110,7 @@ fn comparable(cx: &Context, store: &Store, id: &str) -> bool {
     !done || candidate::tree_is_current(&cx.paths.reviews_dir().join(id)).unwrap_or(false)
 }
 
-fn default_base(root: &Path) -> Option<String> {
+pub(crate) fn default_base(root: &Path) -> Option<String> {
     ["origin/main", "main", "origin/master", "master"]
         .into_iter()
         .find(|c| {

@@ -301,6 +301,11 @@ impl FlowPaths {
         self.run_dir().join("evidence")
     }
 
+    /// `.vibe/run/flow/simplify.json`, the receipt of the last simplify pass.
+    pub fn simplify_path(&self) -> PathBuf {
+        self.run_dir().join("simplify.json")
+    }
+
     /// `.vibe/run/flow/reviews`, the review run store.
     pub fn reviews_dir(&self) -> PathBuf {
         self.run_dir().join("reviews")

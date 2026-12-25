@@ -1,5 +1,5 @@
 //! `vibe-spec promote <feature> [--dry-run] [--target <file>] [--done]
-//! [--base <ref>] [--json]` — port of
+//! [--no-facts <reason>] [--base <ref>] [--json]` — port of
 //! the former `promote.sh` (F18, P3c-R6): `<!-- merge -->` blocks of a
 //! fallback feature's tech.md are appended to the root tech doc. Byte
 //! parity: messages, the `while read` loop (an unterminated last line is
@@ -18,7 +18,7 @@ use crate::root::{Miss, Root};
 use crate::text::{find, join_raw, read_lines};
 use crate::{git, superpowers};
 
-const USAGE: &str = "usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--base <ref>] [--json]\n  --done only deletes the bound superpowers artifacts and ignores --target; --base applies to --done only";
+const USAGE: &str = "usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--no-facts <reason>] [--base <ref>] [--json]\n  --done only deletes the bound superpowers artifacts and ignores --target; --base applies to --done only\n  --no-facts closes with --done when there is nothing to promote";
 
 struct Args {
     feature: String,
@@ -26,6 +26,7 @@ struct Args {
     target: Option<String>,
     done: bool,
     base: Option<String>,
+    no_facts: Option<String>,
     json: bool,
 }
 
@@ -41,6 +42,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         target: None,
         done: false,
         base: None,
+        no_facts: None,
         json: false,
     };
     let mut i = 1;
@@ -57,6 +59,18 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--done" => a.done = true,
             "--json" => a.json = true,
+            "--no-facts" => {
+                let r = args
+                    .get(i + 1)
+                    .filter(|r| !r.trim().is_empty() && !r.starts_with('-'))
+                    .ok_or_else(|| "promote: --no-facts requires a reason".to_string())?;
+                // A newline would forge a line of the report.
+                if r.chars().any(char::is_control) {
+                    return Err("promote: --no-facts takes one line of text".to_string());
+                }
+                a.no_facts = Some(r.clone());
+                i += 1;
+            }
             "--base" => {
                 let b = args
                     .get(i + 1)
@@ -68,6 +82,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             other => return Err(format!("Unknown option: {other}")),
         }
         i += 1;
+    }
+    if a.no_facts.is_some() && !a.done {
+        return Err("promote: --no-facts requires --done".to_string());
     }
     Ok(a)
 }
@@ -355,8 +372,58 @@ fn keep_message(shown: &[String]) -> String {
     )
 }
 
+/// Why a spec change since `since` does not count as a promotion; `None` when it
+/// does, or when `--no-facts` says there is nothing to promote.
+fn unpromoted(
+    change: git::SpecChange,
+    root: &str,
+    since: &str,
+    no_facts: Option<&str>,
+) -> Option<String> {
+    if no_facts.is_some() {
+        return None;
+    }
+    let short = since.get(..7).unwrap_or(since);
+    let state = match change {
+        git::SpecChange::Content => return None,
+        git::SpecChange::Blank => "has only blank changes",
+        git::SpecChange::Unchanged => "is unchanged",
+    };
+    Some(format!(
+        "{root}/ {state} since {short}; promote the durable facts, or pass --no-facts \"<reason>\""
+    ))
+}
+
+/// What `--done` removed, or with `dry_run` would remove.
+fn done_report(a: &Args, shown: &[String], deleted: &[String]) -> Vec<u8> {
+    if a.json {
+        let mut v = json!({
+            "v": 1, "feature": a.feature, "dry_run": a.dry_run,
+            "artifacts": shown, "deleted": deleted,
+        });
+        if let Some(reason) = &a.no_facts {
+            v["no_facts"] = json!(reason);
+        }
+        return format!("{v}\n").into_bytes();
+    }
+    let mut out = match &a.no_facts {
+        Some(reason) => format!("NO FACTS {reason}\n"),
+        None => String::new(),
+    };
+    let (verb, paths) = if a.dry_run {
+        ("WOULD DELETE", shown)
+    } else {
+        ("DELETED", deleted)
+    };
+    for path in paths {
+        out += &format!("{verb} {path}\n");
+    }
+    out.into_bytes()
+}
+
 /// `promote <f> --done` (D46, P3c-R13): delete the bound artifacts once the
-/// spec root changed since the branch base; fail closed otherwise. The
+/// spec root changed since the branch base (more than blanks) or `--no-facts`
+/// is given; fail closed otherwise. The
 /// command promotes nothing itself, so there are no spec writes to order
 /// against: everything is checked first, then the files are removed.
 fn done(
@@ -394,24 +461,15 @@ fn done(
     let Some(base) = git::branch_base(cx, &root.project, a.base.as_deref()) else {
         return refuse(cx, "no branch base found (pass --base <ref>)");
     };
-    let short = base.get(..7).unwrap_or(&base);
-    match git::changed_since(cx, &root.dir, &base) {
-        Some(true) => {}
-        Some(false) => {
-            return refuse(
-                cx,
-                &format!(
-                    "{}/ is unchanged since {short}; promote the artifacts' durable facts first",
-                    root.display()
-                ),
-            );
-        }
-        None => {
-            return refuse(
-                cx,
-                &format!("cannot compare {}/ with {short}", root.display()),
-            );
-        }
+    let Some(change) = git::changed_since(cx, &root.dir, &base) else {
+        let short = base.get(..7).unwrap_or(&base);
+        return refuse(
+            cx,
+            &format!("cannot compare {}/ with {short}", root.display()),
+        );
+    };
+    if let Some(why) = unpromoted(change, &root.display(), &base, a.no_facts.as_deref()) {
+        return refuse(cx, &why);
     }
     let lost: Vec<String> = unrestorable(cx, &root.project, &artifacts)
         .into_iter()
@@ -439,23 +497,10 @@ fn done(
             }
         }
     }
-    let out = if a.json {
-        let v = json!({
-            "v": 1, "feature": a.feature, "dry_run": a.dry_run,
-            "artifacts": shown, "deleted": deleted,
-        });
-        format!("{v}\n")
-    } else if a.dry_run {
-        shown
-            .iter()
-            .map(|s| format!("WOULD DELETE {s}\n"))
-            .collect()
-    } else {
-        deleted.iter().map(|s| format!("DELETED {s}\n")).collect()
-    };
+    let out = done_report(a, &shown, &deleted);
     // Deleted files cannot come back: stdout names what is gone.
     let code = if failed { exit::FINDINGS } else { exit::OK };
-    (code, out.into_bytes())
+    (code, out)
 }
 
 /// The always-present JSON fields, plus the checklist when artifacts exist.
@@ -475,7 +520,7 @@ fn json_base(a: &Args, shown: &[String], items: &[(&str, String)]) -> Value {
     v
 }
 
-const HELP: &str = "Usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--base <ref>] [--json]\n\nMerge a feature's durable facts into the root spec.\n  --done only deletes the bound superpowers artifacts and ignores --target; --base applies to --done only\n";
+const HELP: &str = "Usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--no-facts <reason>] [--base <ref>] [--json]\n\nMerge a feature's durable facts into the root spec.\n  --done only deletes the bound superpowers artifacts and ignores --target; --base applies to --done only\n  --no-facts closes with --done when there is nothing to promote\n";
 
 /// Runs the command.
 pub fn run(
@@ -729,6 +774,7 @@ fn managed_plan(
     api: &crate::SpecApi,
     context: &crate::SpecContext,
     request: &PromoteRequest,
+    no_facts: Option<&str>,
 ) -> Result<(Vec<crate::documents::Change>, Value), crate::SpecError> {
     let err = |message: String| crate::SpecError::new("invalid_promotion", message);
     if !valid_name(&request.feature) {
@@ -741,8 +787,16 @@ fn managed_plan(
         if artifacts.is_empty() {
             return Err(err("no bound feature artifacts".into()));
         }
+        let promotion =
+            |change, root: &str, since: &str| match unpromoted(change, root, since, no_facts) {
+                Some(why) => Err(crate::SpecError::new("promotion_required", why)),
+                None => Ok(()),
+            };
         let baseline = if context.mode == crate::StorageMode::GlobalFirst {
-            crate::transaction::feature_baseline(api, context, &request.feature)?
+            let (baseline, change) =
+                crate::transaction::feature_baseline(api, context, &request.feature)?;
+            promotion(change, "spec", &baseline)?;
+            baseline
         } else {
             let cx = crate::api::Execution::new(&api.runtime);
             let base = git::branch_base(&cx, code, request.base.as_deref()).ok_or_else(|| {
@@ -751,12 +805,14 @@ fn managed_plan(
                     "no branch base found (pass --base <ref>)",
                 )
             })?;
-            if git::changed_since(&cx, &context.spec_root, &base) != Some(true) {
-                return Err(crate::SpecError::new(
+            let root = rel(code, &context.spec_root);
+            let change = git::changed_since(&cx, &context.spec_root, &base).ok_or_else(|| {
+                crate::SpecError::new(
                     "promotion_required",
-                    "durable spec is unchanged since branch base",
-                ));
-            }
+                    format!("cannot compare {root}/ with the branch base"),
+                )
+            })?;
+            promotion(change, &root, &base)?;
             let files = artifacts
                 .iter()
                 .map(|p| crate::documents::path(context, p))
@@ -792,10 +848,11 @@ fn managed_plan(
                 content: None,
             })
             .collect();
-        return Ok((
-            changes,
-            json!({"v":1,"feature":request.feature,"dry_run":request.dry_run,"artifacts":artifacts,"deleted":if request.dry_run{vec![]}else{artifacts.clone()},"baseline":baseline}),
-        ));
+        let mut result = json!({"v":1,"feature":request.feature,"dry_run":request.dry_run,"artifacts":artifacts,"deleted":if request.dry_run{vec![]}else{artifacts.clone()},"baseline":baseline});
+        if let Some(reason) = no_facts {
+            result["no_facts"] = json!(reason);
+        }
+        return Ok((changes, result));
     }
     let tech_path = format!("spec/features/{}/tech.md", request.feature);
     let Some(tech) = files.get(&tech_path) else {
@@ -865,10 +922,19 @@ pub(crate) fn managed(
     api: &crate::SpecApi,
     request: PromoteRequest,
 ) -> Result<crate::SpecResponse, crate::SpecError> {
+    managed_closing(api, request, None)
+}
+
+/// [`managed`] with the CLI's `--no-facts` reason, which the typed API lacks.
+fn managed_closing(
+    api: &crate::SpecApi,
+    request: PromoteRequest,
+    no_facts: Option<&str>,
+) -> Result<crate::SpecResponse, crate::SpecError> {
     if request.dry_run {
         let (context, data) =
             crate::transaction::read_preview(api, &request.selector, |context| {
-                Ok(managed_plan(api, context, &request)?.1)
+                Ok(managed_plan(api, context, &request, no_facts)?.1)
             })?;
         return Ok(crate::SpecResponse {
             context: Some(context),
@@ -886,7 +952,7 @@ pub(crate) fn managed(
         &request.expected_revision,
         &completed,
         |context| {
-            let (changes, data) = managed_plan(api, context, &request)?;
+            let (changes, data) = managed_plan(api, context, &request, no_facts)?;
             Ok((changes, crate::transaction::PlannedResponse::Wrapped(data)))
         },
     )
@@ -929,7 +995,7 @@ pub(crate) fn managed_cli(
             ));
         }
     };
-    let response = managed(
+    let response = managed_closing(
         api,
         PromoteRequest {
             selector: selector.clone(),
@@ -940,6 +1006,7 @@ pub(crate) fn managed_cli(
             target: a.target,
             base: a.base,
         },
+        a.no_facts.as_deref(),
     )?;
     let mut data = response.data;
     if let Some(map) = data.as_object_mut() {
@@ -951,6 +1018,9 @@ pub(crate) fn managed_cli(
     }
     let mut out = String::new();
     if a.done {
+        if let Some(reason) = &a.no_facts {
+            out += &format!("NO FACTS {reason}\n");
+        }
         for path in data["artifacts"]
             .as_array()
             .into_iter()
@@ -1177,14 +1247,8 @@ fn repo_done(
             }
         }
     }
-    let output = if parsed.json {
-        format!("{}\n",json!({"v":1,"feature":parsed.feature,"dry_run":false,"artifacts":shown,"deleted":deleted})).into_bytes()
-    } else {
-        deleted
-            .iter()
-            .map(|p| format!("DELETED {p}\n"))
-            .collect::<String>()
-            .into_bytes()
-    };
-    Ok((if failed { 1 } else { 0 }, output))
+    Ok((
+        if failed { 1 } else { 0 },
+        done_report(parsed, &shown, &deleted),
+    ))
 }

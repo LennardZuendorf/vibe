@@ -80,9 +80,9 @@ fn digest(text: &str) -> String {
         .join("\n")
 }
 
-/// The whole block, markers included, without a trailing newline.
-fn block(paths: &FlowPaths) -> Result<String, String> {
-    let text = match crate::orders::spec_root(paths) {
+/// The text of the spec root's `lessons.md`; empty without one.
+fn lessons_text(paths: &FlowPaths) -> Result<String, String> {
+    Ok(match crate::orders::spec_root(paths) {
         None => String::new(),
         Some(root) => {
             let file = root.join("lessons.md");
@@ -92,14 +92,18 @@ fn block(paths: &FlowPaths) -> Result<String, String> {
                 Err(err) => return Err(format!("cannot read {}: {err}", file.display())),
             }
         }
-    };
-    Ok(format!(
+    })
+}
+
+/// The whole block, markers included, without a trailing newline.
+fn block(lessons: &str) -> String {
+    format!(
         "{START}\n\
          <!-- Generated from the spec lessons.md by `vibe flow render active-rules --write`. Do not edit\n\
          \x20    by hand; edit lessons.md and re-run during compound. Top {CAP}, pinned first. -->\n\n\
          ### Active Rules\n\n{}\n{END}",
-        digest(&text)
-    ))
+        digest(lessons)
+    )
 }
 
 /// The byte range from the start marker line to the end marker, `None` when there is no
@@ -172,7 +176,7 @@ pub fn run(paths: &FlowPaths, mode: Mode) -> Outcome {
 }
 
 fn render(paths: &FlowPaths, mode: Mode) -> Result<Outcome, String> {
-    let block = block(paths)?;
+    let block = block(&lessons_text(paths)?);
     if mode == Mode::Print {
         return Ok(Outcome::new(0, format!("{block}\n"), String::new()));
     }
@@ -180,13 +184,44 @@ fn render(paths: &FlowPaths, mode: Mode) -> Result<Outcome, String> {
     if files.is_empty() {
         return Err(format!("{} has no AGENTS.md", paths.root().display()));
     }
+    let planned = plan(files, &block, mode)?;
+    vibe_core::fs::commit(&planned.writes)?;
+    let code = u8::from(!planned.stale.is_empty());
+    Ok(Outcome::new(code, planned.out, planned.stale))
+}
+
+/// What a render does: the files to write and the lines it reports.
+pub(crate) struct Planned {
+    pub(crate) writes: Vec<vibe_core::fs::Write>,
+    pub(crate) out: String,
+    stale: String,
+}
+
+/// `--write` without the writing, for `lessons` when `lessons.md` is about to change.
+/// `None` when there is no `AGENTS.md`.
+pub(crate) fn planned_write(
+    paths: &FlowPaths,
+    lessons: Option<&str>,
+) -> Result<Option<Planned>, String> {
+    let files = targets(paths.root())?;
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let block = match lessons {
+        Some(lessons) => block(lessons),
+        None => block(&lessons_text(paths)?),
+    };
+    plan(files, &block, Mode::Write).map(Some)
+}
+
+fn plan(files: Vec<PathBuf>, block: &str, mode: Mode) -> Result<Planned, String> {
     let (mut out, mut stale) = (String::new(), String::new());
     let mut writes = Vec::new();
     for path in files {
         let show = path.display().to_string();
         let text =
             std::fs::read_to_string(&path).map_err(|err| format!("cannot read {show}: {err}"))?;
-        let next = placed(&text, &block).map_err(|err| format!("{show}: {err}"))?;
+        let next = placed(&text, block).map_err(|err| format!("{show}: {err}"))?;
         if next == text {
             out.push_str(&format!(
                 "render: ok — the active rules in {show} are current\n"
@@ -205,9 +240,7 @@ fn render(paths: &FlowPaths, mode: Mode) -> Result<Outcome, String> {
             });
         }
     }
-    vibe_core::fs::commit(&writes)?;
-    let code = u8::from(!stale.is_empty());
-    Ok(Outcome::new(code, out, stale))
+    Ok(Planned { writes, out, stale })
 }
 
 #[cfg(test)]

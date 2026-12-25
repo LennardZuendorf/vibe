@@ -288,14 +288,24 @@ fn state_set_walks_every_legal_edge() {
             let cursor = serde_json::json!({"flow": flow, "phase": phase, "feature": "auth"});
             write_cursor(&root, &cursor.to_string());
             let args = ["state", "set", target, "--confirm"];
+            // No Git here, so an edge that asks for a receipt says so and passes.
+            let warning = match (from, target) {
+                ("feature.impl", "feature.verify")
+                | ("quick.fix", "quick.verify")
+                | ("feature.verify", "feature.compound") => {
+                    "vibe state: WARN — the tree cannot be read ("
+                }
+                _ => "",
+            };
+            let (code, stdout, stderr) = run(&root, &args);
             assert_eq!(
-                run(&root, &args),
-                (
-                    0,
-                    format!("-> {target}\n   next: {}\n", next(target)),
-                    String::new()
-                ),
-                "{from} -> {target}"
+                (code, stdout),
+                (0, format!("-> {target}\n   next: {}\n", next(target))),
+                "{from} -> {target}: {stderr}"
+            );
+            assert!(
+                stderr.starts_with(warning) && stderr.is_empty() == warning.is_empty(),
+                "{from} -> {target}: {stderr}"
             );
             edges += 1;
         }

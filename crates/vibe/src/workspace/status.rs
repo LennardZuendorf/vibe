@@ -103,7 +103,8 @@ pub fn collect_at(
     }
 }
 
-fn now_secs() -> u64 {
+/// The time now, in epoch seconds.
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -248,22 +249,27 @@ fn repo_row(repo: &Repo, branch: &str, problems: &mut Vec<String>) -> RepoRow {
 }
 
 /// What the ledger tells.
-struct Ledger {
-    transitions: Vec<String>,
+pub(crate) struct Ledger {
+    pub(crate) transitions: Vec<String>,
     /// The timestamp of the last readable line, in epoch seconds.
     last_ts: Option<u64>,
     /// The file's modification time, in epoch seconds.
     mtime: Option<u64>,
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
 }
 
-fn ledger(path: &Path) -> Ledger {
+/// Reads the last [`TRANSITIONS`] moves of the ledger at `path`; a missing file has none.
+pub(crate) fn ledger(path: &Path) -> Ledger {
     let mut out = Ledger {
         transitions: Vec::new(),
         last_ts: None,
         mtime: None,
         problem: None,
     };
+    if fs::metadata(path).is_ok_and(|meta| !meta.is_file()) {
+        out.problem = Some(format!("ledger {}: not a regular file", path.display()));
+        return out;
+    }
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == ErrorKind::NotFound => return out,
@@ -296,7 +302,7 @@ fn ledger(path: &Path) -> Ledger {
 }
 
 /// Epoch seconds of `YYYY-MM-DDTHH:MM:SSZ`; `None` for any other shape.
-fn parse_ts(ts: &str) -> Option<u64> {
+pub(crate) fn parse_ts(ts: &str) -> Option<u64> {
     let b = ts.as_bytes();
     if b.len() != 20
         || b[4] != b'-'
