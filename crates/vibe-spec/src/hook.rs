@@ -187,6 +187,19 @@ pub(crate) enum GuardHost<'a> {
     Codex(Option<(&'a str, &'a str)>),
 }
 
+/// One warning for each spec file a shell command writes.
+fn warn_shell_writes(cx: &crate::api::Execution<'_>, written: impl Iterator<Item = String>) {
+    let mut seen = std::collections::BTreeSet::new();
+    for rel in written {
+        if seen.insert(rel.clone()) {
+            diag!(
+                cx,
+                "vibe-spec: warning: a shell write to {rel} bypasses the spec tooth"
+            );
+        }
+    }
+}
+
 /// The PreToolUse tooth (P4-R3, P4-R4): `(0|2, stdout)`; stderr is printed here.
 pub fn guard(cx: &crate::api::Execution<'_>, stdin: &[u8], host: GuardHost<'_>) -> (u8, Vec<u8>) {
     let payload = match parse(stdin) {
@@ -212,22 +225,17 @@ pub fn guard(cx: &crate::api::Execution<'_>, stdin: &[u8], host: GuardHost<'_>) 
     if is_bash {
         let command = payload.command.as_deref().unwrap_or("");
         let cwd = payload.cwd.to_string_lossy().into_owned();
-        let hit = vibe_core::shell::write_targets(command)
+        let written = vibe_core::shell::write_targets(command)
             .into_iter()
-            .find_map(|w| {
+            .filter_map(|w| {
                 let file = if is_absolute(&w) {
                     w
                 } else {
                     format!("{cwd}/{w}")
                 };
-                classify(&root.project, &root.dir, &file)
+                classify(&root.project, &root.dir, &file).map(|(_, rel)| rel)
             });
-        if let Some((_, rel)) = hit {
-            diag!(
-                cx,
-                "vibe-spec: warning: a shell write to {rel} bypasses the spec tooth"
-            );
-        }
+        warn_shell_writes(cx, written);
         return (0, Vec::new());
     }
     let file = payload.file.as_deref().unwrap_or("");
@@ -684,15 +692,10 @@ fn managed_guard(
     };
     if payload.tool.as_deref() == Some("Bash") {
         let command = payload.command.as_deref().unwrap_or_default();
-        if let Some((_, rel)) = vibe_core::shell::write_targets(command)
+        let written = vibe_core::shell::write_targets(command)
             .into_iter()
-            .find_map(|w| managed_classify(context, &absolute(&w)))
-        {
-            diag!(
-                cx,
-                "vibe-spec: warning: a shell write to {rel} bypasses the spec tooth"
-            );
-        }
+            .filter_map(|w| managed_classify(context, &absolute(&w)).map(|(_, rel)| rel));
+        warn_shell_writes(cx, written);
         return (0, Vec::new());
     }
     let Some((target, rel)) = payload

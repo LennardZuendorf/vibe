@@ -2311,6 +2311,21 @@ fn a_shell_write_to_lessons_warns_once() {
         said("impl")
     );
     assert_eq!(said("compound"), "");
+    // Dropping the lessons line keeps the warning for another spec file in the same command.
+    set_cursor(&proj, "feature", "compound");
+    let payload = serde_json::json!({
+        "hook_event_name": "PreToolUse", "cwd": &proj, "tool_name": "Bash",
+        "tool_input": {"command": "echo x >> docs/spec/lessons.md; echo y > docs/spec/areas/a.md"},
+    });
+    let (_, out, err) = vibe_hook(
+        &["hook", "pre-tool", "--host", "claude"],
+        payload.to_string().as_bytes(),
+        &proj,
+        &home.dir,
+    );
+    let text = format!("{}{err}", String::from_utf8_lossy(&out));
+    assert!(text.contains("docs/spec/areas/a.md"), "{text}");
+    assert!(!text.contains("lessons.md"), "{text}");
 }
 
 /// A repository on the embedded flow data: `state set idle` leaves it as free as never having

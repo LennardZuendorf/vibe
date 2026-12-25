@@ -221,9 +221,16 @@ fn program(words: &[String]) -> Option<(&str, &[String])> {
             "sudo" | "env" | "command" | "exec" | "nohup" | "time" | "timeout" | "nice"
             | "xargs" => {
                 // Its options, and the value of those that take one; `timeout` takes a time.
+                let valued: &[&str] = match name {
+                    "sudo" => &["-u", "-g"],
+                    "nice" => &["-n"],
+                    "xargs" => &["-I", "-n", "-s"],
+                    "timeout" => &["-s", "-k"],
+                    _ => &[],
+                };
                 while let Some(option) = words.get(at).filter(|w| w.starts_with('-')) {
                     at += 1;
-                    if matches!(option.as_str(), "-u" | "-g" | "-I" | "-n" | "-s" | "-k") {
+                    if valued.contains(&option.as_str()) {
                         at += 1;
                     }
                 }
@@ -397,6 +404,7 @@ mod tests {
             "git -C . rm data/notes.md",
             "timeout 5 rm data/notes.md",
             "sudo -u me tee data/notes.md",
+            "sudo -n rm data/notes.md",
             "ls | xargs -n1 rm data/notes.md",
             "if cp a data/notes.md; then true; fi",
             "{ rm data/notes.md; }",

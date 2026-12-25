@@ -1022,3 +1022,94 @@ mod receipt_scope {
         assert_eq!(stop(&paths), (0, String::new()));
     }
 }
+
+/// Where no review can ever snapshot the tree, the gate must not ask for one.
+mod unreviewable {
+    use super::{fs, support};
+    use std::path::Path;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "protocol.file.allow=always",
+            ])
+            .args(args)
+            .status()
+            .expect("git");
+        assert!(ok.success(), "git {args:?}");
+    }
+
+    fn project(root: &Path) {
+        let source = support::manifest().join("../..");
+        fs::create_dir_all(root.join(".agents/flow/content")).expect("data");
+        for (from, to) in [
+            ("flow/state-machine.json", ".agents/flow/state-machine.json"),
+            (
+                "flow/content/policy.json",
+                ".agents/flow/content/policy.json",
+            ),
+        ] {
+            fs::copy(source.join(from), root.join(to)).expect("copy");
+        }
+        fs::create_dir_all(root.join(".vibe/run/flow/evidence")).expect("evidence");
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"quick","phase":"verify","feature":null}"#,
+        )
+        .expect("cursor");
+        fs::write(
+            root.join(".vibe/run/flow/evidence/quick.md"),
+            "cargo test: ok\n",
+        )
+        .expect("receipt");
+    }
+
+    fn assert_passes_with_a_warning(root: &Path) {
+        let out = vibe_flow::hook::stop(&support::paths_for(root), b"{}");
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert!(
+            out.stderr.contains("no review can run here"),
+            "{}",
+            out.stderr
+        );
+    }
+
+    #[test]
+    fn a_project_below_the_git_top_keeps_the_receipt_rules() {
+        let top = vibe_core::testscratch::scratch("vibe-flow", "gate-subfolder");
+        git(&top, &["init", "-q", "-b", "main"]);
+        let root = top.join("service");
+        project(&root);
+        git(&top, &["add", "-A", "--", "service/.agents"]);
+        git(&top, &["commit", "-q", "-m", "base"]);
+        assert_passes_with_a_warning(&root);
+    }
+
+    #[test]
+    fn a_repository_with_a_submodule_keeps_the_receipt_rules() {
+        let home = vibe_core::testscratch::scratch("vibe-flow", "gate-submodule");
+        let (lib, root) = (home.join("lib"), home.join("app"));
+        for dir in [&lib, &root] {
+            fs::create_dir_all(dir).expect("dir");
+            git(dir, &["init", "-q", "-b", "main"]);
+        }
+        fs::write(lib.join("a"), "a\n").expect("file");
+        git(&lib, &["add", "-A"]);
+        git(&lib, &["commit", "-q", "-m", "lib"]);
+        project(&root);
+        git(
+            &root,
+            &["submodule", "add", "-q", lib.to_str().expect("path"), "lib"],
+        );
+        git(&root, &["add", "-A", "--", ".agents"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        assert_passes_with_a_warning(&root);
+    }
+}

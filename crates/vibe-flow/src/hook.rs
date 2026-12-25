@@ -1219,6 +1219,15 @@ fn review_binding_check(
         {
             return None;
         }
+        // Nor where a review cannot snapshot the tree (a submodule, a root below the Git top):
+        // asking for one would shut the gate for good.
+        if let Err(why) = crate::candidate::snapshot_tracked_untracked(paths.root()) {
+            warn(&format!(
+                "no review can run here ({}) — applying the receipt rules only. (warn-only)",
+                diagnostic_value(&why)
+            ));
+            return None;
+        }
         return Some(
             line("vibe-gate: BLOCKED — the evidence receipt is not bound to a review run.")
                 + &line(&format!("  receipt: {shown}"))
