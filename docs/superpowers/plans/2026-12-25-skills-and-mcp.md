@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 1.88, rmcp and Tokio (in `vibe-spec` only), clap, plain JavaScript for the OpenCode shim, Markdown skills.
 
-Spec: docs/superpowers/specs/2026-12-25-skills-and-mcp-design.md (parts 1 and 2). Part 3 (simplify and wrap-up) gets its own plan.
+**Spec:** `docs/superpowers/specs/2026-12-25-skills-and-mcp-design.md` (parts 1 and 2). Part 3 (simplify and wrap-up) gets its own plan.
 
 ## Global Constraints
 
