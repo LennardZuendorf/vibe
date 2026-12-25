@@ -18,6 +18,7 @@ struct Client {
     send_elapsed: Duration,
     response_budget: Duration,
     test_name: String,
+    hello: Value,
 }
 impl Client {
     fn new(
@@ -35,6 +36,19 @@ impl Client {
         defaults: &[&str],
         extra: &[(&str, &std::ffi::OsStr)],
     ) -> Self {
+        Self::launch(cwd, store, modern, defaults, extra, &[])
+    }
+    fn agent(cwd: &std::path::Path, store: &std::path::Path, modern: bool) -> Self {
+        Self::launch(cwd, store, modern, &[], &[], &["--tools", "agent"])
+    }
+    fn launch(
+        cwd: &std::path::Path,
+        store: &std::path::Path,
+        modern: bool,
+        defaults: &[&str],
+        extra: &[(&str, &std::ffi::OsStr)],
+        flags: &[&str],
+    ) -> Self {
         let bin = code_bin(cwd);
         let mut paths = vec![bin];
         paths.extend(std::env::split_paths(
@@ -48,6 +62,7 @@ impl Client {
             .envs(extra.iter().copied())
             .args(defaults)
             .args(["mcp", "--stdio"])
+            .args(flags)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -71,6 +86,7 @@ impl Client {
             modern,
             last_request: "no request".into(),
             sent_at: Instant::now(),
+            hello: Value::Null,
             send_elapsed: Duration::ZERO,
             response_budget: Duration::from_secs(120),
             test_name: std::thread::current()
@@ -80,6 +96,7 @@ impl Client {
         };
         if modern {
             let discovered = c.rpc("server/discover", json!({}));
+            c.hello = discovered["result"].clone();
             assert!(
                 discovered["result"]["supportedVersions"]
                     .as_array()
@@ -89,6 +106,7 @@ impl Client {
             );
         } else {
             let initialized=c.rpc("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}));
+            c.hello = initialized["result"].clone();
             assert_eq!(
                 initialized["result"]["protocolVersion"], "2025-11-25",
                 "{initialized}"
@@ -2775,4 +2793,174 @@ fn parallel_feature_ticks_never_blame_the_registration() {
             "superpowers/plans/2026-01-15-alpha.md changed since it was read; read a fresh revision before retrying",
         );
     }
+}
+
+fn listed_names(c: &mut Client) -> Vec<String> {
+    c.rpc("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_agent_set_is_two_tools() {
+    let (_s, code, store) = fixture();
+    for modern in [false, true] {
+        let mut c = Client::agent(&code, &store, modern);
+        assert_eq!(listed_names(&mut c), ["spec_plan", "spec_tick"]);
+        c.close();
+    }
+}
+
+#[test]
+fn the_agent_set_is_small() {
+    let (_s, code, store) = fixture();
+    for modern in [false, true] {
+        let mut c = Client::agent(&code, &store, modern);
+        let reply = c.rpc("tools/list", json!({}));
+        let all = serde_json::to_vec(&reply).unwrap().len();
+        let read: usize = reply["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|t| [&t["name"], &t["description"], &t["inputSchema"]])
+            .map(|v| serde_json::to_vec(v).unwrap().len())
+            .sum();
+        assert!(all <= 8192, "tools/list reply is {all} bytes");
+        assert!(
+            read <= 4096,
+            "names, descriptions and inputs are {read} bytes"
+        );
+        c.close();
+    }
+}
+
+#[test]
+fn agent_schemas_are_plain_objects() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::agent(&code, &store, false);
+    let listed = c.rpc("tools/list", json!({}));
+    for tool in listed["result"]["tools"].as_array().unwrap() {
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["type"], "object");
+        assert_eq!(schema["additionalProperties"], false);
+        for key in ["oneOf", "anyOf", "allOf", "not", "x-order"] {
+            assert!(schema.get(key).is_none(), "{tool}");
+        }
+        for (name, field) in schema["properties"].as_object().unwrap() {
+            assert!(field["type"].is_string(), "{name}: {field}");
+        }
+        assert_eq!(tool["outputSchema"]["type"], "object");
+    }
+    c.close();
+}
+
+#[test]
+fn the_server_introduces_itself() {
+    let (_s, code, store) = fixture();
+    for modern in [false, true] {
+        for agent in [true, false] {
+            let mut c = if agent {
+                Client::agent(&code, &store, modern)
+            } else {
+                Client::new(&code, &store, modern, &[])
+            };
+            let hello = c.hello.to_string();
+            assert!(
+                hello.contains(&format!(
+                    r#""name":"vibe","version":"{}""#,
+                    env!("CARGO_PKG_VERSION")
+                )),
+                "{hello}"
+            );
+            let text = c.hello["instructions"].as_str().unwrap();
+            assert!(text.len() <= 1500, "{} characters", text.len());
+            assert!(
+                text.starts_with("vibe keeps this repository's feature plans: "),
+                "{text}"
+            );
+            assert_eq!(
+                text.ends_with("`vibe spec validate --strict`."),
+                agent,
+                "{text}"
+            );
+            assert_eq!(
+                text.ends_with("Most tools here are for administration."),
+                !agent,
+                "{text}"
+            );
+            assert!(!listed_names(&mut c).is_empty());
+            c.close();
+        }
+    }
+}
+
+#[test]
+fn without_the_flag_every_tool_is_served() {
+    let (_s, code, store) = fixture();
+    for flags in [&[][..], &["--tools", "all"][..]] {
+        let mut c = Client::launch(&code, &store, false, &[], &[], flags);
+        assert_eq!(listed_names(&mut c).len(), 30);
+        c.close();
+    }
+}
+
+#[test]
+fn a_hidden_tool_is_refused_and_never_runs() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::agent(&code, &store, false);
+    let refused = c.call("spec_promote", json!({"feature":"alpha"}));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "`spec_promote` is not in this server's tool set (agent). Run `vibe spec promote` instead, or start the server with `--tools all`."
+    );
+    let refused = c.call("spec_init", json!({"expected_revision":"absent"}));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    let refused = c.call("spec_read", json!({"path":"spec/product.md"}));
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Run `vibe spec document read` instead"),
+        "{refused}"
+    );
+    assert!(!code.join("docs/spec/lessons.md").exists());
+    c.close();
+}
+
+#[test]
+fn an_unknown_tool_lists_the_real_ones() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::agent(&code, &store, false);
+    let refused = c.call("spec_plans", json!({}));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "No tool `spec_plans`. This server has: spec_plan, spec_tick."
+    );
+    c.close();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let message = c.call("nope", json!({}))["error"]["message"].to_string();
+    assert!(
+        message.contains("spec_projects, ") && message.contains(", spec_refresh."),
+        "{message}"
+    );
+    c.close();
+}
+
+#[test]
+fn a_wrong_set_name_is_a_usage_error() {
+    let (_s, code, store) = fixture();
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-spec"))
+        .current_dir(&code)
+        .env("VIBE_STORE", &store)
+        .args(["mcp", "--stdio", "--tools", "some"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
 }

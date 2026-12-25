@@ -38,6 +38,9 @@ enum Command {
     Mcp {
         #[arg(long, required = true)]
         stdio: bool,
+        /// The tools to serve: the two plan tools, or every tool.
+        #[arg(long, value_enum, default_value_t)]
+        tools: crate::mcp::ToolSet,
     },
     /// Preview or apply an explicit private-spec three-way merge.
     Reconcile {
@@ -2043,11 +2046,17 @@ pub fn run_process(argv: &[OsString]) -> u8 {
     use std::io::Write;
     let out = match parse(argv) {
         Err(out) => out,
-        Ok(cli) if matches!(cli.command, Command::Mcp { .. }) => {
+        Ok(Cli {
+            command: Command::Mcp { tools, .. },
+            root,
+            project,
+            checkout,
+            branch,
+        }) => {
             let result = crate::Runtime::from_process()
                 .map_err(|e| crate::SpecError::new("invalid_context", e.to_string()))
                 .and_then(|mut runtime| {
-                    if let Some(root) = cli.root {
+                    if let Some(root) = root {
                         runtime.env.insert(
                             "VIBE_SPEC_ROOT".into(),
                             runtime.cwd.join(root).into_os_string(),
@@ -2056,10 +2065,11 @@ pub fn run_process(argv: &[OsString]) -> u8 {
                     crate::mcp::serve_selected(
                         runtime,
                         crate::ContextSelector {
-                            project: cli.project,
-                            checkout: cli.checkout,
-                            branch: cli.branch,
+                            project,
+                            checkout,
+                            branch,
                         },
+                        tools,
                     )
                 });
             return match result {

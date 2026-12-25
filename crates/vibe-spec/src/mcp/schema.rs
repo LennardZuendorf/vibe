@@ -34,6 +34,46 @@ pub(super) const NAMES: &[&str] = &[
     "spec_reconciliation_resolve",
     "spec_refresh",
 ];
+pub(super) const AGENT: &[&str] = &["spec_plan", "spec_tick"];
+pub(super) fn names(set: ToolSet) -> &'static [&'static str] {
+    match set {
+        ToolSet::Agent => AGENT,
+        ToolSet::All => NAMES,
+    }
+}
+/// The `vibe spec` command that does a tool's work.
+pub(super) fn command(name: &str) -> &'static str {
+    match name {
+        "spec_projects" => "project list",
+        "spec_project_show" => "project show",
+        "spec_project_init" => "project init",
+        "spec_project_attach" => "project attach",
+        "spec_branch_init" => "branch init",
+        "spec_documents" => "document list",
+        "spec_read" => "document read",
+        "spec_write" => "document write",
+        "spec_remove" => "document remove",
+        "spec_snapshot" => "snapshot",
+        "spec_init" => "init",
+        "spec_validate" => "validate",
+        "spec_feature" => "feature",
+        "spec_strategy" => "strategy",
+        "spec_lessons" => "lessons-for",
+        "spec_list_specs" => "list-specs",
+        "spec_scan_merges" => "scan-merges",
+        "spec_trace" => "trace",
+        "spec_drift" => "check-drift",
+        "spec_promote" => "promote",
+        "spec_export" => "export",
+        "spec_import" => "import",
+        "spec_reconcile" => "reconcile",
+        "spec_reconciliation_status" => "reconcile status",
+        "spec_reconciliation_read" => "reconcile read",
+        "spec_reconciliation_resolve" => "reconcile resolve",
+        // A refresh runs with any command; `context` shows its result.
+        _ => "context",
+    }
+}
 fn s() -> Value {
     json!({"type":"string"})
 }
@@ -1096,6 +1136,9 @@ fn output(name: &str) -> Value {
             | "spec_reconciliation_resolve"
     ) {
         json!({"type":"null"})
+    } else if AGENT.contains(&name) {
+        // Listed to every agent, so the full context shape is left out.
+        json!({"type":"object"})
     } else {
         context()
     };
@@ -1104,8 +1147,8 @@ fn output(name: &str) -> Value {
         &["context", "data"],
     )
 }
-pub(super) fn tools() -> Vec<Tool> {
-    NAMES.iter().map(|&name|{
+pub(super) fn tools(set: ToolSet) -> Vec<Tool> {
+    names(set).iter().map(|&name|{
     let mut tool=Tool::new(name,format!("Typed local spec operation: {name}. Immutable launch selectors are defaults. A per-call project replaces project and inherited checkout/branch; per-call checkout or branch replaces the other anchor. Attach uses its explicit destination project and inherits launch checkout when omitted. Projects lists the global registry. Project show/branch setup select project/checkout metadata, not a stored branch. Saved reconciliation apply uses only its complete captured plan; launch defaults never retarget it. No current project is stored."),listed(input(name)).as_object().cloned().unwrap_or_default());
     tool.output_schema=Some(Arc::new(output(name).as_object().cloned().unwrap_or_default()));
     tool.annotations=Some(ToolAnnotations::new().read_only(matches!(name,"spec_projects"|"spec_project_show")).destructive(!matches!(name,"spec_projects"|"spec_project_show")).idempotent(false).open_world(false));

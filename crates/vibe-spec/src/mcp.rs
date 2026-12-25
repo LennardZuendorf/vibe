@@ -9,10 +9,33 @@ use tokio::sync::{Mutex, Semaphore};
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 
+/// The tools a server process lists and runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum ToolSet {
+    Agent,
+    #[default]
+    All,
+}
+macro_rules! instructions {
+    ($tail:literal) => {
+        concat!(
+            "vibe keeps this repository's feature plans: files with tasks and checkbox steps. Use these tools to follow a plan while you build. Call spec_plan before you start or resume planned work: it lists the plans, or shows one plan with its steps and the next open step. Call spec_tick after a step is done and its check has passed. Use spec_tick instead of editing the checkbox by hand. If you work in a git worktree, or a tool answers no_spec_root, pass checkout with the absolute path of your folder. These tools do not approve a plan, move the workflow, or finish a feature; use the vibe skill or `vibe flow status` for that. ",
+            $tail
+        )
+    };
+}
+const AGENT_INSTRUCTIONS: &str = instructions!(
+    "For everything else run the CLI, for example `vibe spec lessons-for <tag>` and `vibe spec validate --strict`."
+);
+const ALL_INSTRUCTIONS: &str = instructions!(
+    "project, checkout and branch in a call replace the ones the server was started with. Take each revision value from the call that the parameter names. Most tools here are for administration."
+);
+
 #[derive(Clone)]
 struct Server {
     api: SpecApi,
     defaults: ContextSelector,
+    tools: ToolSet,
     admitted: Arc<Semaphore>,
     management: Arc<Mutex<()>>,
     projects: Arc<Mutex<BTreeMap<String, Arc<Mutex<()>>>>>,
@@ -198,6 +221,27 @@ impl Server {
         }
     }
 }
+impl Server {
+    /// Why this server does not run `name`, if it does not.
+    fn refusal(&self, name: &str) -> Option<String> {
+        let served = schema::names(self.tools);
+        if served.contains(&name) {
+            return None;
+        }
+        Some(if schema::NAMES.contains(&name) {
+            format!(
+                "`{name}` is not in this server's tool set (agent). Run `vibe spec {}` instead, or start the server with `--tools all`.",
+                schema::command(name)
+            )
+        } else {
+            format!(
+                "No tool `{}`. This server has: {}.",
+                explain::clip(name),
+                served.join(", ")
+            )
+        })
+    }
+}
 impl ServerHandler for Server {
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
         Cow::Owned(vec![
@@ -209,6 +253,14 @@ impl ServerHandler for Server {
         {
             let mut config = ServerConfig::default();
             config.capabilities = ServerCapabilities::builder().enable_tools().build();
+            config.server_info = Implementation::new("vibe", env!("CARGO_PKG_VERSION"));
+            config.instructions = Some(
+                match self.tools {
+                    ToolSet::Agent => AGENT_INSTRUCTIONS,
+                    ToolSet::All => ALL_INSTRUCTIONS,
+                }
+                .into(),
+            );
             config
         }
     }
@@ -218,7 +270,7 @@ impl ServerHandler for Server {
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult {
-            tools: schema::tools(),
+            tools: schema::tools(self.tools),
             ..Default::default()
         })
     }
@@ -228,8 +280,8 @@ impl ServerHandler for Server {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.as_ref();
-        if !schema::NAMES.contains(&name) {
-            return Err(ErrorData::invalid_params("unknown spec tool", None));
+        if let Some(refusal) = self.refusal(name) {
+            return Err(ErrorData::invalid_params(refusal, None));
         }
         Ok(self
             .invoke(
@@ -244,12 +296,17 @@ impl ServerHandler for Server {
 
 /// Run the SDK stdio service using one immutable process snapshot.
 pub fn serve(runtime: Runtime) -> Result<(), SpecError> {
-    serve_selected(runtime, ContextSelector::default())
+    serve_selected(runtime, ContextSelector::default(), ToolSet::All)
 }
-pub(crate) fn serve_selected(runtime: Runtime, defaults: ContextSelector) -> Result<(), SpecError> {
+pub(crate) fn serve_selected(
+    runtime: Runtime,
+    defaults: ContextSelector,
+    tools: ToolSet,
+) -> Result<(), SpecError> {
     let server = Server {
         api: SpecApi::new(runtime)?,
         defaults,
+        tools,
         admitted: Arc::new(Semaphore::new(32)),
         management: Arc::new(Mutex::new(())),
         projects: Arc::new(Mutex::new(BTreeMap::new())),
