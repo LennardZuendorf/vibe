@@ -892,7 +892,7 @@ impl Pen<'_> {
                 self.unsaved(all.filter(|_| git.is_some()))
             }
         };
-        self.with_notes(&path, &[&branch, &unsaved, old.unwrap_or_default()])
+        self.with_notes(&path, &branch, &[&unsaved, old.unwrap_or_default()])
     }
 
     fn branch(&self, repo: &RepoGit) -> String {
@@ -912,22 +912,56 @@ impl Pen<'_> {
         }
     }
 
-    /// `path` with its notes. Without room the first note is dropped first; the path is cut
-    /// only when it is alone or still shows enough of its end.
-    fn with_notes(&self, path: &str, notes: &[&str]) -> Line<'static> {
-        let notes: Vec<&str> = (notes.iter().copied())
+    /// The notes of a Git line, in `room` cells if the branch can make them fit: it keeps its
+    /// end, down to 8 cells, and then it is left out. The other notes are never cut.
+    fn notes(&self, branch: &str, kept: &[&str], room: usize) -> String {
+        let tail: String = kept.iter().map(|note| format!("    {note}")).collect();
+        let left = room.saturating_sub(cells(&tail) + 4);
+        let branch = match branch.strip_prefix("branch ") {
+            _ if branch.is_empty() => None,
+            _ if cells(branch) <= left => Some(branch.to_string()),
+            Some(name) => left
+                .checked_sub(7)
+                .filter(|space| *space >= 8)
+                .map(|space| format!("branch {}", self.cut_start(name, space))),
+            None => None,
+        };
+        match branch {
+            Some(branch) => format!("    {branch}{tail}"),
+            None => tail,
+        }
+    }
+
+    /// `path` with the branch and the notes that always stay. The branch gives way first, then
+    /// the path, then the space between the notes.
+    fn with_notes(&self, path: &str, branch: &str, kept: &[&str]) -> Line<'static> {
+        let kept: Vec<&str> = (kept.iter().copied())
             .filter(|note| !note.is_empty())
             .collect();
-        let least = cells(path).min(16);
-        for from in 0..=notes.len() {
-            let tail: String = notes[from..].iter().map(|n| format!("    {n}")).collect();
-            let room = self.value_width().saturating_sub(cells(&tail));
-            if room >= least || from == notes.len() {
-                let path = Span::raw(self.cut_path(path, room));
-                return vec![path, self.paint(SMOKE, tail)].into();
+        let width = self.value_width();
+        let line = |room: usize, tail: String| -> Line<'static> {
+            let path = Span::raw(self.cut_path(path, room));
+            vec![path, self.paint(SMOKE, tail)].into()
+        };
+        let whole = width.saturating_sub(cells(path));
+        let tail = self.notes(branch, &kept, whole);
+        if cells(&tail) <= whole {
+            return line(width - cells(&tail), tail);
+        }
+        // Where even a short path does not fit, the first note is left out whole.
+        for from in 0..kept.len() {
+            for gap in [4, 2, 1] {
+                let space = " ".repeat(gap);
+                let tail: String = (kept[from..].iter())
+                    .map(|note| format!("{space}{note}"))
+                    .collect();
+                let room = width.saturating_sub(cells(&tail));
+                if room >= cells(path).min(4) {
+                    return line(room, tail);
+                }
             }
         }
-        Line::default()
+        line(width, String::new())
     }
 
     /// The selected task alone, without its title.
@@ -982,16 +1016,20 @@ impl Pen<'_> {
     /// One line per repository, or two when the notes do not fit beside the name.
     fn repository(&self, repo: &RepoGit) -> Vec<Line<'static>> {
         let name = format!("{:1$}{2}", "", self.mark(), self.style.clean(&repo.name));
-        let mut notes = format!(
-            "    {}    {}",
-            self.branch(repo),
-            self.unsaved(repo.unsaved)
-        );
-        if !old(repo).is_empty() {
-            notes = notes + "    " + old(repo);
-        }
-        if cells(&name) + cells(&notes) <= self.width {
+        let branch = self.branch(repo);
+        let unsaved = self.unsaved(repo.unsaved);
+        let kept: Vec<&str> = [unsaved.as_str(), old(repo)]
+            .into_iter()
+            .filter(|note| !note.is_empty())
+            .collect();
+        let room = self.width.saturating_sub(cells(&name));
+        let notes = self.notes(&branch, &kept, usize::MAX);
+        if cells(&notes) <= room {
             return vec![vec![Span::raw(name), self.paint(SMOKE, notes)].into()];
+        }
+        let mut notes = self.notes(&branch, &kept, self.width);
+        if cells(&notes) > self.width {
+            notes = kept.join(" ");
         }
         vec![self.cut(&name, self.width).into(), self.quiet(&notes)]
     }
@@ -1790,6 +1828,47 @@ pub(super) mod tests {
             text.contains("branch \u{2026}    \u{2026} unsaved files\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_narrow_git_line_keeps_the_count_and_old() {
+        let branch = format!("{}/the-tail", "x".repeat(51));
+        let many = repo("api", Some(&branch), Some(1234));
+        for (stale, repos) in [(false, 1), (true, 1), (false, 2), (true, 2)] {
+            let one = if stale {
+                old(many.clone())
+            } else {
+                many.clone()
+            };
+            let mut facts = task("api", "login", "feature.impl", 60);
+            facts.git = Some(GitFacts {
+                repos: vec![one; repos],
+                old: stale,
+                ..GitFacts::default()
+            });
+            for width in [40, 48, 80] {
+                let mut view = shown(MONO, vec![facts.clone()]);
+                for keys in [&[][..], &[Key::Open]] {
+                    press(&mut view, keys);
+                    let text = frame(&mut view, width, 40);
+                    let counted: Vec<_> = (text.lines())
+                        .filter(|line| line.contains("unsaved"))
+                        .collect();
+                    let lines = if keys.is_empty() || repos == 1 { 1 } else { 3 };
+                    assert_eq!(counted.len(), lines, "{width}: {text}");
+                    for line in counted {
+                        let count = line.contains("1234 unsaved files")
+                            || line.contains("2468 unsaved files");
+                        assert!(count, "{width}: {text}");
+                        assert_eq!(line.ends_with(" old"), stale, "{width}: {text}");
+                    }
+                    if width == 80 && repos == 1 {
+                        assert!(text.contains("the-tail    1234"), "{text}");
+                        assert!(text.contains("branch \u{2026}"), "{text}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
