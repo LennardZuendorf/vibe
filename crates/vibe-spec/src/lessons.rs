@@ -115,7 +115,7 @@ pub fn run(
             cx,
             "usage: vibe-spec lessons-for <tag> [<tag>...] [--format markdown|inject|json]"
         );
-        name_tags(cx, found, &text);
+        name_tags(cx, &shown(found), &text);
         return (exit::USAGE, Vec::new());
     }
     let matched: Vec<Vec<u8>> = blocks(&text)
@@ -123,7 +123,7 @@ pub fn run(
         .filter(|b| matches(b, &tags))
         .collect();
     if matched.is_empty() {
-        name_tags(cx, found, &text);
+        name_tags(cx, &shown(found), &text);
         return (exit::OK, Vec::new());
     }
     let mut out = Vec::new();
@@ -154,11 +154,14 @@ pub fn run(
     (exit::OK, out)
 }
 
+fn shown(found: &Result<Root, Miss>) -> String {
+    found.as_ref().map(Root::display).unwrap_or_default()
+}
+
 /// Names the file's tags on stderr, so a caller can pick one without reading the file.
-fn name_tags(cx: &crate::api::Execution<'_>, found: &Result<Root, Miss>, text: &[u8]) {
+fn name_tags(cx: &crate::api::Execution<'_>, show: &str, text: &[u8]) {
     let tags = all_tags(text);
     if !tags.is_empty() {
-        let show = found.as_ref().map(Root::display).unwrap_or_default();
         let tags = tags.into_iter().collect::<Vec<_>>().join(", ");
         diag!(cx, "lessons-for: tags in {show}/lessons.md: {tags}");
     }
@@ -380,6 +383,8 @@ pub(crate) fn managed_tags(args: &[String]) -> Result<Vec<String>, crate::SpecEr
 }
 
 pub(crate) fn render_managed(
+    cx: &crate::api::Execution<'_>,
+    show: &str,
     text: &[u8],
     args: &[String],
 ) -> Result<(u8, Vec<u8>), crate::SpecError> {
@@ -411,6 +416,7 @@ pub(crate) fn render_managed(
         .filter(|b| matches(b, &tags))
         .collect();
     if matched.is_empty() {
+        name_tags(cx, show, text);
         return Ok((0, Vec::new()));
     }
     let mut out = Vec::new();

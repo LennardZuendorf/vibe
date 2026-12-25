@@ -960,7 +960,12 @@ fn managed_completion_refuses_blank_changes_and_takes_no_facts() {
         let unchanged = refusal(&f);
         assert!(
             unchanged.contains("is unchanged since")
-                && unchanged.contains(r#"--no-facts "<reason>""#),
+                && unchanged.contains("`vibe spec promote ")
+                && unchanged.contains(if global {
+                    r#" --done --expect <revision_token> --no-facts "<reason>"`"#
+                } else {
+                    r#" --done --no-facts "<reason>"`"#
+                }),
             "{global}: {unchanged}"
         );
         let tech = f
@@ -1397,4 +1402,28 @@ fn managed_codex_guard_finds_checkout_skill_from_nested_cwd() {
         guard.to_string().as_bytes(),
     );
     assert_eq!((out.code, out.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_global_lesson_miss_names_the_tags() {
+    let f = Fixture::new(true);
+    let context = f.api.resolve_context(&f.selector()).unwrap();
+    common::write(
+        &context.spec_root,
+        "lessons.md",
+        "### A\n**Rule:** r.\n**Tags:** flow, cli\n",
+    );
+    let out = common::spec(
+        &f.code,
+        &["lessons-for", "nope"],
+        &[("VIBE_STORE", f.store.to_str().unwrap())],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().is_empty(), "{}", out.text());
+    assert!(
+        out.stderr.starts_with("lessons-for: tags in ")
+            && out.stderr.ends_with("/spec/lessons.md: cli, flow\n"),
+        "{}",
+        out.stderr
+    );
 }

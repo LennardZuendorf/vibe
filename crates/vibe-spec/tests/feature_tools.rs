@@ -2476,6 +2476,22 @@ fn a_feature_without_a_plan_is_plan_not_found() {
 }
 
 #[test]
+fn a_feature_without_a_plan_is_not_listed_with_the_plans() {
+    let p = project("ft-plan-listing");
+    common::write(&p, "docs/spec/features/delta/product.md", "# D\n");
+    let listed = plan_steps(&p, None).unwrap();
+    assert!(
+        listed["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["feature"] != "delta"),
+        "{listed}"
+    );
+    assert_eq!(entry(&status(&p, None).unwrap(), "delta")["total"], 0);
+}
+
+#[test]
 fn the_absolute_path_opens() {
     let owner = common::project("ft-plan-path");
     let code = owner.join("code");

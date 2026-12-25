@@ -20,6 +20,8 @@ pub(super) struct Keys {
     pending: Vec<u8>,
     /// Whether the input is pasted text, which presses no key.
     pasting: bool,
+    /// Whether the input is the rest of an overlong sequence, which presses no key either.
+    skipping: bool,
 }
 
 impl Keys {
@@ -40,16 +42,27 @@ impl Keys {
                 self.pasting = false;
                 continue;
             }
+            if self.skipping {
+                let Some(end) = self.pending.iter().position(ends_sequence) else {
+                    self.pending.clear();
+                    break;
+                };
+                // A control byte that breaks the sequence off stays, as a key of its own.
+                let name = usize::from(self.pending[end] >= 0x20);
+                self.pending.drain(..end + name);
+                self.skipping = false;
+                continue;
+            }
             let (length, key) = match *self.pending.as_slice() {
                 [] | [0x1b] => break,
                 [0x1b, b'[' | b'O', ref sequence @ ..] => {
                     // Parameters, then one byte from `@` to `~` that names the key. A control
                     // byte breaks the sequence off and is a key of its own.
-                    let ends = |b: &u8| *b < 0x20 || (0x40..=0x7e).contains(b);
-                    let end = sequence.iter().position(ends);
+                    let end = sequence.iter().position(ends_sequence);
                     let Some(end) = end else {
                         if sequence.len() > LONGEST {
                             self.pending.clear();
+                            self.skipping = true;
                         }
                         break;
                     };
@@ -74,7 +87,7 @@ impl Keys {
         if self.pasting {
             Some(PASTE)
         } else {
-            (!self.pending.is_empty()).then_some(ESCAPE)
+            (self.skipping || !self.pending.is_empty()).then_some(ESCAPE)
         }
     }
 
@@ -83,8 +96,14 @@ impl Keys {
         let escape = !self.pasting && self.pending == [0x1b];
         self.pending.clear();
         self.pasting = false;
+        self.skipping = false;
         escape.then_some(Key::Back)
     }
+}
+
+/// Whether `byte` ends a sequence: its name, or a control byte that breaks it off.
+fn ends_sequence(byte: &u8) -> bool {
+    *byte < 0x20 || (0x40..=0x7e).contains(byte)
 }
 
 /// The key of one byte. An `ESC` that starts no sequence is the Escape key.
@@ -192,6 +211,27 @@ mod tests {
                 assert_eq!(read(&[start, byte]), want, "{start:?} {byte:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_rest_of_an_overlong_sequence_presses_no_key() {
+        for start in [&b"\x1b["[..], b"\x1bO"] {
+            let long = [start, &[b'1'; LONGEST + 1]].concat();
+            assert_eq!(read(&[&long, b"1q", b"j"]), [Down], "{start:?}");
+            assert_eq!(read(&[&long, b"11", b"q~j"]), [Down], "{start:?}");
+        }
+    }
+
+    #[test]
+    fn a_control_byte_or_a_pause_ends_an_overlong_sequence() {
+        let long = [&b"\x1b["[..], &[b'1'; LONGEST + 1]].concat();
+        assert_eq!(read(&[&long, b"11\x03"]), [Quit]);
+        assert_eq!(read(&[&long, b"\x1b[A"]), [Up]);
+        let mut keys = Keys::default();
+        assert_eq!(keys.feed(&long), []);
+        assert_eq!(keys.waits(), Some(Duration::from_millis(50)));
+        assert_eq!(keys.idle(), None);
+        assert_eq!(keys.feed(b"q"), [Quit]);
     }
 
     #[test]

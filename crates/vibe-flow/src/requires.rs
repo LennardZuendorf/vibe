@@ -1,11 +1,13 @@
 //! The receipts an edge of the machine can ask for.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::candidate::tree_of;
 use crate::hook::{self, diagnostic_value};
 use crate::machine::Requirement;
 use crate::paths::FlowPaths;
+use crate::review::run::default_base;
+use crate::review::settings::git;
 use crate::simplify;
 
 /// Whether the move out of `state` has the receipt it `need`s. `Err` holds the
@@ -77,7 +79,13 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
         }
     }
     if !code {
-        return if unread.is_empty() {
+        // A pass over this very tree leaves nothing to ask about.
+        let unseen = current != Some(true) && roots.iter().any(|root| commits_unseen(root));
+        return if unread.is_empty() && unseen {
+            Ok(Some(format!(
+                "committed changes cannot be checked: there is no base besides the checked-out branch; the move passes without its receipt. To check them: vibe flow simplify --base <ref>{flags}"
+            )))
+        } else if unread.is_empty() {
             Ok(None)
         } else if project.is_none() {
             Ok(pass_unread(&unread.join("; "))?.map(|warning| {
@@ -105,6 +113,18 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
     Err(format!(
         "needs a simplify pass over the current files{since}.\n{unread}  start with: vibe flow simplify{flags}\n"
     ))
+}
+
+/// Whether commits of `root` stay out of the changed files: the default base is the
+/// checked-out branch itself, or there is none.
+fn commits_unseen(root: &Path) -> bool {
+    if git(root, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+        return false;
+    }
+    default_base(root).is_none_or(|base| {
+        git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .is_ok_and(|head| head.trim() == base)
+    })
 }
 
 fn reviewed(

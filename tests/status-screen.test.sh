@@ -432,6 +432,28 @@ def a_worktree_made_by_hand_appears(world):
     assert ENTER_SCREEN in term.raw
 
 
+def a_worktree_stays_while_git_hangs(world):
+    _, typo = world.two_tasks()
+    side = os.path.join(world.base, "side")
+    world.git(typo, "worktree", "add", "-q", "-b", "side", side)
+    world.cursor(side, "quick", "fix", "aside")
+    hung, listed = os.path.join(world.base, "hung"), os.path.join(world.base, "listed")
+    world.shim('if [ -e \'%s\' ]; then\n'
+               'case "$*" in *"worktree list"*) echo x >>\'%s\';; esac\n'
+               'exec sleep 30\nfi\nexec "$REAL" "$@"' % (hung, listed))
+    term = world.open()
+    term.wait("the worktree with its Git facts",
+              lambda s: "quick.fix" in row(s, "aside") and "unsaved file" in s.text(), 6)
+    put(hung, "")
+    term.send(b"r")
+    term.wait("the look for worktrees", lambda s: os.path.exists(listed), 20)
+    # The call is given up after five seconds, and the files are read every two.
+    term.idle(8)
+    assert "quick.fix" in row(term.screen, "aside"), term.screen.text()
+    term.send(b"q")
+    assert term.exit_code() == 0
+
+
 def a_hanging_git_delays_neither_the_first_frame_nor_quit(world):
     world.two_tasks()
     world.shim("exec sleep 30")
@@ -566,6 +588,7 @@ TESTS = [
     refresh_reads_git_at_once,
     idle_folders_show_on_request,
     a_worktree_made_by_hand_appears,
+    a_worktree_stays_while_git_hangs,
     a_hanging_git_delays_neither_the_first_frame_nor_quit,
     git_rounds_never_overlap,
     a_closed_terminal_ends_the_process,

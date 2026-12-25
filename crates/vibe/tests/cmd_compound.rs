@@ -152,6 +152,10 @@ fn the_lesson_of_this_run_does_not_count_as_a_promotion() {
     fx.put(DESIGN, "# Demo design\n");
     fx.commit();
     fx.refused(&[], "promote the durable facts, or pass --no-facts");
+    fx.refused(
+        &[],
+        "add the reason to this command: vibe flow compound --no-facts \"<reason>\"",
+    );
     fx.refused(&["--dry-run"], "--no-facts");
 }
 
@@ -228,4 +232,53 @@ fn a_changed_spec_gets_no_reason_of_its_own() {
     let out = fx.compound(&[]);
     assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
     assert!(!out.text().contains("NO FACTS"), "{}", out.text());
+}
+
+/// Fallback documents on the work branch, and `.vibe/spec.json` naming that layer.
+fn fallback(name: &str, docs: &[&str]) -> Fx {
+    let fx = Fx::new(name);
+    fx.git(&["rm", "-q", DESIGN, PLAN]);
+    for kind in docs {
+        fx.put(&format!("docs/spec/features/demo/{kind}.md"), "# Demo\n");
+    }
+    fx.put(".vibe/spec.json", "{\"featureLayer\": \"vibe\"}\n");
+    fx.commit();
+    fx
+}
+
+#[test]
+fn a_fallback_folder_removed_by_hand_ends_in_compound() {
+    for docs in [&["product", "tech", "plan"][..], &["product", "tech"]] {
+        let fx = fallback(&format!("compound-forced-fallback-{}", docs.len()), docs);
+        fx.git(&["rm", "-rq", "docs/spec/features/demo"]);
+        fx.commit();
+        let out = fx.compound(&[]);
+        assert_eq!(out.code, 0, "{docs:?}: {}{}", out.text(), out.stderr);
+        assert!(
+            out.stderr.contains("no documents of demo are left"),
+            "{}",
+            out.stderr
+        );
+        assert!(fx.read(".vibe/run/flow/state.json").contains("idle"));
+    }
+}
+
+#[test]
+fn a_forced_superpowers_layer_reruns_after_the_promotion() {
+    let fx = Fx::new("compound-forced-again");
+    fx.put(".vibe/spec.json", "{\"featureLayer\": \"superpowers\"}\n");
+    let cursor = fx.read(".vibe/run/flow/state.json");
+    let first = fx.compound(&["--no-facts", "x"]);
+    assert_eq!(first.code, 0, "{}{}", first.text(), first.stderr);
+    fx.put(".vibe/run/flow/state.json", &cursor);
+    let out = fx.compound(&["--no-facts", "x"]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+    assert!(fx.read(".vibe/run/flow/state.json").contains("idle"));
+}
+
+#[test]
+fn a_forced_layer_that_is_empty_beside_the_other_still_refuses() {
+    let fx = Fx::new("compound-forced-other");
+    fx.put(".vibe/spec.json", "{\"featureLayer\": \"vibe\"}\n");
+    fx.refused(&["--no-facts", "x"], "layer_empty");
 }

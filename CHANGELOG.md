@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   folder. `vibe --help` now lists `status`.
 - **Some moves need a receipt.** Entering `feature.verify` or `quick.verify` needs a simplify pass, and
   leaving `feature.verify` for `feature.compound` needs a current review and a feature name. `idle` is
-  always open.
+  always open. Where commits cannot be seen, on a base branch with no `origin` counterpart, the
+  simplify check warns and passes.
 - **Promotion ignores whitespace.** A change of only blank lines no longer lets `promote --done` delete
   documents.
 - **`spec_plan` over MCP shows the steps.** With a feature it returns each task's steps and the next
@@ -57,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   do not refuse each other. A parallel `spec_feature` tick can still be refused, and the message now
   names the file, not the registration.
 - **A wrong MCP argument is named.** The refusal said only that the arguments did not match the schema.
+- **`vibe spec lessons-for` with an unknown tag names the real ones in a global spec store too.** It
+  printed nothing there.
 
 ## [0.9.1] — 2026-12-25
 

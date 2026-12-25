@@ -600,6 +600,24 @@ fn documents_that_git_shows_as_removed_need_no_promotion() {
 }
 
 #[test]
+fn every_fallback_document_shows_the_removal() {
+    for doc in ["product", "tech", "design", "plan", "research"] {
+        let fx = Fx::new(&format!("compound-removed-{doc}"));
+        let path = format!("docs/spec/features/demo/{doc}.md");
+        put(&fx.root, &path, "text\n");
+        fx.commit();
+        fs::remove_file(fx.root.join(path)).expect("remove");
+        put(
+            &fx.stub,
+            "status.err",
+            "feature_not_found: no feature demo\n",
+        );
+        let (code, out, err) = fx.lesson();
+        assert_eq!(code, 0, "{doc}: {out}{err}");
+    }
+}
+
+#[test]
 fn a_lesson_with_a_taken_title_and_another_text_is_refused() {
     let fx = Fx::new("compound-same-title");
     for old in [
@@ -749,7 +767,7 @@ fn a_skipped_wrap_up_is_visible_in_status() {
     );
     fx.cursor("feature", "compound", Some("demo"));
     assert_eq!(fx.run_with(&["state", "set", "idle"], "").0, 0);
-    let line = "unfinished: the wrap-up of demo was skipped\n";
+    let line = "unfinished: demo left feature.compound without `vibe flow compound`; nothing is open if it was wrapped up by hand\n";
     let out = fx.run_with(&["status"], "").1;
     assert!(out.ends_with(line), "{out}");
     assert_eq!(fx.run_with(&["state", "set", "quick.triage"], "").0, 0);

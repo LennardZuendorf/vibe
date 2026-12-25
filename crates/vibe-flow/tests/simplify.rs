@@ -125,6 +125,43 @@ fn a_committed_change_still_needs_a_pass() {
     assert_eq!(verify(&root).2, REFUSAL);
 }
 
+/// A repository with no remote whose work is committed on its base branch.
+fn on_the_base(name: &str, branch: &str) -> Scratch {
+    let root = repo(name);
+    git(&root, &["checkout", "-q", "main"]);
+    git(&root, &["branch", "-q", "-D", "work"]);
+    git(&root, &["branch", "-q", "-m", branch]);
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "src/lib.rs", "fn changed() {}\n");
+    git(&root, &["add", "src"]);
+    git(&root, &["commit", "-q", "-m", "work"]);
+    root
+}
+
+#[test]
+fn a_commit_on_the_base_branch_passes_with_a_warning() {
+    for branch in ["main", "master", "trunk"] {
+        let root = on_the_base(&format!("simplify-on-{branch}"), branch);
+        let (code, _, err) = verify(&root);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            err.contains("committed changes cannot be checked")
+                && err.contains("vibe flow simplify --base <ref>"),
+            "{branch}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_pass_over_the_current_tree_of_the_base_branch_is_not_warned_of() {
+    let root = on_the_base("simplify-on-main-passed", "main");
+    assert_eq!(done(&root).0, 0);
+    age(&root);
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+}
+
 #[test]
 fn a_failing_check_writes_no_receipt() {
     let root = fixing("simplify-failing");
