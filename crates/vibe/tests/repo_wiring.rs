@@ -191,3 +191,27 @@ fn a_clone_offers_the_shipped_skills_and_command() {
         include_bytes!("../payload/claude-format/commands/flow.md")
     );
 }
+
+/// With the user-level plugin on, these hooks stand down: one notice, one gate run.
+#[test]
+fn the_repo_hooks_stand_down_when_the_user_plugin_is_enabled() {
+    let home = Home::new("wiring-plugin");
+    let bin = stub(&home, "bin", "echo ran");
+    let run = |command: &str| sh(command, &bin, &home, "{}");
+    for (settings_text, expected) in [
+        (r#"{"enabledPlugins":{"vibe@vibe": true}}"#, ""),
+        (r#"{"enabledPlugins":{"vibe@vibe":false}}"#, "ran\n"),
+        (r#"{"enabledPlugins":{"other@vibe":true}}"#, "ran\n"),
+    ] {
+        fs::create_dir_all(home.path(".claude")).unwrap();
+        fs::write(home.path(".claude/settings.json"), settings_text).unwrap();
+        for (event, _, command) in settings() {
+            let (code, out, err) = run(&command);
+            assert_eq!(
+                (code, out.as_str()),
+                (0, expected),
+                "{event} with {settings_text}: {err}"
+            );
+        }
+    }
+}
