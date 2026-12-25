@@ -27,6 +27,10 @@ use crate::{active_rules, candidate, ledger, orders, payload, requires, spec_too
 const READ_DEADLINE: Duration = Duration::from_secs(15);
 /// `validate` and `promote` read the whole tree and its history.
 const WRITE_DEADLINE: Duration = Duration::from_secs(120);
+/// The reason given for a design that declares `none`: its approval covers it.
+const DECLARED_NONE: &str = "the design declares no shape changes";
+/// How `vibe-spec` refuses a close that has nothing to promote and no reason.
+const NEEDS_REASON: &str = "promote the durable facts, or pass --no-facts";
 const NEXT: &str =
     "next: commit the wrap-up. Push, merge or open a pull request only when asked.\n";
 
@@ -119,7 +123,7 @@ fn wrap_up(paths: &FlowPaths, args: &Args, run: &mut Run) -> Result<(), String> 
         "open_steps": args.open_steps,
     });
     match feature {
-        Some(feature) => finish_feature(paths, args, feature, lesson.as_ref(), &record, run),
+        Some(feature) => finish_feature(paths, args, feature, lesson.as_ref(), record, run),
         None => finish_quick(paths, args, lesson.as_ref(), &record, run),
     }
 }
@@ -241,7 +245,7 @@ fn finish_feature(
     args: &Args,
     feature: &str,
     lesson: Option<&Lesson>,
-    record: &Value,
+    mut record: Value,
     run: &mut Run,
 ) -> Result<(), String> {
     let spec_root = orders::spec_root(paths)
@@ -291,9 +295,8 @@ fn finish_feature(
             }
         }
     }
-    if status.is_some() {
-        check_shape_changes(paths, &tool, &spec_root, feature, &designs, args, run)?;
-    }
+    let declared_none = status.is_some()
+        && check_shape_changes(paths, &tool, &spec_root, feature, &designs, args, run)?;
     check_tensions(&spec_root)?;
 
     let mut close_args = vec!["promote", feature, "--done"];
@@ -304,13 +307,25 @@ fn finish_feature(
         close_args.extend(["--base", base]);
     }
     // Asked before the lesson is written: the lesson of this run is no promotion.
-    let preview = if promote {
-        let mut preview = close_args.clone();
-        preview.push("--dry-run");
-        tool.accept(&preview, WRITE_DEADLINE)?.stdout
-    } else {
-        String::new()
-    };
+    let mut preview = String::new();
+    if promote {
+        let (mut answer, mut asked) = tool.preview(&close_args)?;
+        // Only `vibe-spec` says whether the spec root changed enough.
+        if !answer.success()
+            && args.no_facts.is_none()
+            && declared_none
+            && answer.stderr.contains(NEEDS_REASON)
+        {
+            close_args.extend(["--no-facts", DECLARED_NONE]);
+            record["no_facts"] = json!(DECLARED_NONE);
+            run.say(&format!("passing --no-facts: {DECLARED_NONE}"));
+            (answer, asked) = tool.preview(&close_args)?;
+        }
+        if !answer.success() {
+            return Err(refusal(&[asked.as_str()], &answer));
+        }
+        preview = answer.stdout;
+    }
     // Ahead as well as after the writes: a spec that is invalid now takes no lesson.
     tool.accept(&["validate", "--strict"], WRITE_DEADLINE)?;
     let added = added(lesson, target.as_ref());
@@ -340,7 +355,7 @@ fn finish_feature(
         run.out.push_str(&done.stdout);
         run.err.push_str(&done.stderr);
     }
-    close(paths, record, run)
+    close(paths, &record, run)
 }
 
 /// `vibe-spec` at the project root, under this process's environment.
@@ -387,6 +402,13 @@ impl<'a> Tool<'a> {
         let answer = self.accept(args, READ_DEADLINE)?;
         serde_json::from_str(answer.stdout.trim())
             .map_err(|_| format!("{}: vibe-spec printed no JSON", named(args)))
+    }
+
+    /// The dry run of `close`, with the command as it was asked.
+    fn preview(&self, close: &[&str]) -> Result<(Answer, String), String> {
+        let args = [close, &["--dry-run"]].concat();
+        let answer = self.call(&args, WRITE_DEADLINE)?;
+        Ok((answer, args.join(" ")))
     }
 
     fn features(&self) -> Result<String, String> {
@@ -903,6 +925,7 @@ fn folder(path: &str) -> String {
     )
 }
 
+/// Checks the declared shape changes; `true` when the designs declare `none`.
 fn check_shape_changes(
     paths: &FlowPaths,
     tool: &Tool,
@@ -911,21 +934,21 @@ fn check_shape_changes(
     designs: &[String],
     args: &Args,
     run: &mut Run,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut named = Vec::new();
-    let mut section = false;
+    let mut sections = 0;
     for design in designs {
         let body = tool.content(feature, design)?;
         if let Some(found) = declared(&body).map_err(|why| why.replace("{design}", design))? {
-            section = true;
+            sections += 1;
             named.extend(found);
         }
     }
-    if !section {
+    if sections == 0 {
         run.warn(
             "the design has no '## Shape changes' section, so no declared change can be checked",
         );
-        return Ok(());
+        return Ok(false);
     }
     for path in &named {
         inside(spec_root, path)?;
@@ -934,11 +957,12 @@ fn check_shape_changes(
         }
     }
     if named.is_empty() {
-        return Ok(());
+        // Every design has to say so: a missing section declares nothing.
+        return Ok(sections == designs.len());
     }
     if git(paths.root(), &["rev-parse", "--is-inside-work-tree"]).is_err() {
         run.warn("Git does not answer, so the declared shape changes are not checked");
-        return Ok(());
+        return Ok(false);
     }
     let base = args
         .base
@@ -969,7 +993,7 @@ fn check_shape_changes(
         }
     }
     if same.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     Err(format!(
         "declared in '## Shape changes' but not changed since the branch base: {}; write the change or correct the design",

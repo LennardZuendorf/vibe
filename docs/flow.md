@@ -176,7 +176,7 @@ For a feature, it first checks, and a refusal changes nothing:
 - every plan step is ticked (or `--open-steps "<reason>"`);
 - each file named in the design's `## Shape changes` section differs from the branch base;
 - no `questions/tension-*.md` is open;
-- the spec root changed (or `--no-facts "<reason>"`), and `vibe spec validate --strict` passes.
+- the spec root changed, the design declares `none`, or you pass `--no-facts "<reason>"`; and `vibe spec validate --strict` passes.
 
 Before you run it, write the shape changes that the design declared; a rule change needs the strategy track
 ([D56](spec/decisions/d56-the-spec-is-context.md)). The command writes no spec facts, it only checks them.

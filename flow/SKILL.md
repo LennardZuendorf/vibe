@@ -111,7 +111,7 @@ Write no source. Route targeted findings to the fix state and design drift to pl
 
 After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes.
 
-It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. When the design declared `none`, also pass `--no-facts <why>`. `--dry-run` previews it. Finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges. `quick` ends with the same command from `quick.verify`.
+It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. Finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges. `quick` ends with the same command from `quick.verify`.
 
 ## Other skills that help
 
