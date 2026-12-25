@@ -438,7 +438,9 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
 fn stderr_tail(path: &Path) -> String {
     const MAX: usize = 4096;
     let bytes = std::fs::read(path).unwrap_or_default();
-    let tail = bytes.get(bytes.len().saturating_sub(MAX)..).unwrap_or_default();
+    let tail = bytes
+        .get(bytes.len().saturating_sub(MAX)..)
+        .unwrap_or_default();
     String::from_utf8_lossy(tail).trim().to_string()
 }
 
@@ -613,7 +615,11 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", "echo boom-from-child >&2; exit 2"]);
         let out = await_handoff(command, &dir.join("handoff-1.json"));
-        assert!(out.stderr.contains("before creating a run"), "{}", out.stderr);
+        assert!(
+            out.stderr.contains("before creating a run"),
+            "{}",
+            out.stderr
+        );
         assert!(out.stderr.contains("boom-from-child"), "{}", out.stderr);
         assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 0, "no file left");
     }

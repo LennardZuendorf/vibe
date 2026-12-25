@@ -341,7 +341,8 @@ fn hook_is_silent_when_there_is_no_mcp_server_to_sync() {
     let hash = hash.path(&["mcp_hash"]).unwrap().as_str().unwrap();
     home.write(
         ".local/state/vibe/state.json",
-        &text.replace(&format!("\"mcp_hash\": \"{hash}\""), "\"mcp_hash\": \"\"")
+        &text
+            .replace(&format!("\"mcp_hash\": \"{hash}\""), "\"mcp_hash\": \"\"")
             .replace(&format!("\"mcp_hash\":\"{hash}\""), "\"mcp_hash\":\"\""),
     );
     let out = hook(&home);

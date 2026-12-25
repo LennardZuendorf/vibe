@@ -1661,7 +1661,11 @@ mod tests {
         };
         let python = "python3 - <<'EOF'\nopen('docs/spec/lessons.md','a').write('x')\nEOF";
         set_cursor(&root, "feature.impl", Some("x"));
-        assert!(run(python).contains("docs/spec/lessons.md"), "{}", run(python));
+        assert!(
+            run(python).contains("docs/spec/lessons.md"),
+            "{}",
+            run(python)
+        );
         for command in [
             "cat docs/spec/lessons.md 2>/dev/null",
             "git commit -m 'note > docs/spec/lessons.md'",

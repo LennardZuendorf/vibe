@@ -93,9 +93,7 @@ fn tokens(text: &str) -> Vec<Token> {
                     word.get_or_insert_default().push(n);
                 }
             }
-            '#' if word.is_none() => {
-                while chars.next_if(|c| *c != '\n').is_some() {}
-            }
+            '#' if word.is_none() => while chars.next_if(|c| *c != '\n').is_some() {},
             '>' => {
                 // `2>` is a redirect of that descriptor, not a word `2`.
                 if word
@@ -134,7 +132,7 @@ fn tokens(text: &str) -> Vec<Token> {
 /// The program a simple command runs, past `VAR=x`, `sudo`, `env` and the like.
 fn program(words: &[String]) -> Option<(&str, &[String])> {
     let at = words.iter().position(|w| {
-        !(w.contains('=') && !w.starts_with('-'))
+        (!w.contains('=') || w.starts_with('-'))
             && !matches!(
                 w.as_str(),
                 "sudo" | "env" | "command" | "exec" | "nohup" | "time" | "then" | "do" | "else"
@@ -190,10 +188,18 @@ fn simple_command(words: &[String], depth: u8, out: &mut Vec<String>) {
     match name {
         "tee" | "rm" | "truncate" | "mv" => out.extend(operands()),
         "cp" | "install" | "ln" | "rsync" => out.extend(operands().next_back()),
-        "sed" if args.iter().any(|a| a.starts_with("-i") || a == "--in-place") => {
+        "sed"
+            if args
+                .iter()
+                .any(|a| a.starts_with("-i") || a == "--in-place") =>
+        {
             out.extend(operands());
         }
-        "dd" => out.extend(args.iter().filter_map(|a| a.strip_prefix("of=")).map(str::to_string)),
+        "dd" => out.extend(
+            args.iter()
+                .filter_map(|a| a.strip_prefix("of="))
+                .map(str::to_string),
+        ),
         _ if is_shell(name) || is_interpreter(name) => {
             let inline = args
                 .iter()

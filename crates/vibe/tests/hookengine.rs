@@ -2187,7 +2187,13 @@ fn codex_packaged_skill_read_unlocks_guard_without_project_skill() {
 // --- git worktrees ---------------------------------------------------------------------------
 
 /// `CLAUDE_PROJECT_DIR` names the main checkout while the agent works in `worktree`.
-fn hook_from_worktree(event: &str, payload: &[u8], main: &Path, cwd: &Path, home: &Path) -> (i32, String) {
+fn hook_from_worktree(
+    event: &str,
+    payload: &[u8],
+    main: &Path,
+    cwd: &Path,
+    home: &Path,
+) -> (i32, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_vibe"))
         .args(["hook", event, "--host", "claude"])
         .current_dir(cwd)
@@ -2230,7 +2236,8 @@ fn a_worktree_with_its_own_cursor_is_judged_by_it() {
     git(&main, &["worktree", "add", "-q", tree.to_str().unwrap()]);
     set_cursor(&main, "idle", "idle");
     set_cursor(&tree, "feature", "verify");
-    let stop = |cwd: &Path| hook_from_worktree("stop", &stop_payload(cwd, false), &main, cwd, &home.dir);
+    let stop =
+        |cwd: &Path| hook_from_worktree("stop", &stop_payload(cwd, false), &main, cwd, &home.dir);
     let (code, text) = stop(&tree);
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("feature.verify"), "{text}");
@@ -2267,7 +2274,8 @@ fn the_stop_gate_waits_while_a_subagent_runs() {
         )
         .0
     };
-    let task = |kind: &str, status: &str| serde_json::json!([{"id": "a", "type": kind, "status": status}]);
+    let task =
+        |kind: &str, status: &str| serde_json::json!([{"id": "a", "type": kind, "status": status}]);
     assert_eq!(stop(task("subagent", "running")), 0);
     assert_eq!(stop(task("subagent", "completed")), 2);
     assert_eq!(stop(task("shell", "running")), 2);
@@ -2296,7 +2304,12 @@ fn a_shell_write_to_lessons_warns_once() {
         assert_eq!(code, 0, "{err}");
         format!("{}{err}", String::from_utf8_lossy(&out))
     };
-    assert_eq!(said("impl").matches("lessons.md").count(), 1, "{}", said("impl"));
+    assert_eq!(
+        said("impl").matches("lessons.md").count(),
+        1,
+        "{}",
+        said("impl")
+    );
     assert_eq!(said("compound"), "");
 }
 
@@ -2312,11 +2325,19 @@ fn an_idle_cursor_guards_no_more_than_no_cursor() {
         let payload = pre_tool_payload(&proj, &proj.join(file).to_string_lossy());
         run(Harness::Claude, Kind::PreTool, &payload)
     };
-    let files = ["docs/spec/lessons.md", "docs/spec/product.md", ".planning/x.md"];
+    let files = [
+        "docs/spec/lessons.md",
+        "docs/spec/product.md",
+        ".planning/x.md",
+    ];
     let without: Vec<_> = files.iter().map(|f| write(f)).collect();
     set_cursor(&proj, "idle", "idle");
     let idle: Vec<_> = files.iter().map(|f| write(f)).collect();
     assert_eq!(idle, without);
     set_cursor(&proj, "feature", "impl");
-    assert_eq!(write("docs/spec/lessons.md").0, 2, "a running flow still guards");
+    assert_eq!(
+        write("docs/spec/lessons.md").0,
+        2,
+        "a running flow still guards"
+    );
 }

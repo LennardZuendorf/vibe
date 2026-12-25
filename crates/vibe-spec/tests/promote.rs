@@ -782,7 +782,16 @@ fn done_refuses_artifacts_git_cannot_restore() {
     type Setup = fn(&std::path::Path);
     let cases: [(&str, Setup); 4] = [
         ("untracked", |p| {
-            git(p, STAMP, &["rm", "-q", "--cached", "docs/superpowers/plans/2026-01-14-auth.md"]);
+            git(
+                p,
+                STAMP,
+                &[
+                    "rm",
+                    "-q",
+                    "--cached",
+                    "docs/superpowers/plans/2026-01-14-auth.md",
+                ],
+            );
             git(p, STAMP, &["commit", "-q", "-m", "drop"]);
         }),
         ("ignored", |p| {
@@ -792,12 +801,29 @@ fn done_refuses_artifacts_git_cannot_restore() {
             git(p, STAMP, &["commit", "-q", "-m", "ignore"]);
         }),
         ("staged", |p| {
-            git(p, STAMP, &["rm", "-q", "--cached", "docs/superpowers/plans/2026-01-14-auth.md"]);
+            git(
+                p,
+                STAMP,
+                &[
+                    "rm",
+                    "-q",
+                    "--cached",
+                    "docs/superpowers/plans/2026-01-14-auth.md",
+                ],
+            );
             git(p, STAMP, &["commit", "-q", "-m", "drop"]);
-            git(p, STAMP, &["add", "docs/superpowers/plans/2026-01-14-auth.md"]);
+            git(
+                p,
+                STAMP,
+                &["add", "docs/superpowers/plans/2026-01-14-auth.md"],
+            );
         }),
         ("edited", |p| {
-            write(p, "docs/superpowers/plans/2026-01-14-auth.md", "new notes\n");
+            write(
+                p,
+                "docs/superpowers/plans/2026-01-14-auth.md",
+                "new notes\n",
+            );
         }),
     ];
     for (name, setup) in cases {
@@ -811,7 +837,8 @@ fn done_refuses_artifacts_git_cannot_restore() {
             assert_eq!(out.code, 1, "{name}: {}", out.stderr);
             assert!(out.text().is_empty(), "{name}: {}", out.text());
             assert!(
-                out.stderr.contains("docs/superpowers/plans/2026-01-14-auth.md"),
+                out.stderr
+                    .contains("docs/superpowers/plans/2026-01-14-auth.md"),
                 "{name}: {}",
                 out.stderr
             );

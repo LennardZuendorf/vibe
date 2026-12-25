@@ -900,7 +900,10 @@ mod receipt_scope {
         fs::create_dir_all(root.join(".agents/flow/content")).expect("data");
         for (from, to) in [
             ("flow/state-machine.json", ".agents/flow/state-machine.json"),
-            ("flow/content/policy.json", ".agents/flow/content/policy.json"),
+            (
+                "flow/content/policy.json",
+                ".agents/flow/content/policy.json",
+            ),
         ] {
             fs::copy(source.join(from), root.join(to)).expect("copy");
         }
@@ -988,7 +991,12 @@ mod receipt_scope {
         reviewed(&root);
         age(&root.join("work.rs"), 7200);
         age(&root.join(".vibe/run/flow/evidence/quick.md"), 3600);
-        ledger(&root, "idle", "quick.triage", &vibe_flow::cursor::now_utc_seconds());
+        ledger(
+            &root,
+            "idle",
+            "quick.triage",
+            &vibe_flow::cursor::now_utc_seconds(),
+        );
         let (code, err) = stop(&paths);
         assert_eq!(code, 2, "{err}");
         assert!(err.contains("earlier cycle"), "{err}");
@@ -1007,7 +1015,10 @@ mod receipt_scope {
             assert_eq!(code, 2, "{body:?}: {err}");
             assert!(err.contains("not bound to a review run"), "{body:?}: {err}");
         }
-        receipt(&root, "---\nverdict: passed\nindependent: false\n---\ncommands + output\n");
+        receipt(
+            &root,
+            "---\nverdict: passed\nindependent: false\n---\ncommands + output\n",
+        );
         assert_eq!(stop(&paths), (0, String::new()));
     }
 }

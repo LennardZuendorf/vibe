@@ -424,8 +424,18 @@ fn review_start_reaches_the_run_through_every_installed_name() {
     git(&["init", "-q", "-b", "main"]);
     git(&["commit", "-q", "--allow-empty", "-m", "base"]);
     let root = repo.to_str().unwrap();
-    let start = ["review", "start", "--host", "claude", "--base", "no-such-base"];
-    for (program, prefix) in [(&vibe, &["flow", "--root", root][..]), (&link, &["--root", root])] {
+    let start = [
+        "review",
+        "start",
+        "--host",
+        "claude",
+        "--base",
+        "no-such-base",
+    ];
+    for (program, prefix) in [
+        (&vibe, &["flow", "--root", root][..]),
+        (&link, &["--root", root]),
+    ] {
         let args: Vec<&str> = prefix.iter().chain(&start).copied().collect();
         let out = run(&home, program, &args, &[]);
         let err = String::from_utf8_lossy(&out.stderr);
