@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::candidate;
 use crate::cursor::{now_utc_seconds, read_cursor};
+use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 use crate::review::settings::{branch_point, git};
 
@@ -40,6 +41,8 @@ pub(crate) struct Receipt {
     pub tree: String,
     pub files: BTreeMap<String, String>,
     pub at: String,
+    /// `--base` of the pass, when it named one.
+    pub base: Option<String>,
 }
 
 fn is_code(path: &str) -> bool {
@@ -169,28 +172,39 @@ pub(crate) fn to_review(
     Ok(all.into_iter().collect())
 }
 
+/// Refuses while Git tracks the engine's own state: a receipt may then have come
+/// with the change, so none counts.
+fn untracked(paths: &FlowPaths) -> Result<(), String> {
+    let file = paths.simplify_path();
+    match candidate::tracked_engine_state(paths.root(), file.exists().then_some(file.as_path())) {
+        Ok(None) => Ok(()),
+        Ok(Some(name)) => Err(format!(
+            "Git tracks the engine's own state, so no receipt can count.\n  tracked: {}\n  delete it (git rm -r <path>, then commit), then run this again.",
+            diagnostic_value(&name)
+        )),
+        Err(why) => Err(format!(
+            "where the receipt comes from could not be checked: {why}"
+        )),
+    }
+}
+
 /// The receipt on disk. One that Git tracks may have come with the change, and
 /// one that leaves out the project's tree speaks for other work.
 pub(crate) fn receipt(paths: &FlowPaths) -> Option<Receipt> {
-    let file = paths.simplify_path();
-    let bytes = std::fs::read(&file).ok()?;
-    if !matches!(
-        candidate::tracked_engine_state(paths.root(), Some(&file)),
-        Ok(None)
-    ) {
-        return None;
-    }
+    let bytes = std::fs::read(paths.simplify_path()).ok()?;
+    untracked(paths).ok()?;
     let doc: Value = serde_json::from_slice(&bytes).ok()?;
     let roots: Vec<PathBuf> = doc["roots"]
         .as_array()?
         .iter()
         .filter_map(|v| v.as_str().map(PathBuf::from))
         .collect();
-    if let Some(project) = project_tree(paths)
-        && !roots
+    let covered = project_tree(paths).is_none_or(|project| {
+        roots
             .iter()
             .any(|r| canonical(r).is_ok_and(|r| r == project))
-    {
+    });
+    if roots.is_empty() || !covered {
         return None;
     }
     Some(Receipt {
@@ -198,12 +212,54 @@ pub(crate) fn receipt(paths: &FlowPaths) -> Option<Receipt> {
         tree: doc["tree"].as_str()?.to_string(),
         files: serde_json::from_value(doc["files"].clone()).ok()?,
         at: doc["at"].as_str()?.to_string(),
+        base: doc["base"].as_str().map(str::to_string),
     })
 }
 
+fn write(paths: &FlowPaths, body: &Value) -> Result<(), String> {
+    let file = paths.simplify_path();
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    vibe_core::fs::write_atomic(&file, format!("{body}\n").as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Takes the tree out of the last receipt, so that it opens no edge; its files
+/// still say what the next pass has to look at. `true` when there was one.
+fn void(paths: &FlowPaths) -> Result<bool, String> {
+    let Ok(bytes) = std::fs::read(paths.simplify_path()) else {
+        return Ok(false);
+    };
+    let Ok(mut body @ Value::Object(_)) = serde_json::from_slice(&bytes) else {
+        return Ok(false);
+    };
+    body["tree"] = "".into();
+    write(paths, &body)?;
+    Ok(true)
+}
+
 /// Runs `check` in the project root and, when it passes and leaves the tree as
-/// it was, records the pass over `roots`.
+/// it was, records the pass over `roots`. The last pass ends here, however this
+/// one does.
 pub fn record(
+    paths: &FlowPaths,
+    roots: &[PathBuf],
+    base: Option<&str>,
+    check: &str,
+) -> Result<(), String> {
+    untracked(paths)?;
+    let had = void(paths)?;
+    pass(paths, roots, base, check).map_err(|why| {
+        if had {
+            format!("{why} The last pass no longer holds.")
+        } else {
+            why
+        }
+    })?;
+    untracked(paths)
+}
+
+fn pass(
     paths: &FlowPaths,
     roots: &[PathBuf],
     base: Option<&str>,
@@ -245,12 +301,9 @@ pub fn record(
         "roots": shown,
         "tree": tree,
         "check": check,
+        "base": base,
         "files": files,
         "at": now_utc_seconds(),
     });
-    let file = paths.simplify_path();
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    vibe_core::fs::write_atomic(&file, format!("{body}\n").as_bytes()).map_err(|e| e.to_string())
+    write(paths, &body)
 }

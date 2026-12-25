@@ -123,7 +123,7 @@ pub fn run_set(
     let feature = resolve_feature(paths, &flow, feature_arg);
     let mut stderr = String::new();
     if !abort {
-        match required(paths, &machine, &current, target, feature.as_str()) {
+        match required(paths, &machine, &current, target, feature_arg) {
             Ok(None) => {}
             Ok(Some(warning)) => stderr.push_str(&line(&format!("vibe state: WARN — {warning}"))),
             Err(refusal) => return Outcome::new(1, String::new(), refusal),
@@ -221,7 +221,7 @@ fn required(
     machine: &Machine,
     current: &str,
     target: &str,
-    feature: Option<&str>,
+    feature_arg: Option<&str>,
 ) -> Result<Option<String>, String> {
     let need = machine
         .requirement(current, target)
@@ -229,6 +229,20 @@ fn required(
     let Some(need) = need else {
         return Ok(None);
     };
+    let carried = resolve_feature(paths, &split_target(target).0, None);
+    let feature = feature_arg
+        .filter(|name| !name.is_empty())
+        .or(carried.as_str());
+    // What ships is what was verified.
+    if need == Requirement::Review
+        && current == "feature.verify"
+        && let (Some(verified), Some(named)) = (carried.as_str(), feature)
+        && verified != named
+    {
+        return Err(line(&format!(
+            "vibe state: ERROR: '{verified}' was verified, not '{named}'; leave the feature out: vibe flow state set {target} --confirm"
+        )));
+    }
     crate::requires::check(paths, need, current, feature).map_err(|why| match need {
         Requirement::Simplify => {
             format!("vibe state: ERROR: '{current}' -> '{target}' {why}")

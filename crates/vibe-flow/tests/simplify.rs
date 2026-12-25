@@ -414,3 +414,151 @@ fn a_file_name_with_spaces_and_quotes_is_listed() {
         "{list}"
     );
 }
+
+/// A project in `quick.fix` with no code of its own, and a pass that also covers
+/// the edited worktree `other`.
+fn beside(project: Scratch, name: &str) -> (Scratch, Scratch) {
+    assert_eq!(set(&project, &["quick.triage"]).0, 0);
+    assert_eq!(set(&project, &["quick.fix"]).0, 0);
+    let other = repo(name);
+    put(&other, "src/lib.rs", "fn theirs() {}\n");
+    let at = other.to_string_lossy().into_owned();
+    let args = ["simplify", "done", "--check", "true", "--worktree", &at];
+    let (code, _, err) = run(&project, &args);
+    assert_eq!(code, 0, "{err}");
+    (project, other)
+}
+
+/// Makes the receipt older than the cycle it is asked in.
+fn age(root: &Path) {
+    let mut body: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(receipt(root)).expect("receipt")).expect("json");
+    body["at"] = "2000-01-01T00:00:00Z".into();
+    fs::write(receipt(root), body.to_string()).expect("age");
+}
+
+#[test]
+fn a_stale_worktree_receipt_does_not_exempt_its_worktree() {
+    for (project, name) in [
+        (repo("simplify-stale"), "simplify-stale-other"),
+        (data_root("simplify-stale-space"), "simplify-space-other"),
+    ] {
+        let (root, other) = beside(project, name);
+        assert_eq!(verify(&root).0, 0);
+        assert_eq!(set(&root, &["quick.fix"]).0, 0);
+        put(&other, "src/lib.rs", "fn later() {}\n");
+        let (code, _, err) = verify(&root);
+        assert_eq!(code, 1, "{name}: {err}");
+        assert!(err.contains("; 1 changed since the last one."), "{err}");
+    }
+}
+
+#[test]
+fn a_second_round_still_looks_at_the_named_worktrees() {
+    let (root, _other) = beside(repo("simplify-round"), "simplify-round-other");
+    age(&root);
+    assert_eq!(verify(&root).2, REFUSAL);
+}
+
+#[test]
+fn a_worktree_that_is_gone_refuses_by_name() {
+    let (root, other) = beside(repo("simplify-gone"), "simplify-gone-other");
+    let gone = fs::canonicalize(&*other).expect("path");
+    drop(other);
+    fs::remove_dir_all(&gone).ok();
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains(&gone.display().to_string()), "{err}");
+    assert!(err.contains("vibe flow simplify done"), "{err}");
+    assert!(err.contains("--worktree"), "{err}");
+}
+
+#[test]
+fn a_done_that_fails_ends_the_last_pass() {
+    let root = fixing("simplify-void");
+    let lib = root.join("src/lib.rs");
+    for check in ["exit 3", "cp src/lib.rs kept; echo >> src/lib.rs"] {
+        assert_eq!(done(&root).0, 0);
+        let body = fs::read(&lib).expect("lib");
+        let (code, _, err) = run(&root, &["simplify", "done", "--check", check]);
+        assert_eq!(code, 1, "{check}");
+        assert!(err.contains("The last pass no longer holds."), "{err}");
+        // Back to the very tree that had passed.
+        fs::write(&lib, body).expect("restore");
+        fs::remove_file(root.join("kept")).ok();
+        assert_eq!(verify(&root).0, 1, "{check}");
+        let (_, list, _) = run(&root, &["simplify"]);
+        assert!(list.starts_with("No file changed"), "{check}: {list}");
+    }
+
+    assert_eq!(done(&root).0, 0);
+    let killed = Command::new(env!("CARGO_BIN_EXE_vibe-flow"))
+        .arg("--root")
+        .arg(&*root)
+        .args(["simplify", "done", "--check", "kill -9 $PPID"])
+        .status()
+        .expect("vibe-flow");
+    assert!(!killed.success());
+    assert_eq!(verify(&root).0, 1, "killed");
+}
+
+#[test]
+fn done_refuses_what_the_edge_would_not_read() {
+    for name in ["simplify.json", "ledger.jsonl"] {
+        let root = fixing(&format!("simplify-tracked-{name}"));
+        let path = format!(".vibe/run/flow/{name}");
+        if name == "simplify.json" {
+            assert_eq!(done(&root).0, 0);
+        }
+        git(&root, &["add", "-f", &path]);
+        let (code, out, err) = done(&root);
+        assert_eq!((code, out.as_str()), (1, ""), "{err}");
+        assert!(err.contains(&format!("tracked: {path}")), "{err}");
+        assert!(err.contains("git rm"), "{err}");
+    }
+}
+
+#[test]
+fn the_count_uses_the_base_of_the_recorded_pass() {
+    let root = fixing("simplify-count");
+    put(&root, "src/earlier.rs", "fn earlier() {}\n");
+    git(&root, &["add", "src"]);
+    git(&root, &["commit", "-q", "-m", "earlier"]);
+    put(&root, "src/now.rs", "fn now() {}\n");
+    let args = ["simplify", "done", "--check", "true", "--base", "HEAD"];
+    assert_eq!(run(&root, &args).0, 0);
+    put(&root, "src/now.rs", "fn then() {}\n");
+    let (_, _, err) = verify(&root);
+    assert!(err.contains("; 1 changed since the last one."), "{err}");
+}
+
+#[test]
+fn moved_and_deleted_files_are_part_of_the_change() {
+    for (name, args, listed) in [
+        (
+            "simplify-mv",
+            &["mv", "src/lib.rs", "src/moved.rs"][..],
+            "  src/lib.rs\n  src/moved.rs\n",
+        ),
+        (
+            "simplify-rm",
+            &["rm", "-q", "src/lib.rs"][..],
+            "  src/lib.rs\n",
+        ),
+    ] {
+        let root = repo(name);
+        assert_eq!(set(&root, &["quick.triage"]).0, 0);
+        assert_eq!(set(&root, &["quick.fix"]).0, 0);
+        git(&root, args);
+        assert_eq!(verify(&root).2, REFUSAL, "{name}");
+        let (_, list, _) = run(&root, &["simplify"]);
+        assert!(
+            list.starts_with(&format!("Changed files:\n{listed}\n")),
+            "{list}"
+        );
+        assert_eq!(done(&root).0, 0, "{name}");
+        git(&root, &["commit", "-q", "-m", "gone"]);
+        let (code, _, err) = verify(&root);
+        assert_eq!(code, 0, "{name}: {err}");
+    }
+}

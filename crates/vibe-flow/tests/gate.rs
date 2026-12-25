@@ -1096,6 +1096,43 @@ mod receipt_scope {
     }
 
     #[test]
+    fn shipping_needs_a_feature_name() {
+        let (root, receipt) = shipping("ship-unnamed");
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"feature","phase":"verify","feature":null}"#,
+        )
+        .expect("cursor");
+        assert_eq!(
+            ship(&root),
+            (
+                1,
+                "vibe state: ERROR: shipping needs a feature name, so that its review can be found. Pass it: vibe flow state set feature.compound <feature> --confirm\n"
+                    .to_string()
+            )
+        );
+        verdict(&root, &receipt, "passed");
+        let args = ["state", "set", "feature.compound", "demo", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    #[test]
+    fn the_shipped_feature_is_the_verified_one() {
+        let (root, receipt) = shipping("ship-other");
+        verdict(&root, &receipt, "passed");
+        // Another feature's passed receipt does not help.
+        fs::copy(&receipt, receipt.with_file_name("feature-other.md")).expect("copy");
+        let args = ["state", "set", "feature.compound", "other", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("'demo' was verified, not 'other'"), "{err}");
+        let args = ["state", "set", "feature.compound", "demo", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    #[test]
     fn confirm_is_asked_first() {
         let (root, _) = shipping("ship-confirm");
         let (code, _, err) = support::run(&root, &["state", "set", "feature.compound"]);
