@@ -239,10 +239,16 @@ pub struct Receipt {
     pub written: SystemTime,
 }
 
+/// `vibe-spec`'s feature name rule, `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`.
+fn is_slug(name: &str) -> bool {
+    let edge = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    name.starts_with(edge) && name.ends_with(edge) && name.chars().all(|c| edge(c) || c == '-')
+}
+
 /// The review receipt that the orders of `state` name, for `feature`. A feature
-/// that could name another folder has none.
+/// that is not a slug has none: it could name another file.
 pub fn receipt(paths: &FlowPaths, state: &str, feature: Option<&str>) -> Option<Receipt> {
-    if feature.is_some_and(|f| f.is_empty() || f.contains(['/', '\\']) || f.contains("..")) {
+    if feature.is_some_and(|f| !is_slug(f)) {
         return None;
     }
     let feature = feature.map_or(Value::Null, Value::from);
@@ -405,9 +411,31 @@ mod tests {
             std::fs::create_dir_all(evidence.join(dir)).unwrap();
             std::fs::write(evidence.join(dir).join(file), "---\nverdict: passed\n---\n").unwrap();
         }
-        for feature in ["../x", "a/b", "..", "a\\b", ""] {
+        std::fs::write(evidence.join("feature-..md"), "---\nverdict: passed\n---\n").unwrap();
+        for feature in [
+            "../x",
+            "a/b",
+            "..",
+            "a\\b",
+            "",
+            "login.md x",
+            "a b",
+            "a)",
+            ".",
+            "-login",
+            "login-",
+            "Login",
+        ] {
             assert!(
                 receipt(&paths, "feature.verify", Some(feature)).is_none(),
+                "{feature}"
+            );
+        }
+        for feature in ["7", "a--b", "login-2"] {
+            let file = evidence.join(format!("feature-{feature}.md"));
+            std::fs::write(file, "---\nverdict: passed\n---\n").unwrap();
+            assert!(
+                receipt(&paths, "feature.verify", Some(feature)).is_some(),
                 "{feature}"
             );
         }
