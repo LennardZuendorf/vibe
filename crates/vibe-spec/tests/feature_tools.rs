@@ -1718,6 +1718,9 @@ fn close_promotes_then_removes_the_feature_layer() {
         "docs/superpowers/specs/2026-01-02-alpha-design.md",
         "# Alpha design\n",
     );
+    // `--done` deletes only what a commit holds.
+    common::git(&p, "2026-01-01T00:00:00Z", &["add", "docs/superpowers"]);
+    common::git(&p, "2026-01-01T00:00:00Z", &["commit", "-q", "-m", "design"]);
     let data = close(&p, "alpha", true).unwrap();
     assert_eq!(data["v"], 1);
     assert_eq!(data["feature"], "alpha");
