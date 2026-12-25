@@ -2324,3 +2324,164 @@ fn a_missing_global_spec_root_exits_3_too() {
         );
     }
 }
+
+fn plan_steps(p: &Path, feature: Option<&str>) -> Result<Value, SpecError> {
+    plan_steps_at(p, ContextSelector::default(), feature)
+}
+
+fn plan_steps_at(
+    p: &Path,
+    selector: ContextSelector,
+    feature: Option<&str>,
+) -> Result<Value, SpecError> {
+    api(p)
+        .execute(SpecRequest::PlanSteps(vibe_spec::PlanStepsRequest {
+            selector,
+            feature: feature.map(str::to_owned),
+        }))
+        .map(|r| r.data)
+}
+
+#[test]
+fn the_plan_shows_the_next_open_step() {
+    let p = project("ft-plan-next");
+    let data = plan_steps(&p, Some("alpha")).unwrap();
+    assert_eq!(
+        data,
+        serde_json::json!({
+            "v": 1,
+            "feature": "alpha",
+            "files": [{
+                "kind": "plan",
+                "path": "superpowers/plans/2026-01-15-alpha.md",
+                "absolute_path": p.join(PLAN).to_str().unwrap(),
+            }],
+            "done": 1,
+            "total": 2,
+            "tasks": [{
+                "id": "Task 1",
+                "title": "First",
+                "status": "in-progress",
+                "steps": [
+                    {"step": 1, "text": "one", "done": true},
+                    {"step": 2, "text": "two", "done": false},
+                ],
+            }],
+            "next": {"task": "Task 1", "step": 2, "text": "two"},
+            "note": null,
+        })
+    );
+}
+
+#[test]
+fn a_finished_plan_has_no_next_step() {
+    let p = project("ft-plan-finished");
+    let data = plan_steps(&p, Some("beta")).unwrap();
+    assert_eq!(data["tasks"][0]["id"], "beta/1");
+    assert_eq!(data["tasks"][0]["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        (data["done"].as_u64(), data["total"].as_u64()),
+        (Some(3), Some(3))
+    );
+    assert!(data["next"].is_null());
+    assert!(data["note"].is_null());
+}
+
+#[test]
+fn without_a_feature_every_plan_is_listed() {
+    let p = project("ft-plan-list");
+    common::write(&p, "docs/superpowers/plans/2026-01-15-gamma.md", "# G\n");
+    std::fs::create_dir_all(p.join("openspec/changes/gamma")).unwrap();
+    let data = plan_steps(&p, None).unwrap();
+    assert_eq!(
+        data,
+        serde_json::json!({"v": 1, "features": [
+            {"feature": "alpha", "status": "in-progress", "done": 1, "total": 2},
+            {"feature": "beta", "status": "done", "done": 3, "total": 3},
+            {"feature": "gamma", "error": "feature_ambiguous"},
+        ]})
+    );
+}
+
+#[test]
+fn a_plan_without_task_headings_says_so() {
+    let p = project("ft-plan-loose");
+    common::write(&p, PLAN, "# Alpha\n\n- [ ] one\n");
+    let data = plan_steps(&p, Some("alpha")).unwrap();
+    assert_eq!(data["tasks"], serde_json::json!([]));
+    assert!(data["next"].is_null());
+    assert_eq!(
+        data["note"],
+        "This plan has checkboxes but no `### Task <n>: title` headings, so its steps cannot be ticked here."
+    );
+}
+
+#[test]
+fn a_table_plan_says_so() {
+    let p = project("ft-plan-table");
+    common::write(
+        &p,
+        "docs/spec/features/beta/plan.md",
+        "| Unit | Status |\n|---|---|\n| beta/1 | done |\n| beta/2 | todo |\n",
+    );
+    let data = plan_steps(&p, Some("beta")).unwrap();
+    assert_eq!(
+        data["tasks"],
+        serde_json::json!([
+            {"id":"beta/1","title":null,"status":"done","steps":[]},
+            {"id":"beta/2","title":null,"status":"todo","steps":[]},
+        ])
+    );
+    assert_eq!(
+        (data["done"].as_u64(), data["total"].as_u64()),
+        (Some(1), Some(2))
+    );
+    assert!(data["next"].is_null());
+    assert_eq!(
+        data["note"],
+        "This plan keeps its status in a table. Edit the status cell in the file."
+    );
+}
+
+#[test]
+fn a_feature_without_a_plan_is_plan_not_found() {
+    let p = project("ft-plan-none");
+    common::write(&p, "docs/spec/features/delta/product.md", "# D\n");
+    assert_eq!(
+        plan_steps(&p, Some("delta")).unwrap_err().code,
+        "plan_not_found"
+    );
+}
+
+#[test]
+fn the_absolute_path_opens() {
+    let owner = common::project("ft-plan-path");
+    let code = owner.join("code");
+    let tree = owner.join("tree");
+    common::write(&code, "docs/spec/product.md", "# Product\n");
+    common::write(&code, PLAN, ALPHA_PLAN);
+    let date = "2026-01-01T00:00:00Z";
+    common::git(&code, date, &["init", "-b", "main"]);
+    common::git(&code, date, &["add", "."]);
+    common::git(&code, date, &["commit", "-m", "initial"]);
+    common::git(
+        &code,
+        date,
+        &["worktree", "add", "-b", "side", tree.to_str().unwrap()],
+    );
+    for (selector, root) in [
+        (ContextSelector::default(), &code),
+        (
+            ContextSelector {
+                checkout: Some(tree.clone()),
+                ..ContextSelector::default()
+            },
+            &tree,
+        ),
+    ] {
+        let data = plan_steps_at(&code, selector, Some("alpha")).unwrap();
+        let path = Path::new(data["files"][0]["absolute_path"].as_str().unwrap());
+        assert_eq!(path, root.join(PLAN));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), ALPHA_PLAN);
+    }
+}

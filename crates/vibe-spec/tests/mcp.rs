@@ -706,8 +706,12 @@ fn every_lifecycle_tool_returns_its_typed_result_and_disables_external_lint() {
         json!({"project":project,"feature":"sample"}),
     ));
     assert_eq!(
-        data(&c.call("spec_plan", json!({"project":project,"feature":"sample"})))["rows"][0]["id"],
+        data(&c.call("spec_plan", json!({"project":project,"feature":"sample"})))["tasks"][0]["id"],
         "sample/1"
+    );
+    assert_eq!(
+        data(&c.call("spec_plan", json!({"project":project})))["features"][0]["feature"],
+        "sample"
     );
     data(&c.call("spec_lessons", json!({"project":project,"tags":["mcp"]})));
     data(&c.call("spec_trace", json!({"project":project})));
@@ -2123,13 +2127,26 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
             3,
             "three strategy ops"
         );
+        let plan = &find("spec_plan")["inputSchema"];
+        assert_eq!(plan["required"], json!([]));
         assert_eq!(
-            find("spec_plan")["inputSchema"]["required"],
-            json!(["feature"])
+            plan["properties"],
+            json!({"feature":{"type":"string"},"checkout":{"type":"string"},"project":{"type":"string"},"branch":{"type":"string"}})
         );
+        for key in ["oneOf", "anyOf", "allOf", "not"] {
+            assert!(plan.get(key).is_none(), "spec_plan has a root {key}");
+        }
         for name in ["spec_strategy", "spec_feature"] {
             assert_eq!(find(name)["outputSchema"]["type"], "object");
         }
+        let refused = c.call("spec_plan", json!({"checkout":"/a","branch":"b"}));
+        let error = failure(&refused);
+        assert_eq!(error["code"], "invalid_arguments", "{refused}");
+        assert_eq!(error["message"], "Pass `checkout` or `branch`, not both.");
+        assert_eq!(
+            error["details"],
+            json!({"field":"checkout","problem":"conflict"})
+        );
         c.close();
     }
 }

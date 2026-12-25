@@ -147,6 +147,7 @@ pub enum SpecRequest {
     Feature(crate::FeatureRequest),
     Plan(crate::PlanRequest),
     FeatureOp(crate::FeatureOpRequest),
+    PlanSteps(crate::PlanStepsRequest),
     StrategyOp(crate::StrategyOpRequest),
     Lessons(crate::LessonsRequest),
     ListSpecs(crate::ContextSelector),
@@ -285,6 +286,7 @@ impl SpecApi {
                 crate::query::plan_data(files, &request.feature, layer, project.as_deref())
             }),
             SpecRequest::FeatureOp(request) => self.feature_op(request),
+            SpecRequest::PlanSteps(request) => self.plan_steps(&request),
             SpecRequest::StrategyOp(request) => self.strategy_op(request),
             SpecRequest::Lessons(request) => self.read_domain(&request.selector, |_, files| {
                 crate::lessons::data(

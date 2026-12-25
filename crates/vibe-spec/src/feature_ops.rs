@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::documents::{self, Files};
 use crate::query::{self, FALLBACK_DOCS};
 use crate::root::FeatureLayer;
-use crate::tasks::{Form, TickError, tasks, tick};
+use crate::tasks::{Form, TaskSteps, TickError, loose_boxes, task_steps, tasks, tick};
 use crate::text::is_date;
 use crate::{ContextSelector, SpecApi, SpecContext, SpecError, SpecResponse, StorageMode};
 
@@ -105,6 +105,16 @@ pub struct StrategyOpRequest {
     pub selector: ContextSelector,
     pub op: StrategyOp,
 }
+
+/// The plan view: one feature's tasks and steps, or every feature's counts.
+#[derive(Clone, Debug)]
+pub struct PlanStepsRequest {
+    pub selector: ContextSelector,
+    pub feature: Option<String>,
+}
+
+const TABLE_NOTE: &str = "This plan keeps its status in a table. Edit the status cell in the file.";
+const NO_HEADINGS_NOTE: &str = "This plan has checkboxes but no `### Task <n>: title` headings, so its steps cannot be ticked here.";
 
 /// The arguments of one `task` op.
 struct TaskCall {
@@ -399,20 +409,29 @@ impl SpecApi {
                     data["rows"] = Value::Array(found.rows);
                 }
                 None => {
-                    // One unreadable name must not hide the others: it is listed with its code.
-                    let features: Vec<Value> = names(files)
-                        .into_iter()
-                        .map(
-                            |name| match resolve(files, &name, layer, project.as_deref()) {
-                                Ok(found) => found.entry,
-                                Err(e) => json!({"feature": name, "error": e.code}),
-                            },
-                        )
-                        .collect();
-                    data["features"] = Value::Array(features);
+                    data["features"] = Value::Array(entries(files, layer, project.as_deref()));
                 }
             }
             Ok(data)
+        })
+    }
+
+    /// The plan of one feature step by step, or without a name the counts of
+    /// every feature `status` lists.
+    pub(crate) fn plan_steps(&self, request: &PlanStepsRequest) -> Result<SpecResponse, SpecError> {
+        self.read_domain(&request.selector, |context, files| {
+            let layer = self.feature_layer(context, &request.selector)?;
+            let project = self.project_dir(context, &request.selector)?;
+            match request.feature.as_deref() {
+                Some(name) => plan_view(context, files, name, layer, project.as_deref()),
+                None => {
+                    let features: Vec<Value> = entries(files, layer, project.as_deref())
+                        .into_iter()
+                        .map(summary)
+                        .collect();
+                    Ok(json!({"v": 1, "features": features}))
+                }
+            }
         })
     }
 
@@ -811,6 +830,123 @@ fn names(files: &Files) -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// The status entry of every listed feature. One unreadable name must not hide
+/// the others: it is listed with its code.
+fn entries(
+    files: &Files,
+    layer: Option<FeatureLayer>,
+    project: Option<&std::path::Path>,
+) -> Vec<Value> {
+    names(files)
+        .into_iter()
+        .map(|name| match resolve(files, &name, layer, project) {
+            Ok(found) => found.entry,
+            Err(e) => json!({"feature": name, "error": e.code}),
+        })
+        .collect()
+}
+
+/// A status entry as the plan listing shows it; an unreadable one is unchanged.
+fn summary(entry: Value) -> Value {
+    if entry.get("error").is_some() {
+        return entry;
+    }
+    let (done, total) = (&entry["done"], &entry["total"]);
+    let status = if done == 0 {
+        "todo"
+    } else if done == total {
+        "done"
+    } else {
+        "in-progress"
+    };
+    json!({"feature": entry["feature"], "status": status, "done": done, "total": total})
+}
+
+fn plan_view(
+    context: &SpecContext,
+    files: &Files,
+    name: &str,
+    layer: Option<FeatureLayer>,
+    project: Option<&std::path::Path>,
+) -> Result<Value, SpecError> {
+    let located = locate(files, name, layer, project)?;
+    let plan = located
+        .plan
+        .ok_or_else(|| SpecError::new("plan_not_found", format!("{name} has no plan")))?;
+    let text = files.get(&plan).map_or(&[][..], Vec::as_slice);
+    let listed = located.docs.as_array().map_or(&[][..], Vec::as_slice);
+    let mut shown = Vec::new();
+    for doc in listed {
+        if let Some(path) = doc["path"].as_str() {
+            let absolute = documents::path(context, path)?;
+            shown.push(json!({
+                "kind": doc["kind"],
+                "path": path,
+                "absolute_path": absolute.to_string_lossy(),
+            }));
+        }
+    }
+    let table = !plan.starts_with("superpowers/") && !query::table_rows(text).is_empty();
+    let mut steps = Vec::new();
+    let (tasks, done, total, note) = if table {
+        let rows = plan_rows(&plan, text, name);
+        let done = rows.iter().map(|r| r.1).sum::<usize>();
+        let total = rows.iter().map(|r| r.2).sum::<usize>();
+        let tasks: Vec<Value> = rows
+            .into_iter()
+            .map(|(r, ..)| {
+                json!({"id": r["id"], "title": r["title"], "status": r["status"], "steps": []})
+            })
+            .collect();
+        (tasks, done, total, Some(TABLE_NOTE))
+    } else {
+        let form = if plan.starts_with("superpowers/") {
+            Form::Task
+        } else {
+            Form::Unit
+        };
+        steps = task_steps(text, form, name);
+        let note = (steps.is_empty() && loose_boxes(text) > 0).then_some(NO_HEADINGS_NOTE);
+        let done = steps.iter().map(|t| t.info.done).sum();
+        let total = steps.iter().map(|t| t.info.total).sum();
+        (steps.iter().map(task_value).collect(), done, total, note)
+    };
+    Ok(json!({
+        "v": 1,
+        "feature": name,
+        "files": shown,
+        "done": done,
+        "total": total,
+        "tasks": tasks,
+        "next": next_step(&steps),
+        "note": note,
+    }))
+}
+
+fn task_value(task: &TaskSteps) -> Value {
+    json!({
+        "id": task.info.id,
+        "title": task.info.title,
+        "status": task.info.status,
+        "steps": task
+            .steps
+            .iter()
+            .map(|s| json!({"step": s.step, "text": s.text, "done": s.done}))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// The first open box in plan order as `{task, step, text}`, or null.
+fn next_step(tasks: &[TaskSteps]) -> Value {
+    tasks
+        .iter()
+        .find_map(|t| {
+            let s = t.steps.iter().find(|s| !s.done)?;
+            Some(json!({"task": t.info.id, "step": s.step, "text": s.text}))
+        })
+        .unwrap_or(Value::Null)
 }
 
 /// A feature as bound on disk: its layer, per-file revisions (sorted by

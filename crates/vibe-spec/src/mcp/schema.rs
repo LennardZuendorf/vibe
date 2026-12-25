@@ -294,9 +294,14 @@ fn input(name: &str) -> Value {
             ("scope", json!({"enum":["spec-only","with-code"]})),
             ("strict", b()),
         ]),
+        // An agent tool: plain fields, so no `selector()` path forms.
         "spec_plan" => {
-            fields.push(("feature", s()));
-            required.push("feature");
+            fields = vec![
+                ("feature", s()),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
         }
         "spec_lessons" => {
             fields.push((
@@ -364,7 +369,11 @@ fn input(name: &str) -> Value {
         _ => {}
     }
     let mut result = ordered(object(&fields, &required), &fields);
-    if fields.iter().any(|(k, _)| *k == "checkout") && fields.iter().any(|(k, _)| *k == "branch") {
+    // `spec_plan` has no root `not`; `request` refuses the pair for it.
+    if name != "spec_plan"
+        && fields.iter().any(|(k, _)| *k == "checkout")
+        && fields.iter().any(|(k, _)| *k == "branch")
+    {
         result["not"] = json!({"required":["checkout","branch"]});
     }
     if name == "spec_reconcile" {
@@ -665,6 +674,64 @@ fn shaped(extra: &[(&str, Value)], required: &[&str]) -> Value {
     object(&fields, &needs)
 }
 
+/// The `spec_plan` results: every feature's counts, or one feature step by step.
+fn plan_steps() -> Value {
+    let summary = object(
+        &[
+            ("feature", s()),
+            ("status", s()),
+            ("done", number()),
+            ("total", number()),
+        ],
+        &["feature", "status", "done", "total"],
+    );
+    let unreadable = object(&[("feature", s()), ("error", s())], &["feature", "error"]);
+    let listing = object(
+        &[
+            ("v", version()),
+            ("features", array(json!({"anyOf":[summary,unreadable]}))),
+        ],
+        &["v", "features"],
+    );
+    let file = object(
+        &[("kind", s()), ("path", s()), ("absolute_path", s())],
+        &["kind", "path", "absolute_path"],
+    );
+    let step = object(
+        &[("step", number()), ("text", s()), ("done", b())],
+        &["step", "text", "done"],
+    );
+    let task = object(
+        &[
+            ("id", s()),
+            ("title", nullable(s())),
+            ("status", s()),
+            ("steps", array(step)),
+        ],
+        &["id", "title", "status", "steps"],
+    );
+    let next = object(
+        &[("task", s()), ("step", number()), ("text", s())],
+        &["task", "step", "text"],
+    );
+    let detail = object(
+        &[
+            ("v", version()),
+            ("feature", s()),
+            ("files", array(file)),
+            ("done", number()),
+            ("total", number()),
+            ("tasks", array(task)),
+            ("next", nullable(next)),
+            ("note", nullable(s())),
+        ],
+        &[
+            "v", "feature", "files", "done", "total", "tasks", "next", "note",
+        ],
+    );
+    json!({"anyOf":[listing,detail]})
+}
+
 fn data(name: &str) -> Value {
     match name {
         "spec_context" => context(),
@@ -816,24 +883,7 @@ fn data(name: &str) -> Value {
             shaped(&[("path", s()), ("revision", s())], &["path", "revision"]),
             shaped(&[("validation", json!({"type":"object"})), ("drift", json!({"type":"object"}))], &["validation", "drift"]),
         ]}),
-        "spec_plan" => object(
-            &[
-                ("v", version()),
-                ("feature", s()),
-                (
-                    "rows",
-                    array(object(
-                        &[("id", s()), ("status", s()), ("title", s())],
-                        &["id", "status"],
-                    )),
-                ),
-                (
-                    "source",
-                    object(&[("kind", s()), ("path", s())], &["kind", "path"]),
-                ),
-            ],
-            &["v", "feature", "rows", "source"],
-        ),
+        "spec_plan" => plan_steps(),
         "spec_lessons" => object(
             &[
                 ("v", version()),
@@ -1224,7 +1274,9 @@ pub(super) fn request(
         sel.checkout = None;
     }
     if v.get("checkout").is_some() && v.get("branch").is_some() {
-        return Err(invalid("checkout and branch are mutually exclusive"));
+        let mut refused = invalid("Pass `checkout` or `branch`, not both.");
+        refused.details = json!({"field":"checkout","problem":"conflict"});
+        return Err(refused);
     }
     let scope = if opt(v, "scope").as_deref() == Some("with-code") {
         ValidationScope::WithCode
@@ -1298,9 +1350,9 @@ pub(super) fn request(
             selector: sel.clone(),
             op: strategy_op(v)?,
         }),
-        "spec_plan" => SpecRequest::Plan(PlanRequest {
+        "spec_plan" => SpecRequest::PlanSteps(PlanStepsRequest {
             selector: sel.clone(),
-            feature: text(v, "feature")?,
+            feature: opt(v, "feature"),
         }),
         "spec_lessons" => SpecRequest::Lessons(LessonsRequest {
             selector: sel.clone(),
