@@ -130,6 +130,8 @@ def make_repo(case, repo):
     for source in (HERE / "repos" / case["repo"], HERE / "cases" / case["name"] / "overlay"):
         if source.is_dir():
             shutil.copytree(source, repo, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for name, text in case.get("files", {}).items():
+        (repo / name).write_text(text)
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.email", "eval@example.com")
     git(repo, "config", "user.name", "eval")
@@ -218,11 +220,16 @@ class Sandbox:
                 raise SetupError(f"{name} --version fails or differs through the shim: {got.stderr[-300:]}")
         self.log.unlink()
 
-    def argv(self, model, home):
-        argv = [str(self.root / "tools" / "claude"), "-p", self.case["prompt"], "--model", model, "--verbose",
+    def argv(self, model, home, prompt=None, resume=None):
+        """`prompt` and `resume` continue a case with more than one request in one session."""
+        argv = [str(self.root / "tools" / "claude"), "-p", prompt or self.case["prompt"], "--model", model, "--verbose",
                 "--output-format", "stream-json", "--max-turns", str(TURNS), "--max-budget-usd", str(RUN_CAP),
-                "--permission-mode", "acceptEdits", "--strict-mcp-config", "--no-session-persistence",
+                "--permission-mode", "acceptEdits", "--strict-mcp-config",
                 "--allowedTools", *ALLOW, "--disallowedTools", "Read(~/.claude/.credentials.json)"]
+        if not self.case.get("then"):
+            argv += ["--no-session-persistence"]
+        if resume:
+            argv += ["--resume", resume]
         if home != self.home:  # the user's login: hide their own setup, bring ours
             argv += ["--setting-sources", "project,local"]
             argv += ["--plugin-dir", str(self.plugin), "--add-dir", str(self.home)] if self.vibe else []
@@ -287,15 +294,29 @@ class Sandbox:
         return seen
 
     def agent(self, model):
-        """The paid run. Returns (events, seconds, timed out)."""
-        start, timed_out = time.time(), False
-        with open(self.root / "out.jsonl", "w") as out, open(self.root / "err.log", "w") as err:
-            try:
-                subprocess.run(self.argv(model, self.login_home), cwd=self.repo, env=self.env(self.login_home),
-                               timeout=TIMEOUT, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-        return read_jsonl(self.root / "out.jsonl"), time.time() - start, timed_out
+        """The paid run. Returns (events, seconds, timed out).
+
+        A case with `then` sends those requests into the same session, one after the other.
+        `requests` then holds (events, calls so far) for each request that ran.
+        """
+        start, timed_out, session = time.time(), False, None
+        self.requests, events = [], []
+        for n, prompt in enumerate([self.case["prompt"], *self.case.get("then", [])]):
+            out_path = self.root / f"out-{n}.jsonl"
+            with open(out_path, "w") as out, open(self.root / "err.log", "a") as err:
+                try:
+                    subprocess.run(self.argv(model, self.login_home, prompt, session), cwd=self.repo,
+                                   env=self.env(self.login_home), timeout=TIMEOUT, stdin=subprocess.DEVNULL,
+                                   stdout=out, stderr=err)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+            mine = read_jsonl(out_path)
+            self.requests.append((mine, len(read_jsonl(self.log))))
+            events += mine
+            session = next((e.get("session_id") for e in mine if e.get("type") == "result"), None)
+            if timed_out or not session:
+                break
+        return events, time.time() - start, timed_out
 
 
 def flatten(block):

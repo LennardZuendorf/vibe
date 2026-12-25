@@ -6,7 +6,7 @@ code:
   - "crates/vibe/src/cmd/install.rs"
   - "crates/vibe/src/payload.rs"
   - "crates/vibe/build.rs"
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Installer
@@ -54,7 +54,7 @@ cannot disagree. Items: `vibe-spec` / `vibe-flow` links (all hosts, required),
 Plugins come from a local marketplace under `<data>/plugins/<version>/`, rendered from
 payloads embedded in the binary (`build.rs` allowlist; no checkout needed). Hook
 commands are the absolute `vibe` path plus `hook <event> --host <id>`.
-`--local` also ensures the global store, then inits the repo: `AGENTS.md` block, flow
-cursor, `.gitignore` lines; `vibe spec init` is a printed Note. `vibe-spec` and
+`--local` also ensures the global store, then inits the repo: `AGENTS.md` block, its
+import in `CLAUDE.md`, flow cursor, `.gitignore` lines; `vibe spec init` is a printed Note. `vibe-spec` and
 `vibe-flow` links are created beside the binary.
 Lifecycle (records, uninstall, migration, embedded data, doctor, cloud): [installer-lifecycle.md](installer-lifecycle.md).

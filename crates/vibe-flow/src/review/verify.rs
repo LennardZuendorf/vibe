@@ -14,7 +14,7 @@
 use super::brief::{self, BriefContext, Role};
 use super::finding::{Finding, FindingVerdict, Severity, StageId};
 use super::skill;
-use super::stage::{Raised, Shared, ask, changed_for, diff_for, tier, workspace};
+use super::stage::{Raised, Shared, ask, changed_for, diff_for, workspace};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -127,6 +127,9 @@ fn verify_one(sh: &Shared, idx: usize, raised: &Raised) -> Result<Answer, String
         },
     );
     let mut prompt = brief.text().to_string();
+    if raised.finding.stage == StageId::S1 {
+        prompt.push_str(sh.cited_rules.get().map_or("", String::as_str));
+    }
     if raised.reraised {
         prompt.push_str("\n## Earlier dismissal\n");
         prompt.push_str(&reraised());
@@ -136,7 +139,7 @@ fn verify_one(sh: &Shared, idx: usize, raised: &Raised) -> Result<Answer, String
     prompt.push_str(&ws.layout);
     prompt.push_str(&task());
     prompt.push('\n');
-    ask(sh, &ws.cwd, &prompt, tier(sh, "sonnet"), &parse_answer).map(|(a, _)| a)
+    ask(sh, &ws, &prompt, Some("sonnet"), &parse_answer).map(|(a, _)| a)
 }
 
 fn unverified(f: &mut Finding, check: &str) {

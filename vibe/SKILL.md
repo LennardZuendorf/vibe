@@ -1,7 +1,7 @@
 ---
 name: vibe
 description: >-
-  Build, fix, refactor, plan or review work in a vibe-managed repository. Use this ALWAYS as the entry point before reading files, planning or changing code. Routes the cursor and selects spec, flow, strategy, quick, review, task or config. Also use for setup, repair and /flow commands; not for explaining unchanged code.
+  Use when starting any work in a vibe repository: a fix, feature, review, plan, resume or setup. Load it first.
 user-invocable: true
 argument-hint: "[spec|flow|strategy|quick|review|task|config]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -30,7 +30,7 @@ holds your orders.
    in any permission mode, including for a one-line fix or a typo.
 2. Classify the work with the table below and announce the route in one line.
 3. Load that capability skill and follow it. This skill does not restate its rules.
-4. If the request spans two rows, load both: `spec` before `flow`, `flow` before `review`.
+4. If the work needs two skills, load both: `spec` before `flow`, `flow` before `review`.
 5. No spec root is a supported state, not an error: say "spec-less", keep the work repo-local,
    and offer `vibe spec init` once.
 
@@ -51,19 +51,22 @@ finish, and `vibe doctor` is what checks it:
 
 ## Which skill loads when
 
-| The work | Load | It owns |
-|---|---|---|
-| Requirements, rules, decisions, milestones, strategy, a feature design or plan, any edit under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
-| Starting a direction from nothing: principles, requirements, decisions, milestones, or a spec root that needs its rules | `strategy` | the strategy track and the two `strategy.*` states |
-| A direct request: a fix, a typo, a small feature, with or without a spec root | `quick` | the quick track, its states and the request rule |
-| Running the machine — setup, feature, verify, compound — or reading/moving the cursor | `flow` | the cursor, the state machine, the gates, the per-turn orders and the continuation arcs |
-| Reviewing or verifying a change: the rubric, the three stages, the verdict | `review` | the review contract, severity and the evidence rule |
-| Work that spans repositories or needs its own folder, branch and cursor | `task` | task workspaces and their five verbs |
-| End-to-end single-checkout Feature brief or issue | `flow` | the standalone Feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
-| Agent configuration, store, sync, installation | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+Take the first row that matches. When the work also needs a later row, load that one too.
 
-Use the standalone Feature route for single-repo work and the owned workspace route for
-existing workspace IDs. Honor an active cursor when selecting a route.
+| The request | Load | It owns |
+|---|---|---|
+| About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
+| List, resume, archive or remove a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions | `task` | task workspaces and their five verbs |
+| Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
+| Plan a feature before it is built: a wanted plan, or a brief or issue to be planned first | `flow` | the feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
+| Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
+| Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
+| Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+| Any other change to code or docs: a bug, a typo, a rename, a flag, a command, a feature asked for outright | `quick` | the quick track, its states and the request rule |
+
+Choose the workspace before design: before new work, check `vibe task list --json` and resume
+matching work from its `flow_root`. A single-repository change otherwise stays in the current
+checkout. An unregistered repository stays there unless the user asks to register it.
 Outside Git, explicitly invoke the installed Task skill with the workspace ID to resume.
 
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
@@ -86,7 +89,6 @@ review a change outside a flow. `task` wraps a flow in a workspace; it does not 
 | "The user only asked a question" | "How should we build X" is design, not a question. |
 
 <!-- vibe:route -->
-vibe is the entry point for this project. Invoke `vibe` before you read files, plan or act, including for read-only requests.
-Load `vibe` only if it is absent from the current main session. Follow current Flow orders for active work in the selected checkout. A read-only explanation needs no Flow transition.
-Scoped workers follow their dispatch packet.
+vibe is the entry point for this project. Invoke `vibe` before you read files, plan or edit (`vibe:vibe` in some agents); it picks the workflow and resumes active work.
+Skip it for a plain question. Load `vibe` only if it is absent from the current main session. Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->

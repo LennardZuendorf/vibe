@@ -235,3 +235,26 @@ fn the_env_root_is_honoured() {
     run(&q, &[]);
     assert!(!q.join(".vibe").exists());
 }
+
+#[test]
+fn an_adopted_repo_without_a_spec_root_is_told_the_route() {
+    let d = common::project("session-adopted");
+    fs::create_dir_all(d.join(".git")).unwrap();
+    fs::create_dir_all(d.join("src")).unwrap();
+    fs::write(d.join("AGENTS.md"), "# A project\n").unwrap();
+    let (code, v) = run(&d.join("src"), &[]);
+    assert_eq!((code, injected(&v)), (0, false), "{v}");
+
+    fs::write(
+        d.join("AGENTS.md"),
+        "# A project\n<!-- vibe:instructions:start -->\nx\n<!-- vibe:instructions:end -->\n",
+    )
+    .unwrap();
+    let (code, v) = run(&d.join("src"), &[]);
+    assert_eq!((code, injected(&v)), (0, true), "{v}");
+
+    // A package with its own `AGENTS.md` is still inside the adopted repository.
+    fs::write(d.join("src").join("AGENTS.md"), "# A package\n").unwrap();
+    let (code, v) = run(&d.join("src"), &[]);
+    assert_eq!((code, injected(&v)), (0, true), "{v}");
+}

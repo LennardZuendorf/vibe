@@ -196,6 +196,8 @@ fn skill_descriptions_fit_what_a_host_shows_the_model() {
             "{dir}: description is {chars} chars"
         );
         assert!(!description.contains(['<', '>']), "{dir}: angle bracket");
+        // The model picks a skill by this text, so it leads with when to use it.
+        assert!(description.starts_with("Use "), "{dir}: not trigger-first");
         // A quoted one-liner is cut at its first inner quote by naive readers.
         assert!(
             front.lines().any(|l| matches!(

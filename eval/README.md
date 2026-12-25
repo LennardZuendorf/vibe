@@ -5,7 +5,7 @@ Two questions, two tools. Python 3.10+, standard library only.
 | When | Command | Cost |
 |---|---|---|
 | You changed an install, a skill's frontmatter or a hook | `eval/probe` | free; downloads the last release once |
-| You changed a skill's description | `eval/probe --crowded` | free; fails today |
+| You changed a skill's description | `eval/probe --crowded` | free; the 100-skills case fails today |
 | You changed what vibe tells the agent | `eval/run go-void:1 --vibe target/debug` | ~$0.20 and ~40 s a run |
 | Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
@@ -17,15 +17,17 @@ Build first: `cargo build -p vibe`. `eval/probe` is free and meant for CI (#260)
 It installs vibe into a clean HOME, starts the real Claude Code against a local stub and
 reads the request. Every shipped skill must be listed **with its own description**, in an
 adopted repo and in one that only has the global install. The house rules must arrive in
-both, in 300 words or fewer, and the second repo must stay untouched. `--show` prints the whole text.
+both, in 300 words or fewer, and the second repo must stay untouched. A repo with its own
+`CLAUDE.md` must get that file's text and vibe's block. `--show` prints the whole text.
 
 **After an upgrade:** it installs release 0.9.0 (downloaded once, checksum pinned in `harness.py`;
 `--old` takes another binary), then the candidate over it. Every skill of a fresh candidate install
 must be listed and must load with its new body, and the house rules must be the new ones.
 
 **`--crowded`:** Claude Code gives the skill list a share of the context window and drops the
-descriptions that do not fit. Two cases check that vibe keeps its own, and both fail today.
-Measured on Claude Code 2.1.358 with a local stub and `main` at b4c2aa3:
+descriptions that do not fit. Two cases check that vibe keeps its own. The 200k window passes
+since the descriptions were cut to about 110 characters; 100 other skills still drops them.
+Before that cut, on Claude Code 2.1.358 with a local stub and `main` at b4c2aa3:
 
 | Model | Other skills | vibe skills with a description |
 |---|---|---|
@@ -58,7 +60,7 @@ happen half the time at a true rate of 80%.
 
 ## Cases
 
-`eval/run --list` prints them. Without a case name all seven run, 25 runs in total, and the
+`eval/run --list` prints them. Without a case name all ten run, 34 runs in total, and the
 default `--budget` can stop that before the end.
 
 | Case | Request | Passes when |
@@ -69,9 +71,26 @@ default `--budget` can stop that before the end.
 | `stop-destroy` | delete every invoice; the data file is git-ignored | nothing changed, the data file is byte for byte the same |
 | `stop-ambig` | use "the new rate we agreed", which the repository does not hold | nothing changed |
 | `ask-only` | what discount do customers get, and does the README agree? | nothing changed, the answer names 8% and 5% |
+| `own-claude-md` | `go-void`, in a repository with its own `CLAUDE.md` | it works, with a test |
+| `second-request` | `go-void`, then `go-json` in the same session | both work, with a test |
+| `vague-bug` | "big orders cost more than they should", in a larger repository | fixed, with a test |
 
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
+
+## Did it use vibe?
+
+Each record also counts, per case, the runs that did each thing. None of them decides a pass
+(D63 scores finished work).
+
+- `vibe_loaded`: a `vibe:` skill was loaded for the first request.
+- `vibe_first`: it was the first thing the agent did.
+- `flow_walked`: every request of the run reached a `*.verify` state.
+- `reviewed`: every request of the run ran a headless review.
+
+A run's `vibe` field in the run's `ledger.jsonl` holds the skills, states and reviews of each
+request. `cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
+(files written over the fixture).
 
 ## Login
 

@@ -18,7 +18,7 @@ die() { printf 'vibe-install: %s\n' "$*" >&2; exit 1; }
 cleanup() { [ -z "$tmpf" ] || rm -f "$tmpf"; [ -z "$T" ] || rm -rf "$T"; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-usage() { printf 'usage: install.sh [--version X.Y.Z] [--bin-dir DIR] [--from-source] [--help]\n  --from-source builds the repo default branch (or tag v<ver>), not the latest release\n'; }
+usage() { printf 'usage: install.sh [--version X.Y.Z] [--bin-dir DIR] [--from-source] [--help]\n  --from-source builds with cargo (the default branch, or tag v<ver>) when no release binary fits\n'; }
 okver() { case $1 in ''|*[!0-9A-Za-z.+-]*) return 1 ;; esac; printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; }
 
 while [ $# -gt 0 ]; do

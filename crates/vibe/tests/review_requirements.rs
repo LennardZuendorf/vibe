@@ -9,6 +9,7 @@ use common::{Home, copy_exec};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use vibe_flow::review::brief::cited_rules;
 use vibe_flow::review::stage::{Requirements, resolve_requirements};
 
 fn git(root: &Path, args: &[&str]) {
@@ -60,7 +61,7 @@ impl Fx {
         put(
             &repo,
             "docs/superpowers/specs/2026-01-02-pay-design.md",
-            "CHARGE EXACTLY ONCE\n",
+            &format!("CHARGE EXACTLY ONCE\n\n## Context\n\n[tech](../../../{spec_root}/tech.md)\n"),
         );
         put(
             &repo,
@@ -87,7 +88,7 @@ impl Fx {
 
     fn text(&self, feature: &str) -> String {
         match self.requirements(feature) {
-            Requirements::Text(t) => t,
+            Requirements::Found(found) => found.text,
             other => panic!("{feature}: {other:?}"),
         }
     }
@@ -109,6 +110,30 @@ fn both_layers_are_read_from_either_spec_root() {
             Requirements::Missing(why) => assert!(why.contains("feature_not_found"), "{why}"),
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// The paths `vibe-spec` answers with are logical; the rules a design cites
+/// resolve only if they map back onto the repository.
+#[test]
+fn review_providers_5_cited_rules_resolve_from_the_real_layout() {
+    let legacy = concat!(".", "spec");
+    for (tag, root) in [("s1-cite-docs", "docs/spec"), ("s1-cite-dot", legacy)] {
+        let fx = Fx::new(tag, root);
+        let Requirements::Found(found) = fx.requirements("pay") else {
+            panic!("pay did not resolve");
+        };
+        assert_eq!(found.spec_root.as_deref(), Some(root));
+        let rules = cited_rules(
+            &fx.repo,
+            "HEAD",
+            &found.feature,
+            found.spec_root.as_deref(),
+            &found.docs,
+        );
+        assert!(rules.contains("<<<DATA-1 rule "), "{rules}");
+        assert!(rules.contains("\n# Tech\n"), "{rules}");
+        assert!(!rules.contains("branch point's spec root"), "{rules}");
     }
 }
 

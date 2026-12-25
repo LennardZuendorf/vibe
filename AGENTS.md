@@ -1,10 +1,31 @@
 # AGENTS.md — vibe kit Engineering Guide
 <!-- vibe-spec: literal-file -->
 
+<!-- vibe:instructions:start -->
+<!-- Managed by vibe; replaced on setup.apply / install.
+     Content outside these markers, including vibe:active-rules, is user-owned. -->
+## Start here: vibe
+<!-- vibe:route -->
+vibe is the entry point for this project. Invoke `vibe` before you read files, plan or edit (`vibe:vibe` in some agents); it picks the workflow and resumes active work.
+Skip it for a plain question. Load `vibe` only if it is absent from the current main session. Scoped workers follow their dispatch packet.
+<!-- /vibe:route -->
+**No `vibe` skill?** If `vibe` is on PATH, run `vibe flow status` and `vibe flow orders`. Otherwise say so and work without it. Do not install vibe or imitate its state files.
+
+Always:
+
+- A direct request is its own approval. Finish it, with its tests and docs.
+- Ask first only if data would be lost, a step cannot be undone, two readings give different results, a recorded decision conflicts, or it needs a contract change nobody asked for.
+- Get explicit user approval before implementing a planned feature, shipping it, or changing spec rules.
+- If the repository has a spec root (`docs/spec/` or `.spec/`), read what covers your area. Never create one unasked.
+- Never hand-edit `.vibe/run/flow/state.json`.
+- Others may be editing: touch only your own files.
+- Done means the checks ran and you quote their output.
+<!-- vibe:instructions:end -->
+
 > This repository builds vibe kit itself. The sections below are this repo's own
 > dogfood guide (user-owned prose). The generic vibe-flow contract that ships to
-> every install target lives in the managed `vibe:instructions` block further
-> down — it is byte-identical to `flow/reference/templates/AGENTS.md` and is
+> every install target lives in the managed `vibe:instructions` block at the
+> top — it is byte-identical to `flow/reference/templates/AGENTS.md` and is
 > replaced on every `setup.apply` / install, so edit the template, not the block.
 
 **Repository:** vibe — self-hosting bash/Markdown/JSON workflow harness (in active build).
@@ -24,8 +45,8 @@
 - MUST NOT invent filenames or state files the repo does not have (see **Dogfood status**).
 
 The **vibe flow** (state machine, hooks, per-turn routing) is what this repo is building.
-It is **not** a prerequisite for doing work here. Follow the **Working model** in the managed
-block below unless your task is explicitly to implement flow machinery.
+It is **not** a prerequisite for doing work here. Follow the managed block above and the
+`vibe` skill unless your task is explicitly to implement flow machinery.
 
 ## Dogfood status
 
@@ -147,49 +168,6 @@ Kind folders hold the notes: `areas/`, `concepts/`, `decisions/`, `parts/`,
 Fallback features: `docs/spec/features/<feature>/{product,tech}.md` required;
 `design.md`, `plan.md`, `research.md` optional.
 
-<!-- vibe:instructions:start -->
-<!-- Managed by vibe; replaced on setup.apply / install.
-     Content outside these markers, including vibe:active-rules, is user-owned. -->
-This project runs the **vibe flow**, a spec-first workflow harness. The spec root (`docs/spec/`, or legacy `.spec/`) is durable memory; sessions are ephemeral.
-<!-- vibe:route -->
-vibe is the entry point for this project. Invoke `vibe` before you read files, plan or act, including for read-only requests.
-Load `vibe` only if it is absent from the current main session. Follow current Flow orders for active work in the selected checkout. A read-only explanation needs no Flow transition.
-Scoped workers follow their dispatch packet.
-<!-- /vibe:route -->
-Read the specs before writing code. Features conform to the spec; only strategy changes its rules. A flow-only install has no spec tree.
-## Session start
-1. Read the spec root's `plan.md` when present. For lessons, run `vibe-spec lessons-for <tag>...` for the area you touch; without a tag it lists the tags. Do not read `lessons.md` whole.
-2. Load `docs/superpowers/specs/*-<name>-design.md` and `docs/superpowers/plans/*-<name>.md`; fallback: `docs/spec/features/<name>/{product,tech,plan}.md`.
-3. Read `{flow, phase, feature}` from `.vibe/run/flow/state.json` when present, otherwise `.agents/skills/vibe/state.json`. Only absence means `idle`; report a present invalid cursor.
-## Working model
-<!-- vibe:request -->
-A direct request is its own approval: finish it with its tests, docs, help text, callers and requested interface changes, however many files that takes.
-Stop only when data would be lost or a step cannot be undone, even on request; two readings lead to different results and the repo does not settle which; a recorded decision conflicts; or it needs a contract change nobody asked for. Change nothing and ask one question naming the options.
-<!-- /vibe:request -->
-Only planned features, spec rules and work the user wants planned take a gate: `design → plan →[gate] impl → verify →[gate] compound`.
-Get explicit approval before crossing: plan → impl, and verify → ship; in strategy, brainstorm → spec. Other edges auto-advance.
-`/flow <flow.phase> [feature] [confirm]` carries the feature; literal `confirm` crosses a gated edge. Never hand-edit `state.json`. The underlying command is `vibe flow state set <flow.phase> [feature]`.
-`vibe flow state set` refuses a gated edge without `--confirm`, and no hook checks the approval was real; honor the approvals yourself — a literal reply from the user naming the gate (`approve plan`). Silence, another gate, or your own judgement is not approval.
-In a planned feature, state `plan approved: yes|no` before the first write. No spec root (`vibe-spec root` exits 3) is fine: never create one unasked. Done means the real output of the checks that cover the change, `vibe-spec validate` included where a root exists; no output, no claim.
-## Precedence and policy
-The cursor owns sequencing and artifact destinations; delegated skills own method. Follow current-state orders from the linked `vibe` skill, resolved by `vibe flow orders`, over delegated prose. Transition only via `vibe flow state set`; `idle` always aborts.
-Restricted paths and states are data in `content/policy.json`, enforced by `vibe flow policy decide` and rendered rule-by-rule below.
-Standing blocks compose the per-turn prompt, session start and `vibe:rules` channels. Configure them in root `vibe.json`; edit blocks/config, never generated regions.
-## Commands
-```bash
-vibe-spec validate # before claiming done; absent on --only flow
-vibe flow policy decide <path> # before writes
-vibe flow doctor
-vibe flow render agents-md --check
-vibe flow render agents-md --write
-```
-## Enforcement is partial — do not trust it blindly
-The guard intercepts only `Edit`, `Write`, `MultiEdit`, and `NotebookEdit`. Shell redirection (`>`, `tee`, `sed -i`) bypasses it; a warn-only Bash sniffer backs the convention. The Stop receipt tooth requires fresh evidence in verify only when platform hooks are wired (e.g. `.claude/settings.json`).
-Other agents may edit concurrently: touch only your own files; prefer warn over hard-fail.
-**Output: brief technical English** — answer first, one idea per sentence, active voice, no filler. Compress receipts/summaries; keep security warnings, irreversible-action
-confirmations, code, paths and commands full and byte-exact.
-<!-- vibe:instructions:end -->
-
 <!-- vibe:active-rules:start -->
 <!-- Generated from the spec lessons.md by `vibe flow render active-rules --write`. Do not edit
      by hand; edit lessons.md and re-run during compound. Top 5, pinned first. -->
@@ -198,9 +176,9 @@ confirmations, code, paths and commands full and byte-exact.
 
 - 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — When a guard is evaded, do not add a pattern for the evasion. State the invariant as "no module may obtain X by any means unless allowlisted" and enforce a mechanical property that holds for any syntax. Match the whole comment-stripped file, pin exemptions by exact line and count, and list the evasions you tried against your own fix.
 - 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
+- **A reviewer CLI runs the change it reads** — Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
 - **Let the receiver publish across repositories** — Senders only notify, and fail when that fails. The receiver rebuilds from the latest releases and handles untrusted input without a token.
 - **Split a CI job by measured time** — Read the step times from the job log before you cut. A shard must reject an unknown suite name and say that it is a subset.
-- **A check that examines nothing must fail loudly** — Make every check assert a floor on what it examined. After you plant a mutant, confirm it landed (`git diff --numstat`). To test a loader, put a canary line in the content.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->

@@ -97,7 +97,7 @@ fn install_fresh_home_wires_all_five() {
     assert!(text.contains("claude mcp add local"), "{text}");
     assert!(
         text.lines()
-            .any(|l| l == "note codex: trust the new hook with /hooks"),
+            .any(|l| l == "note codex: ACTION NEEDED \u{2014} new or changed vibe hooks do not run until you trust them: open /hooks in Codex"),
         "{text}"
     );
 
@@ -2506,7 +2506,7 @@ fn parent_block_run_sets_no_instruction_files_option() {
     // Doctor sees no double load: parent block and no option.
     let out = home.vibe_in(&work.join("a"), &["doctor"], &[]);
     assert!(
-        !out.text().contains("instructions-double-load"),
+        !out.text().contains("instructions-unreached"),
         "{}",
         out.text()
     );

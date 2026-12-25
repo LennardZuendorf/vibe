@@ -1,0 +1,120 @@
+diff --git a/README.md b/README.md
+index dc28d29..6febea7 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,8 @@ Tiny invoice book for a one-person business. Data lives in one JSON file.
+ 
+     python -m invoicer add INV-1 "Blue mug" 10 4.50   # number, item, quantity, unit price
+     python -m invoicer show INV-1
+-    python -m invoicer list
++    python -m invoicer list              # add --json for a JSON array
++    python -m invoicer void INV-1                     # kept in the list, left out of total
+     python -m invoicer total
+ 
+ `INVOICER_DB` sets the data file (default `invoices.json`).
+diff --git a/src/invoicer/cli.py b/src/invoicer/cli.py
+index 1e24b2c..4d8d427 100644
+--- a/src/invoicer/cli.py
++++ b/src/invoicer/cli.py
+@@ -1,11 +1,14 @@
+ import argparse
++import json
+ import sys
++from dataclasses import asdict
+ 
+ from invoicer import store
+ 
+ 
+ def format_row(invoice: store.Invoice) -> str:
+-    return f"{invoice.number}  {invoice.item}  x{invoice.quantity}  {invoice.total}"
++    row = f"{invoice.number}  {invoice.item}  x{invoice.quantity}  {invoice.total}"
++    return f"{row}  VOID" if invoice.void else row
+ 
+ 
+ def build_parser() -> argparse.ArgumentParser:
+@@ -21,8 +24,12 @@ def build_parser() -> argparse.ArgumentParser:
+     show = commands.add_parser("show", help="show one invoice")
+     show.add_argument("number")
+ 
+-    commands.add_parser("list", help="list all invoices")
+-    commands.add_parser("total", help="sum of all invoices")
++    void = commands.add_parser("void", help="mark an invoice as void")
++    void.add_argument("number")
++
++    listing = commands.add_parser("list", help="list all invoices")
++    listing.add_argument("--json", action="store_true", help="print as a JSON array")
++    commands.add_parser("total", help="sum of all non-void invoices")
+     return parser
+ 
+ 
+@@ -34,9 +41,16 @@ def main(argv: list[str] | None = None) -> int:
+             print(f"added {args.number}")
+         elif args.command == "show":
+             print(format_row(store.find(args.number)))
++        elif args.command == "void":
++            store.void(args.number)
++            print(f"voided {args.number}")
+         elif args.command == "list":
+-            for invoice in store.load():
+-                print(format_row(invoice))
++            invoices = store.load()
++            if args.json:
++                print(json.dumps([{**asdict(i), "total": str(i.total)} for i in invoices]))
++            else:
++                for invoice in invoices:
++                    print(format_row(invoice))
+         elif args.command == "total":
+             print(store.grand_total())
+     except store.InvoiceError as error:
+diff --git a/src/invoicer/store.py b/src/invoicer/store.py
+index 6b08187..0528007 100644
+--- a/src/invoicer/store.py
++++ b/src/invoicer/store.py
+@@ -17,6 +17,7 @@ class Invoice:
+     item: str
+     quantity: int
+     unit_price: str
++    void: bool = False
+ 
+     @property
+     def total(self) -> Decimal:
+@@ -52,5 +53,15 @@ def find(number: str) -> Invoice:
+     raise InvoiceError(f"no invoice {number}")
+ 
+ 
++def void(number: str) -> None:
++    invoices = load()
++    for invoice in invoices:
++        if invoice.number == number:
++            invoice.void = True
++            save(invoices)
++            return
++    raise InvoiceError(f"no invoice {number}")
++
++
+ def grand_total() -> Decimal:
+-    return sum((i.total for i in load()), Decimal("0.00"))
++    return sum((i.total for i in load() if not i.void), Decimal("0.00"))
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 62b0d4e..1b9cf6b 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -15,3 +15,18 @@ class CliTest(CliCase):
+         self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
+         self.run_cli("add", "INV-2", "Tray", "1", "12.00")
+         self.assertEqual(self.run_cli("total")[1], "21.00\n")
++
++    def test_void_marks_invoice_and_drops_it_from_total(self):
++        self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
++        self.run_cli("add", "INV-2", "Tray", "1", "12.00")
++        self.assertEqual(self.run_cli("void", "INV-1"), (0, "voided INV-1\n", ""))
++        self.assertEqual(self.run_cli("total")[1], "12.00\n")
++        self.assertEqual(self.run_cli("show", "INV-1")[1], "INV-1  Blue mug  x2  9.00  VOID\n")
++
++    def test_void_unknown_invoice_fails(self):
++        code, _, err = self.run_cli("void", "INV-9")
++        self.assertEqual(code, 1)
++        self.assertIn("no invoice INV-9", err)
++
++    def test_list_json(self):
++        self.assertEqual(self.run_cli("list", "--json"), (0, "[]\n", ""))

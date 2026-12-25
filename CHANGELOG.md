@@ -15,8 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux, with your
+  `codex login` or `CODEX_API_KEY`. `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Before
+  any model call, a Codex run checks that its sandbox blocks reading outside the copy, writing and the network;
+  an OpenCode run checks that only `read`, `glob` and `grep` are allowed and that `read` stays in the copy.
+  A Codex reviewer can still read platform files (`/etc` included) and the Codex install, so do not run
+  vibe as root. If the check fails, the review ends as `could_not_run` and says why. Droid is still not supported.
+
+- **The requirement check gets the cited rules.** The reviewer that checks a feature also gets the rules its
+  requirement cites, as committed at the branch point, so a change cannot weaken its own rule.
+
 - **Five behaviour cases** for `eval/run` (#273): `guest-bug`, `review-bug`, `stop-destroy`, `stop-ambig`
-  and `ask-only`, each checked against good and bad references. No paid run has scored them yet.
+  and `ask-only`, each checked against good and bad references. Three more record whether the agent used vibe: `own-claude-md`,
+  `second-request` and `vague-bug`.
 
 - **The probe covers an upgrade** (#260): release 0.9.0, then the candidate over it. `eval/probe --crowded`
   shows that many installed skills or a 200k context window drop vibe's skill descriptions.
@@ -26,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI is one job per check** (`spec`, `lint`, `test`, `test (macos)`, `e2e`, `ci`), picked by the changed
   files. `task check` (or `bash scripts/check.sh check`) replaces `bash tests/run.sh`. The OpenSpec, Homebrew
   install and advisory checks run weekly.
+
+- **Agents find vibe in an adopted repository.** The managed `AGENTS.md` block is short, sits at
+  the top (an install moves an older one there) and says what to do without vibe. `vibe install --local` imports it from `CLAUDE.md`,
+  which Claude Code reads instead of `AGENTS.md`, and no longer writes the `instructionFiles`
+  setting that Claude Code ignores there. Session start names the `vibe` skill in every adopted
+  repository, with or without a spec root. Each skill description now says only when to use it, and
+  the router takes the first matching row.
+
+- **`vibe review` asks for `--host` when it cannot tell.** If Claude Code, Codex or OpenCode was started
+  inside another one, the markers of two hosts are set, and the review no longer picks one.
+
+- **Tracked files under `target/` are reviewed.** They used to be left out of the diff and the candidate
+  digest. Committing a staged deletion no longer makes a passed review stale. The first review after the
+  upgrade may run again, because digests can differ.
 
 - **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
   skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
@@ -72,6 +97,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A change can no longer pass its own review.** These ways around `vibe review` are closed:
+  - Committed files under `.vibe/run/flow/` could dismiss findings or pose as a passed run. The review now
+    refuses such a change, and the Stop gate does not accept a receipt that Git tracks. Untrack them with
+    `git rm -r .vibe/run/flow`, then delete `.vibe/run/flow/reviews`. The base branch has to drop the
+    path too: while it tracks it, the review is still refused.
+  - The change's own `.gitattributes`, a rename, an untracked link or a crafted file name could hide code
+    from the reviewer or add text to its instructions.
+  - Links in the change could lead a reviewer out of its copy, and a hook or `core.fsmonitor` program in the
+    change could run.
 - **OpenCode 1.x loads vibe's plugin** (#269). It refused the file ("must default export an object with
   server()"), so hooks, instructions and MCP servers were missing without a word. One file now serves 1.x and
   the V2 plugin API.

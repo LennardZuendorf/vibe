@@ -75,8 +75,8 @@ Not in a release yet: the house rules (on `main`, see below). Windows builds do 
 ## Instruction delivery
 
 The local installer projects the root `vibe` route into the managed `AGENTS.md` block.
-Claude uses the existing project instruction path. The root skill routes once at main-session
-entry, including for read-only requests. The existing SessionStart and prompt hooks use
+Claude gets it through a marked `@AGENTS.md` block in `CLAUDE.md`. The root skill routes once at main-session
+entry, and not for a plain question. The existing SessionStart and prompt hooks use
 `flow/content` to deliver Flow context and orders. Task reads current status and orders at the
 selected root before continuing a workspace. Workspace instructions point to the brief and
 Spec files.
@@ -105,6 +105,17 @@ The shared store is `~/.config/vibe`, project memory is `docs/spec/`, runtime st
 
 ## Install
 
+### Homebrew
+
+The main way. `vibe-kit` is published to the tap:
+
+```bash
+brew install LennardZuendorf/tap/vibe-kit
+vibe install
+```
+
+The formula installs the `vibe` binary. `vibe install` is still the step that wires your agents.
+
 ### One line
 
 ```bash
@@ -116,29 +127,20 @@ vibe install
 
 The bootstrapper installs the binary and nothing else: it never edits agent configuration and never runs what it downloaded. `vibe install` is the step that does the wiring.
 
-### Homebrew
-
-`vibe-kit` is published to the tap:
-
-```bash
-brew install LennardZuendorf/tap/vibe-kit
-vibe install
-```
-
-The formula installs the `vibe` binary. `vibe install` is still the step that wires your agents.
-
 ### From source
 
+A dev build of `main`, or of your own checkout:
+
 ```bash
+cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe
+
 git clone https://github.com/LennardZuendorf/vibe
 cd vibe
-cargo install --locked --path crates/vibe
-vibe --version           # confirms the install
+cargo install --locked --force --path crates/vibe
+vibe --version           # confirms the install, with its revision
 ```
 
-`vibe-spec --version` works once the bootstrapper has linked it.
-
-The bootstrapper can also build from source: `./install.sh --from-source`.
+`vibe-spec --version` works once `vibe install` or the bootstrapper has linked it. `./install.sh --from-source` builds with cargo only when no release binary fits your platform.
 
 ### Hosts and scope
 
@@ -148,7 +150,7 @@ The bootstrapper can also build from source: `./install.sh --from-source`.
 vibe install                          # every detected agent (CLI on PATH or config dir present), this machine's store
 vibe install --claude --codex         # only these; a named host without its CLI is an error
 vibe install --all                    # every host; a host without its CLI is a skip note
-vibe install --local                  # this repository: project config, AGENTS.md block, flow cursor
+vibe install --local                  # this repository: project config, AGENTS.md block, CLAUDE.md import, flow cursor
 vibe install --scope=repo             # the same as --local, resolved from the git root of cwd
 vibe install --scope=user             # this machine's store (--scope=global is the same store)
 vibe install --only=superpowers       # plan only this tooling-manifest item

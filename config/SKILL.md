@@ -1,7 +1,7 @@
 ---
 name: config
 description: >-
-  Change agent configuration, MCP servers, skills, shared instructions or host setup. Use this ALWAYS for the vibe store, install, sync and configuration drift. Start with status and a dry-run, then edit the store and sync. Use flow for workflow setup.
+  Use when changing agent setup (vibe install or sync, MCP servers, skills, instructions) or checking drift.
 user-invocable: true
 argument-hint: "[init|import-mcp|status|sync]"
 compatibility: "Required: vibe. Optional: none."

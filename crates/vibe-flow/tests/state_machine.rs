@@ -224,11 +224,26 @@ fn injected_text_stays_within_its_budget() {
         summary.len()
     );
     // Every install target gets the template in its context.
-    let template = read("flow/reference/templates/AGENTS.md").lines().count();
-    assert!(
-        template <= 110,
-        "the AGENTS.md template is {template} lines"
+    let template = read("flow/reference/templates/AGENTS.md");
+    let lines = template.lines().count();
+    assert!(lines <= 110, "the AGENTS.md template is {lines} lines");
+    // The managed block stays short: comments and indented lines do not count.
+    let managed = block(
+        &template,
+        "<!-- vibe:instructions:start -->",
+        "<!-- vibe:instructions:end -->",
     );
+    let words: usize = managed
+        .lines()
+        .filter(|l| !l.starts_with("<!--") && !l.starts_with(' '))
+        .map(|l| l.split_whitespace().count())
+        .sum();
+    assert!(
+        words > 0 && words <= 200,
+        "the managed block is {words} words"
+    );
+    // The commands live in the skills, not in every repository's context.
+    assert!(!template.contains("## Commands"));
 }
 
 #[test]

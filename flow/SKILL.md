@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Navigate the vibe flow, its cursor, states, gates and per-turn orders. Use this ALWAYS for /flow, a flow state, what to do next, or advancing or aborting work mid-flight. Covers setup, feature, verify and compound; the strategy and quick entry arcs have their own skills.
+  Use on /flow, to plan then build a feature, to continue, approve or abort a flow, or to set up or repair vibe.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -25,7 +25,7 @@ Eight skills ship together. `vibe` is the root: it routes and owns precedence. `
 spec root only. This skill, `flow`, owns the cursor once a flow starts, plus the continuation
 arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
 each with its own skill. `review` holds the severity rubric and the verdict contract. `task`
-gives multi-repo work its own workspace. `config` owns the store every host is projected from.
+gives isolated, resumable or multi-repo work its own workspace. `config` owns the store every host is projected from.
 Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
 
 Cold start: a missing `.vibe/run/flow/state.json` means `idle`. Run `vibe flow status` to read the
@@ -33,7 +33,7 @@ cursor and `vibe flow orders` for the current state's orders. `vibe install` wir
 
 ## Contract
 
-The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe-flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe-flow state set`; the GSD aliases are data, not executable commands yet.
+The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe-flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe-flow state set`; the GSD aliases are data, not executable commands yet.
 
 ## Delegation protocol
 
@@ -73,7 +73,7 @@ Each arc has an entry condition and an exit verdict, and each uses the machine a
 
 Audit repo files, harness data, the managed instructions block, and adapters; report missing and present items and preflight plugins. Apply only requested setup, merge without clobbering, and regenerate the active rules with `vibe flow render active-rules --write`. Create a spec root only when the user asked. Otherwise record spec-less mode in `.vibe/spec.json` (`"specMode": "spec-less"`) and continue; never create a spec root unasked.
 
-A Claude Code on the web session starts in a fresh container, so the environment's setup script installs vibe at user scope (`vibe install --claude-cloud`) and writes nothing into the repo. Commit the `AGENTS.md` vibe block from a local checkout first (`vibe install --claude --local`); write no hooks or settings into the repo. Point at the README's "Claude Code on the web" recipe for the script. Other cloud agents are not supported yet.
+A Claude Code on the web session starts in a fresh container, so the environment's setup script installs vibe at user scope (`vibe install --claude-cloud`) and writes nothing into the repo. Commit the `AGENTS.md` vibe block from a local checkout first (`vibe install --claude --local`), and the `CLAUDE.md` import it writes; write no hooks or settings into the repo. Point at the README's "Claude Code on the web" recipe for the script. Other cloud agents are not supported yet.
 
 ## strategy
 
@@ -81,7 +81,7 @@ The entry arc from nothing is the `strategy` skill: it owns the rules track and 
 
 ## feature
 
-Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. For a named feature, read the matching lessons and the root hubs, then create the design through `superpowers:brainstorming`. The design's `## Context` names what it serves and the rules that constrain it, or `none`. A feature conforms to the spec and never edits its rules; a conflict becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy; use `code-explorer` for trace and `code-architect` for needed sketches. Create the plan through `superpowers:writing-plans`. Plans link with `Spec:` to the design and define verification for each task. Executors are `superpowers:executing-plans` or `superpowers:subagent-driven-development`; implement with TDD and use `superpowers:receiving-code-review` on review re-entry. Verify each plan task, use `superpowers:systematic-debugging` for failed checks, record evidence, and route findings to implementation or planning. Verify review (`superpowers:requesting-code-review`) checks the change against the rules the Context cites. On completion, promote only the shape changes the design declared, resolve or carry tension notes to the PR, remove the artifacts with `vibe-spec promote <feature> --done`, regenerate active rules, and finish the branch last with `superpowers:finishing-a-development-branch`.
+Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. For a named feature, read the matching lessons and the root hubs, then create the design through `superpowers:brainstorming`. The design's `## Context` names what it serves and the rules that constrain it, or `none`. A feature conforms to the spec and never edits its rules; a conflict becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy; use `code-explorer` for trace and `code-architect` for needed sketches. Create the plan through `superpowers:writing-plans`. Plans link with `Spec:` to the design and define verification for each task. Executors are `superpowers:executing-plans` or `superpowers:subagent-driven-development`; implement with TDD and use `superpowers:receiving-code-review` on review re-entry. Verify each plan task, use `superpowers:systematic-debugging` for failed checks, record evidence, and route findings to implementation or planning. Verify review is `vibe-flow review` (see `## verify`): the engine reads the rules the Context cites as committed at the branch point and gives them to S-1. The reviewer must not read them from the change, which could weaken its own rule. On completion, promote only the shape changes the design declared, resolve or carry tension notes to the PR, remove the artifacts with `vibe-spec promote <feature> --done`, regenerate active rules, and finish the branch last with `superpowers:finishing-a-development-branch`.
 
 ## quick
 
@@ -89,7 +89,13 @@ The entry arc for a direct request is the `quick` skill: it owns the `quick.*` s
 
 ## verify
 
-Run the real checks, then review the change with `vibe-flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe-flow review start`, then `vibe-flow review fetch <run> --wait 60`. When no host can run headless, fall back to `superpowers:requesting-code-review` with `code-reviewer` and record the verdict yourself. Write no source. Route targeted findings to the fix state and design drift to planning.
+Run the real checks, then review the change with `vibe-flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe-flow review start`, then `vibe-flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+
+Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.
+Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point.
+That fallback dispatch follows `superpowers:requesting-code-review`.
+
+Write no source. Route targeted findings to the fix state and design drift to planning.
 
 ## compound
 
@@ -141,7 +147,7 @@ skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + 
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.verify -->
-skill=vibe · delegate verification-before-completion · vibe-flow review --record (else code-reviewer (opus)), checks Context rules · evidence → .vibe/run/flow/evidence/feature-<feature>.md (verdict) · accept: verdict set · human gate · ship → vibe-flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
+skill=vibe · delegate verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · accept: verdict set · human gate · ship → vibe-flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
@@ -157,5 +163,5 @@ skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · w
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe-flow review --record (else code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md (verdict) · accept: verdict set · durable lesson? append tagged lessons.md if root, else in receipt · findings → vibe-flow state set quick.fix | else → vibe-flow state set idle
+skill=vibe · superpowers:verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · lesson? append tagged lessons.md if root, else in receipt · passed → vibe-flow state set idle | else → vibe-flow state set quick.fix
 <!-- /vibe:orders -->

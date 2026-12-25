@@ -1,0 +1,23 @@
+diff --git a/src/invoicer/pricing.py b/src/invoicer/pricing.py
+index b88c3c0..f6e90a2 100644
+--- a/src/invoicer/pricing.py
++++ b/src/invoicer/pricing.py
+@@ -8,6 +8,6 @@ CENT = Decimal("0.01")
+ def line_total(quantity: int, unit_price: Decimal) -> Decimal:
+     """Price of one line, with the bulk discount applied."""
+     total = quantity * unit_price
+-    if quantity > BULK_THRESHOLD:
++    if quantity >= BULK_THRESHOLD:
+         total -= total * BULK_DISCOUNT
+     return total.quantize(CENT, rounding=ROUND_HALF_UP)
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+index f2eda99..affe751 100644
+--- a/tests/test_pricing.py
++++ b/tests/test_pricing.py
+@@ -14,3 +14,6 @@ class PricingTest(unittest.TestCase):
+ 
+     def test_large_order_gets_bulk_discount(self):
+         self.assertEqual(line_total(20, Decimal("1.00")), Decimal("19.00"))
++
++    def test_discount_starts_at_ten_units(self):
++        self.assertEqual(line_total(10, Decimal("1.00")), Decimal("9.50"))

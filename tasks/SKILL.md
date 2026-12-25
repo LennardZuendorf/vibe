@@ -1,9 +1,7 @@
 ---
 name: task
 description: >-
-  Start, inspect, resume, archive or remove an isolated task workspace. Use this ALWAYS when
-  work spans repositories or needs its own folder and cursor, including for one repository.
-  Use this skill when the `vibe` root skill routes here.
+  Use when work needs its own workspace (parallel, multi-repo, many sessions), or to list, resume or remove tasks.
 user-invocable: true
 argument-hint: "[start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
 compatibility: "Required: vibe. Optional: none."

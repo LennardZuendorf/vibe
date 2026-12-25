@@ -1578,11 +1578,7 @@ fn doctor_checks_do_not_read_the_process_env() {
 // --- cloud-install/11: do instructions reach Claude ---------------------------------------
 
 const OPTION: &str = "{\"pluginConfigs\":{\"cc-plugin-agents-md@builtin\":{\"options\":{\"instructionFiles\":\"claude-md-and-agents-md\"}}}}\n";
-const REACH: [&str; 3] = [
-    "instructions-unreached",
-    "instructions-double-load",
-    "instruction-option-unknown",
-];
+const REACH: [&str; 2] = ["instructions-unreached", "instruction-option-unknown"];
 
 fn reach(out: &Out) -> BTreeSet<String> {
     names(out)
@@ -1619,12 +1615,14 @@ fn doctor_instruction_reach_classes() {
     fs::remove_file(repo.join("CLAUDE.md")).unwrap();
     fs::write(repo.join("CLAUDE.md"), "# Mine\n@AGENTS.md\n").unwrap();
     assert!(reach(&run(&fx)).is_empty());
-    // The option set in the repo or in user settings: ok.
+    // Claude Code ignores the option in a repository's settings, so only the user's counts.
     fs::write(repo.join("CLAUDE.md"), "# Mine\nplain\n").unwrap();
     fs::create_dir_all(repo.join(".claude")).unwrap();
-    fs::write(repo.join(".claude/settings.json"), OPTION).unwrap();
-    assert!(reach(&run(&fx)).is_empty());
-    fs::remove_file(repo.join(".claude/settings.json")).unwrap();
+    for file in [".claude/settings.json", ".claude/settings.local.json"] {
+        fs::write(repo.join(file), OPTION).unwrap();
+        assert_eq!(reach(&run(&fx)), set(&["instructions-unreached"]), "{file}");
+        fs::remove_file(repo.join(file)).unwrap();
+    }
     fs::create_dir_all(user.parent().unwrap()).unwrap();
     fs::write(&user, OPTION).unwrap();
     assert!(reach(&run(&fx)).is_empty());
@@ -1646,20 +1644,11 @@ fn doctor_instruction_reach_classes() {
     assert!(msg.contains("claude plugin configure"), "{msg}");
     assert!(msg.contains("@AGENTS.md"), "{msg}");
 
-    // Import plus the option: loaded twice.
+    // Import plus the option: Claude Code still loads it once (measured on 2.1.358).
     fs::write(repo.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
     fs::write(&user, OPTION).unwrap();
     let out = run(&fx);
-    assert_eq!(
-        reach(&out),
-        set(&["instructions-double-load"]),
-        "{}",
-        out.text()
-    );
-    assert_eq!(
-        severity_of(&out, "instructions-double-load").as_deref(),
-        Some("warning")
-    );
+    assert!(reach(&out).is_empty(), "{}", out.text());
 
     // A renamed built-in plugin, or a value this vibe does not know: never ok.
     fs::write(repo.join("CLAUDE.md"), "plain\n").unwrap();
@@ -1775,7 +1764,7 @@ fn doctor_instruction_reach_via_checkout_parent_block() {
 }
 
 #[test]
-fn doctor_flags_double_load_under_a_parent_block_with_instruction_files() {
+fn doctor_finds_one_load_under_a_parent_block_with_instruction_files() {
     let fx = fixture("doctor-reach-parent-double");
     let parent = fx.home.path("work");
     let repo = parent.join("repo");
@@ -1786,16 +1775,27 @@ fn doctor_flags_double_load_under_a_parent_block_with_instruction_files() {
     fs::create_dir_all(user.parent().unwrap()).unwrap();
     fs::write(&user, OPTION).unwrap();
     let out = doctor_env(&fx, &repo, &[]);
-    assert_eq!(
-        reach(&out),
-        set(&["instructions-double-load"]),
-        "{}",
-        out.text()
-    );
-    assert_eq!(
-        severity_of(&out, "instructions-double-load").as_deref(),
-        Some("warning")
-    );
+    assert!(reach(&out).is_empty(), "{}", out.text());
+}
+
+#[test]
+fn doctor_takes_a_nested_claude_md_for_the_repositorys_own() {
+    let fx = fixture("doctor-reach-nested");
+    let repo = fx.home.path("repo");
+    reset_repo(&fx, &repo);
+    let nested = repo.join(".claude/CLAUDE.md");
+    fs::create_dir_all(nested.parent().unwrap()).unwrap();
+    fs::write(&nested, "# Mine\n").unwrap();
+    let run = |fx: &Fx| doctor_env(fx, &repo, &[]);
+    assert_eq!(reach(&run(&fx)), set(&["instructions-unreached"]));
+    fs::write(&nested, "@../AGENTS.md\n").unwrap();
+    assert!(reach(&run(&fx)).is_empty());
+    // A fenced import is text; a link to AGENTS.md reaches it.
+    fs::write(&nested, "```\n@../AGENTS.md\n```\n").unwrap();
+    assert_eq!(reach(&run(&fx)), set(&["instructions-unreached"]));
+    fs::remove_file(&nested).unwrap();
+    std::os::unix::fs::symlink("../AGENTS.md", &nested).unwrap();
+    assert!(reach(&run(&fx)).is_empty());
 }
 
 // tooling-skill-reliability/3: ownership is not proof of a live plugin.

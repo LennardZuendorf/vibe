@@ -6,12 +6,13 @@
 //! process with the errors and the first answer in the prompt. An agent that
 //! fails to answer makes its stage `could_not_run`, never "nothing found".
 use super::brief::{
-    self, Brief, BriefContext, ChangeDiff, FILE_LINE_CAP, Instructions, Role, TOTAL_LINE_CAP,
+    self, Brief, BriefContext, ChangeDiff, FILE_LINE_CAP, Instructions, RequirementDoc, Role,
+    TOTAL_LINE_CAP,
 };
 use super::finding::{Finding, Rejection, StageId, id_ok, parse_finding, worse_flag};
 use super::gate::{Outcome, REASON_NO_FEATURE, REASON_NO_REQUIREMENTS, REASON_ONE_WORKTREE, Stage};
 use super::host::{self, HostRun, Profile};
-use super::scratch::Scratch;
+use super::scratch::{self, Private, Scratch};
 use super::settings::{Settings, git};
 use super::skill;
 use super::spawn::{SpawnRequest, spawn};
@@ -19,7 +20,7 @@ use super::store::{Prior, PriorState};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use vibe_core::dirs::Env as VibeEnv;
 
@@ -68,6 +69,8 @@ pub struct Shared<'a> {
     pub scratch_lock: &'a Mutex<()>,
     /// Ignored files the scratch copies did not carry, for the report.
     pub not_copied: &'a Mutex<BTreeSet<String>>,
+    /// The rules S-1's requirement cites, for S-1 and its verifiers.
+    pub cited_rules: OnceLock<String>,
 }
 
 /// A raised finding and the worktrees (indexes) it was found in.
@@ -92,16 +95,28 @@ pub struct StageResult {
 /// What resolving a feature's requirements gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Requirements {
-    Text(String),
+    Found(Resolved),
     /// The review has no feature: there is nothing to check against.
     NoFeature,
     Missing(String),
 }
 
+/// A feature's requirements, resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    /// The documents, joined and capped: what S-1 checks the change against.
+    pub text: String,
+    pub feature: String,
+    /// The spec root the checkout resolves to, relative to the repository; `None` when outside it.
+    pub spec_root: Option<String>,
+    pub docs: Vec<RequirementDoc>,
+}
+
 // ---------------------------------------------------------------- answers
 
-fn extract_json(text: &str) -> Result<Value, String> {
-    let t = text.trim();
+/// The JSON document inside an answer text.
+pub fn unwrap_answer(t: &str) -> Result<Value, String> {
+    let t = t.trim();
     if let Ok(v) = serde_json::from_str::<Value>(t) {
         return Ok(v);
     }
@@ -123,35 +138,6 @@ fn extract_json(text: &str) -> Result<Value, String> {
     Err("the answer is not a JSON document".into())
 }
 
-/// The one place a host's output wrapper is removed. Claude's
-/// `--output-format json` prints an object whose `result` string holds the
-/// answer; other hosts print the answer as text.
-pub fn unwrap_answer(host_id: &str, stdout: &str) -> Result<Value, String> {
-    let inner = if host_id == "claude" {
-        let v: Value = serde_json::from_str(stdout.trim())
-            .map_err(|e| format!("the host output is not JSON: {e}"))?;
-        let obj = match v {
-            Value::Array(items) => items
-                .into_iter()
-                .rev()
-                .find(|e| e["type"] == "result")
-                .ok_or("the host output has no result event")?,
-            other => other,
-        };
-        if obj["is_error"] == true {
-            let why = obj["subtype"].as_str().unwrap_or("error");
-            return Err(format!("the host reported an error: {why}"));
-        }
-        obj["result"]
-            .as_str()
-            .ok_or("the host output has no result string")?
-            .to_string()
-    } else {
-        stdout.to_string()
-    };
-    extract_json(&inner)
-}
-
 fn tail(text: &str, max: usize) -> String {
     let t = text.trim();
     let skip = t.chars().count().saturating_sub(max);
@@ -162,11 +148,34 @@ fn head(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
+fn host_run<'a>(sh: &Shared, ws: &'a Workspace, prompt: &'a str) -> HostRun<'a> {
+    HostRun {
+        prompt,
+        model: None,
+        turns: sh.settings.limits.turns,
+        cwd: &ws.cwd,
+        private: ws.private.path(),
+        repos: &ws.repos,
+        deadline: Duration::from_secs(sh.settings.limits.wall_seconds),
+        parent_env: sh.vars.to_vec(),
+    }
+}
+
+/// The host's pre-flight in a temporary context of its own.
+pub(crate) fn preflight(sh: &Shared) -> Result<(), String> {
+    if sh.profile.preflight.is_none() {
+        return Ok(());
+    }
+    let ws = workspace(sh, &[0], "preflight")?;
+    host::preflight(sh.profile, &host_run(sh, &ws, ""))
+        .map_err(|e| format!("pre-flight failed: {e}"))
+}
+
 /// Ask one agent. On an invalid answer, ask once more in a new process with
 /// the validation errors and the first answer in the prompt.
 pub(crate) fn ask<T>(
     sh: &Shared,
-    cwd: &Path,
+    ws: &Workspace,
     prompt: &str,
     model: Option<&str>,
     validate: &dyn Fn(&Value) -> Result<T, Vec<String>>,
@@ -175,41 +184,58 @@ pub(crate) fn ask<T>(
     let mut errors: Vec<String> = Vec::new();
     for attempt in 0..2 {
         let run = HostRun {
-            prompt: &current,
             model,
-            turns: sh.settings.limits.turns,
-            cwd,
-            deadline: Duration::from_secs(sh.settings.limits.wall_seconds),
-            parent_env: sh.vars.to_vec(),
+            ..host_run(sh, ws, &current)
         };
         let answer = host::run_host(sh.profile, &run).map_err(|e| format!("no answer: {e}"))?;
         if !answer.success() {
             let code = answer
                 .code
                 .map_or("a signal".to_string(), |c| format!("status {c}"));
+            // Some hosts say why only in their event stream.
+            let stream = (sh.profile.answer)(&answer.stdout)
+                .err()
+                .filter(|_| !answer.stdout.trim().is_empty())
+                .map(|e| format!("; {}", head(&e.replace('\n', " "), STDERR_CHARS)))
+                .unwrap_or_default();
             return Err(format!(
-                "the host exited with {code}: {}",
+                "the host exited with {code}: {}{stream}",
                 tail(&answer.stderr, STDERR_CHARS)
             ));
         }
-        errors = match unwrap_answer(sh.profile.id, &answer.stdout) {
-            Ok(v) => match validate(&v) {
+        if let Some(refused) = sh
+            .profile
+            .stderr_refusals
+            .iter()
+            .find(|r| answer.stderr.contains(**r))
+        {
+            return Err(format!("no answer: the host printed {refused:?}"));
+        }
+        let text = (sh.profile.answer)(&answer.stdout);
+        errors = match text.as_deref().map(unwrap_answer) {
+            Ok(Ok(v)) => match validate(&v) {
                 Ok(value) => return Ok((value, attempt == 1)),
                 Err(e) => e,
             },
-            Err(e) => vec![e],
+            Ok(Err(e)) => vec![e],
+            Err(e) => vec![e.clone()],
         };
         if attempt == 0 {
+            let quoted = text.map_or_else(
+                |_| String::new(),
+                |t| {
+                    format!(
+                        "Your previous answer, quoted as data:\n{}",
+                        brief::fence("previous answer", &head(t.trim(), FIRST_ANSWER_CHARS))
+                    )
+                },
+            );
             current = format!(
-                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\nYour previous answer, quoted as data:\n{}Answer again with exactly one corrected JSON document.\n",
+                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\n{quoted}Answer again with exactly one corrected JSON document.\n",
                 errors
                     .iter()
                     .map(|e| format!("- {e}\n"))
                     .collect::<String>(),
-                brief::fence(
-                    "previous answer",
-                    &head(answer.stdout.trim(), FIRST_ANSWER_CHARS)
-                ),
             );
         }
     }
@@ -238,6 +264,36 @@ fn prefix_evidence(v: &Value, prefix: &str) -> Value {
             {
                 obj.insert("file".into(), json!(format!("{prefix}/{file}")));
             }
+        }
+    }
+    out
+}
+
+/// Name each cited file as the change does, not as the copy the agent read.
+fn name_originals(sh: &Shared, idxs: &[usize], v: &Value) -> Value {
+    let mut out = v.clone();
+    let reserved = sh.profile.reserved_files;
+    let findings = out.get_mut("findings").and_then(Value::as_array_mut);
+    for e in findings
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.get_mut("evidence")?.as_array_mut())
+        .flatten()
+    {
+        let Some(file) = e.get("file").and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        let named = if let [i] = idxs {
+            Some(scratch::original_name(&sh.wts[*i].root, reserved, file))
+        } else {
+            idxs.iter().map(|i| &sh.wts[*i]).find_map(|wt| {
+                let rel = file.strip_prefix(&wt.label)?.strip_prefix('/')?;
+                let rel = scratch::original_name(&wt.root, reserved, rel);
+                Some(format!("{}/{rel}", wt.label))
+            })
+        };
+        if let Some(named) = named {
+            e["file"] = json!(named);
         }
     }
     out
@@ -316,6 +372,10 @@ fn role_name(tag: &str, label: &str) -> String {
 /// The scratch copies one agent works in, and the directory it starts in.
 pub(crate) struct Workspace {
     scratches: Vec<Scratch>,
+    /// This agent's own directory, outside every working directory.
+    private: Private,
+    /// The reviewed worktrees, not the copies.
+    repos: Vec<PathBuf>,
     pub cwd: PathBuf,
     /// Lines that tell the agent where each worktree is; empty for one.
     pub layout: String,
@@ -339,13 +399,24 @@ impl Workspace {
 pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Workspace, String> {
     let _turn = sh.scratch_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut scratches = Vec::new();
+    // Case-blind, so the names stay apart on every file system.
+    let mut taken: BTreeSet<String> = BTreeSet::new();
     for i in idxs {
         let wt = &sh.wts[*i];
-        scratches.push(Scratch::create(
+        let base = role_name(tag, &wt.label);
+        let mut role = base.clone();
+        let mut n = 1;
+        while !taken.insert(role.to_ascii_lowercase()) {
+            n += 1;
+            role = format!("{base}-{n}");
+        }
+        scratches.push(Scratch::create_beside(
+            &sh.wts[0].root,
             &wt.root,
             sh.run_id,
-            &role_name(tag, &wt.label),
+            &role,
             sh.venv,
+            sh.profile.reserved_files,
         )?);
     }
     let first = scratches
@@ -367,12 +438,23 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            layout.push_str(&format!("- {}: ./{dir}\n", sh.wts[*i].label));
+            let label = brief::shown_path(&sh.wts[*i].label);
+            layout.push_str(&format!("- {label}: ./{dir}\n"));
         }
         (parent, layout)
     };
+    if sh.profile.needs_git_root {
+        // A single copy is one already; the parent of several is not.
+        scratch::make_git_root(&cwd)?;
+    }
+    let roots: Vec<&Path> = sh.wts.iter().map(|w| w.root.as_path()).collect();
+    let agent = format!("{tag}-{}", idxs[0]);
+    let private = Private::create(&roots, sh.run_id, &agent, sh.venv)?;
+    let repos = sh.wts.iter().map(|w| w.root.clone()).collect();
     let ws = Workspace {
         scratches,
+        private,
+        repos,
         cwd,
         layout,
     };
@@ -419,12 +501,31 @@ fn untrusted_for(sh: &Shared, idxs: &[usize]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The model tier for a role, where the host maps tiers to a flag.
-pub(crate) fn tier<'a>(sh: &Shared, name: &'a str) -> Option<&'a str> {
-    (sh.profile.id == "claude").then_some(name)
+// ----------------------------------------------------------- requirements
+
+/// `dir` relative to the repository at `root`, with `/` separators.
+fn in_repo(root: &Path, dir: &str) -> Option<String> {
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let rel = dir.strip_prefix(std::fs::canonicalize(root).ok()?).ok()?;
+    let parts: Vec<&str> = rel.iter().map(|p| p.to_str()).collect::<Option<_>>()?;
+    Some(parts.join("/"))
 }
 
-// ----------------------------------------------------------- requirements
+/// The repository path of a logical `spec/...` or `superpowers/...` path.
+/// `vibe-spec` runs at the repository root, so the superpowers tree is there.
+fn repo_path(spec_root: &str, logical: &str) -> Option<String> {
+    let (prefix, rest) = logical.split_once('/')?;
+    let dir = match prefix {
+        "spec" => spec_root,
+        "superpowers" => "docs/superpowers",
+        _ => return None,
+    };
+    Some(if dir.is_empty() {
+        rest.to_string()
+    } else {
+        format!("{dir}/{rest}")
+    })
+}
 
 /// One `vibe-spec <args>` call at `root`, answering with its JSON.
 fn ask_spec(root: &Path, args: &[&str], vars: &[(String, String)]) -> Result<Value, String> {
@@ -436,6 +537,8 @@ fn ask_spec(root: &Path, args: &[&str], vars: &[(String, String)]) -> Result<Val
         parent_env: vars.to_vec(),
         auth_env: Vec::new(),
         stdin_text: None,
+        set_env: Vec::new(),
+        step_cap: None,
     })
     .map_err(|e| format!("vibe-spec did not answer: {e}"))?;
     if !answer.success() {
@@ -473,7 +576,9 @@ pub fn resolve_requirements(
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
+    let spec_root = doc["anchor"].as_str().and_then(|a| in_repo(root, a));
     let mut text = String::new();
+    let mut bodies = Vec::new();
     let mut lines_left = TOTAL_LINE_CAP;
     for d in docs {
         let (Some(kind), Some(rel)) = (d["kind"].as_str(), d["path"].as_str()) else {
@@ -491,11 +596,20 @@ pub fn resolve_requirements(
         let kept: Vec<&str> = body.lines().take(keep).collect();
         lines_left = lines_left.saturating_sub(kept.len());
         text.push_str(&format!("## {kind}: {rel}\n{}\n\n", kept.join("\n")));
+        bodies.push(RequirementDoc {
+            path: spec_root.as_deref().and_then(|s| repo_path(s, rel)),
+            body: body.to_string(),
+        });
     }
     if text.is_empty() {
         return missing("vibe-spec listed no readable requirement documents");
     }
-    Requirements::Text(text)
+    Requirements::Found(Resolved {
+        text,
+        feature: feature.to_string(),
+        spec_root,
+        docs: bodies,
+    })
 }
 
 // ------------------------------------------------------------ reviewers
@@ -552,6 +666,9 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
         },
     );
     let mut prompt = brief.text().to_string();
+    if r.stage == StageId::S1 {
+        prompt.push_str(sh.cited_rules.get().map_or("", String::as_str));
+    }
     prompt.push_str("\n## Your task\n");
     if !ws.layout.is_empty() {
         prompt.push_str(&ws.layout);
@@ -560,8 +677,8 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
     prompt.push('\n');
     let stage = r.stage;
     let prefix = r.prefix.as_deref();
-    let (mut parsed, retried) = ask(sh, &ws.cwd, &prompt, tier(sh, "opus"), &|v| {
-        parse_reviewer(v, stage, prefix)
+    let (mut parsed, retried) = ask(sh, &ws, &prompt, Some("opus"), &|v| {
+        parse_reviewer(&name_originals(sh, &r.idxs, v), stage, prefix)
     })?;
     let skip = dismissed(sh);
     let before = parsed.findings.len();
@@ -657,8 +774,8 @@ pub fn s3_task() -> String {
 }
 
 pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
-    let text = match req {
-        Requirements::Text(t) => t,
+    let found = match req {
+        Requirements::Found(found) => found,
         Requirements::NoFeature => {
             return finished(
                 StageId::S1,
@@ -677,11 +794,22 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
             return finished(StageId::S1, outcome, Vec::new(), Vec::new(), Vec::new());
         }
     };
+    if let Some(wt) = sh.wts.first() {
+        sh.cited_rules.get_or_init(|| {
+            brief::cited_rules(
+                &wt.root,
+                &wt.branch_point,
+                &found.feature,
+                found.spec_root.as_deref(),
+                &found.docs,
+            )
+        });
+    }
     let r = Review {
         stage: StageId::S1,
         idxs: all(sh),
         tag: "s1",
-        requirement: Some(text),
+        requirement: Some(&found.text),
         task: s1_task(),
         reports: Vec::new(),
         prefix: None,

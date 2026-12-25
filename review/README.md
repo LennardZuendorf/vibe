@@ -8,8 +8,23 @@ moves the flow.
 
 Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
 
-**Requires Claude Code.** Codex, OpenCode and Droid have profiles, but their headless modes are not
-verified yet, so a review there does not run and ends as `human_needed`. Hermes and OMP have no profile.
+**Requires Claude Code, Codex or OpenCode 1.19.6.** Codex uses your `codex login`, or `CODEX_API_KEY` when
+set (a login kept in the system keyring is not read). Its sandbox is probed on Linux, not on macOS; before any model call the
+review checks that the sandbox blocks reading outside the copy, writing and the network, and
+otherwise does not run.
+
+OpenCode runs on Linux only, and only version 1.19.6. It uses the login stored by
+`opencode auth login` and its own default model; no provider key from your environment, and no
+setting from your OpenCode config, reaches the reviewer. Before any model call the review checks
+what OpenCode resolved (only `read`, `glob` and `grep`, no plugin, MCP server or outside
+instructions) and that its `read` tool opens a file inside the copy and not one outside. It does
+not run when there is a config in `/etc/opencode` or a `.well-known` login. Review sessions are
+stored in your own OpenCode database (`opencode.db` in its data directory), and OpenCode writes
+its project id to `.git/opencode` in your repository.
+
+Droid has a profile, but its headless mode is not verified yet, so a review there does not run and
+ends as `human_needed`. Hermes and OMP have no profile ([OMP is tracked in
+#286](https://github.com/LennardZuendorf/vibe/issues/286)).
 
 ## Quickstart
 
@@ -18,10 +33,12 @@ vibe review                          # review the current change
 vibe review --base main              # choose the branch point
 vibe review --feature csv-export     # also check it against the feature's requirement
 vibe review --record                 # in a verify step: save the verdict as evidence
-vibe review --continue               # force a new run; an unchanged change reuses its last one
+vibe review --continue               # force a new run; else an unchanged passed or gaps_found run is reused
 ```
 
-Inside a Claude Code session that is all. From a plain shell, add `--host claude`.
+Inside a Claude Code, Codex or OpenCode session that is all. From a plain shell, add
+`--host claude`, `--host codex` or `--host opencode`. Add it too when one of them was started
+inside another.
 
 For a long run, `vibe review start` prints a run id and `vibe review fetch <run_id>` collects the
 result. `vibe review dismiss <finding_id>` stops a finding from coming back, unless the code got worse. It
@@ -59,6 +76,25 @@ a change cannot relax its own review.
 
 Reports are in `.vibe/run/flow/reviews/<run>/`; open `report.md` first.
 
-Reviewers get read-only tools and a scratch copy. That is not an operating-system sandbox.
+`.vibe/run/flow` must stay out of Git. When Git tracks anything there, a change could bring its own
+verdict, so the review does not run and the flow's Stop check refuses the receipt. Remove it with
+`git rm -r .vibe/run/flow`, commit, and delete `.vibe/run/flow/reviews`. If the base branch tracks
+the path too, it has to drop it first.
+
+On Claude Code, reviewers get read-only tools and a scratch copy. That is not an operating-system
+sandbox. On Codex, their shell runs in the Codex sandbox, which can read only the copy, the platform
+files (`/etc` included) and the Codex install. Do not run vibe as root: the reviewer could then read
+what root can. A machine with a Codex config in `/etc/codex` cannot run the review, because Codex
+would apply it to the reviewer.
+
+**For untrusted pull requests, run the review in a container or as a separate user.** No reviewer
+here is a full sandbox, and each CLI can change what it loads from a repository in any release.
+
+On OpenCode the tool permissions are OpenCode's own, not an operating-system sandbox. OpenCode
+loads some files of a repository as code or instructions whatever it is told, so it never starts
+inside the scratch copy, and in the copy `.vibe-data` is added to the names of `.opencode`,
+`opencode.json`, `opencode.jsonc`, `tsconfig.json`, `jsconfig.json`, `.ignore`, `.rgignore`,
+`.gitignore`, `AGENTS.md`, `CLAUDE.md` and `CONTEXT.md`. That list is what was found by probing
+1.19.6; it is not proof that nothing else is loaded.
 
 Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).
