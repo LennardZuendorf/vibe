@@ -41,19 +41,42 @@ The repro scripts lived in that session's scratch directory and are not availabl
 | Review of an empty diff still starts a reviewer | reproduced (call only) | W3 |
 | `.vibe/run/` can be committed when `vibe install` never ran | reproduced | W8 |
 
+## Field audit (24-25 December, another project, 0.9.0)
+
+The audit's reports came from six sessions. Two analysts then reproduced them on 0.9.0 and `main`.
+
+| Report | Result on `main` | Fixed in |
+|---|---|---|
+| `flow review` dies before creating a run | reproduced, only `review start`: it re-runs `vibe` through a symlink, loses `argv[0]`, and discards stderr. Copying the binary does not help `vibe flow review start` | F0 |
+| S-1 calls a missing subcommand | fixed, unreleased | R |
+| Review hashes ignored files | reproduced: 1 GB ignored costs 2 GB memory; a changing ignored file also makes the verdict stale | W3 |
+| Review embeds the whole diff | 3.8 MB reaches the host, no byte cap, exclude or model option | W3 |
+| Plans in a gitignored `docs/superpowers/` | reproduced, no warning, and `promote --done` deletes the untracked files for good | F0, W3 |
+| Spec and lesson edits blocked | partly: lessons and hubs blocked before compound; area notes only need the `spec` skill loaded | H |
+| Stop gate blocks while work runs, cites old runs | reproduced; also an old `passed` receipt opens the gate for new work | H |
+| `lessons.md` warning on reads | reproduced; a real write through `python3` does not warn | H |
+| Hooks read the main checkout's cursor in a worktree | reproduced: the Stop gate is skipped | H |
+| Delegate return marks an artifact accepted | no state written; the message after any agent reads like acceptance | H |
+| Several spellings for one transition | four; `vibe state set`, printed by the refusal, does not exist | F0 |
+| `task register` needs a global-first project | command removed on `main` | R |
+| `vibe:flow` with no arguments; dangling skill link unnoticed | reproduced (link); read (`/flow`) | W4 |
+| `task-brief` expects "Task N" | only the fallback plan format | W8 (A5) |
+| Parallel branches conflict in `lessons.md` | reproduced; `merge=union` silently loses tags | L |
+| No unattended gate approval | none exists | W8, optional |
+
 ## Order
 
 ```
-Wave 0   R  release 0.9.1          D  decision amendments (for approval)
-Wave 1   W1 foundations            W2 task facts            W3 review safety
+Wave 0   R  release 0.9.1 (with F0)  D  decision amendments (for approval)
+Wave 1   W1 foundations            W2 task facts            W3 review safety       H  hooks and gates
 Wave 2   W4 skill trim + debug     W5 MCP                   W6 status screen
-Wave 3   W7 simplify + compound    W8 autopilot groundwork
+Wave 3   W7 simplify + compound    W8 autopilot groundwork  L  one file per lesson (alone, last)
 Close    E  eval gate, then release
 ```
 
 - W1 merges before anything else edits order or skill text.
 - W2 merges before W5, W6 and W8: they all consume its facts.
-- W3 merges before W7: both check evidence on the same edges.
+- W3 and H merge before W7: all check evidence on the same edges.
 
 ## Shared files: one owner each
 
@@ -61,7 +84,7 @@ Close    E  eval gate, then release
 |---|---|---|
 | `flow/orders.md` (after the move), skill bodies | W4 | W3, W7, W8 send small follow-ups after W4 merges |
 | Plan parsing, box counts, "what is next" facts | W2 | W5, W6, W8 consume; no second parser |
-| Evidence checks in `hook.rs`, `cmd/state.rs` | W3 | W7 adds on top |
+| `hook.rs`, `hookengine/`, evidence checks in `cmd/state.rs` | H | W3 hands its gate changes to H; W7 adds on top |
 | `workspace/status.rs` | W2 (facts), then W6 | W8 adds the parked field |
 | `cmd/install.rs`, `tooling.rs` | W4 | W5 rebases |
 | `house-rules.md` | W4 | 7 words are free under the 300 limit |
@@ -70,7 +93,8 @@ Close    E  eval gate, then release
 
 - Start from current `main`. `main` was rewritten, so do not reuse old clones or branches.
 - One branch, `claude/round2-<id>`. Push there only. No PR, merge, release or paid run without a yes.
-- Planned feature gates apply: plan→impl and verify→ship need the maintainer's literal approval.
+- Planned feature gates apply: plan→impl and verify→ship need the maintainer's literal approval, typed in that session. A relayed approval does not count.
+- Do not append to `lessons.md` during the round; put the lesson text in your report. Parallel appends conflict.
 - Test first. Run `bash tests/run.sh` and `vibe-spec validate --strict`; quote the output.
 - A unit that needs an unapproved decision change stops and asks.
 
@@ -90,6 +114,14 @@ Cost: about $6-7, or $3.60 for `go-void:10 go-json:3` only (`review-bug` cost is
 The patch release removes commands (`task register|flow|unit|pr`); say so in the notes.
 List the W3 holes as known limits; they already exist in 0.9.0.
 
+F0 is three small fixes that go in before the tag:
+
+| Unit | Goal | Acceptance | Size |
+|---|---|---|---|
+| F1 | `review start` sets the child's `arg0("vibe-flow")` (`cmd/review.rs:402`); child stderr is kept and shown | real `vibe` plus symlink: all entries print a run id; a failing child shows its error | S |
+| F2 | `promote --done` refuses untracked or ignored artifacts | both files remain, exit non-zero | S |
+| F3 | Every printed command is `vibe flow state set`; gated edges say how the human approves | each printed command parses | S |
+
 ## D: decision amendments
 
 Draft, for approval, before the build sessions depend on them.
@@ -103,7 +135,8 @@ Draft, for approval, before the build sessions depend on them.
 | D48 | vibe owns one built-in MCP entry | W5 |
 | D54, `cli-worktree.md` | One artifact path; `stale` means no work for 14 days | W2 |
 | D27, D46 | Edges check evidence; `--no-facts` allows honest late cleanup | W7 |
-| `tech/flow-review.md` | Dismissal, receipt and cap rules | W3 |
+| `tech/flow-review.md` | Dismissal, receipt and cap rules; staleness by candidate, not mtime; ignored files leave the candidate | W3, H |
+| D56, `spec/strategy.md` | Lessons warn instead of block before compound | H |
 | `cli-binary.md`, D28 | Bare `vibe` prints status; session records are advisory | W6 |
 
 ## W1: foundations (no behaviour change, except the guard)
@@ -134,13 +167,30 @@ Suppress the gate and PR rows while an agent is active. A review older than the 
 | V5 | End-to-end test: shipped binary, real `vibe-spec`, fake host (unit-level test exists, `review_requirements.rs`) | fails if the subcommand is renamed | S |
 | V1 | `human_needed` gets a reason code and a `next:` command; gate blocks once per run; host, scratch and requirement failures do not use the five-run cap | `-p vibe-flow --test review_run --test gate --test review_report` | M |
 | V2 | `dismiss` needs an existing id and `--reason`; a confirmed blocking finding also needs `--confirm`; shown in report, receipt, ledger; works in quick | dismissal is visible; unknown id refused | M |
-| V3 | Verify receipt needs `run:` and the live candidate digest; empty diff is `human_needed` and calls no host | hand-written and post-commit cases block; fallback still passes | M |
+| V3 | Empty diff is `human_needed` and calls no host | exit 2, stub not called | S |
+| V6 | Candidate skips ignored files and streams into the hash (reverses a test in `tests/evidence.rs`) | 1 GB ignored stays under 100 MB; changing it keeps the run current | S |
+| V7 | Cap the diff by bytes, per file and per line; name every omitted file; `review.exclude` and a model setting in the global store only | a 3.8 MB file is listed as cut | M |
+| V8 | Warn when the artifact folder is gitignored; orders follow `featureLayer` | warning on `feature.design`; orders name the fallback folder | M |
 | V4 | `vibe review check` and doctor lines: host, login, copy directory, requirements | bad `VIBE_STATE` fails before a run exists, naming the path | M |
 
 The review copy stays outside the repo by design (`~/.local/state/vibe`, or `VIBE_STATE`).
 No host works with zero writes outside; document that and name the directory up front.
 Accepting a `human_needed` result stays the ship approval; record the verdict with it.
 An agent runs as your user and can forge files. The aim is that nothing passes silently.
+
+## H: hooks and gates
+
+One session, because every unit touches `hook.rs` or the hook engine. Do H1 and H2 first: the gate silently does not apply.
+
+| Unit | Goal | Acceptance | Size |
+|---|---|---|---|
+| H1 | Hooks use the worktree's cursor when `cwd` is a worktree of the same repo with its own cursor | Stop blocks and injects that state; a worktree without one uses main's | M |
+| H2 | Receipt needs `run:`, the live candidate and this cycle | old `passed` receipt, hand-written receipt and commit-after-review all block; fallback passes | M |
+| H3 | Stop gate waits while a subagent runs; a long shell task defers once | running subagent exits 0; none running exits 2 | S |
+| H4 | One `lessons.md` write check that looks at the write target and the state | reads and commit messages do not warn; one warning for a real write | M |
+| H5 | Delegate-return text only for a dispatched delegate, worded as a check | an unrelated agent prints nothing | S |
+| H6 | Lessons warn before compound; explicit `idle` behaves like no cursor; block messages name the state that allows the write | table-driven test | M |
+| H7 | Gate messages from V1: block once per run with the next command | shown once | S |
 
 ## W4: skill trim and `debug`
 
@@ -173,6 +223,7 @@ stop after three failed hypotheses. It reuses `quick.triage`; no new state.
 | K4 | Route source, `AGENTS.md` template, house rules, session hook; orders say `skill=strategy|task|quick` | `-p vibe --lib repoinit`; `--test house_rules --test adapter_claude`; `-p vibe-spec --test hook_session` | M |
 | K5 | Migration: `TOOLKIT_DIRS` (a five-skill toolkit is refused today), doctor finding for an outdated repo block, changelog | `--test cmd_install --test cmd_sync --test cmd_doctor` | S |
 | K6 | Eval cases: debug, quick then review, continue; probe checks old names are gone | `python3 eval/selftest.py`; `eval/probe` | M |
+| K7 | `/flow` with no arguments shows status and orders; doctor warns on dangling skill links, never deletes | one warning in a repo with a dangling link | S |
 
 Risks: nobody has measured adherence without the `vibe` entry skill. Gate on E; on any regression keep a thin `vibe` router.
 Crowded hosts drop all descriptions with either set, so the triggers must also sit in the `AGENTS.md` block.
@@ -276,8 +327,16 @@ vibe launches nothing.
 | A9 | `task park` / `task answer`, in a file beside the cursor, shown in status | park, new process, answer: same state and task | M |
 | A10 | Keep `.vibe/run/` out of commits | fixture stages nothing | S |
 
+Optional, needs a new decision: a plan-only pre-approval the maintainer gives at `vibe task start`, bound to the task, brief and base commit, single use.
+It never covers shipping or strategy, is never created by an agent, and grants no push, merge or deletion.
+
 Deferred, not dropped: `vibe go` (#270). Required before any real loop: #271 check detection, #275 leash, scripted `t0-loop`.
 Workers in separate worktrees do not tick: two ticks in one task conflict on merge.
+
+## L: one file per lesson
+
+`docs/spec/lessons/<date>-<slug>.md`, reading both layouts during migration. It touches `vibe-spec`, `vibe-flow`, `vibe` and the skills, so it runs alone.
+Acceptance: two branches adding lessons merge cleanly; `lessons-for` and the active-rules output are unchanged by the migration. Size M-L.
 
 ## E: eval gate and release
 
@@ -298,3 +357,8 @@ Estimate $4-7 (**paid**). Pass: loaded, first, walked and reviewed at 100%.
 | 7 | Bare `vibe` shows status; `gh` calls while watching; hooks record busy/waiting? | yes to all three |
 | 8 | `config` as documentation only? | yes; it is the least-proven removal |
 | 9 | May a design merge before it is built? | yes, through a visible open-feature list |
+| 10 | Put F0 into 0.9.1? | yes |
+| 11 | May ignored files leave the review candidate? | yes |
+| 12 | May lessons be written before compound? | yes, with a warning |
+| 13 | One file per lesson? | yes, last |
+| 14 | Plan-only pre-approval for child sessions? | not this round; bounded briefs run as quick work |
