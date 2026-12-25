@@ -99,7 +99,7 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
 
 /// The project root, canonical, when it is itself a Git work tree. A task
 /// workspace is not one.
-fn project_tree(paths: &FlowPaths) -> Option<PathBuf> {
+pub(crate) fn project_tree(paths: &FlowPaths) -> Option<PathBuf> {
     let root = paths.root();
     std::fs::symlink_metadata(root.join(".git")).ok()?;
     canonical(root).ok()
@@ -121,6 +121,35 @@ pub(crate) fn roots(paths: &FlowPaths, worktrees: &[PathBuf]) -> Result<Vec<Path
         roots.insert(0, project);
     }
     Ok(roots)
+}
+
+/// `path` as one word of a shell command.
+fn shell_word(path: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:@+,".contains(c);
+    if path.chars().all(plain) {
+        path.to_string()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
+/// ` --worktree <path>` for each of `roots` that can be read and is not the
+/// project's own tree, so that a printed command keeps what a pass covered.
+pub(crate) fn worktree_flags<'a>(
+    paths: &FlowPaths,
+    roots: impl IntoIterator<Item = &'a PathBuf>,
+) -> String {
+    let project = project_tree(paths);
+    let named: BTreeSet<PathBuf> = roots
+        .into_iter()
+        .filter(|r| candidate::tree_of(std::slice::from_ref(*r)).is_ok())
+        .filter_map(|r| canonical(r).ok())
+        .filter(|r| Some(r) != project.as_ref())
+        .collect();
+    named
+        .iter()
+        .map(|r| format!(" --worktree {}", shell_word(&r.display().to_string())))
+        .collect()
 }
 
 /// A file's name in the receipt: its path, below its root when there are several.
@@ -238,6 +267,29 @@ fn void(paths: &FlowPaths) -> Result<bool, String> {
     Ok(true)
 }
 
+/// A project that is no work tree, asked for a pass with no worktree named,
+/// cannot record one. A receipt whose worktrees are all gone would then refuse
+/// for good, so it goes.
+fn remove_emptied(paths: &FlowPaths, roots: &[PathBuf]) -> Result<(), String> {
+    if project_tree(paths).is_some() || roots != [paths.root()] {
+        return Ok(());
+    }
+    let Some(last) = receipt(paths).filter(|r| r.roots.iter().all(|r| !r.is_dir())) else {
+        return Ok(());
+    };
+    let file = paths.simplify_path();
+    std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let gone: Vec<String> = last
+        .roots
+        .iter()
+        .map(|r| diagnostic_value(&r.display().to_string()))
+        .collect();
+    Err(format!(
+        "the last pass names only worktrees that are gone ({}); its receipt is removed.\n  run: vibe flow simplify done --check \"<the test command>\" with --worktree for each current worktree",
+        gone.join(", ")
+    ))
+}
+
 /// Runs `check` in the project root and, when it passes and leaves the tree as
 /// it was, records the pass over `roots`. The last pass ends here, however this
 /// one does.
@@ -248,6 +300,7 @@ pub fn record(
     check: &str,
 ) -> Result<(), String> {
     untracked(paths)?;
+    remove_emptied(paths, roots)?;
     let had = void(paths)?;
     pass(paths, roots, base, check).map_err(|why| {
         if had {

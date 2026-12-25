@@ -29,42 +29,59 @@ fn unreadable(why: &str) -> Result<Option<String>, String> {
     )))
 }
 
-fn any_code(roots: &[PathBuf]) -> Result<bool, String> {
-    for root in roots {
-        if simplify::changed(root, None)?.iter().any(|file| file.code) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
     let receipt = simplify::receipt(paths);
     let start = hook::cycle_start(paths);
+    let this_cycle = receipt
+        .as_ref()
+        .is_some_and(|r| start.is_none_or(|start| r.at >= start));
     let current = receipt
         .as_ref()
         .map(|r| tree_of(&r.roots).is_ok_and(|tree| tree == r.tree));
-    if let (Some(r), Some(true)) = (&receipt, current)
-        && start.is_none_or(|start| r.at >= start)
-    {
+    if this_cycle && current == Some(true) {
         return Ok(None);
     }
     // Every tree the last pass named, not the project alone: the change may be
     // in a worktree. `receipt` keeps the project's own tree among them.
-    let roots = receipt
-        .as_ref()
-        .map_or_else(|| vec![paths.root().to_path_buf()], |r| r.roots.clone());
-    if let Some(gone) = roots.iter().find(|root| !root.is_dir()) {
+    let recorded = receipt.as_ref().map_or(&[][..], |r| r.roots.as_slice());
+    let flags = simplify::worktree_flags(paths, recorded);
+    let (mut roots, gone): (Vec<PathBuf>, Vec<PathBuf>) =
+        recorded.iter().cloned().partition(|root| root.is_dir());
+    // A worktree removed after earlier work was merged says nothing about this one.
+    if let Some(gone) = gone.first().filter(|_| this_cycle) {
         return Err(format!(
-            "needs a simplify pass over the current files; the last one names {}, which is gone.\n  run: vibe flow simplify done --check \"<the test command>\" with --worktree for each current worktree\n",
+            "needs a simplify pass over the current files; the last one names {}, which is gone.\n  run: vibe flow simplify done --check \"<the test command>\"{flags}\n  and add --worktree for each worktree that is new.\n",
             diagnostic_value(&gone.display().to_string())
         ));
     }
-    // A tree with no identity (no Git, a submodule) can never hold a receipt.
-    match tree_of(&roots).and_then(|_| any_code(&roots)) {
-        Ok(true) => {}
-        Ok(false) => return Ok(None),
-        Err(why) => return unreadable(&why),
+    if roots.is_empty() {
+        roots.push(paths.root().to_path_buf());
+    }
+    let project = simplify::project_tree(paths);
+    let mut code = false;
+    let mut unread = Vec::new();
+    for root in &roots {
+        let one = std::slice::from_ref(root);
+        // A tree with no identity (no Git, a submodule) can never hold a receipt.
+        match tree_of(one).and_then(|_| simplify::changed(root, None)) {
+            Ok(files) => code |= files.iter().any(|file| file.code),
+            Err(why) => {
+                let why = format!("{}: {why}", diagnostic_value(&root.display().to_string()));
+                // Every pass covers the project's tree: without it none can be
+                // recorded, so refusing would never end.
+                if project.is_some() && std::fs::canonicalize(root).ok() == project {
+                    return unreadable(&why);
+                }
+                unread.push(why);
+            }
+        }
+    }
+    if !code {
+        return if unread.is_empty() {
+            Ok(None)
+        } else {
+            unreadable(&unread.join("; "))
+        };
     }
     let since = match (&receipt, current) {
         (Some(r), Some(false)) => {
@@ -77,8 +94,12 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
     } else {
         format!("; {since} changed since the last one")
     };
+    let unread: String = unread
+        .iter()
+        .map(|why| format!("  not checked, cannot read {why}\n"))
+        .collect();
     Err(format!(
-        "needs a simplify pass over the current files{since}.\n  start with: vibe flow simplify\n"
+        "needs a simplify pass over the current files{since}.\n{unread}  start with: vibe flow simplify{flags}\n"
     ))
 }
 

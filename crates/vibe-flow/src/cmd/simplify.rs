@@ -24,10 +24,12 @@ fn failed(why: &str) -> Outcome {
 /// The files to look at, then the checklist. Changes nothing.
 pub fn list(paths: &FlowPaths, base: Option<&str>, worktrees: &[PathBuf]) -> Outcome {
     let receipt = simplify::receipt(paths);
-    let files = simplify::roots(paths, worktrees)
-        .and_then(|roots| simplify::to_review(&roots, base, receipt.as_ref()));
-    let files = match files {
-        Ok(files) => files,
+    let found = simplify::roots(paths, worktrees).and_then(|roots| {
+        let files = simplify::to_review(&roots, base, receipt.as_ref())?;
+        Ok((roots, files))
+    });
+    let (roots, files) = match found {
+        Ok(found) => found,
         Err(why) => return failed(&why),
     };
     let title = match (receipt.is_some(), files.is_empty()) {
@@ -41,7 +43,13 @@ pub fn list(paths: &FlowPaths, base: Option<&str>, worktrees: &[PathBuf]) -> Out
         // A file name is data: it must not start a line of its own.
         out.push_str(&format!("  {}\n", diagnostic_value(&file)));
     }
-    Outcome::new(0, format!("{out}\n{CHECKLIST}"), String::new())
+    let recorded = receipt.iter().flat_map(|r| &r.roots);
+    let flags = simplify::worktree_flags(paths, recorded.chain(&roots));
+    Outcome::new(
+        0,
+        format!("{out}\n{}{flags}\n", CHECKLIST.trim_end()),
+        String::new(),
+    )
 }
 
 /// Runs the check and writes the receipt.

@@ -455,9 +455,12 @@ fn a_stale_worktree_receipt_does_not_exempt_its_worktree() {
 
 #[test]
 fn a_second_round_still_looks_at_the_named_worktrees() {
-    let (root, _other) = beside(repo("simplify-round"), "simplify-round-other");
+    let (root, other) = beside(repo("simplify-round"), "simplify-round-other");
     age(&root);
-    assert_eq!(verify(&root).2, REFUSAL);
+    let other = fs::canonicalize(&*other).expect("path");
+    let start = format!("vibe flow simplify --worktree {}\n", other.display());
+    let refusal = REFUSAL.replace("vibe flow simplify\n", &start);
+    assert_eq!(verify(&root).2, refusal);
 }
 
 #[test]
@@ -561,4 +564,137 @@ fn moved_and_deleted_files_are_part_of_the_change() {
         let (code, _, err) = verify(&root);
         assert_eq!(code, 0, "{name}: {err}");
     }
+}
+
+fn remove(tree: Scratch) -> String {
+    let path = fs::canonicalize(&*tree).expect("path");
+    fs::remove_dir_all(&path).expect("remove");
+    path.display().to_string()
+}
+
+#[test]
+fn a_removed_worktree_from_earlier_work_does_not_block_later_work() {
+    let (root, other) = beside(repo("simplify-past"), "simplify-past-other");
+    remove(other);
+    age(&root);
+    put(&root, "docs/later.md", "later\n");
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "src/lib.rs", "fn later() {}\n");
+    assert_eq!(verify(&root).2, REFUSAL);
+    assert_eq!(done(&root).0, 0);
+    assert_eq!(verify(&root).0, 0);
+
+    let (space, other) = beside(data_root("simplify-past-space"), "simplify-past-theirs");
+    remove(other);
+    age(&space);
+    let (code, _, err) = verify(&space);
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn a_workspace_whose_worktrees_are_all_gone_is_not_stuck() {
+    let (space, other) = beside(data_root("simplify-emptied"), "simplify-emptied-other");
+    let gone = remove(other);
+    assert_eq!(verify(&space).0, 1);
+    let (code, _, err) = done(&space);
+    assert_eq!(code, 1);
+    assert!(err.contains(&gone), "{err}");
+    assert!(err.contains("receipt is removed"), "{err}");
+    assert!(err.contains("--worktree"), "{err}");
+    assert!(!receipt(&space).exists());
+    let (code, _, err) = verify(&space);
+    assert_eq!(code, 0, "{err}");
+}
+
+/// A repository with one commit at `path`, on a work branch.
+fn tree_at(path: &Path) {
+    put(path, "src/lib.rs", "fn base() {}\n");
+    git(path, &["init", "-q", "-b", "main"]);
+    git(path, &["add", "-A"]);
+    git(path, &["commit", "-q", "-m", "base"]);
+    git(path, &["checkout", "-q", "-b", "work"]);
+}
+
+#[test]
+fn the_printed_commands_keep_the_worktrees() {
+    let root = fixing("simplify-flags");
+    let home = support::scratch("simplify-flags-home");
+    let odd = home.join("it's here");
+    tree_at(&odd);
+    let at = odd.to_string_lossy().into_owned();
+    let odd = fs::canonicalize(&odd).expect("path").display().to_string();
+    let flag = format!(" --worktree '{}'", odd.replace('\'', "'\\''"));
+    let checklist = format!("  vibe flow simplify done --check \"<the test command>\"{flag}\n");
+
+    let (_, list, _) = run(&root, &["simplify", "--worktree", &at]);
+    assert!(list.ends_with(&checklist), "{list}");
+
+    let args = ["simplify", "done", "--check", "true", "--worktree", &at];
+    assert_eq!(run(&root, &args).0, 0);
+    put(&root, "src/lib.rs", "fn again() {}\n");
+    let (_, _, err) = verify(&root);
+    assert!(
+        err.ends_with(&format!("  start with: vibe flow simplify{flag}\n")),
+        "{err}"
+    );
+    let (_, list, _) = run(&root, &["simplify"]);
+    assert!(list.ends_with(&checklist), "{list}");
+}
+
+#[test]
+fn an_unreadable_worktree_does_not_hide_the_others() {
+    let root = repo("simplify-broken");
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    let (broken, fine) = (repo("simplify-broken-one"), repo("simplify-broken-two"));
+    let (a, b) = (
+        broken.to_string_lossy().into_owned(),
+        fine.to_string_lossy().into_owned(),
+    );
+    let args = ["simplify", "done", "--check", "true"];
+    let named = ["--worktree", &a, "--worktree", &b];
+    assert_eq!(run(&root, &[&args[..], &named].concat()).0, 0);
+    let lost = fs::canonicalize(&*broken)
+        .expect("path")
+        .display()
+        .to_string();
+    let kept = fs::canonicalize(&*fine)
+        .expect("path")
+        .display()
+        .to_string();
+    fs::remove_dir_all(broken.join(".git")).expect("break");
+
+    // Nothing to simplify in what can be read.
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.starts_with("vibe state: WARN"), "{err}");
+    assert!(err.contains(&lost), "{err}");
+
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    for edited in [&*root, &*fine] {
+        put(edited, "src/lib.rs", "fn edited() {}\n");
+        let (code, _, err) = verify(&root);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains(&format!("cannot read {lost}")), "{err}");
+        assert!(
+            err.contains(&format!("vibe flow simplify --worktree {kept}\n")),
+            "{err}"
+        );
+        put(edited, "src/lib.rs", "fn base() {}\n");
+    }
+}
+
+#[test]
+fn a_project_that_can_no_longer_be_read_does_not_trap() {
+    let (root, other) = beside(repo("simplify-linked"), "simplify-linked-other");
+    // A gitlink has no identity, so no pass can be recorded from here on.
+    tree_at(&root.join("vendor"));
+    git(&root, &["add", "vendor"]);
+    put(&other, "src/lib.rs", "fn later() {}\n");
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("the tree cannot be read"), "{err}");
 }
