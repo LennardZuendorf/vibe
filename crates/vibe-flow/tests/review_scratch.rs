@@ -309,6 +309,55 @@ fn scratch_leaves_nested_repositories_out_and_still_reproduces() {
     );
 }
 
+fn copy_commit(sb: &Sandbox) -> Option<String> {
+    let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+    s.commit().map(str::to_string)
+}
+
+#[test]
+fn scratch_names_its_commit_only_without_an_overlay() {
+    type Change = fn(&Sandbox);
+    let unchanged: [(&str, Change); 3] = [
+        ("clean", |_| {}),
+        ("engine output", |sb| {
+            fs::create_dir_all(sb.root.join(".vibe/run/flow")).unwrap();
+            fs::write(sb.root.join(".vibe/run/flow/state.json"), "{}").unwrap();
+        }),
+        ("nested repository", |sb| {
+            fs::create_dir_all(sb.root.join("other")).unwrap();
+            git(&sb.root.join("other"), &["init", "-q", "-b", "main"]);
+            fs::write(sb.root.join("other/inner.txt"), "x\n").unwrap();
+        }),
+    ];
+    for (what, change) in unchanged {
+        let sb = sandbox();
+        change(&sb);
+        let head = settings::branch_point(&sb.root, "HEAD").unwrap();
+        assert_eq!(copy_commit(&sb), Some(head), "{what}");
+    }
+    let changed: [(&str, Change); 4] = [
+        ("modified", |sb| {
+            fs::write(sb.root.join("edit.txt"), "new\n").unwrap();
+        }),
+        ("untracked", |sb| {
+            git(&sb.root, &["config", "status.showUntrackedFiles", "no"]);
+            fs::write(sb.root.join("fresh.txt"), "fresh\n").unwrap();
+        }),
+        ("deleted", |sb| {
+            fs::remove_file(sb.root.join("gone.txt")).unwrap();
+        }),
+        ("staged", |sb| {
+            fs::write(sb.root.join("edit.txt"), "staged\n").unwrap();
+            git(&sb.root, &["add", "edit.txt"]);
+        }),
+    ];
+    for (what, change) in changed {
+        let sb = sandbox();
+        change(&sb);
+        assert_eq!(copy_commit(&sb), None, "{what}");
+    }
+}
+
 #[cfg(unix)]
 mod links {
     use super::*;

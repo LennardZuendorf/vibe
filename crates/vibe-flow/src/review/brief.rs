@@ -84,6 +84,7 @@ impl Attributes {
         self,
         root: &Path,
         branch_point: &str,
+        commit: Option<&str>,
         args: &[&str],
         paths: &[&str],
     ) -> Result<String, String> {
@@ -95,7 +96,9 @@ impl Attributes {
         all.push("diff");
         all.extend(["--no-color", "--no-ext-diff", "--no-textconv"]);
         all.extend(args);
-        all.extend([branch_point, "--"]);
+        all.push(branch_point);
+        all.extend(commit);
+        all.push("--");
         all.extend(paths);
         git(root, &all)
     }
@@ -107,6 +110,7 @@ fn marked_binary(root: &Path, branch_point: &str) -> Result<Vec<String>, String>
     let numstat = Attributes::WorkTree.diff(
         root,
         branch_point,
+        None,
         &["--numstat", "--no-renames", "-z"],
         &[],
     )?;
@@ -142,6 +146,7 @@ pub fn changed_files(root: &Path, branch_point: &str) -> Result<Vec<String>, Str
     let tracked = Attributes::detect(root, branch_point).diff(
         root,
         branch_point,
+        None,
         &["--name-only", "--no-renames", "-z"],
         &[],
     )?;
@@ -290,7 +295,7 @@ fn change_diff_with(
         .collect();
     let mut args = vec![src.as_str(), dst.as_str()];
     let mut paths: Vec<&str> = excluded.iter().map(String::as_str).collect();
-    let mut text = attributes.diff(root, branch_point, &args, &paths)?;
+    let mut text = attributes.diff(root, branch_point, None, &args, &paths)?;
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
@@ -332,13 +337,55 @@ fn change_diff_with(
             .collect();
         args.push("--text");
         paths = only.iter().map(String::as_str).collect();
-        text.push_str(&attributes.diff(root, branch_point, &args, &paths)?);
+        text.push_str(&attributes.diff(root, branch_point, None, &args, &paths)?);
     }
     let total = text.lines().count();
     Ok(ChangeDiff {
         own_attributes: attributes == Attributes::WorkTree,
         ..ChangeDiff::capped(&text, total, false)
     })
+}
+
+/// The changed files and diff between two commits. It reads no working file, so
+/// an uncommitted edit, or a file a review host renamed, cannot enter it.
+pub fn commit_diff(
+    root: &Path,
+    branch_point: &str,
+    commit: &str,
+) -> Result<(Vec<String>, ChangeDiff), String> {
+    for rev in [branch_point, commit] {
+        if rev.is_empty() || rev.starts_with('-') {
+            return Err(format!("{rev:?} is not a usable commit"));
+        }
+    }
+    let attributes = Attributes::detect(root, branch_point);
+    commit_diff_with(root, branch_point, commit, attributes)
+}
+
+fn commit_diff_with(
+    root: &Path,
+    branch_point: &str,
+    commit: &str,
+    attributes: Attributes,
+) -> Result<(Vec<String>, ChangeDiff), String> {
+    let diff = |args: &[&str]| attributes.diff(root, branch_point, Some(commit), args, &[]);
+    let files = diff(&["--name-only", "--no-renames", "-z"])?
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut args = vec!["--no-renames", "--src-prefix=a/", "--dst-prefix=b/"];
+    // The work tree's attributes may mark committed text binary.
+    if attributes == Attributes::WorkTree {
+        args.push("--text");
+    }
+    let text = diff(&args)?;
+    let total = text.lines().count();
+    let change = ChangeDiff {
+        own_attributes: attributes == Attributes::WorkTree,
+        ..ChangeDiff::capped(&text, total, false)
+    };
+    Ok((files, change))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1196,6 +1243,33 @@ mod tests {
         );
         // Text the change marked binary is still shown, after the rest.
         assert!(diff.text.contains("+row"), "{}", diff.text);
+    }
+
+    #[test]
+    fn review_an_older_git_commit_diff_shows_text_marked_binary() {
+        let dir = old_git_repo(
+            "old-git-commits",
+            &[
+                ("b.dat", b"row\n"),
+                (".gitattributes", "*.dat binary\n".as_bytes()),
+            ],
+        );
+        let tip = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "tip",
+        ];
+        git(&dir, &tip).unwrap();
+        let (_, diff) = commit_diff_with(&dir, "HEAD~1", "HEAD", Attributes::WorkTree).unwrap();
+        assert!(diff.text.contains("+row"), "{}", diff.text);
+        assert!(diff.own_attributes);
     }
 
     /// Where Git cannot be told whose attributes to obey, `-diff` still hides

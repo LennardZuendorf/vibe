@@ -11,8 +11,8 @@ use std::process::{Command, Stdio};
 use serde_json::json;
 use vibe_flow::review::brief::{
     Brief, BriefContext, ChangeDiff, DIFF_LINE_CAP, Instructions, RequirementDoc, Role,
-    change_diff, changed_files, cited_rules, collect_instructions, fence, fence_verbatim, for_role,
-    sensitive_changes,
+    change_diff, changed_files, cited_rules, collect_instructions, commit_diff, fence,
+    fence_verbatim, for_role, sensitive_changes,
 };
 use vibe_flow::review::finding::{StageId, parse_finding, rubric};
 use vibe_flow::review::settings::Settings;
@@ -601,6 +601,38 @@ fn diff_covers_committed_working_tree_and_untracked_changes() {
         assert!(only_inside_fences(text, "committed_marker"));
         assert!(only_inside_fences(text, "untracked_marker"));
     }
+}
+
+#[test]
+fn brief_commit_diff_reads_no_working_file() {
+    let (dir, bp) = diff_sandbox("commit-diff");
+    let tip = head(&dir);
+    git(&dir, &["config", "diff.noprefix", "true"]);
+    write(&dir, "src/old.rs", "fn old() {}\nfn worktree_marker() {}\n");
+    write(&dir, "src/fresh.rs", "fn untracked_marker() {}\n");
+    fs::rename(
+        dir.join("src/committed.rs"),
+        dir.join("src/committed.rs.vibe-data"),
+    )
+    .unwrap();
+    let (files, diff) = commit_diff(&dir, &bp, &tip).unwrap();
+    assert_eq!(files, ["src/committed.rs"]);
+    assert!(
+        diff.text.contains("+++ b/src/committed.rs\n"),
+        "{}",
+        diff.text
+    );
+    assert!(diff.text.contains("+fn committed_marker() {}"));
+    for absent in [
+        "worktree_marker",
+        "untracked_marker",
+        "src/old.rs",
+        "deleted",
+    ] {
+        assert!(!diff.text.contains(absent), "{absent}: {}", diff.text);
+    }
+    assert!(commit_diff(&dir, &bp, "--output=x").is_err());
+    assert!(commit_diff(&dir, "", &tip).is_err());
 }
 
 #[test]
