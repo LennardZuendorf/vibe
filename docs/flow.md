@@ -178,8 +178,11 @@ For a feature, it first checks, and a refusal changes nothing:
 - no `questions/tension-*.md` is open;
 - the spec root changed (or `--no-facts "<reason>"`), and `vibe spec validate --strict` passes.
 
-Write the facts into the spec yourself before you run it: the command does not write them. It only checks that the spec changed. Then it adds the lesson to `lessons.md`, renders the active rules into `AGENTS.md`, validates, removes the design
-and plan, and returns to `idle`. After an interruption, run it again. A project whose spec lives in the global
+Before you run it, write the shape changes that the design declared; a rule change needs the strategy track
+([D56](spec/decisions/d56-the-spec-is-context.md)). The command writes no spec facts, it only checks them.
+Then it adds the lesson to `lessons.md`, renders the active rules into `AGENTS.md` and validates.
+Last it removes the design and plan and returns to `idle`. After an interruption, run it again.
+A project whose spec lives in the global
 store is wrapped up with `vibe-spec` instead.
 
 In quick work it needs a current review receipt, records the lesson (in the receipt when there is no spec root),

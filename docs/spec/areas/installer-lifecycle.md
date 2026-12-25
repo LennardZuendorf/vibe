@@ -18,11 +18,12 @@ Part of [Installer](installer.md).
   projection hashes. The store `~/.config/vibe` survives uninstall.
 - `<repo>/.vibe/run/install-state.json`: pointer records `plugin`, `file`, `config` (actions
   live in global state), `block`, `lines`, `cursor`.
-- `vibe uninstall` reverses recorded actions only. A pointer with no global record exits 1
+- `vibe uninstall` reverses recorded actions, and removes one thing that no record lists: the status
+  screen's [folder notes](../tech/cli/cli-registry.md#remembered-folders), with the last host's records
+  or when nothing is installed. Files vibe did not write stay. A pointer with no global record exits 1
   with a recovery hint (remove by hand, delete the record file). A missing host CLI drops
   the record with a Note, exit 0. Codex `--local` uninstall keeps the user plugin; the
   cursor is reported, never removed. A user-owned `vibe.ts` is never overwritten.
-- It also removes the status screen's [remembered folders](../tech/cli/cli-registry.md#remembered-folders).
 
 ## Migration
 

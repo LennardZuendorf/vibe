@@ -15,7 +15,7 @@ Part of [Installer](installer.md). The server itself: [Projects and MCP](../tech
 The server is called `vibe` and serves `spec_plan` and `spec_tick`. No plugin host gets a user config file edited for it.
 
 - OpenCode: the shim adds it when neither your config nor the store has a `vibe`, also when the store file is missing or broken.
-- Hermes: added only with vibe's hooks, and when the store has no server `vibe`. When `mcp_servers` cannot take it (for example `mcp_servers: {}`) and the store has no other server for Hermes, install skips it with a note and still writes hooks and skills. With one, the Hermes install is refused as a whole.
+- Hermes: added only with vibe's hooks, and when the store has no server `vibe`. When `mcp_servers` cannot take it (for example `mcp_servers: {}`) and the store has no other server for Hermes, install skips it with a note and still writes hooks and skills. With another Hermes server in the store, the Hermes install is refused as a whole.
 - A store entry `vibe`, even one limited to other harnesses, stands in for it on OpenCode and Hermes.
 - A server of your own called `vibe` wins on Codex, Droid, OpenCode and Hermes. Claude Code shows both, unless the command is identical. OMP was not tested with a different command.
 - OMP offers the server as one tool with subcommands.
