@@ -5,7 +5,7 @@ applies:
   - "Cargo.toml"
   - "rust-toolchain.toml"
   - "deny.toml"
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Workspace
@@ -23,6 +23,10 @@ Tools use `vibe-core` primitives. The sole approved tool-crate edge is central
 enforces that exception and confines the reviewed rmcp/Tokio dependency closure
 to the spec MCP adapter and its central embedding path. It grants no network
 transport or async dependency permission to other tools/core.
+The status screen ([D64](../../decisions/d64-one-status-screen.md)) adds
+`ratatui-core`, `ratatui-crossterm` and `crossterm` 0.29. The same test allows
+them for `vibe` alone, with exactly the reviewed features. `deny.toml` permits
+the Zlib licence for `foldhash` and for no other crate.
 MSRV remains 1.88, pinned in `rust-toolchain.toml` and `rust-version`, bumped only
 at a tagged release and built in CI. `cargo-deny` checks the reviewed dependency
 and license graph. No toml, regex or tempfile is admitted. JSON remains

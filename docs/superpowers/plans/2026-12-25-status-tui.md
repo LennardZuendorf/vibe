@@ -256,7 +256,7 @@ Rules:
 - `?` lists the keys and says how a folder gets into the list.
 - Git facts that are not there yet show `…` (`...`). Old ones show `old`.
 
-- [ ] **Step 1: Write failing tests** with `TestBackend`
+- [x] **Step 1: Write failing tests** with `TestBackend`
   - `the_overview_matches_the_design` at 100×30 and 80×24 as full-text frames, with the five invented rows of the design.
   - `narrow_terminals_drop_logo_bar_and_flow` at 48×18; `a_tiny_terminal_says_so` at 20×4.
   - `ascii_frames_hold_only_ascii`; `without_colour_every_cell_uses_the_terminal_colours`.
@@ -264,10 +264,10 @@ Rules:
   - `long_and_wide_names_keep_the_columns_aligned` with a 60-character name and `日本語-タスク`.
   - `details_list_every_plan_task_and_scroll`; `an_empty_board_explains_itself`; `control_characters_never_reach_the_terminal` with `\x1b[2J` in a feature name.
   - No panic for every size from 1×1 to 120×40.
-- [ ] **Step 2: Run** `cargo test -p vibe --lib board::view`. Expected: fail.
-- [ ] **Step 3: Implement**, dependencies first.
-- [ ] **Step 4: Run it again, then `cargo test -p vibe --test workspace_graph` and `bash scripts/check.sh lint`.** Expected: all pass, `cargo-deny` included.
-- [ ] **Step 5: Commit** `feat(cli): draw the status screen`
+- [x] **Step 2: Run** `cargo test -p vibe --lib board::view`. Expected: fail.
+- [x] **Step 3: Implement**, dependencies first.
+- [x] **Step 4: Run it again, then `cargo test -p vibe --test workspace_graph` and `bash scripts/check.sh lint`.** Expected: all pass, `cargo-deny` included.
+- [x] **Step 5: Commit** `feat(cli): draw the status screen`
 
 ### Task 6: Open the screen from `vibe`
 

@@ -1,6 +1,6 @@
 //! The board as a plain table, for a pipe and for `vibe status --plain`.
-use super::rows::{Board, Progress, Row, Status, status_text};
-use crate::ui::style::{ERROR, SMOKE, Style, VOLT, WARN};
+use super::rows::{Board, Progress, Row, status_text};
+use crate::ui::style::Style;
 
 const HEAD: [&str; 6] = ["TASK", "PROJECT", "FLOW", "PLAN", "STATUS", "FOLDER"];
 /// The column that takes a colour.
@@ -27,15 +27,9 @@ pub fn table(board: &Board, style: &Style, now: u64) -> String {
         style.smoke(&cell)
     });
     for (row, cells) in board.rows.iter().zip(&cells) {
-        let tone = match row.status {
-            Status::Broken => ERROR,
-            Status::FixFindings | Status::Active(_) => VOLT,
-            Status::Quiet | Status::Idle => SMOKE,
-            _ => WARN,
-        };
         out.push_str(&line(cells, &widths, |column, cell| {
             if column == STATUS {
-                style.paint(tone, &cell)
+                style.paint(row.status.tone(), &cell)
             } else {
                 cell
             }
@@ -67,7 +61,8 @@ fn cells(row: &Row, style: &Style, now: u64) -> [String; 6] {
     ]
 }
 
-fn progress(progress: Progress, style: &Style) -> String {
+/// The progress in words or as a count.
+pub(super) fn progress(progress: Progress, style: &Style) -> String {
     match progress {
         Progress::Dash if style.unicode => "\u{2014}".to_string(),
         Progress::Dash => "-".to_string(),

@@ -6,6 +6,8 @@
 //! through here.
 use std::io::IsTerminal;
 
+use ratatui_core::style::Color;
+
 /// How much colour the terminal takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
@@ -180,6 +182,23 @@ impl Style {
         out
     }
 
+    /// The palette entry for a full-screen view; the terminal's own colour when colour is off.
+    pub fn color(&self, t: Tone) -> Color {
+        match self.depth {
+            Depth::Off => Color::Reset,
+            Depth::TrueColor => Color::Rgb(t.rgb.0, t.rgb.1, t.rgb.2),
+            Depth::Ansi256 => Color::Indexed(t.a256),
+            Depth::Ansi16 => match t.a16 {
+                90 => Color::DarkGray,
+                91 => Color::LightRed,
+                92 => Color::LightGreen,
+                93 => Color::LightYellow,
+                97 => Color::White,
+                _ => Color::Reset,
+            },
+        }
+    }
+
     fn open(&self, t: Tone, bold: bool) -> String {
         let b = if bold { "1;" } else { "" };
         match self.depth {
@@ -328,6 +347,29 @@ mod tests {
         assert_eq!(
             Style::resolve(env(&[("CLICOLOR_FORCE", "0")]), false).depth,
             Depth::Off
+        );
+    }
+
+    #[test]
+    fn a_view_gets_the_same_palette_at_every_depth() {
+        let at = |depth| Style {
+            depth,
+            ..Style::PLAIN
+        };
+        assert_eq!(at(Depth::Off).color(VOLT), Color::Reset);
+        assert_eq!(at(Depth::TrueColor).color(VOLT), Color::Rgb(212, 255, 0));
+        assert_eq!(at(Depth::Ansi256).color(VOLT), Color::Indexed(190));
+        let named = [VOLT, WARN, ERROR, SMOKE, PAPER, LINE].map(|t| at(Depth::Ansi16).color(t));
+        assert_eq!(
+            named,
+            [
+                Color::LightGreen,
+                Color::LightYellow,
+                Color::LightRed,
+                Color::DarkGray,
+                Color::White,
+                Color::DarkGray
+            ]
         );
     }
 

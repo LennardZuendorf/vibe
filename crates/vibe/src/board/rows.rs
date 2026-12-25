@@ -6,7 +6,7 @@ use vibe_spec::TaskStatus;
 
 use super::facts::{Facts, IDLE, Plan, UNKNOWN};
 use super::places::Kind;
-use crate::ui::style::Glyphs;
+use crate::ui::style::{ERROR, Glyphs, SMOKE, Tone, VOLT, WARN};
 use crate::workspace::registry::State;
 
 /// How long nothing may change before a plan counts as written, in seconds.
@@ -151,6 +151,16 @@ impl Status {
             Status::FixFindings | Status::Active(_) => "~",
             Status::Quiet => "=",
             Status::Idle => " ",
+        }
+    }
+
+    /// The colour of the symbol and the words.
+    pub fn tone(&self) -> Tone {
+        match self {
+            Status::Broken => ERROR,
+            Status::FixFindings | Status::Active(_) => VOLT,
+            Status::Quiet | Status::Idle => SMOKE,
+            _ => WARN,
         }
     }
 }

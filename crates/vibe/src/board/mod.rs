@@ -6,6 +6,7 @@ pub mod facts;
 pub mod places;
 pub mod plain;
 pub mod rows;
+pub mod view;
 
 /// How many folders are read, or repositories asked, at the same time.
 const AT_ONCE: usize = 4;

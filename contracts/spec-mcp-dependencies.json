@@ -1,5 +1,14 @@
 [
   {
+    "name": "allocator-api2",
+    "version": "0.2.22",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "alloc"
+    ],
+    "dependencies": []
+  },
+  {
     "name": "android_system_properties",
     "version": "0.1.6",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -42,6 +51,15 @@
     "dependencies": []
   },
   {
+    "name": "bitflags",
+    "version": "2.13.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "std"
+    ],
+    "dependencies": []
+  },
+  {
     "name": "block-buffer",
     "version": "0.12.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -77,6 +95,26 @@
       "std"
     ],
     "dependencies": []
+  },
+  {
+    "name": "castaway",
+    "version": "0.2.4",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "alloc"
+    ],
+    "dependencies": [
+      {
+        "package": "rustversion@1.0.23",
+        "name": "rustversion",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "cc",
@@ -296,11 +334,97 @@
     "dependencies": []
   },
   {
+    "name": "compact_str",
+    "version": "0.9.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "castaway@0.2.4",
+        "name": "castaway",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "cfg-if@1.0.5",
+        "name": "cfg_if",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "itoa@1.0.18",
+        "name": "itoa",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "rustversion@1.0.23",
+        "name": "rustversion",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "ryu@1.0.23",
+        "name": "ryu",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "static_assertions@1.1.0",
+        "name": "static_assertions",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "const-oid",
     "version": "0.10.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [],
     "dependencies": []
+  },
+  {
+    "name": "convert_case",
+    "version": "0.10.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "unicode-segmentation@1.14.0",
+        "name": "unicode_segmentation",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "core-foundation-sys",
@@ -337,6 +461,138 @@
           {
             "kind": null,
             "target": "cfg(all(target_arch = \"loongarch64\", target_os = \"linux\"))"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "crossterm",
+    "version": "0.29.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "bracketed-paste",
+      "default",
+      "derive-more",
+      "events",
+      "windows"
+    ],
+    "dependencies": [
+      {
+        "package": "bitflags@2.13.2",
+        "name": "bitflags",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "crossterm_winapi@0.9.1",
+        "name": "crossterm_winapi",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(windows)"
+          }
+        ]
+      },
+      {
+        "package": "derive_more@2.1.1",
+        "name": "derive_more",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "document-features@0.2.12",
+        "name": "document_features",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "mio@1.2.4",
+        "name": "mio",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(unix)"
+          }
+        ]
+      },
+      {
+        "package": "parking_lot@0.12.5",
+        "name": "parking_lot",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "rustix@1.1.6",
+        "name": "rustix",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(unix)"
+          }
+        ]
+      },
+      {
+        "package": "signal-hook-mio@0.2.5",
+        "name": "signal_hook_mio",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(unix)"
+          }
+        ]
+      },
+      {
+        "package": "signal-hook@0.3.18",
+        "name": "signal_hook",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(unix)"
+          }
+        ]
+      },
+      {
+        "package": "winapi@0.3.9",
+        "name": "winapi",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(windows)"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "crossterm_winapi",
+    "version": "0.9.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "winapi@0.3.9",
+        "name": "winapi",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(windows)"
           }
         ]
       }
@@ -491,6 +747,89 @@
     ]
   },
   {
+    "name": "derive_more",
+    "version": "2.1.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default",
+      "is_variant",
+      "std"
+    ],
+    "dependencies": [
+      {
+        "package": "derive_more-impl@2.1.1",
+        "name": "derive_more_impl",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "derive_more-impl",
+    "version": "2.1.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default",
+      "is_variant"
+    ],
+    "dependencies": [
+      {
+        "package": "convert_case@0.10.0",
+        "name": "convert_case",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "proc-macro2@1.0.107",
+        "name": "proc_macro2",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "quote@1.0.47",
+        "name": "quote",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "rustc_version@0.4.1",
+        "name": "rustc_version",
+        "kinds": [
+          {
+            "kind": "build",
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "syn@2.0.119",
+        "name": "syn",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "digest",
     "version": "0.11.3",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -534,8 +873,35 @@
     ]
   },
   {
+    "name": "document-features",
+    "version": "0.2.12",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default"
+    ],
+    "dependencies": [
+      {
+        "package": "litrs@1.1.0",
+        "name": "litrs",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "dyn-clone",
     "version": "1.0.20",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "either",
+    "version": "1.19.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [],
     "dependencies": []
@@ -548,8 +914,54 @@
     "dependencies": []
   },
   {
+    "name": "errno",
+    "version": "0.3.15",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default",
+      "std"
+    ],
+    "dependencies": [
+      {
+        "package": "libc@0.2.191",
+        "name": "libc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(target_os = \"hermit\")"
+          },
+          {
+            "kind": null,
+            "target": "cfg(target_os = \"wasi\")"
+          },
+          {
+            "kind": null,
+            "target": "cfg(unix)"
+          }
+        ]
+      },
+      {
+        "package": "windows-sys@0.61.2",
+        "name": "windows_sys",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(windows)"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "find-msvc-tools",
     "version": "0.1.15",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "foldhash",
+    "version": "0.2.0",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [],
     "dependencies": []
@@ -973,8 +1385,46 @@
     "name": "hashbrown",
     "version": "0.17.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
-    "features": [],
-    "dependencies": []
+    "features": [
+      "allocator-api2",
+      "default",
+      "default-hasher",
+      "equivalent",
+      "inline-more",
+      "raw-entry"
+    ],
+    "dependencies": [
+      {
+        "package": "allocator-api2@0.2.22",
+        "name": "allocator_api2",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "equivalent@1.0.3",
+        "name": "equivalent",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "foldhash@0.2.0",
+        "name": "foldhash",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "heck",
@@ -1159,6 +1609,102 @@
     ]
   },
   {
+    "name": "indoc",
+    "version": "2.0.9",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "rustversion@1.0.23",
+        "name": "rustversion",
+        "kinds": [
+          {
+            "kind": "build",
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "instability",
+    "version": "0.3.14",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "darling@0.24.1",
+        "name": "darling",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "indoc@2.0.9",
+        "name": "indoc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "proc-macro2@1.0.107",
+        "name": "proc_macro2",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "quote@1.0.47",
+        "name": "quote",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "syn@3.0.9",
+        "name": "syn",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "itertools",
+    "version": "0.14.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "use_alloc"
+    ],
+    "dependencies": [
+      {
+        "package": "either@1.19.0",
+        "name": "either",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "itoa",
     "version": "1.0.18",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1208,6 +1754,34 @@
     ]
   },
   {
+    "name": "kasuari",
+    "version": "0.4.13",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "hashbrown@0.17.1",
+        "name": "hashbrown",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "thiserror@2.0.21",
+        "name": "thiserror",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "libc",
     "version": "0.2.191",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1218,11 +1792,74 @@
     "dependencies": []
   },
   {
+    "name": "linux-raw-sys",
+    "version": "0.12.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "auxvec",
+      "elf",
+      "errno",
+      "general",
+      "ioctl",
+      "no_std"
+    ],
+    "dependencies": []
+  },
+  {
+    "name": "litrs",
+    "version": "1.1.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "lock_api",
+    "version": "0.4.14",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "atomic_usize",
+      "default"
+    ],
+    "dependencies": [
+      {
+        "package": "scopeguard@1.2.0",
+        "name": "scopeguard",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "log",
     "version": "0.4.35",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [],
     "dependencies": []
+  },
+  {
+    "name": "lru",
+    "version": "0.18.5",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default",
+      "hashbrown"
+    ],
+    "dependencies": [
+      {
+        "package": "hashbrown@0.17.1",
+        "name": "hashbrown",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "memchr",
@@ -1240,6 +1877,8 @@
     "version": "1.2.4",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [
+      "default",
+      "log",
       "net",
       "os-ext",
       "os-poll"
@@ -1252,6 +1891,16 @@
           {
             "kind": null,
             "target": "cfg(any(unix, target_os = \"hermit\", target_os = \"wasi\"))"
+          }
+        ]
+      },
+      {
+        "package": "log@0.4.35",
+        "name": "log",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
           }
         ]
       },
@@ -1306,6 +1955,94 @@
       "std"
     ],
     "dependencies": []
+  },
+  {
+    "name": "parking_lot",
+    "version": "0.12.5",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default"
+    ],
+    "dependencies": [
+      {
+        "package": "lock_api@0.4.14",
+        "name": "lock_api",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "parking_lot_core@0.9.12",
+        "name": "parking_lot_core",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "parking_lot_core",
+    "version": "0.9.12",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "cfg-if@1.0.5",
+        "name": "cfg_if",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "libc@0.2.191",
+        "name": "libc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(unix)"
+          }
+        ]
+      },
+      {
+        "package": "redox_syscall@0.5.18",
+        "name": "syscall",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(target_os = \"redox\")"
+          }
+        ]
+      },
+      {
+        "package": "smallvec@1.16.7",
+        "name": "smallvec",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "windows-link@0.2.1",
+        "name": "windows_link",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(windows)"
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "pastey",
@@ -1369,6 +2106,197 @@
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [],
     "dependencies": []
+  },
+  {
+    "name": "ratatui-core",
+    "version": "0.1.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default"
+    ],
+    "dependencies": [
+      {
+        "package": "bitflags@2.13.2",
+        "name": "bitflags",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "compact_str@0.9.1",
+        "name": "compact_str",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "hashbrown@0.17.1",
+        "name": "hashbrown",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "itertools@0.14.0",
+        "name": "itertools",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "kasuari@0.4.13",
+        "name": "kasuari",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "lru@0.18.5",
+        "name": "lru",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "strum@0.28.0",
+        "name": "strum",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "thiserror@2.0.21",
+        "name": "thiserror",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "unicode-segmentation@1.14.0",
+        "name": "unicode_segmentation",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "unicode-truncate@2.0.1",
+        "name": "unicode_truncate",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "unicode-width@0.2.3",
+        "name": "unicode_width",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ratatui-crossterm",
+    "version": "0.1.2",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "crossterm_0_29"
+    ],
+    "dependencies": [
+      {
+        "package": "cfg-if@1.0.5",
+        "name": "cfg_if",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "crossterm@0.29.0",
+        "name": "crossterm_0_29",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "instability@0.3.14",
+        "name": "instability",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "ratatui-core@0.1.2",
+        "name": "ratatui_core",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "redox_syscall",
+    "version": "0.5.18",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default",
+      "userspace"
+    ],
+    "dependencies": [
+      {
+        "package": "bitflags@2.13.2",
+        "name": "bitflags",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "ref-cast",
@@ -1664,7 +2592,111 @@
     ]
   },
   {
+    "name": "rustc_version",
+    "version": "0.4.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "semver@1.0.28",
+        "name": "semver",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rustix",
+    "version": "1.1.6",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "alloc",
+      "std",
+      "stdio",
+      "termios"
+    ],
+    "dependencies": [
+      {
+        "package": "bitflags@2.13.2",
+        "name": "bitflags",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "errno@0.3.15",
+        "name": "libc_errno",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(all(not(rustix_use_libc), not(miri), target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\"))))"
+          },
+          {
+            "kind": null,
+            "target": "cfg(all(not(windows), any(rustix_use_libc, miri, not(all(target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\")))))))"
+          },
+          {
+            "kind": null,
+            "target": "cfg(windows)"
+          }
+        ]
+      },
+      {
+        "package": "libc@0.2.191",
+        "name": "libc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(all(not(rustix_use_libc), not(miri), target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\"))))"
+          },
+          {
+            "kind": null,
+            "target": "cfg(all(not(windows), any(rustix_use_libc, miri, not(all(target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\")))))))"
+          }
+        ]
+      },
+      {
+        "package": "linux-raw-sys@0.12.1",
+        "name": "linux_raw_sys",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(all(any(target_os = \"linux\", target_os = \"android\"), any(rustix_use_libc, miri, not(all(target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\")))))))"
+          },
+          {
+            "kind": null,
+            "target": "cfg(all(not(rustix_use_libc), not(miri), target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\"))))"
+          }
+        ]
+      },
+      {
+        "package": "windows-sys@0.61.2",
+        "name": "windows_sys",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "cfg(windows)"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "rustversion",
+    "version": "1.0.23",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "ryu",
     "version": "1.0.23",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [],
@@ -1819,6 +2851,23 @@
         ]
       }
     ]
+  },
+  {
+    "name": "scopeguard",
+    "version": "1.2.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "semver",
+    "version": "1.0.28",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "default",
+      "std"
+    ],
+    "dependencies": []
   },
   {
     "name": "serde",
@@ -2071,12 +3120,120 @@
     "dependencies": []
   },
   {
+    "name": "signal-hook",
+    "version": "0.3.18",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "channel",
+      "default",
+      "iterator"
+    ],
+    "dependencies": [
+      {
+        "package": "libc@0.2.191",
+        "name": "libc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "signal-hook-registry@1.4.9",
+        "name": "signal_hook_registry",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "signal-hook-mio",
+    "version": "0.2.5",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "mio-1_0",
+      "support-v1_0"
+    ],
+    "dependencies": [
+      {
+        "package": "libc@0.2.191",
+        "name": "libc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "mio@1.2.4",
+        "name": "mio_1_0",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "signal-hook@0.3.18",
+        "name": "signal_hook",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "signal-hook-registry",
+    "version": "1.4.9",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "errno@0.3.15",
+        "name": "errno",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "libc@0.2.191",
+        "name": "libc",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "slab",
     "version": "0.4.12",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [
       "std"
     ],
+    "dependencies": []
+  },
+  {
+    "name": "smallvec",
+    "version": "1.16.7",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
     "dependencies": []
   },
   {
@@ -2110,6 +3267,13 @@
     ]
   },
   {
+    "name": "static_assertions",
+    "version": "1.1.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
     "name": "strsim",
     "version": "0.11.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2117,11 +3281,82 @@
     "dependencies": []
   },
   {
+    "name": "strum",
+    "version": "0.28.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "derive",
+      "strum_macros"
+    ],
+    "dependencies": [
+      {
+        "package": "strum_macros@0.28.0",
+        "name": "strum_macros",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "strum_macros",
+    "version": "0.28.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "heck@0.5.0",
+        "name": "heck",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "proc-macro2@1.0.107",
+        "name": "proc_macro2",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "quote@1.0.47",
+        "name": "quote",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "syn@2.0.119",
+        "name": "syn",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "syn",
     "version": "2.0.119",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
     "features": [
       "clone-impls",
+      "default",
+      "derive",
       "extra-traits",
       "full",
       "parsing",
@@ -2605,6 +3840,61 @@
     "dependencies": []
   },
   {
+    "name": "unicode-segmentation",
+    "version": "1.14.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "unicode-truncate",
+    "version": "2.0.1",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": [
+      {
+        "package": "itertools@0.14.0",
+        "name": "itertools",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "unicode-segmentation@1.14.0",
+        "name": "unicode_segmentation",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "unicode-width@0.2.3",
+        "name": "unicode_width",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "unicode-width",
+    "version": "0.2.3",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "cjk",
+      "default"
+    ],
+    "dependencies": []
+  },
+  {
     "name": "uuid",
     "version": "1.26.1",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2656,6 +3946,36 @@
       {
         "package": "clap@4.6.7",
         "name": "clap",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "crossterm@0.29.0",
+        "name": "crossterm",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "ratatui-core@0.1.2",
+        "name": "ratatui_core",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "ratatui-crossterm@0.1.2",
+        "name": "ratatui_crossterm",
         "kinds": [
           {
             "kind": null,
@@ -3005,6 +4325,57 @@
     ]
   },
   {
+    "name": "winapi",
+    "version": "0.3.9",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [
+      "consoleapi",
+      "handleapi",
+      "impl-default",
+      "processenv",
+      "synchapi",
+      "winbase",
+      "winerror",
+      "winuser"
+    ],
+    "dependencies": [
+      {
+        "package": "winapi-i686-pc-windows-gnu@0.4.0",
+        "name": "winapi_i686_pc_windows_gnu",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "i686-pc-windows-gnu"
+          }
+        ]
+      },
+      {
+        "package": "winapi-x86_64-pc-windows-gnu@0.4.0",
+        "name": "winapi_x86_64_pc_windows_gnu",
+        "kinds": [
+          {
+            "kind": null,
+            "target": "x86_64-pc-windows-gnu"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "winapi-i686-pc-windows-gnu",
+    "version": "0.4.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
+    "name": "winapi-x86_64-pc-windows-gnu",
+    "version": "0.4.0",
+    "source": "registry+https://github.com/rust-lang/crates.io-index",
+    "features": [],
+    "dependencies": []
+  },
+  {
     "name": "windows-core",
     "version": "0.62.2",
     "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -3207,6 +4578,8 @@
       "Win32_Storage",
       "Win32_Storage_FileSystem",
       "Win32_System",
+      "Win32_System_Diagnostics",
+      "Win32_System_Diagnostics_Debug",
       "Win32_System_IO",
       "Win32_System_Pipes",
       "Win32_System_SystemServices",
