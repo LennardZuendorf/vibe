@@ -1,6 +1,6 @@
 # Status screen (`vibe`) — design
 
-Status: waiting for the maintainer's approval. No code exists.
+Status: approved by the maintainer on 2026-12-25.
 
 ## Context
 
@@ -8,7 +8,7 @@ Status: waiting for the maintainer's approval. No code exists.
 
 **Constrained by:** D19 (Rust, allowlisted dependencies), D20 and D54 (`vibe` is the only crate that links the tools), D27 (only the writer moves the cursor), D42 (never scan the disk), D61 (records of one checkout on one machine belong in the state dir; planned, today the cursor is still in the repository).
 
-**Conflicts with recorded rules:** D29, D19 and D42/D54. See [the tension note](../../spec/questions/tension-status-tui.md) and § Rule changes. This feature does not edit those rules itself.
+**Rule changes:** settled in [D64](../../spec/decisions/d64-one-status-screen.md); see § Rule changes.
 
 ## Intent
 
@@ -197,7 +197,7 @@ Zlib is a permissive licence. `deny.toml` gets an exception for `foldhash` alone
 
 ## Rule changes
 
-These need the strategy step, which has its own approval. The maintainer chose approach A knowing that it reverses D29 and adds `ratatui`.
+Approved by the maintainer with this design and recorded in D64.
 
 1. **D29** is reversed: a new decision allows one read-only status screen. Recorded workflows stay "never built".
 2. **D19:** the three crates and the `foldhash` exception are allowed.
