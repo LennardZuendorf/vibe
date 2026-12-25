@@ -405,10 +405,11 @@ fn finish_feature(
 fn global_store(feature: &str) -> String {
     format!(
         "this project keeps a global spec store, which this command does not write. Wrap up by hand:
-  1. write the durable facts into the store's spec; `vibe spec context` prints the current revision_token
-  2. vibe spec promote {feature} --done --expect <revision_token>
+  1. write the durable facts into the store's spec; each `--expect` takes the revision_token that `vibe spec context` prints at that moment
+  2. vibe spec snapshot --expect <revision_token>
+  3. vibe spec promote {feature} --done --expect <revision_token>
      (add --no-facts \"<reason>\" when there are no facts to write)
-  3. vibe flow state set idle"
+  4. vibe flow state set idle"
     )
 }
 
@@ -417,7 +418,7 @@ fn no_git(feature: &str) -> String {
         "this folder is no Git repository, so `vibe-spec promote --done` finds no branch base and no command closes {feature} here. Wrap up by hand:
   1. write the durable facts and any lesson into the spec of the repository they concern, and commit them there
   2. vibe flow state set idle
-The design and plan stay where they are. In a task workspace, `vibe task archive <id>` saves them when the task ends, and removes the workspace."
+The design and plan stay where they are. In a task workspace, `vibe task archive <id>` saves them when the task ends. It removes the workspace with every uncommitted file in its repositories: commit your work first."
     )
 }
 

@@ -455,10 +455,10 @@ fn a_global_spec_store_is_refused() {
         "status.json",
         r#"{"store":"global","docs":[],"features":[]}"#,
     );
-    let steps = "vibe spec context` prints the current revision_token\n  2. vibe spec promote demo --done --expect <revision_token>";
+    let steps = "each `--expect` takes the revision_token that `vibe spec context` prints at that moment\n  2. vibe spec snapshot --expect <revision_token>\n  3. vibe spec promote demo --done --expect <revision_token>";
     fx.refused(&["--lesson", "-"], LESSON, "global spec store");
     fx.refused(&["--lesson", "-"], LESSON, steps);
-    fx.refused(&["--lesson", "-"], LESSON, "3. vibe flow state set idle");
+    fx.refused(&["--lesson", "-"], LESSON, "4. vibe flow state set idle");
 }
 
 /// A global-first project has no spec root in the repository.
@@ -480,6 +480,7 @@ fn a_root_without_git_is_refused_with_the_manual_steps() {
     for args in [&["--lesson", "-"][..], &["--lesson", "-", "--dry-run"]] {
         fx.refused(args, LESSON, "is no Git repository");
         fx.refused(args, LESSON, "vibe flow state set idle");
+        fx.refused(args, LESSON, "commit your work first");
         fx.refused(args, LESSON, "vibe task archive <id>");
     }
 }
