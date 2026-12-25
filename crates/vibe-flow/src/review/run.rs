@@ -383,8 +383,11 @@ pub fn execute_with_profile(
         })
         .map_err(RunError::Failed)?;
     on_run(handle.id(), false);
+    // Before any agent starts: the Stop gate compares the tree against what was reviewed.
+    let tree = candidate::record_tree(handle.dir(), &roots);
 
     let outcome = (|| -> Result<Executed, String> {
+        tree?;
         let scratch_lock = Mutex::new(());
         let not_copied = Mutex::new(BTreeSet::new());
         let sh = Shared {

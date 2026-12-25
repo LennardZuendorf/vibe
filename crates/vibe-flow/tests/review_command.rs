@@ -552,6 +552,22 @@ fn command_record_in_a_verify_state_writes_the_derived_evidence() {
     assert!(text.contains("verdict: passed"), "{text}");
     assert!(text.contains("run: rev-"), "{text}");
     assert!(text.contains("candidate: git-object:"), "{text}");
+    // What a real run records is what the Stop gate accepts, until the code changes.
+    let gate = || {
+        let paths = vibe_flow::paths::FlowPaths::resolve(
+            Some(&fx.repo),
+            None,
+            &fx.repo,
+            &vibe_flow::paths::Process,
+        )
+        .with_embedded(vibe_flow::paths::Embedded(|_| None));
+        vibe_flow::hook::stop(&paths, b"{}")
+    };
+    let open = gate();
+    assert_eq!(open.code, 0, "{}", open.stderr);
+    fx.touch_source(9);
+    let shut = gate();
+    assert_eq!(shut.code, 2, "{}", shut.stderr);
     // Blocking findings are recorded as such: the verdict is derived, not chosen.
     fx.touch_source(1);
     blocking(&fx);

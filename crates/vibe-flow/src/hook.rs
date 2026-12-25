@@ -936,7 +936,54 @@ fn evidence_receipt_check(
     if let Some(blocked) = receipt_staleness(paths, &receipt_stat, &shown, tree) {
         return Some(blocked);
     }
-    review_binding_check(paths, state, &receipt, &shown, warn)
+    if let Some(blocked) = receipt_cycle(paths, &receipt_stat, &shown) {
+        return Some(blocked);
+    }
+    review_binding_check(paths, state, &receipt, &shown, tree, warn)
+}
+
+/// The states whose entry starts new work; leaving `idle` does too. A receipt written before
+/// the last of them speaks for something else.
+const CYCLE_STARTS: [&str; 5] = [
+    "quick.triage",
+    "quick.fix",
+    "feature.design",
+    "feature.plan",
+    "feature.impl",
+];
+
+/// When the current cycle began, from the ledger; `None` when it records no start.
+fn cycle_start(paths: &FlowPaths) -> Option<String> {
+    let text = std::fs::read_to_string(paths.ledger_path()).ok()?;
+    text.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| {
+            event["from"] == "idle"
+                || event["to"]
+                    .as_str()
+                    .is_some_and(|to| CYCLE_STARTS.contains(&to))
+        })
+        .and_then(|event| event["ts"].as_str().map(str::to_string))
+}
+
+fn receipt_cycle(
+    paths: &FlowPaths,
+    receipt_stat: &std::fs::Metadata,
+    shown: &str,
+) -> Option<String> {
+    let start = cycle_start(paths)?;
+    let written = crate::cursor::utc_seconds(receipt_stat.modified().ok()?);
+    if written >= start {
+        return None;
+    }
+    Some(
+        line("vibe-gate: BLOCKED — the evidence receipt is from an earlier cycle.")
+            + &line(&format!("  receipt: {shown}"))
+            + &line(&format!("  written {written}; this work started {start}"))
+            + &line(RERUN_HINT)
+            + &line(ABORT_HINT),
+    )
 }
 
 /// The receipt and the review runs are this machine's word on the change. One
@@ -1123,23 +1170,42 @@ fn shown_front(value: Option<&str>) -> String {
     }
 }
 
-/// Predicate 2, review half (vibe-review/11): runs only after the receipt rule
-/// passed. A receipt with no `run:` frontmatter key keeps the receipt rule
-/// alone. A bound receipt passes only when `reviews/<run>/verdict.json` exists,
-/// has the one-line shape, agrees with the frontmatter on verdict and
-/// candidate, and the verdict is `passed`. A store that exists but cannot be
-/// read falls back to the receipt rule with a warn: losing one turn of
+/// Predicate 2, review half (vibe-review/11): runs only after the receipt rules passed. A
+/// receipt with no `run:` passes only as a declared fallback. A bound receipt passes only when
+/// `reviews/<run>/verdict.json` exists, has the one-line shape, agrees with the frontmatter on
+/// verdict and candidate, the verdict is `passed`, and the tree is the one that was reviewed. A
+/// verdict that cannot be read falls back to the receipt rules with a warn: losing one turn of
 /// enforcement is recoverable, wedging a session is not.
 fn review_binding_check(
     paths: &FlowPaths,
     state: &str,
     receipt: &Path,
     shown: &str,
+    tree: &Tree,
     warn: &mut dyn FnMut(&str),
 ) -> Option<String> {
     let bytes = std::fs::read(receipt).ok()?;
-    let body = frontmatter(&bytes)?;
-    let run = front_value(&body, "run")?;
+    let body = frontmatter(&bytes).unwrap_or_default();
+    let Some(run) = front_value(&body, "run") else {
+        // No review runs without Git, so a project without it keeps the receipt rules alone.
+        if tree.no_git {
+            return None;
+        }
+        if front_value(&body, "independent") == Some("false")
+            && front_value(&body, "verdict") == Some("passed")
+        {
+            return None;
+        }
+        return Some(
+            line("vibe-gate: BLOCKED — the evidence receipt is not bound to a review run.")
+                + &line(&format!("  receipt: {shown}"))
+                + &line(RERUN_HINT)
+                + &line(
+                    "  only when no host can review: `verdict: passed` and `independent: false` in its frontmatter.",
+                )
+                + &line(ABORT_HINT),
+        );
+    };
     let head = |title: &str| {
         line(&format!("vibe-gate: BLOCKED — {title}")) + &line(&format!("  receipt: {shown}"))
     };
@@ -1218,7 +1284,18 @@ fn review_binding_check(
                 + &line(ABORT_HINT),
         );
     }
-    None
+    if tree.no_git {
+        return None;
+    }
+    let why = match crate::candidate::tree_is_current(&paths.reviews_dir().join(run)) {
+        Ok(true) => return None,
+        Ok(false) => "the code changed since the review.".to_string(),
+        Err(err) => format!(
+            "what the review saw cannot be compared ({}).",
+            diagnostic_value(&err)
+        ),
+    };
+    Some(head(&why) + &line(&format!("  run: {run}")) + &line(RERUN_HINT) + &line(ABORT_HINT))
 }
 
 #[cfg(test)]
@@ -1236,6 +1313,9 @@ mod tests {
             None
         }
     }
+
+    /// A receipt the binding half accepts, so a test can aim at the older receipt rules.
+    const FALLBACK: &str = "---\nverdict: passed\nindependent: false\n---\ncommands and output\n";
 
     fn scratch(name: &str) -> vibe_core::testscratch::Scratch {
         vibe_core::testscratch::scratch("vibe-flow", name)
@@ -1907,7 +1987,7 @@ mod tests {
         let dir = paths.legacy_evidence_dir();
         fs::create_dir_all(&dir).expect("evidence dir");
         let receipt = dir.join("feature-auth.md");
-        fs::write(&receipt, "commands and output\n").expect("receipt");
+        fs::write(&receipt, FALLBACK).expect("receipt");
         stamp(&receipt, 1_600_000_000);
         (root, paths, receipt)
     }
@@ -2211,7 +2291,7 @@ mod tests {
         fs::write(&source, "changed").unwrap();
         stamp(&new, 1_600_000_000);
         stamp(&source, 1_600_000_001);
-        fs::write(&legacy, "fresh old receipt").unwrap();
+        fs::write(&legacy, FALLBACK).unwrap();
         stamp(&legacy, 1_600_000_002);
         let tree = tree_from(true, Status::Output(b" M src/new.rs\0".to_vec()));
         assert!(
@@ -2308,11 +2388,11 @@ mod tests {
                 let name = format!("feature-{feature}.md");
                 let legacy = paths.legacy_evidence_dir().join(&name);
                 fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-                fs::write(&legacy, "legacy").unwrap();
+                fs::write(&legacy, FALLBACK).unwrap();
                 let current = paths.evidence_dir().join(&name);
                 let dir = current.parent().unwrap().to_path_buf();
                 fs::create_dir_all(&dir).unwrap();
-                fs::write(&current, "current").unwrap();
+                fs::write(&current, FALLBACK).unwrap();
                 match kind {
                     "denied-parent" => {
                         fs::set_permissions(&dir, fs::Permissions::from_mode(0o0)).unwrap()
@@ -2390,7 +2470,7 @@ mod tests {
                     _ => current.clone(),
                 };
                 fs::create_dir_all(receipt.parent().unwrap()).unwrap();
-                fs::write(&receipt, "observed output").unwrap();
+                fs::write(&receipt, FALLBACK).unwrap();
                 let tree = tree_from(false, Status::Failed(String::new()));
                 let block = evidence_receipt_check(
                     &paths,

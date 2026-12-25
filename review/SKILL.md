@@ -42,7 +42,7 @@ once `state` is `done`. The blocking `vibe-flow review` carries the verdict in i
 | 2 | usage error |
 | 3 | incomplete |
 
-Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.
+Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 
 ## Roles
 

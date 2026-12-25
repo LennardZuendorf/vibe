@@ -1,7 +1,7 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/cmd/review.rs", "crates/vibe-flow/src/hook.rs", "contracts/review.schema.json", "contracts/exit-codes.json"]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Independent review (`vibe-flow review`)
 Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-trusted-verification.md).
@@ -50,10 +50,13 @@ Profiles for `claude`, `opencode`, `codex`, `droid` live in `review/host.rs`. A 
 - Settings: global `review` object in `<store>/store.json`, then the `review` key of `vibe.json` read at the branch point, which may only tighten; loosening is ignored and listed in `settings_ignored`.
 
 ## Evidence and the Stop gate
-Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). `--record` adds `evidence/feature-<feature>.md` or `quick.md` last, with frontmatter `verdict`, `run`, `candidate`, which binds to that `verdict.json`. `review_binding_check` in `hook.rs` runs after the existing receipt-exists-and-newer rule. Staleness stays that mtime rule.
+Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). Every run also writes `tree.json` when it starts: the reviewed roots and one digest of their tracked and untracked, non-ignored files, without the harness's own (`.vibe/run/`, `.vibe/last-inject`, the warnings logs). `--record` adds `evidence/feature-<feature>.md` or `quick.md` last, with frontmatter `verdict`, `run`, `candidate`, which binds to that `verdict.json`. `review_binding_check` in `hook.rs` runs after the receipt-exists-and-newer rule.
 - A receipt that Git tracks never satisfies the gate, bound or not: it blocks, naming the path, when the index or HEAD holds anything under `.vibe/run/flow`, or the receipt itself at a legacy location.
-- No `run:` key: the receipt rule alone. Unbound evidence is not caught.
-- Blocks: invalid run id; `verdict.json` absent; not the one-line record; verdict or candidate differs from the frontmatter; verdict is not `passed`.
-- An OS read error on the store warns and applies the receipt rule only.
+- Current cycle: a receipt written before the last ledger transition that left `idle` or entered `quick.triage`, `quick.fix`, `feature.design`, `feature.plan` or `feature.impl` blocks. Without a ledger line the rule does not apply.
+- No `run:` key: blocks, unless the frontmatter declares the fallback (`verdict: passed` and `independent: false`).
+- Blocks: invalid run id; `verdict.json` absent; not the one-line record; verdict or candidate differs from the frontmatter; verdict is not `passed`; the tree differs from `tree.json`, or the run has none (made by an older version). Committing what was reviewed does not change the tree.
+- Without Git no review can run: the existence-and-cycle rules apply alone, and no `run:` is required.
+- An OS read error on `verdict.json` warns and applies the receipt rules only.
+- A Stop with a subagent still running (`background_tasks`, Claude Code) passes; the gate asks at a later Stop.
 - In `flow/SKILL.md` the orders call only `vibe-flow review --record`; the `## verify` prose names `review start` and `review fetch <run> --wait 60` for long runs.
-- Fallback (skill text, not enforced): only when the host cannot enforce a capability or no host can be named, a `code-reviewer` reviews, the receipt has no `run:`, and the gate is told `independent: false`. Any other failure is not a verdict.
+- Fallback (skill text): only when the host cannot enforce a capability or no host can be named, a `code-reviewer` reviews, the receipt has no `run:` and declares `independent: false`, and the gate is told so. Any other failure is not a verdict. The gate cannot tell an honest declaration from a false one.
