@@ -670,12 +670,6 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
-    /// The tree with the changes to `paths` left out.
-    pub(crate) fn without(mut self, paths: &[String]) -> Tree {
-        self.entries.retain(|(_, path, _)| !paths.contains(path));
-        self
-    }
-
     fn unknown() -> Tree {
         Tree {
             determined: false,

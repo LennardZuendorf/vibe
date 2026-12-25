@@ -406,10 +406,16 @@ pub(crate) const OWN: [&str; 4] = [
 /// The reviewed content of one root: tracked and untracked, non-ignored files that are on disk,
 /// without the harness's own. A deletion changes the list, and committing it does not.
 fn tree_snapshot(root: &Path) -> Result<String, String> {
+    tree_without(root, &[])
+}
+
+/// The identity of the tree at `root` without the files `skip` names.
+pub(crate) fn tree_without(root: &Path, skip: &[String]) -> Result<String, String> {
     let mut names = entries(root, NOT_IGNORED)?;
     names.retain(|name| {
         let shown = String::from_utf8_lossy(name);
-        let own = OWN.iter().any(|own| shown.starts_with(own));
+        let own = OWN.iter().any(|own| shown.starts_with(own))
+            || skip.iter().any(|skipped| shown == skipped.as_str());
         !own && path(name).is_ok_and(|rel| fs::symlink_metadata(root.join(rel)).is_ok())
     });
     snapshot_of(root, &names)

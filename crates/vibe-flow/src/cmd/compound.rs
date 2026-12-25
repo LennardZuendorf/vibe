@@ -2,8 +2,10 @@
 //! (`quick.verify`).
 //!
 //! Everything that can be checked ahead is, before the first write; a refusal then changes
-//! nothing. The order after it is lesson, active rules, validate, promote, cursor. A later
-//! failure leaves the lesson in place, and the next run finds its heading and goes on.
+//! nothing. The lesson and the active rules are written together, then come validate,
+//! promote and the cursor. A later failure leaves the lesson in place, and the next run of a
+//! feature finds it and goes on. Quick work is finished by `state set idle` instead: what
+//! its review receipt saw has changed, and the refusal says so.
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -14,11 +16,12 @@ use serde_json::{Value, json};
 use crate::cmd::Outcome;
 use crate::cursor::read_cursor;
 use crate::hook::diagnostic_value;
+use crate::machine::Requirement;
 use crate::paths::FlowPaths;
 use crate::review::finding::id_ok;
 use crate::review::settings::{branch_point, git};
 use crate::review::spawn::Answer;
-use crate::{active_rules, agents_md, ledger, orders, payload, requires, spec_tool};
+use crate::{active_rules, candidate, ledger, orders, payload, requires, spec_tool};
 
 /// A question about the tree: answered from a few files.
 const READ_DEADLINE: Duration = Duration::from_secs(15);
@@ -144,17 +147,11 @@ fn finish_quick(
             target(path, lesson)
         })
         .transpose()?;
-    // A run that stopped after the lesson left these newer than the review.
-    let own: Vec<String> = match (&target, &spec_root) {
-        (Some(t), Some(_)) if t.present => [t.path.as_path()]
-            .into_iter()
-            .chain([Path::new("AGENTS.md"), Path::new("CLAUDE.md")])
-            .map(|path| paths.posix_relative(&paths.root().join(path)))
-            .collect(),
-        _ => Vec::new(),
-    };
-    if let Some(warning) = requires::reviewed(paths, "quick.verify", None, &own)? {
-        run.warn(&warning);
+    // The receipt speaks for the tree as it is, before the lesson and the rules.
+    match requires::check(paths, Requirement::Review, "quick.verify", None) {
+        Ok(Some(warning)) => run.warn(&warning),
+        Ok(None) => {}
+        Err(why) => return Err(stopped_run(paths, lesson, target.as_ref()).unwrap_or(why)),
     }
     if lesson.is_some() && spec_root.is_none() && !receipt.is_file() {
         return Err(format!(
@@ -162,21 +159,81 @@ fn finish_quick(
             receipt.display()
         ));
     }
-    let render = spec_root.is_some() && rules_target(paths, run)?;
+    let added = added(lesson, target.as_ref());
+    let rules = match &spec_root {
+        Some(_) => rules(paths, added.as_deref(), run)?,
+        None => None,
+    };
     if args.dry_run {
         plan_lesson(paths, args, lesson, target.as_ref(), run);
-        if render {
+        if rules.is_some() {
             run.say("would render the active rules");
         }
         run.say("would move to idle");
         return Ok(());
     }
     prepare(paths)?;
-    add_lesson(paths, lesson, target, spec_root.is_none(), run)?;
-    if render {
-        render_rules(paths, run)?;
+    if spec_root.is_some() {
+        mark(paths, lesson, target.as_ref())?;
     }
+    record_work(
+        paths,
+        lesson,
+        target,
+        added,
+        rules,
+        spec_root.is_none(),
+        run,
+    )?;
     close(paths, record, run)
+}
+
+/// Where a quick wrap-up notes the tree that its review receipt was checked against.
+fn mark_path(paths: &FlowPaths) -> PathBuf {
+    paths.ledger_path().with_file_name("wrap-up.json")
+}
+
+/// The tree without the files that a wrap-up writes. `None` where it has no identity.
+fn untouched(paths: &FlowPaths, target: Option<&Target>) -> Option<String> {
+    let skip: Vec<String> = target
+        .map(|target| target.path.as_path())
+        .into_iter()
+        .chain([Path::new("AGENTS.md"), Path::new("CLAUDE.md")])
+        .map(|path| paths.posix_relative(&paths.root().join(path)))
+        .collect();
+    candidate::tree_without(paths.root(), &skip).ok()
+}
+
+fn mark(paths: &FlowPaths, lesson: Option<&Lesson>, target: Option<&Target>) -> Result<(), String> {
+    let Some(rest) = untouched(paths, target) else {
+        return Ok(());
+    };
+    let body = json!({ "lesson": lesson.map(|l| &l.heading), "rest": rest });
+    vibe_core::fs::write_atomic(&mark_path(paths), format!("{body}\n").as_bytes())
+        .map_err(|err| err.to_string())
+}
+
+/// Why the receipt no longer fits, when an earlier run of this command is the reason: it
+/// stopped between its writes and the cursor, and nothing else changed since its check.
+fn stopped_run(
+    paths: &FlowPaths,
+    lesson: Option<&Lesson>,
+    target: Option<&Target>,
+) -> Option<String> {
+    let mark = mark_path(paths);
+    let body: Value = serde_json::from_slice(&std::fs::read(&mark).ok()?).ok()?;
+    let written = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let receipt = written(&paths.evidence_dir().join("quick.md"))?;
+    let same = written(&mark)? >= receipt
+        && body["lesson"] == json!(lesson.map(|l| &l.heading))
+        && target.is_none_or(|t| t.present)
+        && body["rest"] == json!(untouched(paths, target)?);
+    let what = if lesson.is_some() {
+        "the lesson is already recorded"
+    } else {
+        "the active rules are already written"
+    };
+    same.then(|| format!("{what}; finish with: vibe flow state set idle"))
 }
 
 fn finish_feature(
@@ -198,9 +255,17 @@ fn finish_feature(
     let mut promote = false;
     let mut designs = Vec::new();
     match &status {
-        None => run.warn(&format!(
-            "no documents of {feature} are left; nothing to remove"
-        )),
+        None => {
+            if !documents_removed(paths, &spec_root, feature, args.base.as_deref()) {
+                return Err(format!(
+                    "no documents of '{feature}' exist, and Git shows no design or plan of it removed on this branch; features with documents: {}",
+                    tool.features()?
+                ));
+            }
+            run.warn(&format!(
+                "no documents of {feature} are left; nothing to remove"
+            ));
+        }
         Some(status) => {
             if status["store"] != "repo" {
                 return Err(
@@ -209,6 +274,7 @@ fn finish_feature(
                 );
             }
             check_steps(status, feature, args)?;
+            report_loose_boxes(&tool, status, feature, run)?;
             for doc in status["docs"].as_array().into_iter().flatten() {
                 let Some(path) = doc["path"].as_str() else {
                     continue;
@@ -245,11 +311,14 @@ fn finish_feature(
     } else {
         String::new()
     };
-    let render = rules_target(paths, run)?;
+    // Ahead as well as after the writes: a spec that is invalid now takes no lesson.
+    tool.accept(&["validate", "--strict"], WRITE_DEADLINE)?;
+    let added = added(lesson, target.as_ref());
+    let rules = rules(paths, added.as_deref(), run)?;
 
     if args.dry_run {
         plan_lesson(paths, args, lesson, target.as_ref(), run);
-        if render {
+        if rules.is_some() {
             run.say("would render the active rules");
         }
         run.say("would run vibe-spec validate --strict");
@@ -263,10 +332,7 @@ fn finish_feature(
         return Ok(());
     }
     prepare(paths)?;
-    add_lesson(paths, lesson, target, false, run)?;
-    if render {
-        render_rules(paths, run)?;
-    }
+    record_work(paths, lesson, target, added, rules, false, run)?;
     tool.accept(&["validate", "--strict"], WRITE_DEADLINE)?;
     run.say("vibe-spec validate --strict passed");
     if promote {
@@ -309,10 +375,33 @@ impl<'a> Tool<'a> {
         }
     }
 
+    fn content(&self, feature: &str, path: &str) -> Result<String, String> {
+        let doc = self.json(&["feature", "read", feature, path, "--json"])?;
+        doc["content"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("vibe-spec read no content of {path}"))
+    }
+
     fn json(&self, args: &[&str]) -> Result<Value, String> {
         let answer = self.accept(args, READ_DEADLINE)?;
         serde_json::from_str(answer.stdout.trim())
             .map_err(|_| format!("{}: vibe-spec printed no JSON", named(args)))
+    }
+
+    fn features(&self) -> Result<String, String> {
+        let all = self.json(&["feature", "status", "--json"])?;
+        let names: Vec<String> = all["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry["feature"].as_str().map(diagnostic_value))
+            .collect();
+        Ok(if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(", ")
+        })
     }
 
     /// `feature status`; `None` when no document of the feature is left.
@@ -345,21 +434,114 @@ fn refusal(args: &[&str], answer: &Answer) -> String {
     )
 }
 
-fn check_steps(status: &Value, feature: &str, args: &Args) -> Result<(), String> {
-    let count = |entry: &Value, key: &str| entry[key].as_u64().unwrap_or(0);
-    let open: u64 = status["features"]
+/// The sum of `key` over the boxes that `vibe-spec` counted for `feature`.
+fn steps(status: &Value, feature: &str, key: &str) -> u64 {
+    status["features"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|entry| entry["feature"] == feature)
-        .map(|entry| count(entry, "total").saturating_sub(count(entry, "done")))
-        .sum();
+        .map(|entry| entry[key].as_u64().unwrap_or(0))
+        .sum()
+}
+
+fn check_steps(status: &Value, feature: &str, args: &Args) -> Result<(), String> {
+    let open = steps(status, feature, "total").saturating_sub(steps(status, feature, "done"));
     if open == 0 || args.open_steps.is_some() {
         return Ok(());
     }
     Err(format!(
         "{feature} has {open} open plan steps; finish and tick them, or pass --open-steps \"<reason>\""
     ))
+}
+
+/// Whether Git holds a design or plan of `feature`, on this branch or at its base, that the
+/// tree no longer does.
+fn documents_removed(
+    paths: &FlowPaths,
+    spec_root: &Path,
+    feature: &str,
+    base: Option<&str>,
+) -> bool {
+    let root = paths.root();
+    let base = base
+        .map(str::to_string)
+        .or_else(|| crate::review::run::default_base(root))
+        .unwrap_or_else(|| "HEAD".to_string());
+    let Ok(base) = branch_point(root, &base) else {
+        return false;
+    };
+    let layered = paths.posix_relative(&spec_root.join("features").join(feature));
+    let dirs = ["docs/superpowers", layered.as_str()];
+    let range = format!("{base}..HEAD");
+    let listings: [&[&str]; 4] = [
+        &["ls-tree", "-r", "--name-only", &base, "--"],
+        &["ls-tree", "-r", "--name-only", "HEAD", "--"],
+        &["ls-files", "--"],
+        &[
+            "log",
+            "--no-renames",
+            "--relative",
+            "--name-only",
+            "--format=",
+            &range,
+            "--",
+        ],
+    ];
+    let dated = |name: &str, dir: &str, tail: String| {
+        name.strip_prefix(dir)
+            .and_then(|file| file.strip_suffix(&tail))
+            .is_some_and(|date| {
+                date.len() == 10 && date.chars().all(|c| c.is_ascii_digit() || c == '-')
+            })
+    };
+    listings.iter().any(|listing| {
+        let args = [listing, &dirs[..]].concat();
+        git(root, &args).is_ok_and(|names| {
+            names.lines().any(|name| {
+                let design = format!("-{feature}-design.md");
+                let ours = dated(name, "docs/superpowers/specs/", design)
+                    || dated(name, "docs/superpowers/plans/", format!("-{feature}.md"))
+                    || name
+                        .strip_prefix(&layered)
+                        .is_some_and(|file| matches!(file, "/design.md" | "/plan.md"));
+                ours && !root.join(name).exists()
+            })
+        })
+    })
+}
+
+/// Warns of the boxes that `vibe-spec` counts in no task, so no open step shows them.
+fn report_loose_boxes(
+    tool: &Tool,
+    status: &Value,
+    feature: &str,
+    run: &mut Run,
+) -> Result<(), String> {
+    let mut boxes = 0;
+    for doc in status["docs"].as_array().into_iter().flatten() {
+        let Some(path) = doc["path"].as_str().filter(|_| doc["kind"] == "plan") else {
+            continue;
+        };
+        let body = tool.content(feature, path)?;
+        boxes += prose(&body)
+            .0
+            .iter()
+            .filter(|(_, line)| {
+                let line = line.trim_start();
+                ["- [ ]", "- [x]", "- [X]"]
+                    .iter()
+                    .any(|mark| line.starts_with(mark))
+            })
+            .count() as u64;
+    }
+    let loose = boxes.saturating_sub(steps(status, feature, "total"));
+    if loose > 0 {
+        run.warn(&format!(
+            "{loose} checkboxes in the plan belong to no task and were not checked"
+        ));
+    }
+    Ok(())
 }
 
 /// The text of `text` outside fenced code and the comments that start a line, as
@@ -417,19 +599,49 @@ fn read_lesson(from: &Path) -> Result<Lesson, String> {
     if open {
         return Err("the lesson ends inside an open code fence or comment".to_string());
     }
-    if lines.iter().filter(|(_, l)| l.starts_with("### ")).count() > 1 {
-        return Err("pass one lesson: it holds a second '### ' heading".to_string());
+    if lines.iter().skip(1).any(|(_, l)| heading_line(l)) {
+        return Err("pass one lesson: it holds a second heading".to_string());
     }
     for field in ["**Rule:**", "**Tags:**"] {
         if !lines.iter().any(|(_, l)| l.starts_with(field)) {
             return Err(format!("the lesson has no {field} line"));
         }
     }
-    let heading = text.lines().next().unwrap_or_default();
-    Ok(Lesson {
-        heading: heading.trim_start_matches("### ").trim().to_string(),
-        text,
-    })
+    let heading = title(text.lines().next().unwrap_or_default())
+        .filter(|title| !title.is_empty())
+        .ok_or("the lesson heading has no title")?;
+    Ok(Lesson { heading, text })
+}
+
+fn heading_line(line: &str) -> bool {
+    ["# ", "## ", "### "]
+        .iter()
+        .any(|mark| line.starts_with(mark))
+}
+
+/// The title of a `### ` line: runs of spaces joined and a closing `#` run removed.
+fn title(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("### ")?.trim();
+    let open = rest.trim_end_matches('#');
+    let rest = if open.is_empty() || open.ends_with([' ', '\t']) {
+        open
+    } else {
+        rest
+    };
+    Some(rest.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// The lines under the heading at byte `at`, up to the next heading, trailing blanks left out.
+fn body<'a>(text: &'a str, lines: &[(usize, &str)], at: usize) -> Vec<&'a str> {
+    let end = lines
+        .iter()
+        .find(|(offset, line)| *offset > at && heading_line(line))
+        .map_or(text.len(), |(offset, _)| *offset);
+    let mut body: Vec<&str> = text[at..end].lines().skip(1).map(str::trim_end).collect();
+    while body.last().is_some_and(|line| line.is_empty()) {
+        body.pop();
+    }
+    body
 }
 
 fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {
@@ -446,11 +658,21 @@ fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => return Err(format!("cannot inspect {show}: {err}")),
     };
-    let (lines, open) = prose(old.as_deref().unwrap_or(""));
-    let present = lines.iter().any(|(_, line)| {
-        line.strip_prefix("### ")
-            .is_some_and(|title| title.trim() == lesson.heading)
-    });
+    let text = old.as_deref().unwrap_or("");
+    let (lines, open) = prose(text);
+    let new = body(&lesson.text, &prose(&lesson.text).0, 0);
+    let same: Vec<usize> = lines
+        .iter()
+        .filter(|(_, line)| title(line).as_ref() == Some(&lesson.heading))
+        .map(|(offset, _)| *offset)
+        .collect();
+    let present = same.iter().any(|at| body(text, &lines, *at) == new);
+    if !present && !same.is_empty() {
+        return Err(format!(
+            "{show} already has a lesson '{}' with another text; give this one another title",
+            lesson.heading
+        ));
+    }
     if open && !present {
         return Err(format!(
             "{show} ends inside an open code fence or comment, which would hide the lesson"
@@ -479,42 +701,60 @@ fn appended(old: &str, lesson: &str) -> String {
     format!("{kept}{end}{eol}{lesson}{eol}")
 }
 
-fn add_lesson(
+/// The text of the lesson file once `lesson` is in it; `None` when nothing is to be added.
+fn added(lesson: Option<&Lesson>, target: Option<&Target>) -> Option<String> {
+    let (lesson, target) = (lesson?, target?);
+    (!target.present).then(|| appended(target.old.as_deref().unwrap_or(""), &lesson.text))
+}
+
+/// Writes the lesson and the rendered rules together: all of them or none.
+fn record_work(
     paths: &FlowPaths,
     lesson: Option<&Lesson>,
     target: Option<Target>,
+    added: Option<String>,
+    rules: Option<active_rules::Planned>,
     keep_time: bool,
     run: &mut Run,
 ) -> Result<(), String> {
-    let (Some(lesson), Some(target)) = (lesson, target) else {
-        return Ok(());
-    };
-    let show = paths.posix_relative(&target.path);
-    let heading = &lesson.heading;
-    if target.present {
-        run.say(&format!("lesson '{heading}' is already in {show}"));
-        return Ok(());
-    }
+    let mut writes = Vec::new();
     // A receipt keeps its time: a later one would vouch for later changes.
-    let written = keep_time
-        .then(|| std::fs::metadata(&target.path).and_then(|m| m.modified()))
-        .transpose()
-        .map_err(|err| format!("cannot inspect {show}: {err}"))?;
-    let bytes = appended(target.old.as_deref().unwrap_or(""), &lesson.text).into_bytes();
-    vibe_core::fs::commit(&[vibe_core::fs::Write {
-        path: target.path.clone(),
-        show: show.clone(),
-        bytes,
-        original: target.old.map(String::into_bytes),
-    }])?;
-    if let Some(written) = written {
+    let mut kept = None;
+    if let (Some(lesson), Some(target)) = (lesson, target) {
+        let show = paths.posix_relative(&target.path);
+        let heading = &lesson.heading;
+        match added {
+            None => run.say(&format!("lesson '{heading}' is already in {show}")),
+            Some(text) => {
+                if keep_time {
+                    let written = std::fs::metadata(&target.path)
+                        .and_then(|m| m.modified())
+                        .map_err(|err| format!("cannot inspect {show}: {err}"))?;
+                    kept = Some((target.path.clone(), written));
+                }
+                run.say(&format!("added the lesson '{heading}' to {show}"));
+                writes.push(vibe_core::fs::Write {
+                    path: target.path,
+                    show,
+                    bytes: text.into_bytes(),
+                    original: target.old.map(String::into_bytes),
+                });
+            }
+        }
+    }
+    let rules_out = rules.map(|rules| {
+        writes.extend(rules.writes);
+        rules.out
+    });
+    vibe_core::fs::commit(&writes)?;
+    run.out.push_str(&rules_out.unwrap_or_default());
+    if let Some((path, written)) = kept {
         std::fs::File::options()
             .write(true)
-            .open(&target.path)
+            .open(&path)
             .and_then(|file| file.set_modified(written))
-            .map_err(|err| format!("cannot keep the time of {show}: {err}"))?;
+            .map_err(|err| format!("cannot keep the time of {}: {err}", path.display()))?;
     }
-    run.say(&format!("added the lesson '{heading}' to {show}"));
     Ok(())
 }
 
@@ -538,23 +778,17 @@ fn plan_lesson(
     }
 }
 
-/// Whether there is an `AGENTS.md` to render the rules into.
-fn rules_target(paths: &FlowPaths, run: &mut Run) -> Result<bool, String> {
-    let there = active_rules::preflight(paths)?;
-    if !there {
+/// The render of the rules, or `None` without an `AGENTS.md` to render them into.
+fn rules(
+    paths: &FlowPaths,
+    lessons: Option<&str>,
+    run: &mut Run,
+) -> Result<Option<active_rules::Planned>, String> {
+    let planned = active_rules::planned_write(paths, lessons)?;
+    if planned.is_none() {
         run.warn("there is no AGENTS.md, so the active rules are not rendered");
     }
-    Ok(there)
-}
-
-fn render_rules(paths: &FlowPaths, run: &mut Run) -> Result<(), String> {
-    let rendered = active_rules::run(paths, agents_md::Mode::Write);
-    run.out.push_str(&rendered.stdout);
-    if rendered.code == 0 {
-        Ok(())
-    } else {
-        Err(rendered.stderr)
-    }
+    Ok(planned)
 }
 
 /// The records of the last move must be writable before anything else is written.
@@ -575,15 +809,16 @@ fn close(paths: &FlowPaths, record: &Value, run: &mut Run) -> Result<(), String>
 }
 
 /// The paths that the `## Shape changes` section of `design` names; `None` without the
-/// section, `Err` when it holds neither `none` nor a list of paths.
+/// section. A section that starts with `none` may say anything more, but names no path.
 fn declared(design: &str) -> Result<Option<Vec<String>>, String> {
     let (lines, _) = prose(design);
-    let mut lines = lines.into_iter().map(|(_, line)| line);
-    if !lines.any(|line| line.trim_end() == "## Shape changes") {
+    let mut lines = lines.into_iter();
+    if !lines.any(|(_, line)| line.trim_end() == "## Shape changes") {
         return Ok(None);
     }
     let (mut paths, mut none) = (Vec::new(), false);
-    for line in lines.take_while(|line| !line.starts_with("## ") && !line.starts_with("# ")) {
+    let section = lines.take_while(|(_, line)| !line.starts_with("## ") && !line.starts_with("# "));
+    for (offset, line) in section {
         // Indented lines describe the item above them.
         if line.trim().is_empty() || line.starts_with([' ', '\t']) {
             continue;
@@ -595,8 +830,15 @@ fn declared(design: &str) -> Result<Option<Vec<String>>, String> {
                 let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
                 rest.strip_prefix(". ").filter(|_| rest.len() < line.len())
             });
-        let word = item.unwrap_or(line).trim().trim_end_matches('.');
-        if word.trim_matches('`').eq_ignore_ascii_case("none") {
+        let word = item
+            .unwrap_or(line)
+            .trim()
+            .trim_start_matches('`')
+            .to_ascii_lowercase();
+        if word
+            .strip_prefix("none")
+            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+        {
             none = true;
             continue;
         }
@@ -605,20 +847,28 @@ fn declared(design: &str) -> Result<Option<Vec<String>>, String> {
             .and_then(|item| item.split_once('`'))
             .map(|(path, _)| path)
             .filter(|path| !path.is_empty());
-        let Some(path) = path else {
-            return Err(format!(
-                "'## Shape changes' must hold 'none', or a list whose items start with a path in backticks: {}",
-                diagnostic_value(line)
-            ));
-        };
-        paths.push(path.to_string());
+        match path {
+            Some(path) => paths.push(path.to_string()),
+            None if none => {}
+            None => {
+                let number = design[..offset].matches('\n').count() + 1;
+                return Err(format!(
+                    "'## Shape changes', line {number} of {{design}}: expected '- `<path>`' or 'none', found: {}",
+                    diagnostic_value(line)
+                ));
+            }
+        }
     }
-    if none != paths.is_empty() {
-        return Err(
-            "'## Shape changes' must hold 'none' or a list of paths, and not both".to_string(),
-        );
+    match (none, paths.is_empty()) {
+        (true, false) => {
+            Err("'## Shape changes' must say 'none' or list paths, and not both".to_string())
+        }
+        (false, true) => Err(
+            "'## Shape changes' is empty: write 'none', or list items that start with a path in backticks"
+                .to_string(),
+        ),
+        _ => Ok(Some(paths)),
     }
-    Ok(Some(paths))
 }
 
 /// Refuses a path that is not a file name below `root`, links resolved.
@@ -646,6 +896,13 @@ fn inside(root: &Path, path: &str) -> Result<(), String> {
     }
 }
 
+fn folder(path: &str) -> String {
+    format!(
+        "'## Shape changes' names the folder '{}': name a file, not a folder",
+        diagnostic_value(path)
+    )
+}
+
 fn check_shape_changes(
     paths: &FlowPaths,
     tool: &Tool,
@@ -658,11 +915,8 @@ fn check_shape_changes(
     let mut named = Vec::new();
     let mut section = false;
     for design in designs {
-        let doc = tool.json(&["feature", "read", feature, design, "--json"])?;
-        let body = doc["content"]
-            .as_str()
-            .ok_or_else(|| format!("vibe-spec read no content of {design}"))?;
-        if let Some(found) = declared(body)? {
+        let body = tool.content(feature, design)?;
+        if let Some(found) = declared(&body).map_err(|why| why.replace("{design}", design))? {
             section = true;
             named.extend(found);
         }
@@ -675,6 +929,9 @@ fn check_shape_changes(
     }
     for path in &named {
         inside(spec_root, path)?;
+        if spec_root.join(path).is_dir() {
+            return Err(folder(path));
+        }
     }
     if named.is_empty() {
         return Ok(());
@@ -696,6 +953,12 @@ fn check_shape_changes(
             &["rev-parse", "--verify", "-q", &format!("{base}:./{path}")],
         )
         .ok();
+        // A folder that is gone from the tree.
+        if git(spec_root, &["cat-file", "-t", &format!("{base}:./{path}")])
+            .is_ok_and(|kind| kind.trim() == "tree")
+        {
+            return Err(folder(path));
+        }
         let now = if spec_root.join(path).exists() {
             Some(git(spec_root, &["hash-object", "--", path])?)
         } else {

@@ -164,38 +164,35 @@ fn an_uncommitted_document_stops_it_before_the_lesson() {
 }
 
 #[test]
-fn an_invalid_spec_keeps_the_documents_and_a_second_run_finishes() {
-    let fx = Fx::new("compound-resume");
-    let tech = fx.read("docs/spec/tech.md");
+fn an_invalid_spec_is_refused_before_the_lesson() {
+    let fx = Fx::new("compound-invalid-spec");
     fx.put("docs/spec/tech.md", "no frontmatter\n");
-    let out = fx.compound(&[]);
-    assert_eq!(out.code, 1, "{}{}", out.text(), out.stderr);
-    assert!(out.stderr.contains("tech.md"), "{}", out.stderr);
-    assert!(fx.root.join(PLAN).exists());
-
-    // The spec is as it was: only the lesson of the first run is a change now.
-    fx.put("docs/spec/tech.md", &tech);
-    let out = fx.compound(&[]);
-    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
-    assert!(!fx.root.join(PLAN).exists());
-    assert_eq!(
-        fx.read("docs/spec/lessons.md")
-            .matches("### Read before writing")
-            .count(),
-        1
-    );
+    fx.refused(&["--no-facts", "x"], "tech.md");
 }
 
 #[test]
-fn a_run_after_the_documents_are_gone_still_reaches_idle() {
-    let fx = Fx::new("compound-gone");
-    fs::remove_file(fx.root.join(DESIGN)).expect("design");
-    fs::remove_file(fx.root.join(PLAN)).expect("plan");
-    let out = fx.compound(&[]);
+fn a_run_after_the_promotion_still_reaches_idle() {
+    let fx = Fx::new("compound-again");
+    let cursor = fx.read(".vibe/run/flow/state.json");
+    assert_eq!(fx.compound(&["--no-facts", "x"]).code, 0);
+    fx.put(".vibe/run/flow/state.json", &cursor);
+    let out = fx.compound(&["--no-facts", "x"]);
     assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
     assert!(
         out.stderr.contains("no documents of demo are left"),
         "{}",
         out.stderr
     );
+}
+
+#[test]
+fn a_mistyped_feature_is_refused_and_the_others_are_named() {
+    let fx = Fx::new("compound-mistyped");
+    let cursor = fx.read(".vibe/run/flow/state.json");
+    fx.put(
+        ".vibe/run/flow/state.json",
+        &cursor.replace("\"demo\"", "\"demmo\""),
+    );
+    fx.refused(&["--no-facts", "x"], "no documents of 'demmo'");
+    fx.refused(&["--no-facts", "x"], "features with documents: demo");
 }

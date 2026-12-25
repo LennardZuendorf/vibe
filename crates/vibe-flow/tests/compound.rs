@@ -25,9 +25,14 @@ d="$VIBE_STUB"
 echo "$*" >> "$d/calls"
 fail() { cat "$1" >&2; exit 1; }
 case "$1 $2" in
-  "feature status") [ -f "$d/status.err" ] && fail "$d/status.err"; cat "$d/status.json" ;;
-  "feature read") cat "$d/design.json" ;;
-  "validate --strict") [ -f "$d/validate.fail" ] && { cat "$d/validate.fail"; exit 1; }; exit 0 ;;
+  "feature status")
+    [ "$3" = --json ] && { cat "$d/list.json"; exit 0; }
+    [ -f "$d/status.err" ] && fail "$d/status.err"; cat "$d/status.json" ;;
+  "feature read") case "$4" in */plans/*) cat "$d/plan.json" ;; *) cat "$d/design.json" ;; esac ;;
+  "validate --strict")
+    [ -f "$d/validate.fail" ] && { cat "$d/validate.fail"; exit 1; }
+    [ -f "$d/validate.late" ] && [ "$(grep -c '^validate' "$d/calls")" -gt 1 ] && { cat "$d/validate.late"; exit 1; }
+    exit 0 ;;
   "promote demo")
     case "$*" in
       *--dry-run*) [ -f "$d/preview.fail" ] && fail "$d/preview.fail"
@@ -79,7 +84,18 @@ impl Fx {
         fx.cursor("feature", "compound", Some("demo"));
         fx.status(2, 2);
         fx.design("## Shape changes\n\nnone\n");
+        fx.plan("### Task 1: One\n\n- [x] a\n- [x] b\n");
+        put(
+            &fx.stub,
+            "list.json",
+            r#"{"features":[{"feature":"demo"},{"feature":"other"}]}"#,
+        );
         fx
+    }
+
+    fn plan(&self, body: &str) {
+        let doc = json!({ "content": format!("# Plan\n\n{body}") });
+        put(&self.stub, "plan.json", &doc.to_string());
     }
 
     /// A repository with the machine and `AGENTS.md`, and no spec root.
@@ -236,8 +252,10 @@ fn it_finishes_a_feature_in_one_run() {
         fx.calls(),
         [
             "feature status demo --json",
+            "feature read demo superpowers/plans/2026-01-01-demo.md --json",
             "feature read demo superpowers/specs/2026-01-01-demo-design.md --json",
             "promote demo --done --dry-run",
+            "validate --strict",
             "validate --strict",
             "promote demo --done",
             // The payload of the move to idle.
@@ -330,6 +348,8 @@ fn shape_changes_none_is_enough() {
     for body in [
         "## Shape changes\n\nnone\n",
         "## Shape changes\n\n<!-- spec files -->\n- None.\n",
+        "## Shape changes\n\nnone \u{2014} no shape change\nbecause only code moved.\n",
+        "## Shape changes\n\nNone: docs only\n",
     ] {
         fx.design(body);
         let (code, out, err) = fx.compound(&["--no-lesson", "x", "--dry-run"]);
@@ -453,10 +473,10 @@ fn a_global_spec_store_is_refused() {
 #[test]
 fn a_second_run_after_a_failure_adds_no_second_lesson() {
     let fx = Fx::new("compound-second-run");
-    put(&fx.stub, "validate.fail", "ERROR: tech.md: broken\n");
+    put(&fx.stub, "validate.late", "ERROR: tech.md: broken\n");
     let (code, _, err) = fx.lesson();
     assert_eq!(code, 1, "{err}");
-    fs::remove_file(fx.stub.join("validate.fail")).expect("remove");
+    fs::remove_file(fx.stub.join("validate.late")).expect("remove");
     let (code, out, err) = fx.lesson();
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(
@@ -470,7 +490,7 @@ fn a_second_run_after_a_failure_adds_no_second_lesson() {
 #[test]
 fn a_failing_validation_deletes_nothing() {
     let fx = Fx::new("compound-invalid");
-    put(&fx.stub, "validate.fail", "ERROR: tech.md: broken\n");
+    put(&fx.stub, "validate.late", "ERROR: tech.md: broken\n");
     let (code, _, err) = fx.lesson();
     assert_eq!(code, 1);
     assert!(err.contains("ERROR: tech.md: broken"), "{err}");
@@ -481,17 +501,108 @@ fn a_failing_validation_deletes_nothing() {
 }
 
 #[test]
-fn no_document_left_skips_the_promotion() {
-    let fx = Fx::new("compound-no-docs");
+fn an_invalid_spec_is_found_before_anything_is_written() {
+    let fx = Fx::new("compound-invalid-ahead");
+    put(&fx.stub, "validate.fail", "ERROR: tech.md: broken\n");
+    fx.refused(&["--lesson", "-"], LESSON, "ERROR: tech.md: broken");
+    fx.refused(&["--no-lesson", "x", "--dry-run"], "", "tech.md: broken");
+}
+
+#[test]
+fn a_feature_that_never_had_documents_is_refused() {
+    let fx = Fx::new("compound-typo");
+    fx.cursor("feature", "compound", Some("demmo"));
     put(
         &fx.stub,
         "status.err",
-        "feature_not_found: no feature demo\n",
+        "feature_not_found: no feature demmo\n",
     );
+    fx.refused(&["--lesson", "-"], LESSON, "no documents of 'demmo'");
+    fx.refused(&["--lesson", "-"], LESSON, "demo, other");
+}
+
+#[test]
+fn documents_that_git_shows_as_removed_need_no_promotion() {
+    for committed in [false, true] {
+        let fx = Fx::new("compound-removed");
+        // Added on the work branch: the base never held it.
+        let plan = "docs/superpowers/plans/2026-01-01-demo.md";
+        put(&fx.root, plan, "plan\n");
+        fx.commit();
+        fs::remove_file(fx.root.join(plan)).expect("remove");
+        if committed {
+            fx.commit();
+        }
+        put(
+            &fx.stub,
+            "status.err",
+            "feature_not_found: no feature demo\n",
+        );
+        let (code, out, err) = fx.lesson();
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(err.contains("no documents of demo are left"), "{err}");
+        assert!(!fx.calls().iter().any(|c| c.starts_with("promote")));
+    }
+}
+
+#[test]
+fn a_lesson_with_a_taken_title_and_another_text_is_refused() {
+    let fx = Fx::new("compound-same-title");
+    for old in [
+        "### Read before writing\n**Rule:** Another.\n**Tags:** flow\n",
+        "###  Read  before writing ###\n**Rule:** Another.\n**Tags:** flow\n",
+    ] {
+        put(
+            &fx.root,
+            "docs/spec/lessons.md",
+            &format!("# Lessons\n\n{old}"),
+        );
+        fx.refused(&["--lesson", "-"], LESSON, "another title");
+    }
+}
+
+#[test]
+fn the_same_lesson_is_recognised_however_its_title_is_spaced() {
+    let fx = Fx::new("compound-same-lesson");
+    let old = "# Lessons\n\n###  Read  before writing ##\n**Rule:** Read the file first.  \n**Tags:** flow\n\n\n### Next\n**Rule:** n.\n";
+    put(&fx.root, "docs/spec/lessons.md", old);
     let (code, out, err) = fx.lesson();
     assert_eq!(code, 0, "{out}{err}");
-    assert!(err.contains("no documents of demo are left"), "{err}");
-    assert!(!fx.calls().iter().any(|c| c.starts_with("promote")));
+    assert!(out.contains("is already in"), "{out}");
+    assert_eq!(read(&fx.root, "docs/spec/lessons.md"), old);
+}
+
+#[test]
+fn a_shape_item_must_name_a_file() {
+    let fx = Fx::new("compound-shape-folder");
+    put(&fx.root, "docs/spec/areas/flow.md", "new\n");
+    for body in [
+        "## Shape changes\n\n- `areas`\n",
+        "## Shape changes\n\n- `areas/`\n",
+    ] {
+        fx.design(body);
+        fx.refused(&["--lesson", "-"], LESSON, "name a file, not a folder");
+    }
+    fx.design("## Shape changes\n\n- `areas/flow.md`\n- the tech note\n");
+    fx.refused(
+        &["--lesson", "-"],
+        LESSON,
+        "line 6 of superpowers/specs/2026-01-01-demo-design.md: expected '- `<path>`' or 'none', found: - the tech note",
+    );
+    fx.design("## Shape changes\n\nnone, but one moves\n\n- `areas/flow.md`\n");
+    fx.refused(&["--lesson", "-"], LESSON, "not both");
+}
+
+#[test]
+fn boxes_outside_task_headings_are_reported() {
+    let fx = Fx::new("compound-loose-boxes");
+    fx.plan("- [ ] loose\n\n### Task 1: One\n\n- [x] a\n- [x] b\n\n## After\n\n- [x] also\n\n```\n- [ ] an example\n```\n");
+    let (code, out, err) = fx.lesson();
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("2 checkboxes in the plan belong to no task and were not checked"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -509,7 +620,6 @@ fn dry_run_changes_nothing() {
          would move to idle\n"
     );
     assert_eq!(fx.snapshot(), before);
-    assert!(!fx.calls().iter().any(|c| c.starts_with("validate")));
 }
 
 #[test]
@@ -584,26 +694,94 @@ fn quick_work_needs_its_review_receipt() {
     fx.refused(&["--lesson", "-"], LESSON, "needs an evidence receipt");
 }
 
-#[test]
-fn a_second_quick_run_is_not_stale_from_its_own_writes() {
-    let fx = Fx::new("compound-quick-again");
-    quick(&fx);
-    // What a first run leaves when it stops after the lesson.
-    std::thread::sleep(std::time::Duration::from_millis(20));
+/// [`quick`] with a receipt bound to a review run of the tree as it is.
+fn bound(fx: &Fx) {
+    quick(fx);
+    let run = fx.root.join(".vibe/run/flow/reviews/rev-0123456789ab-1");
+    let candidate = format!("git-object:{}", "a".repeat(40));
+    put(
+        &run,
+        "verdict.json",
+        &format!("{{\"verdict\":\"passed\",\"candidate\":\"{candidate}\"}}\n"),
+    );
+    vibe_flow::candidate::record_tree(&run, &[fx.root.clone()]).expect("tree");
     put(
         &fx.root,
-        "docs/spec/lessons.md",
-        &format!("# Lessons\n\n{LESSON}"),
+        RECEIPT,
+        &format!(
+            "---\nrun: rev-0123456789ab-1\nverdict: passed\ncandidate: {candidate}\n---\nok\n"
+        ),
     );
-    put(&fx.root, "AGENTS.md", "# Project\nrules\n");
-    let (code, out, err) = fx.lesson();
-    assert_eq!(code, 0, "{out}{err}");
+}
 
-    // Any other later change still closes it.
-    fx.cursor("quick", "verify", None);
+const RECORDED: &str = "the lesson is already recorded; finish with: vibe flow state set idle";
+const RENDERED: &str =
+    "the active rules are already written; finish with: vibe flow state set idle";
+
+fn pause() {
     std::thread::sleep(std::time::Duration::from_millis(20));
-    put(&fx.root, "src/lib.rs", "fn later() {}\n");
-    fx.refused(&["--lesson", "-"], LESSON, "stale");
+}
+
+#[test]
+fn a_bound_receipt_finishes_in_one_run() {
+    for args in [&["--lesson", "-"][..], &["--no-lesson", "nothing new"]] {
+        let fx = Fx::new("compound-bound");
+        bound(&fx);
+        let (code, out, err) = fx.compound(args);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(read(&fx.root, "AGENTS.md").contains("Active Rules"));
+        assert_eq!(fx.state(), "idle.idle");
+    }
+}
+
+#[test]
+fn a_run_stopped_before_the_cursor_says_how_to_finish() {
+    for setup in [quick as fn(&Fx), bound] {
+        for (args, hint) in [
+            (&["--lesson", "-"][..], RECORDED),
+            (&["--no-lesson", "nothing new"], RENDERED),
+        ] {
+            let fx = Fx::new("compound-stopped");
+            setup(&fx);
+            pause();
+            assert_eq!(fx.compound(args).0, 0);
+            // As if the run had stopped between its write and the cursor.
+            fx.cursor("quick", "verify", None);
+            fx.refused(args, LESSON, hint);
+            assert_eq!(fx.run_with(&["state", "set", "idle"], "").0, 0);
+        }
+    }
+}
+
+#[test]
+fn another_change_after_the_review_gets_no_such_hint() {
+    for setup in [quick as fn(&Fx), bound] {
+        let fx = Fx::new("compound-hand-edit");
+        setup(&fx);
+        pause();
+        // The lesson is in the file, but no run of the command wrote it.
+        put(
+            &fx.root,
+            "docs/spec/lessons.md",
+            &format!("# Lessons\n\n{LESSON}"),
+        );
+        put(&fx.root, "AGENTS.md", "# Project\nrules\n");
+        let (code, _, err) = fx.lesson();
+        assert_eq!(code, 1, "{err}");
+        assert!(!err.contains("finish with"), "{err}");
+
+        // Code that changed after a stopped run closes it too.
+        let fx = Fx::new("compound-later-code");
+        setup(&fx);
+        pause();
+        assert_eq!(fx.lesson().0, 0);
+        fx.cursor("quick", "verify", None);
+        pause();
+        put(&fx.root, "src/lib.rs", "fn later() {}\n");
+        let (code, _, err) = fx.lesson();
+        assert_eq!(code, 1, "{err}");
+        assert!(!err.contains("finish with"), "{err}");
+    }
 }
 
 #[test]
