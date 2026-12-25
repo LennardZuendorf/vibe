@@ -1,5 +1,5 @@
-//! Hermes Agent: shell hooks, the shared skills hub and the store's MCP servers, all in
-//! `$HERMES_HOME/config.yaml`.
+//! Hermes Agent: shell hooks, the shared skills hub, the store's MCP servers and, next to
+//! installed hooks, vibe's own server, all in `$HERMES_HOME/config.yaml`.
 //!
 //! Everything vibe owns sits between `# vibe:<owner>:begin` and `# vibe:<owner>:end` comment
 //! markers; every byte outside them is the user's and stays as it was. Hermes loads the file
@@ -502,6 +502,20 @@ fn servers(ctx: &Ctx, notes: &mut Vec<Note>) -> Vec<HermesServer> {
     out
 }
 
+/// vibe's own MCP server, the same command the plugin trees register.
+fn builtin_server(bin: &Path) -> HermesServer {
+    HermesServer {
+        name: "vibe".into(),
+        fields: vec![
+            ("command", translate_hermes::quoted(&bin.to_string_lossy())),
+            (
+                "args",
+                r#"["spec", "mcp", "--stdio", "--tools", "agent"]"#.into(),
+            ),
+        ],
+    }
+}
+
 /// Plans the whole file: the hooks (when `with_hooks`), the hub and the servers. One plan per
 /// run: two plans for one file would each start from the same bytes and the later write win.
 fn plan(ctx: &Ctx, with_hooks: Option<bool>) -> Projection {
@@ -524,13 +538,18 @@ fn plan(ctx: &Ctx, with_hooks: Option<bool>) -> Projection {
         None
     };
     let mut notes = Vec::new();
-    let want = Want {
+    let mut listed = servers(ctx, &mut notes);
+    let builtin = hooks.is_some() && ctx.store.servers.iter().all(|s| s.name != "vibe");
+    if builtin {
+        listed.push(builtin_server(ctx.vibe_bin));
+    }
+    let mut want = Want {
         hooks: hooks.clone(),
         // An install always lists the hub; a sync lists it once the store has skills to link.
         hub: (hooks.is_some() || !ctx.store.skills.is_empty())
             .then(|| ctx.paths.agents_skills.display().to_string()),
         home: ctx.paths.home.clone(),
-        servers: servers(ctx, &mut notes),
+        servers: listed,
     };
     let doc = match Doc::scan(&outside) {
         Ok(d) => d,
@@ -538,7 +557,18 @@ fn plan(ctx: &Ctx, with_hooks: Option<bool>) -> Projection {
     };
     let merged = match merge(&doc, &want) {
         Ok(m) => m,
-        Err(e) => return refuse(&path, &format!("cannot take vibe's blocks: {e}")),
+        Err(e) => {
+            // vibe's own server alone must not cost the user the hooks.
+            let without = builtin.then(|| {
+                want.servers.pop();
+                merge(&doc, &want)
+            });
+            let Some(Ok(m)) = without else {
+                return refuse(&path, &format!("cannot take vibe's blocks: {e}"));
+            };
+            notes.push(Note::Skipped(format!("hermes: vibe MCP server ({e})")));
+            m
+        }
     };
     for name in &merged.kept {
         notes.push(Note::Kept(format!("hermes's own {name}")));

@@ -339,7 +339,7 @@ test("registers_servers_set_if_absent", async () => {
   storeDir(mcpFile({ exa: { command: "exa-new" }, serena: { command: "uvx", args: ["serena"], env: { A: "1" } } }));
   const f = await oc({ exa: { type: "local", command: ["keep"] } });
   f.runTransform();
-  assert.deepEqual(Object.keys(f.sets), ["serena"]);
+  assert.deepEqual(Object.keys(f.sets), ["serena", "vibe"]);
   assert.deepEqual(f.sets.serena, { type: "local", command: ["uvx", "serena"], environment: { A: "1" } });
 });
 
@@ -369,7 +369,7 @@ test("unset_variable_skips_server", async () => {
   );
   const f = await oc();
   f.runTransform();
-  assert.deepEqual(Object.keys(f.sets), ["ok"]);
+  assert.deepEqual(Object.keys(f.sets), ["ok", "vibe"]);
 });
 
 test("resolved_variables_in_headers_and_env", async () => {
@@ -412,7 +412,40 @@ test("harness_allow_list_respected", async () => {
   );
   const f = await oc();
   f.runTransform();
-  assert.deepEqual(Object.keys(f.sets).sort(), ["any", "both"]);
+  assert.deepEqual(Object.keys(f.sets).sort(), ["any", "both", "vibe"]);
+});
+
+test("registers_the_vibe_server", async () => {
+  const own = { type: "local", command: [mock, "spec", "mcp", "--stdio", "--tools", "agent"] };
+  // No store file, a broken one, and one with no usable server table.
+  for (const files of [{}, { "mcp.json": "{broken" }, { "mcp.json": "[]" }, { "mcp.json": '{"mcpServers":[]}' }]) {
+    storeDir(files);
+    const f = await oc();
+    f.runTransform();
+    assert.deepEqual(f.sets, { vibe: own });
+  }
+  storeDir(mcpFile({ exa: { command: "exa" } }));
+  const f = await oc();
+  f.runTransform();
+  assert.deepEqual(f.sets, { exa: { type: "local", command: ["exa"] }, vibe: own });
+});
+
+test("a_vibe_server_of_the_user_or_the_store_wins", async () => {
+  storeDir();
+  const user = await oc({ vibe: { type: "local", command: ["keep"] } });
+  user.runTransform();
+  assert.deepEqual(user.sets, {});
+
+  storeDir(mcpFile({ vibe: { command: "theirs" } }));
+  const stored = await oc();
+  stored.runTransform();
+  assert.deepEqual(stored.sets, { vibe: { type: "local", command: ["theirs"] } });
+
+  // The store's entry wins even where it is kept from this host.
+  storeDir(mcpFile({ vibe: { command: "theirs", harnesses: ["claude"] } }));
+  const elsewhere = await oc();
+  elsewhere.runTransform();
+  assert.deepEqual(elsewhere.sets, {});
 });
 
 test("context_hook_pushes_agents_text_per_event", async () => {
@@ -421,15 +454,6 @@ test("context_hook_pushes_agents_text_per_event", async () => {
   assert.deepEqual(await f.system(), [{ type: "text", text: "first rules\n" }]);
   fs.writeFileSync(path.join(dir, "AGENTS.md"), "second rules\n");
   assert.deepEqual(await f.system(), [{ type: "text", text: "second rules\n" }]);
-});
-
-test("missing_or_invalid_mcp_json_is_noop", async () => {
-  for (const files of [{}, { "mcp.json": "{broken" }, { "mcp.json": "[]" }, { "mcp.json": '{"mcpServers":[]}' }]) {
-    storeDir(files);
-    const f = await oc();
-    f.runTransform();
-    assert.deepEqual(f.sets, {});
-  }
 });
 
 test("missing_agents_file_pushes_nothing", async () => {
@@ -457,7 +481,7 @@ async function runWith(vars, platform) {
     return await withPlatform(platform, async () => {
       // The store is read on each call, so the pinned platform applies to it.
       f.runTransform();
-      return Object.keys(f.sets);
+      return Object.keys(f.sets).filter((n) => n !== "vibe");
     });
   } finally {
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
