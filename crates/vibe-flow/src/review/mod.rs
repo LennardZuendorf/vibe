@@ -11,6 +11,7 @@ pub mod finding;
 pub mod gate;
 pub mod host;
 pub mod opencode;
+pub mod pr;
 pub mod report;
 pub mod run;
 pub mod scratch;
