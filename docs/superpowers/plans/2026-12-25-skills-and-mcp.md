@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 1.88, rmcp and Tokio (in `vibe-spec` only), clap, plain JavaScript for the OpenCode shim, Markdown skills.
 
-**Spec:** [design](../specs/2026-12-25-skills-and-mcp-design.md), parts 1 and 2. Part 3 (simplify and wrap-up) gets its own plan.
+Spec: docs/superpowers/specs/2026-12-25-skills-and-mcp-design.md (parts 1 and 2). Part 3 (simplify and wrap-up) gets its own plan.
 
 ## Global Constraints
 
@@ -27,11 +27,11 @@
 
 | Tasks | Can start |
 |---|---|
-| 1 to 6 | now, in this order; 6 needs only 4 |
-| 7 and 8 | after #292 is merged into `main` and this branch has merged `main` |
+| 1 to 6 | in this order, on top of `claude/round2-s1-fixes` (#292); 6 needs only 4 |
+| 7 and 8 | after 1 to 6, on the same base, because #292 edits the same skills and orders |
 | 9 and 10 | last |
 
-`claude/round2-s4-status` also edits `feature_ops.rs` (it shares `plan_rows`). Whoever merges second keeps one parser.
+The pull requests are stacked: #292, then `claude/round2-s4-status`, then this branch. Merge the S4 branch in when its pull request is open; do not rebase. S4 also edits `feature_ops.rs` (it shares `plan_rows`), so keep one parser when merging.
 
 ## Review Focus
 
@@ -322,7 +322,7 @@ Template (its name has no leading dot, because `build.rs` skips dotfiles):
 
 ### Task 7: The skills explain the tools
 
-Start after #292 is merged and `main` is merged into this branch.
+Needs the changes of #292 on this branch.
 
 **Files:**
 - Create: `vibe/reference/tools.md`
