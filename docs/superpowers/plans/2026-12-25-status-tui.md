@@ -289,16 +289,16 @@ Rules:
 - `Ctrl-C` quits with exit code 0, as `q` does.
 - `COLUMNS` does not override the real size.
 
-- [ ] **Step 1: Write the failing suite** `tests/status-screen.test.sh`
+- [x] **Step 1: Write the failing suite** `tests/status-screen.test.sh`
   - Opens `vibe` in an 80×24 pseudo-terminal with two tasks; sees both names; moves down; opens details; sees a plan task title; goes back; quits with `q`. Exit code 0, and the output ends by leaving the alternate screen and showing the cursor.
   - A resize to 48×18 redraws without the logo.
   - A plan box ticked on disk changes the count within 5 seconds without a key.
   - `Ctrl-C` restores the terminal. Closing the terminal ends the process within 3 seconds.
   - A git shim that hangs does not delay the first frame beyond 1 second.
   - `TERM=dumb vibe` prints the table.
-- [ ] **Step 2: Run** `bash tests/status-screen.test.sh`. Expected: fail, because the table prints.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Measure** the first frame with 20 folders in a release build, and write the number in the report. Target: under 100 ms.
-- [ ] **Step 5: Run** `bash tests/status-screen.test.sh`, `shellcheck tests/status-screen.test.sh`, `cargo test -p vibe`. Expected: all pass.
-- [ ] **Step 6: Write the docs**, then `vibe-spec validate --strict`. Expected: 0 errors, 0 warnings.
-- [ ] **Step 7: Commit** `feat(cli): open the status screen with vibe`
+- [x] **Step 2: Run** `bash tests/status-screen.test.sh`. Expected: fail, because the table prints.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Measure** the first frame with 20 folders in a release build, and write the number in the report. Target: under 100 ms.
+- [x] **Step 5: Run** `bash tests/status-screen.test.sh`, `shellcheck tests/status-screen.test.sh`, `cargo test -p vibe`. Expected: all pass.
+- [x] **Step 6: Write the docs**, then `vibe-spec validate --strict`. Expected: 0 errors, 0 warnings.
+- [x] **Step 7: Commit** `feat(cli): open the status screen with vibe`

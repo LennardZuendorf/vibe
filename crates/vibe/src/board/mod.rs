@@ -7,10 +7,32 @@ mod keys;
 pub mod places;
 pub mod plain;
 pub mod rows;
+pub mod screen;
 pub mod view;
+
+use facts::Facts;
+use places::{Known, Place};
 
 /// How many folders are read, or repositories asked, at the same time.
 const AT_ONCE: usize = 4;
+
+/// Reads every known folder with `read`. A folder that vibe knows only because it runs there
+/// counts only with a task; the problems of one that does not count are kept.
+pub(crate) fn gather(
+    known: &Known,
+    read: impl Fn(&Place) -> Facts + Sync,
+) -> (Vec<Facts>, Vec<String>) {
+    let mut found = in_parallel(&known.places, read);
+    let mut problems = known.problems.clone();
+    found.retain(|facts| {
+        let counts = !rows::is_idle(facts) || !known.is_visited(&facts.place.path);
+        if !counts {
+            problems.extend(facts.problems.iter().cloned());
+        }
+        counts
+    });
+    (found, problems)
+}
 
 /// Runs `job` on every item, at most [`AT_ONCE`] at a time. The answers keep the order of `items`.
 pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<R> {

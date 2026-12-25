@@ -265,6 +265,29 @@ impl Known {
         self.visited.iter().any(|visited| visited == path)
     }
 
+    /// Adds the worktrees that an earlier [`with_worktrees`] found and that are still there, so
+    /// that a reread of the files does not need Git.
+    pub fn with_found(mut self, earlier: &Known) -> Known {
+        // Git can have found that a list names the repository around a visited folder.
+        self.visited
+            .retain(|path| !earlier.has(path) || earlier.is_visited(path));
+        for place in &earlier.places {
+            let still_there = place.kind == Kind::Checkout && place.path.join(".git").exists();
+            if still_there && !self.has(&place.path) && !self.is_member(&place.path) {
+                if earlier.is_visited(&place.path) {
+                    self.visited.push(place.path.clone());
+                }
+                self.places.push(place.clone());
+            }
+        }
+        for problem in &earlier.problems {
+            if !self.problems.contains(problem) {
+                self.problems.push(problem.clone());
+            }
+        }
+        self
+    }
+
     fn has(&self, path: &Path) -> bool {
         self.places.iter().any(|place| place.path == path)
     }
@@ -516,6 +539,37 @@ mod tests {
         });
         assert_eq!(all.problems, want);
         assert_eq!(all.places.len(), 4);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reread_of_the_files_keeps_the_worktrees_that_are_still_there() {
+        use crate::workspace::git::tests::init_repo;
+        let owner = scratch("vibe", "places-found");
+        let base = owner.canonicalize().unwrap();
+        let (env, paths) = paths_in(&base);
+        let (repo, side) = (base.join("api"), base.join("side"));
+        init_repo(&repo);
+        note(&paths, &repo);
+        let add = [
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            side.to_str().unwrap(),
+        ];
+        let added = std::process::Command::new("git")
+            .current_dir(&repo)
+            .args(add)
+            .status();
+        assert!(added.unwrap().success());
+        let found = with_worktrees(known(&env, &paths, &base));
+        let again = |found: &Known| known(&env, &paths, &base).with_found(found);
+        assert_eq!(again(&found), found);
+        fs::remove_dir_all(&side).unwrap();
+        let folders: Vec<PathBuf> = again(&found).places.into_iter().map(|p| p.path).collect();
+        assert_eq!(folders, [repo]);
     }
 
     #[test]
