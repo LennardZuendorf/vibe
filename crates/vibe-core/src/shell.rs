@@ -258,7 +258,7 @@ fn scan(command: &str, depth: u8, out: &mut Vec<String>) {
 mod tests {
     use super::write_targets;
 
-    const L: &str = "docs/spec/lessons.md";
+    const L: &str = "data/notes.md";
 
     fn writes(command: &str) -> bool {
         write_targets(command).iter().any(|t| t.ends_with(L))
@@ -267,23 +267,23 @@ mod tests {
     #[test]
     fn a_real_write_is_seen_however_it_is_made() {
         for command in [
-            "echo x >> docs/spec/lessons.md",
-            "echo x > \"docs/spec/lessons.md\"",
-            "printf x 2>docs/spec/lessons.md",
-            "echo x &> docs/spec/lessons.md",
-            "cat > docs/spec/lessons.md <<'EOF'\ntext\nEOF",
-            "echo x | tee -a docs/spec/lessons.md",
-            "cp /tmp/a docs/spec/lessons.md",
-            "mv docs/spec/lessons.md /tmp/a",
-            "rm -f docs/spec/lessons.md",
-            "sed -i s/a/b/ docs/spec/lessons.md",
-            "cd . && sudo rm docs/spec/lessons.md",
-            "bash -c 'echo x >> docs/spec/lessons.md'",
-            "bash <<EOF\necho x >> docs/spec/lessons.md\nEOF",
-            "python3 -c \"open('docs/spec/lessons.md','a').write('x')\"",
-            "python3 - <<'EOF'\nimport pathlib\npathlib.Path(\"docs/spec/lessons.md\").write_text(\"x\")\nEOF",
-            "node -e \"require('fs').appendFileSync('docs/spec/lessons.md','x')\"",
-            "perl -e 'open F, \">>docs/spec/lessons.md\"'",
+            "echo x >> data/notes.md",
+            "echo x > \"data/notes.md\"",
+            "printf x 2>data/notes.md",
+            "echo x &> data/notes.md",
+            "cat > data/notes.md <<'EOF'\ntext\nEOF",
+            "echo x | tee -a data/notes.md",
+            "cp /tmp/a data/notes.md",
+            "mv data/notes.md /tmp/a",
+            "rm -f data/notes.md",
+            "sed -i s/a/b/ data/notes.md",
+            "cd . && sudo rm data/notes.md",
+            "bash -c 'echo x >> data/notes.md'",
+            "bash <<EOF\necho x >> data/notes.md\nEOF",
+            "python3 -c \"open('data/notes.md','a').write('x')\"",
+            "python3 - <<'EOF'\nimport pathlib\npathlib.Path(\"data/notes.md\").write_text(\"x\")\nEOF",
+            "node -e \"require('fs').appendFileSync('data/notes.md','x')\"",
+            "perl -e 'open F, \">>data/notes.md\"'",
         ] {
             assert!(writes(command), "{command}");
         }
@@ -292,19 +292,19 @@ mod tests {
     #[test]
     fn a_read_or_a_mention_is_not_a_write() {
         for command in [
-            "cat docs/spec/lessons.md",
-            "grep -n x docs/spec/lessons.md > /tmp/hits",
-            "cat docs/spec/lessons.md 2>&1 | head",
-            "cp docs/spec/lessons.md /tmp/copy",
-            "sed -n 1,5p docs/spec/lessons.md",
-            "wc -l < docs/spec/lessons.md",
-            "git commit -m 'docs: rm > docs/spec/lessons.md'",
-            "git commit -m \"$(cat <<'EOF'\nfix: tee docs/spec/lessons.md > x\nEOF\n)\"",
-            "cat > /tmp/note <<EOF\necho >> docs/spec/lessons.md\nEOF",
-            "python3 -c \"print(open('docs/spec/lessons.md').read())\"",
-            "python3 - <<'EOF'\nprint(open(\"docs/spec/lessons.md\").read())\nEOF",
-            "echo ok # > docs/spec/lessons.md",
-            "diff a b >&2 docs/spec/lessons.md",
+            "cat data/notes.md",
+            "grep -n x data/notes.md > /tmp/hits",
+            "cat data/notes.md 2>&1 | head",
+            "cp data/notes.md /tmp/copy",
+            "sed -n 1,5p data/notes.md",
+            "wc -l < data/notes.md",
+            "git commit -m 'docs: rm > data/notes.md'",
+            "git commit -m \"$(cat <<'EOF'\nfix: tee data/notes.md > x\nEOF\n)\"",
+            "cat > /tmp/note <<EOF\necho >> data/notes.md\nEOF",
+            "python3 -c \"print(open('data/notes.md').read())\"",
+            "python3 - <<'EOF'\nprint(open(\"data/notes.md\").read())\nEOF",
+            "echo ok # > data/notes.md",
+            "diff a b >&2 data/notes.md",
         ] {
             assert!(!writes(command), "{command}: {:?}", write_targets(command));
         }
