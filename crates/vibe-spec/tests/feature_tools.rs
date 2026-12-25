@@ -2709,3 +2709,29 @@ fn a_global_first_plan_can_be_ticked() {
     assert_eq!(tick().unwrap()["changed"], false);
     assert_eq!(token(), committed);
 }
+
+#[test]
+fn a_crlf_plan_is_ticked_and_keeps_its_line_endings() {
+    let p = project("ft-tick-crlf");
+    let text = "### Task 1: First\r\n- [ ] one\r\n- [ ] two\r\n";
+    common::write(&p, PLAN, text);
+    let data = tick_step(&p, 1, "one", true).unwrap();
+    assert_eq!(data["step_text"], "one");
+    assert_eq!(data["next"]["text"], "two");
+    assert_eq!(plan_text(&p), text.replace("- [ ] one", "- [x] one"));
+}
+
+#[test]
+fn a_step_text_start_is_counted_in_characters() {
+    let p = project("ft-tick-chars");
+    let text = "### Task 1\n- [ ] Ärger überall prüfen und melden\n";
+    common::write(&p, PLAN, text);
+    // Eleven characters, though more than twelve bytes.
+    let err = tick_step(&p, 1, "Ärger übera", true).unwrap_err();
+    assert_eq!(err.code, "step_text_too_short");
+    assert_eq!(plan_text(&p), text);
+    assert_eq!(
+        tick_step(&p, 1, "Ärger überal", true).unwrap()["changed"],
+        true
+    );
+}

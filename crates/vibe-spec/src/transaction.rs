@@ -2515,6 +2515,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_task_that_waited_while_its_plan_changed_names_the_plan() {
+        let (_owner, api, context) = fixture_mode(StorageMode::RepoFirst);
+        let plan = context.artifact_root.join("plans/2026-01-15-alpha.md");
+        let text = "### Task 1: First\n- [ ] one\n";
+        fs::create_dir_all(plan.parent().unwrap()).unwrap();
+        fs::write(&plan, text).unwrap();
+        let held = Locked::acquire(&api, &context).unwrap();
+        let (entered, waiting) = mpsc::channel();
+        WAITING
+            .lock()
+            .unwrap()
+            .insert(held.lock_path.clone(), entered);
+        let worker_api = api.clone();
+        let worker = std::thread::spawn(move || {
+            worker_api.execute(SpecRequest::FeatureOp(crate::FeatureOpRequest {
+                selector: ContextSelector::default(),
+                op: crate::FeatureOp::Task {
+                    feature: "alpha".into(),
+                    id: "Task 1".into(),
+                    step: Some(1),
+                    done: true,
+                    expected_revision: vibe_core::markers::hash_bytes(text.as_bytes()),
+                },
+            }))
+        });
+        waiting
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        fs::write(&plan, format!("{text}- [ ] two\n")).unwrap();
+        drop(held);
+        let error = worker.join().unwrap().unwrap_err();
+        assert_eq!(error.code, "revision_changed", "{error}");
+        assert_eq!(
+            error.message,
+            "superpowers/plans/2026-01-15-alpha.md changed since it was read; read a fresh revision before retrying"
+        );
+    }
+
+    #[test]
     fn lock_wait_recovery_checks_fresh_checkout_before_restoring() {
         for mutation in [false, true] {
             let (_owner, api, _) = fixture_mode(StorageMode::RepoFirst);
