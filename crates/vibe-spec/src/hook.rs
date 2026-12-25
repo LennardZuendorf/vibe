@@ -182,25 +182,6 @@ fn allow(cx: &crate::api::Execution<'_>, cause: &str) -> (u8, Vec<u8>) {
 }
 
 /// A shell command that writes (redirect, `tee`, `sed -i`, `cp`, `mv`)?
-fn writes(command: &str) -> bool {
-    let words: Vec<&str> = words(command);
-    command.contains('>')
-        || words.iter().any(|w| matches!(*w, "tee" | "cp" | "mv"))
-        || (words.contains(&"sed")
-            && words
-                .iter()
-                .any(|w| w.starts_with("-i") || *w == "--in-place"))
-}
-
-fn words(command: &str) -> Vec<&str> {
-    command
-        .split(|c: char| {
-            c.is_whitespace() || matches!(c, '>' | '<' | ';' | '|' | '&' | '(' | ')' | '"' | '\'')
-        })
-        .filter(|w| !w.is_empty())
-        .collect()
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum GuardHost<'a> {
     Standalone,
@@ -231,22 +212,22 @@ pub fn guard(cx: &crate::api::Execution<'_>, stdin: &[u8], host: GuardHost<'_>) 
     };
     if is_bash {
         let command = payload.command.as_deref().unwrap_or("");
-        if writes(command) {
-            let cwd = payload.cwd.to_string_lossy().into_owned();
-            let hit = words(command).into_iter().find_map(|w| {
-                let file = if is_absolute(w) {
-                    w.to_string()
+        let cwd = payload.cwd.to_string_lossy().into_owned();
+        let hit = vibe_core::shell::write_targets(command)
+            .into_iter()
+            .find_map(|w| {
+                let file = if is_absolute(&w) {
+                    w
                 } else {
                     format!("{cwd}/{w}")
                 };
                 classify(&root.project, &root.dir, &file)
             });
-            if let Some((_, rel)) = hit {
-                diag!(
-                    cx,
-                    "vibe-spec: warning: a shell write to {rel} bypasses the spec tooth"
-                );
-            }
+        if let Some((_, rel)) = hit {
+            diag!(
+                cx,
+                "vibe-spec: warning: a shell write to {rel} bypasses the spec tooth"
+            );
         }
         return (0, Vec::new());
     }
@@ -704,10 +685,9 @@ fn managed_guard(
     };
     if payload.tool.as_deref() == Some("Bash") {
         let command = payload.command.as_deref().unwrap_or_default();
-        if writes(command)
-            && let Some((_, rel)) = words(command)
-                .into_iter()
-                .find_map(|w| managed_classify(context, &absolute(w)))
+        if let Some((_, rel)) = vibe_core::shell::write_targets(command)
+            .into_iter()
+            .find_map(|w| managed_classify(context, &absolute(&w)))
         {
             diag!(
                 cx,

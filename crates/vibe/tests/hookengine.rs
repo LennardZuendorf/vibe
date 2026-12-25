@@ -2274,3 +2274,28 @@ fn the_stop_gate_waits_while_a_subagent_runs() {
     assert_eq!(stop(serde_json::json!([])), 2);
     assert_eq!(stop(serde_json::Value::Null), 2);
 }
+
+/// Both guards see a shell write; the user hears about `lessons.md` once, and only where the
+/// state may not write it.
+#[test]
+fn a_shell_write_to_lessons_warns_once() {
+    let (home, proj) = project("engine-one-warning");
+    with_spec_root(&proj);
+    let said = |phase: &str| {
+        set_cursor(&proj, "feature", phase);
+        let payload = serde_json::json!({
+            "hook_event_name": "PreToolUse", "cwd": &proj, "tool_name": "Bash",
+            "tool_input": {"command": "echo x >> docs/spec/lessons.md"},
+        });
+        let (code, out, err) = vibe_hook(
+            &["hook", "pre-tool", "--host", "claude"],
+            payload.to_string().as_bytes(),
+            &proj,
+            &home.dir,
+        );
+        assert_eq!(code, 0, "{err}");
+        format!("{}{err}", String::from_utf8_lossy(&out))
+    };
+    assert_eq!(said("impl").matches("lessons.md").count(), 1, "{}", said("impl"));
+    assert_eq!(said("compound"), "");
+}

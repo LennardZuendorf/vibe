@@ -422,8 +422,15 @@ fn pre_tool_owners(
     payload: &[u8],
     root: Option<&Path>,
 ) -> (Verdict, String) {
+    let flow_owns_lessons = flow_paths(event, root).flow_enabled();
     chain(vec![
-        Box::new(|| spec(host, event, "guard", payload, root)),
+        Box::new(move || {
+            let mut owned = spec(host, event, "guard", payload, root);
+            if flow_owns_lessons {
+                owned.diag = without_lessons_warning(&owned.diag);
+            }
+            owned
+        }),
         Box::new(|| {
             let paths = flow_paths(event, root);
             flow_owned(if host == Harness::Claude {
@@ -433,6 +440,14 @@ fn pre_tool_owners(
             })
         }),
     ])
+}
+
+/// The spec guard's shell warning about `lessons.md`, dropped: the flow guard warns about
+/// that file itself, and only in a state that may not write it.
+fn without_lessons_warning(diag: &str) -> String {
+    diag.split_inclusive('\n')
+        .filter(|line| !(line.contains("a shell write to") && line.contains("lessons.md")))
+        .collect()
 }
 
 /// The pre-tool decision. A patch (Hermes V4A `patch`, OpenCode/OMP patches, Codex `apply_patch`,

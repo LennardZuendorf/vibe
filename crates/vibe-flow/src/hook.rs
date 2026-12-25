@@ -212,7 +212,8 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
         if command.is_empty() {
             return pass();
         }
-        let Some(hit) = sniff_bash(command) else {
+        let state = read_cursor(paths).map_or_else(|_| "idle".to_string(), |c| c.state);
+        let Some(hit) = sniff_bash(paths, command, &state) else {
             return pass();
         };
         append_warn(
@@ -374,10 +375,6 @@ fn is_verdict(text: &str) -> bool {
     false
 }
 
-/// The destructive verbs the sniffer treats as a write: a whitespace-delimited
-/// whole word, exactly as the original's `(^|\s)(tee|truncate|mv|cp|rm)(\s|$)`.
-const WRITE_WORDS: [&str; 5] = ["tee", "truncate", "mv", "cp", "rm"];
-
 const LESSONS: [&str; 2] = ["docs/spec/lessons.md", ".spec/lessons.md"];
 const ROOT_SPEC: [&str; 8] = [
     "docs/spec/product.md",
@@ -390,27 +387,34 @@ const ROOT_SPEC: [&str; 8] = [
     ".spec/plan.md",
 ];
 
-/// The warn-only `Bash` sniffer: the guarded path class a write-shaped command
-/// appears to touch, or `None`. False positives are certain (it is a text
-/// scan), which is exactly why it can only warn.
-fn sniff_bash(command: &str) -> Option<String> {
-    if !writes(command) {
-        return None;
+/// The warn-only `Bash` sniffer: the guarded path class a command writes, or `None`. It reads
+/// the command's write targets, not every path it names, and stays silent where the policy
+/// allows the write in `state`.
+fn sniff_bash(paths: &FlowPaths, command: &str, state: &str) -> Option<String> {
+    let targets = vibe_core::shell::write_targets(command);
+    let find = |needles: &[&'static str]| {
+        targets
+            .iter()
+            .find_map(|target| find_guarded(target, needles).map(|at| needles[at]))
+    };
+    let allowed = |path: &str| {
+        let loaded = load_policy_paths(paths);
+        loaded.errors.is_empty()
+            && decide_as(&loaded.policy, path, state, None).verdict == Verdict::Allow
+    };
+    if let Some(path) = find(&LESSONS) {
+        return (!allowed(path)).then(|| path.to_string());
     }
-    if let Some(index) = find_guarded(command, &LESSONS) {
-        return Some(LESSONS[index].to_string());
-    }
-    if let Some(index) = find_guarded(command, &ROOT_SPEC) {
-        let spelling = if ROOT_SPEC[index].starts_with("docs/") {
+    if let Some(path) = find(&ROOT_SPEC) {
+        let spelling = if path.starts_with("docs/") {
             "docs/spec/"
         } else {
             ".spec/"
         };
-        return Some(format!(
-            "a root {spelling}{{product,tech,design,plan}}.md doc"
-        ));
+        return (!allowed(path))
+            .then(|| format!("a root {spelling}{{product,tech,design,plan}}.md doc"));
     }
-    if hits_state_json(command) {
+    if targets.iter().any(|t| hits_state_json(t)) {
         if is_sanctioned_writer(command) {
             return None; // sanctioned writer: never warn
         }
@@ -425,38 +429,6 @@ fn is_sanctioned_writer(command: &str) -> bool {
     command.contains("set-state.sh")
         || command.contains("vibe flow state set")
         || command.contains("vibe-flow state set")
-}
-
-/// A write-shaped operator anywhere: a redirect, a destructive verb, or an
-/// in-place `sed`. Evaluated per line because both originals saw one line at
-/// a time (`grep -E` here, `.` never matching `\n` in the engine).
-fn writes(command: &str) -> bool {
-    command.split('\n').any(|line| {
-        line.contains('>')
-            || line
-                .split_ascii_whitespace()
-                .any(|word| WRITE_WORDS.contains(&word))
-            || sed_in_place(line)
-    })
-}
-
-/// `(^|\s)sed(\s|$).*-i`: a `sed` word with `-i` anywhere after it on the line.
-fn sed_in_place(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    let mut index = 0;
-    while index < line.len() {
-        let start = index;
-        while index < line.len() && !bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if &line[start..index] == "sed" && line[index..].contains("-i") {
-            return true;
-        }
-        while index < line.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-    }
-    false
 }
 
 /// The original's `(^|[^A-Za-z0-9_])` guard: the match must not be glued to a
@@ -1452,7 +1424,7 @@ mod tests {
         assert!(out.stderr.is_empty(), "{}", out.stderr);
     }
 
-    const ACTOR_POLICY: &str = r#"{"version":1,"rules":[{"id":"src-actor","match":["src/*","tests/*"],"arms":[
+    const ACTOR_POLICY: &str = r#"{"version":1,"rules":[{"id":"lessons","match":["docs/spec/lessons.md"],"arms":[{"states":"*","verdict":"block","reason":"not here"}]},{"id":"src-actor","match":["src/*","tests/*"],"arms":[
         {"states":["feature.impl"],"actor":"root","verdict":"warn","reason":"root conducts; dispatch a delegate (current: {state})"},
         {"states":"*","verdict":"allow","reason":""}]}]}"#;
 
@@ -1645,6 +1617,28 @@ mod tests {
     }
 
     #[test]
+    fn the_bash_warning_follows_the_write_and_the_state() {
+        let (root, paths) = root_with_policy("guard-bash-target");
+        let run = |command: &str| {
+            let body = serde_json::json!({ "command": command }).to_string();
+            guard(&paths, &payload("Bash", &body)).stderr
+        };
+        let python = "python3 - <<'EOF'\nopen('docs/spec/lessons.md','a').write('x')\nEOF";
+        set_cursor(&root, "feature.impl", Some("x"));
+        assert!(run(python).contains("docs/spec/lessons.md"), "{}", run(python));
+        for command in [
+            "cat docs/spec/lessons.md 2>/dev/null",
+            "git commit -m 'note > docs/spec/lessons.md'",
+        ] {
+            assert_eq!(run(command), "", "{command}");
+        }
+        // Where the policy allows the write there is nothing to warn about.
+        set_cursor(&root, "feature.compound", Some("x"));
+        assert_eq!(run(python), "");
+        assert_eq!(run("echo x >> docs/spec/lessons.md"), "");
+    }
+
+    #[test]
     fn the_guard_needs_the_policy_data_not_a_script() {
         let (root, paths) = root_with_policy("guard-no-policy");
         let input = payload("Write", r#"{"file_path":"docs/spec/lessons.md"}"#);
@@ -1755,49 +1749,54 @@ mod tests {
 
     // -- the bash sniffer ----------------------------------------------------
 
+    fn sniff(command: &str) -> Option<String> {
+        let (_root, paths) = root_with_policy("sniff");
+        sniff_bash(&paths, command, "idle")
+    }
+
     #[test]
     fn the_sniffer_names_the_first_guarded_class() {
         assert_eq!(
-            sniff_bash("echo x >> docs/spec/lessons.md").as_deref(),
+            sniff("echo x >> docs/spec/lessons.md").as_deref(),
             Some("docs/spec/lessons.md")
         );
         assert_eq!(
-            sniff_bash("cp a .spec/lessons.md").as_deref(),
+            sniff("cp a .spec/lessons.md").as_deref(),
             Some(".spec/lessons.md")
         );
         assert_eq!(
-            sniff_bash("sed -i 's/a/b/' docs/spec/tech.md").as_deref(),
+            sniff("sed -i 's/a/b/' docs/spec/tech.md").as_deref(),
             Some("a root docs/spec/{product,tech,design,plan}.md doc")
         );
         assert_eq!(
-            sniff_bash("rm .spec/plan.md").as_deref(),
+            sniff("rm .spec/plan.md").as_deref(),
             Some("a root .spec/{product,tech,design,plan}.md doc")
         );
         assert_eq!(
-            sniff_bash("echo x > .agents/skills/vibe/state.json").as_deref(),
+            sniff("echo x > .agents/skills/vibe/state.json").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
         );
         assert_eq!(
-            sniff_bash("echo x > flow/state.json").as_deref(),
+            sniff("echo x > flow/state.json").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
         );
     }
 
     #[test]
     fn the_sniffer_needs_a_write_op_and_a_boundary() {
-        assert_eq!(sniff_bash("cat docs/spec/lessons.md"), None);
-        assert_eq!(sniff_bash("grep -n x .spec/plan.md"), None);
-        assert_eq!(sniff_bash("echo x > notes.md"), None);
-        assert_eq!(sniff_bash("echo x > xdocs/spec/lessons.md"), None);
+        assert_eq!(sniff("cat docs/spec/lessons.md"), None);
+        assert_eq!(sniff("grep -n x .spec/plan.md"), None);
+        assert_eq!(sniff("echo x > notes.md"), None);
+        assert_eq!(sniff("echo x > xdocs/spec/lessons.md"), None);
         // Unanchored on purpose: the original's `state\.json` has no boundary
         // guard, so a longer name that contains it still counts.
         assert_eq!(
-            sniff_bash("echo x > .agents/skills/vibe/state.jsonx").as_deref(),
+            sniff("echo x > .agents/skills/vibe/state.jsonx").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
         );
-        assert_eq!(sniff_bash("sed docs/spec/plan.md"), None);
+        assert_eq!(sniff("sed docs/spec/plan.md"), None);
         assert_eq!(
-            sniff_bash("echo x > docs/spec/lessons.md\n&& tee .agents/skills/vibe/state.json")
+            sniff("echo x > docs/spec/lessons.md\n&& tee .agents/skills/vibe/state.json")
                 .as_deref(),
             Some("docs/spec/lessons.md")
         );
