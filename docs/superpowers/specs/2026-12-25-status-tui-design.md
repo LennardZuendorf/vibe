@@ -82,7 +82,7 @@ search ────────────────────────�
 
 When stdout is not a terminal, or with `vibe status --plain`, vibe prints the same rows once as a plain table and exits 0. `vibe status` is the same command as bare `vibe`.
 
-The screen opens when vibe knows at least one folder, idle ones included. If all are idle, the list says `Nothing active` and how to show them.
+The screen opens when vibe knows at least one folder, idle ones included. An idle folder counts only when a list names it, not because vibe runs in it. If all are idle, the list says `Nothing active` and how to show them.
 
 When vibe knows no folder at all, bare `vibe` prints today's help and exits 2 as today, and `vibe status` prints one line that explains § Finding the folders. When the files name no folder, vibe waits up to 1 second for Git before it decides. `vibe --help` never changes.
 
@@ -115,7 +115,7 @@ The `vibe` front door writes list 3 after a successful `vibe flow state set` or 
 ## Flow state and plan
 
 - **Flow:** the folder's cursor, through `vibe_flow::cursor`.
-- **Plan:** the plan of the cursor's feature, in the place `vibe-spec` uses for that repository. That is `docs/superpowers/plans/<date>-<feature>.md`, or `<spec root>/features/<feature>/plan.md` when there is no such file or `.vibe/spec.json` sets `"featureLayer": "vibe"`. If several dates match, the newest counts and the details name the others.
+- **Plan:** the plan of the cursor's feature, in the place `vibe-spec` uses for that repository. That is `docs/superpowers/plans/<date>-<feature>.md`, or `<spec root>/features/<feature>/plan.md` when there is no such file or `.vibe/spec.json` sets `"featureLayer": "vibe"`. If several dates match, the newest counts and the details name the others. For a workspace, vibe looks in its own folder first, then in the same places of each member repository, because a repository can ask for plans in its own branch.
 - **Count:** plan tasks done out of all plan tasks, with the task status that `feature status` gives. That covers `### Task` headings, `### <feature>/<n>` headings and the `| Unit | Status |` table. Agents that do not tick boxes show no progress. The screen reports the file and does not guess.
 - **No plan:** `no plan yet` in `feature.design` and `feature.plan`, `—` in other flows, `no steps found` when a plan has no task rows.
 - **Global-first projects** keep plans in the vibe store, per branch. The first version does not read them. Such a row says `plan in store`, and rank 2 reads `! Check plan`, because the screen cannot see the plan.
@@ -134,7 +134,9 @@ The `vibe` front door writes list 3 after a successful `vibe flow state set` or 
 
 ## Status words
 
-The first match wins. Times come from the newest of: flow move, plan file, last commit, changed files.
+The first match wins. Times come from the newest of: flow move, plan file, design file, last commit, changed files.
+
+If vibe cannot know the last change (Git has not answered, or more than 200 files are changed), it never says `Approve plan`, `Check plan` or `Quiet`. It shows the active word without an age.
 
 | Rank | Shown | When |
 |---|---|---|
