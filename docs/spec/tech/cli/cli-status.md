@@ -30,4 +30,5 @@ The first match wins:
 
 - **Unknown is not unchanged.** If Git has not answered or more than 200 files changed, the row never says `Approve plan`, `Check plan` or `Quiet`, and shows no age.
 - A receipt counts only when it is newer than the last flow move.
+- A worktree that Git listed before stays in the list while Git does not answer for its repository.
 - The age is the newest of: flow move, plan, design, last commit, changed files. A deleted or renamed file counts with the time of the folder it left. It does not say that an agent is running.
