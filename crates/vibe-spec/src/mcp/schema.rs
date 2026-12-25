@@ -19,6 +19,7 @@ pub(super) const NAMES: &[&str] = &[
     "spec_feature",
     "spec_strategy",
     "spec_plan",
+    "spec_tick",
     "spec_lessons",
     "spec_list_specs",
     "spec_scan_merges",
@@ -303,6 +304,20 @@ fn input(name: &str) -> Value {
                 ("branch", s()),
             ];
         }
+        // As `spec_plan`: plain fields.
+        "spec_tick" => {
+            fields = vec![
+                ("feature", s()),
+                ("task", s()),
+                ("step", json!({"type":"integer","minimum":1})),
+                ("step_text", s()),
+                ("done", b()),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
+            required.extend(["feature", "task", "step", "step_text"]);
+        }
         "spec_lessons" => {
             fields.push((
                 "tags",
@@ -369,8 +384,8 @@ fn input(name: &str) -> Value {
         _ => {}
     }
     let mut result = ordered(object(&fields, &required), &fields);
-    // `spec_plan` has no root `not`; `request` refuses the pair for it.
-    if name != "spec_plan"
+    // The plan tools have no root `not`; `request` refuses the pair for them.
+    if !matches!(name, "spec_plan" | "spec_tick")
         && fields.iter().any(|(k, _)| *k == "checkout")
         && fields.iter().any(|(k, _)| *k == "branch")
     {
@@ -674,6 +689,31 @@ fn shaped(extra: &[(&str, Value)], required: &[&str]) -> Value {
     object(&fields, &needs)
 }
 
+/// The first open box of a plan.
+fn next_box() -> Value {
+    object(
+        &[("task", s()), ("step", number()), ("text", s())],
+        &["task", "step", "text"],
+    )
+}
+
+/// The `spec_tick` result: the box as it now is, and what comes next.
+fn ticked() -> Value {
+    let fields = [
+        ("v", version()),
+        ("feature", s()),
+        ("task", s()),
+        ("step", number()),
+        ("step_text", s()),
+        ("done", b()),
+        ("changed", b()),
+        ("task_status", s()),
+        ("next", nullable(next_box())),
+    ];
+    let required: Vec<&str> = fields.iter().map(|(k, _)| *k).collect();
+    object(&fields, &required)
+}
+
 /// The `spec_plan` results: every feature's counts, or one feature step by step.
 fn plan_steps() -> Value {
     let summary = object(
@@ -710,10 +750,7 @@ fn plan_steps() -> Value {
         ],
         &["id", "title", "status", "steps"],
     );
-    let next = object(
-        &[("task", s()), ("step", number()), ("text", s())],
-        &["task", "step", "text"],
-    );
+    let next = next_box();
     let detail = object(
         &[
             ("v", version()),
@@ -884,6 +921,7 @@ fn data(name: &str) -> Value {
             shaped(&[("validation", json!({"type":"object"})), ("drift", json!({"type":"object"}))], &["validation", "drift"]),
         ]}),
         "spec_plan" => plan_steps(),
+        "spec_tick" => ticked(),
         "spec_lessons" => object(
             &[
                 ("v", version()),
@@ -1355,6 +1393,17 @@ pub(super) fn request(
         "spec_plan" => SpecRequest::PlanSteps(PlanStepsRequest {
             selector: sel.clone(),
             feature: opt(v, "feature"),
+        }),
+        "spec_tick" => SpecRequest::Tick(TickRequest {
+            selector: sel.clone(),
+            feature: text(v, "feature")?,
+            task: text(v, "task")?,
+            step: v["step"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| invalid("step"))?,
+            step_text: text(v, "step_text")?,
+            done: v["done"].as_bool().unwrap_or(true),
         }),
         "spec_lessons" => SpecRequest::Lessons(LessonsRequest {
             selector: sel.clone(),

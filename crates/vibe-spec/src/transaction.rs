@@ -21,6 +21,17 @@ fn io(e: impl std::fmt::Display) -> SpecError {
 struct OwnedDirectories(Vec<(PathBuf, fs::Metadata)>);
 impl OwnedDirectories {
     fn create(anchor: &std::path::Path) -> Result<Self, SpecError> {
+        // A releasing holder removes the directories it created, which can take
+        // a parent from under this one.
+        for _ in 0..100 {
+            if let Some(owned) = Self::attempt(anchor)? {
+                return Ok(owned);
+            }
+        }
+        Err(io("runtime directory keeps disappearing"))
+    }
+    /// `None` when a directory vanished while this one was being created.
+    fn attempt(anchor: &std::path::Path) -> Result<Option<Self>, SpecError> {
         let mut missing = Vec::new();
         let mut current = Some(anchor);
         while let Some(path) = current {
@@ -42,15 +53,22 @@ impl OwnedDirectories {
                     owned.0.push((path, metadata));
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let metadata = fs::symlink_metadata(&path).map_err(io)?;
+                    let metadata = match fs::symlink_metadata(&path) {
+                        Ok(metadata) => metadata,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            return Ok(None);
+                        }
+                        Err(error) => return Err(io(error)),
+                    };
                     if !metadata.is_dir() || metadata.file_type().is_symlink() {
                         return Err(io("runtime directory changed during creation"));
                     }
                 }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(error) => return Err(io(error)),
             }
         }
-        Ok(owned)
+        Ok(Some(owned))
     }
 }
 impl Drop for OwnedDirectories {
@@ -291,7 +309,7 @@ pub(crate) fn resolve_controlled(
 ) -> Result<SpecContext, SpecError> {
     api.check_control()?;
     let runtime = &api.runtime;
-    let initial = crate::context::resolve_for_transaction(runtime, selector)?;
+    let initial = lock_selection(api, selector, None)?;
     let locked = Locked::acquire(api, &initial)?;
     let context = crate::context::resolve_locked(runtime, selector)?;
     same_selection(&initial, &context)?;
@@ -348,13 +366,25 @@ fn resolve_selection(
         crate::context::resolve_for_transaction(&api.runtime, selector)
     }
 }
+/// The selection that picks the lock. It reads no documents: the holder may be
+/// half way through writing one, and everything is resolved again under the lock.
+fn lock_selection(
+    api: &SpecApi,
+    selector: &ContextSelector,
+    legacy: Option<&crate::context::LegacyRoots>,
+) -> Result<SpecContext, SpecError> {
+    match legacy {
+        Some(_) => resolve_selection(api, selector, legacy, false),
+        None => crate::context::resolve_for_routing(&api.runtime, selector),
+    }
+}
 fn read_selected<T>(
     api: &SpecApi,
     selector: &ContextSelector,
     legacy: Option<&crate::context::LegacyRoots>,
     f: impl FnOnce(&SpecContext) -> Result<T, SpecError>,
 ) -> Result<(SpecContext, T), SpecError> {
-    let initial = resolve_selection(api, selector, legacy, false)?;
+    let initial = lock_selection(api, selector, legacy)?;
     let locked = Locked::acquire(api, &initial)?;
     let recovery_context = resolve_selection(api, selector, legacy, false)?;
     locked.admit_storage(api, &recovery_context)?;
@@ -544,7 +574,7 @@ fn apply_inner(
     apply_inner_reported(
         api,
         selector,
-        expected,
+        expected.map_or(Expect::Captured, Expect::Token),
         legacy,
         snapshot,
         completed_features,
@@ -589,10 +619,38 @@ pub(crate) fn apply_reported_planned(
     apply_inner_reported(
         api,
         selector,
-        Some(expected),
+        Expect::Token(expected),
         None,
         false,
         completed_features,
+        plan,
+        |_| Ok(()),
+    )
+}
+/// What must still hold once the lock is taken.
+pub(crate) enum Expect<'a> {
+    /// The caller's context token must still hold.
+    Token(&'a str),
+    /// The legacy repo CLI. Refused for global-first, as today.
+    Captured,
+    /// The planner checks the file itself under the lock. Allowed in both modes.
+    Checked,
+}
+/// For writes that compare the file they change inside `plan`: a token read
+/// before the lock would refuse them for any write that landed while they
+/// waited. An empty plan writes and records nothing.
+pub(crate) fn apply_checked_planned(
+    api: &SpecApi,
+    selector: &ContextSelector,
+    plan: impl FnOnce(&SpecContext) -> Result<(Vec<Change>, PlannedResponse), SpecError>,
+) -> Result<SpecResponse, SpecError> {
+    apply_inner_reported(
+        api,
+        selector,
+        Expect::Checked,
+        None,
+        false,
+        &[],
         plan,
         |_| Ok(()),
     )
@@ -601,7 +659,7 @@ pub(crate) fn apply_reported_planned(
 fn apply_inner_reported(
     api: &SpecApi,
     selector: &ContextSelector,
-    expected: Option<&str>,
+    expected: Expect<'_>,
     legacy: Option<&crate::context::LegacyRoots>,
     snapshot: bool,
     completed_features: &[String],
@@ -609,12 +667,18 @@ fn apply_inner_reported(
     checkpoint: impl FnMut(Checkpoint) -> Result<(), SpecError>,
 ) -> Result<SpecResponse, SpecError> {
     // Internal resolution permits reaching the journal; public resolution refuses incomplete reads.
-    let initial = resolve_selection(api, selector, legacy, false)?;
+    let initial = lock_selection(api, selector, legacy)?;
     let locked = Locked::acquire(api, &initial)?;
     let recovery_context = resolve_selection(api, selector, legacy, false)?;
     locked.admit_storage(api, &recovery_context)?;
     recover(api, &recovery_context, &locked)?;
     same_selection(&initial, &recovery_context)?;
+    // A `Token` caller refreshed the store when it read its token; this one has not.
+    if matches!(expected, Expect::Checked) && initial.mode == StorageMode::GlobalFirst {
+        let readable = resolve_selection(api, selector, legacy, true)?;
+        same_selection(&initial, &readable)?;
+        crate::refresh::locked(api, &readable, &locked)?;
+    }
     let context = resolve_selection(api, selector, legacy, true)?;
     // Preserve initial selection even if the user switches checkout while waiting.
     if initial.project_id != context.project_id
@@ -629,13 +693,15 @@ fn apply_inner_reported(
             "selected checkout or spec branch changed while waiting",
         ));
     }
-    if let Some(expected) = expected {
-        registry::expect(&context.revision_token, expected)?;
-    } else if context.mode != StorageMode::RepoFirst {
-        return Err(error(
-            "expected_revision_required",
-            "global mutations require an explicit expected revision",
-        ));
+    match expected {
+        Expect::Token(expected) => registry::expect(&context.revision_token, expected)?,
+        Expect::Captured if context.mode != StorageMode::RepoFirst => {
+            return Err(error(
+                "expected_revision_required",
+                "global mutations require an explicit expected revision",
+            ));
+        }
+        Expect::Captured | Expect::Checked => {}
     }
     apply_locked(
         api,
@@ -646,6 +712,7 @@ fn apply_inner_reported(
         &context,
         &locked,
         None,
+        matches!(expected, Expect::Checked),
         plan,
         checkpoint,
     )
@@ -774,7 +841,7 @@ pub(crate) fn preview_locked<T>(
     selector: &ContextSelector,
     action: impl FnOnce(&SpecContext, &Locked) -> Result<T, SpecError>,
 ) -> Result<T, SpecError> {
-    let initial = resolve_selection(api, selector, None, false)?;
+    let initial = lock_selection(api, selector, None)?;
     let locked = Locked::acquire(api, &initial)?;
     let context = resolve_selection(api, selector, None, true)?;
     same_selection(&initial, &context)?;
@@ -808,6 +875,7 @@ fn apply_locked(
     context: &SpecContext,
     locked: &Locked,
     merge: Option<&MergePublication<'_>>,
+    skip_empty: bool,
     plan: impl FnOnce(&SpecContext) -> Result<(Vec<Change>, PlannedResponse), SpecError>,
     mut checkpoint: impl FnMut(Checkpoint) -> Result<(), SpecError>,
 ) -> Result<SpecResponse, SpecError> {
@@ -844,6 +912,12 @@ fn apply_locked(
     };
     api.check_control()?;
     let (changes, response_shape) = plan(context)?;
+    if skip_empty && changes.is_empty() {
+        return Ok(SpecResponse {
+            data: response_shape.value(json!({"context":storage::context_value(context),"recorded":false,"validated":false})),
+            context: Some(context.clone()),
+        });
+    }
     let mut seen = BTreeSet::new();
     let mut after = before.clone();
     let mut writes = Vec::new();
@@ -1145,6 +1219,7 @@ pub(crate) fn publish_merge(
         context,
         locked,
         Some(merge),
+        false,
         |context| {
             let before = documents::collect(context)?;
             let paths: BTreeSet<_> = before.keys().chain(files.keys()).cloned().collect();
@@ -2409,6 +2484,36 @@ pub(crate) mod tests {
         assert!(!context.spec_root.join("product.md").exists());
         assert!(Locked::acquire(&api, &context).unwrap().journal.exists());
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_waiting_write_does_not_read_the_documents_of_the_one_it_waits_for() {
+        let (_owner, api, context) = fixture_mode(StorageMode::RepoFirst);
+        let held = Locked::acquire(&api, &context).unwrap();
+        // Stands for a file the holder has half written.
+        let partial = context.spec_root.join("partial.md");
+        std::os::unix::fs::symlink("nowhere", &partial).unwrap();
+        let (entered, waiting) = mpsc::channel();
+        WAITING
+            .lock()
+            .unwrap()
+            .insert(held.lock_path.clone(), entered);
+        let worker_api = api.clone();
+        let worker = std::thread::spawn(move || {
+            apply_checked_planned(&worker_api, &ContextSelector::default(), |_| {
+                Ok((
+                    vec![change("spec/new.md", Some(b"written"))],
+                    PlannedResponse::Receipt,
+                ))
+            })
+        });
+        let waited = waiting.recv_timeout(std::time::Duration::from_secs(10));
+        fs::remove_file(partial).unwrap();
+        drop(held);
+        let result = worker.join().unwrap();
+        assert!(waited.is_ok(), "refused before waiting: {result:?}");
+        result.unwrap();
+    }
+
     #[test]
     fn lock_wait_recovery_checks_fresh_checkout_before_restoring() {
         for mutation in [false, true] {

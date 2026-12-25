@@ -98,7 +98,7 @@ pub use validate::{
 
 pub use feature_ops::{
     ChangeEvent, ChangeSink, FeatureOp, FeatureOpRequest, PlanStepsRequest, StrategyOp,
-    StrategyOpRequest,
+    StrategyOpRequest, TickRequest,
 };
 pub use lessons::LessonsRequest;
 pub use query::{FeatureRequest, PlanRequest};

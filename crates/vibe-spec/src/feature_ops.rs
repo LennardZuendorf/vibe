@@ -1,5 +1,6 @@
 //! The `spec_feature` op set over the typed API: `status`, `task`, `read` and
-//! `write` today, the other ops as their tasks land. Every op resolves one feature name through
+//! `write` today, the other ops as their tasks land, plus the `spec_plan` view
+//! and `spec_tick`. Every op resolves one feature name through
 //! `query::feature_data` (`Lookup` refusals and miss), so the CLI, MCP and
 //! typed callers cannot disagree on routing.
 use std::collections::BTreeSet;
@@ -7,9 +8,9 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::documents::{self, Files};
-use crate::query::{self, FALLBACK_DOCS};
+use crate::query::{self, FALLBACK_DOCS, Row};
 use crate::root::FeatureLayer;
-use crate::tasks::{Form, TaskSteps, TickError, loose_boxes, task_steps, tasks, tick};
+use crate::tasks::{Form, Step, TaskSteps, TickError, loose_boxes, task_steps, tasks, tick};
 use crate::text::is_date;
 use crate::{ContextSelector, SpecApi, SpecContext, SpecError, SpecResponse, StorageMode};
 
@@ -28,8 +29,8 @@ pub struct ChangeEvent {
     pub digest: String,
 }
 
-/// Receives one [`ChangeEvent`] per committed `task` or `write`, never for a
-/// refusal, a strategy write or a close. `emit` runs after the transaction
+/// Receives one [`ChangeEvent`] per committed `task`, tick or `write`, never for a
+/// refusal, a tick that changes nothing, a strategy write or a close. `emit` runs after the transaction
 /// has committed and its lock is released; it must not block for long.
 pub trait ChangeSink: Send + Sync {
     fn emit(&self, event: &ChangeEvent);
@@ -113,6 +114,22 @@ pub struct PlanStepsRequest {
     pub feature: Option<String>,
 }
 
+/// Set one box, named by its number and its text.
+#[derive(Clone, Debug)]
+pub struct TickRequest {
+    pub selector: ContextSelector,
+    pub feature: String,
+    pub task: String,
+    /// 1-based over the task's boxes.
+    pub step: usize,
+    /// The box's text, or at least its first 12 characters.
+    pub step_text: String,
+    pub done: bool,
+}
+
+/// A shorter start of a step's text could name too many steps.
+const STEP_TEXT_MIN: usize = 12;
+
 const TABLE_NOTE: &str = "This plan keeps its status in a table. Edit the status cell in the file.";
 const NO_HEADINGS_NOTE: &str = "This plan has checkboxes but no `### Task <n>: title` headings, so its steps cannot be ticked here.";
 
@@ -131,6 +148,33 @@ struct WriteCall {
     path: String,
     content: String,
     expected_revision: String,
+}
+
+/// How a plan keeps its tasks.
+enum PlanForm {
+    /// Task or unit headings with checkboxes under them.
+    Headings(Form),
+    /// The `| Unit | Status |` table of a fallback plan.
+    Table(Vec<Row>),
+}
+
+fn plan_form(path: &str, text: &[u8]) -> PlanForm {
+    if path.starts_with("superpowers/") {
+        return PlanForm::Headings(Form::Task);
+    }
+    let rows = query::table_rows(text);
+    if rows.is_empty() {
+        PlanForm::Headings(Form::Unit)
+    } else {
+        PlanForm::Table(rows)
+    }
+}
+
+/// The plan of a feature whose boxes can be ticked.
+struct BoundPlan {
+    path: String,
+    form: Form,
+    source: Vec<(String, String)>,
 }
 
 /// One resolved feature: its status entry and its task rows.
@@ -497,53 +541,51 @@ impl SpecApi {
         call: &WriteCall,
         check: impl FnOnce(&SpecContext, &Files) -> Result<Option<Vec<(String, String)>>, SpecError>,
     ) -> Result<SpecResponse, SpecError> {
-        let token = self.resolve_context(selector)?.revision_token;
         let mut written = None;
         let mut event = None;
-        let response =
-            crate::transaction::apply_reported_planned(self, selector, &token, &[], |context| {
-                let files = documents::collect(context)?;
-                let bound = check(context, &files)?;
-                collision(&files, &call.path)?;
-                let current = files.get(&call.path).map_or(&[][..], Vec::as_slice);
-                if vibe_core::markers::hash_bytes(current) != call.expected_revision {
-                    return Err(SpecError::new(
-                        "revision_changed",
-                        format!(
-                            "{} changed since it was read; read a fresh revision before retrying",
-                            call.path
-                        ),
-                    ));
+        let response = crate::transaction::apply_checked_planned(self, selector, |context| {
+            let files = documents::collect(context)?;
+            let bound = check(context, &files)?;
+            collision(&files, &call.path)?;
+            let current = files.get(&call.path).map_or(&[][..], Vec::as_slice);
+            if vibe_core::markers::hash_bytes(current) != call.expected_revision {
+                return Err(SpecError::new(
+                    "revision_changed",
+                    format!(
+                        "{} changed since it was read; read a fresh revision before retrying",
+                        call.path
+                    ),
+                ));
+            }
+            let content = call.content.clone().into_bytes();
+            let revision = vibe_core::markers::hash_bytes(&content);
+            let mut fields = json!({
+                "path": call.path,
+                "revision": revision,
+            });
+            if !call.feature.is_empty() {
+                fields["feature"] = json!(call.feature);
+            }
+            written = Some(fields);
+            event = bound.map(|source| {
+                let from = digest(&source);
+                let to = digest(&with_revision(source, &call.path, &revision));
+                ChangeEvent {
+                    feature: call.feature.clone(),
+                    id: None,
+                    from,
+                    digest: to.clone(),
+                    to,
                 }
-                let content = call.content.clone().into_bytes();
-                let revision = vibe_core::markers::hash_bytes(&content);
-                let mut fields = json!({
-                    "path": call.path,
-                    "revision": revision,
-                });
-                if !call.feature.is_empty() {
-                    fields["feature"] = json!(call.feature);
-                }
-                written = Some(fields);
-                event = bound.map(|source| {
-                    let from = digest(&source);
-                    let to = digest(&with_revision(source, &call.path, &revision));
-                    ChangeEvent {
-                        feature: call.feature.clone(),
-                        id: None,
-                        from,
-                        digest: to.clone(),
-                        to,
-                    }
-                });
-                Ok((
-                    vec![documents::Change {
-                        path: call.path.clone(),
-                        content: Some(content),
-                    }],
-                    crate::transaction::PlannedResponse::Receipt,
-                ))
-            })?;
+            });
+            Ok((
+                vec![documents::Change {
+                    path: call.path.clone(),
+                    content: Some(content),
+                }],
+                crate::transaction::PlannedResponse::Receipt,
+            ))
+        })?;
         let context = response
             .context
             .ok_or_else(|| SpecError::new("invalid_context", "write result has no context"))?;
@@ -576,86 +618,59 @@ impl SpecApi {
         selector: &ContextSelector,
         call: &TaskCall,
     ) -> Result<SpecResponse, SpecError> {
-        let token = self.resolve_context(selector)?.revision_token;
         let mut done_fields = None;
         let mut event = None;
-        let response = crate::transaction::apply_reported_planned(
-            self,
-            selector,
-            &token,
-            &[],
-            |context| {
-                let files = documents::collect(context)?;
-                let layer = self.feature_layer(context, selector)?;
-                let project = self.project_dir(context, selector)?;
-                let located = locate(&files, &call.feature, layer, project.as_deref())?;
-                let path = located.plan.clone().ok_or_else(|| {
-                    SpecError::new(
-                        "task_not_found",
-                        format!("{} has no plan to hold tasks", call.feature),
-                    )
+        let response = crate::transaction::apply_checked_planned(self, selector, |context| {
+            let files = documents::collect(context)?;
+            let BoundPlan { path, form, source } =
+                self.bound_plan(context, selector, &files, &call.feature)?;
+            let text = files.get(&path).map_or(&[][..], Vec::as_slice);
+            if vibe_core::markers::hash_bytes(text) != call.expected_revision {
+                return Err(SpecError::new(
+                    "revision_changed",
+                    format!(
+                        "{path} changed since it was read; read a fresh revision before retrying"
+                    ),
+                ));
+            }
+            let from = tasks(text, form, &call.feature)
+                .into_iter()
+                .find(|t| t.id == call.id)
+                .map_or("todo", |t| t.status);
+            let new =
+                tick(text, form, &call.feature, &call.id, call.step, call.done).map_err(|e| {
+                    let ids = tasks(text, form, &call.feature).into_iter().map(|t| t.id);
+                    tick_error(&e, &call.target(), &ids.collect::<Vec<_>>())
                 })?;
-                let text = files.get(&path).map_or(&[][..], Vec::as_slice);
-                let form = if path.starts_with("superpowers/") {
-                    Form::Task
-                } else if query::table_rows(text).is_empty() {
-                    Form::Unit
-                } else {
-                    return Err(SpecError::new(
-                        "task_form_unsupported",
-                        format!(
-                            "{path} tracks units in a | Unit | Status | table; edit the status cell with write"
-                        ),
-                    ));
-                };
-                if vibe_core::markers::hash_bytes(text) != call.expected_revision {
-                    return Err(SpecError::new(
-                        "revision_changed",
-                        format!(
-                            "{path} changed since it was read; read a fresh revision before retrying"
-                        ),
-                    ));
-                }
-                let from = tasks(text, form, &call.feature)
-                    .into_iter()
-                    .find(|t| t.id == call.id)
-                    .map_or("todo", |t| t.status);
-                let new = tick(text, form, &call.feature, &call.id, call.step, call.done).map_err(
-                    |e| {
-                        let ids = tasks(text, form, &call.feature).into_iter().map(|t| t.id);
-                        tick_error(&e, call, &ids.collect::<Vec<_>>())
-                    },
-                )?;
-                let status = tasks(&new, form, &call.feature)
-                    .into_iter()
-                    .find(|t| t.id == call.id)
-                    .map_or("todo", |t| t.status);
-                let revision = vibe_core::markers::hash_bytes(&new);
-                let source = with_revision(located.source, &path, &revision);
-                event = Some(ChangeEvent {
-                    feature: call.feature.clone(),
-                    id: Some(call.id.clone()),
-                    from: from.to_owned(),
-                    to: status.to_owned(),
-                    digest: digest(&source),
-                });
-                done_fields = Some(json!({
-                    "feature": call.feature,
-                    "id": call.id,
-                    "step": call.step,
-                    "status": status,
-                    "revision": revision,
-                    "digest": digest(&source),
-                }));
-                Ok((
-                    vec![documents::Change {
-                        path,
-                        content: Some(new),
-                    }],
-                    crate::transaction::PlannedResponse::Receipt,
-                ))
-            },
-        )?;
+            let status = tasks(&new, form, &call.feature)
+                .into_iter()
+                .find(|t| t.id == call.id)
+                .map_or("todo", |t| t.status);
+            let revision = vibe_core::markers::hash_bytes(&new);
+            let source = with_revision(source, &path, &revision);
+            event = Some(ChangeEvent {
+                feature: call.feature.clone(),
+                id: Some(call.id.clone()),
+                from: from.to_owned(),
+                to: status.to_owned(),
+                digest: digest(&source),
+            });
+            done_fields = Some(json!({
+                "feature": call.feature,
+                "id": call.id,
+                "step": call.step,
+                "status": status,
+                "revision": revision,
+                "digest": digest(&source),
+            }));
+            Ok((
+                vec![documents::Change {
+                    path,
+                    content: Some(new),
+                }],
+                crate::transaction::PlannedResponse::Receipt,
+            ))
+        })?;
         let context = response
             .context
             .ok_or_else(|| SpecError::new("invalid_context", "task result has no context"))?;
@@ -669,6 +684,189 @@ impl SpecApi {
             data,
         })
     }
+
+    /// Look `feature` up and return the plan `task` and `spec_tick` write.
+    fn bound_plan(
+        &self,
+        context: &SpecContext,
+        selector: &ContextSelector,
+        files: &Files,
+        feature: &str,
+    ) -> Result<BoundPlan, SpecError> {
+        let layer = self.feature_layer(context, selector)?;
+        let project = self.project_dir(context, selector)?;
+        let located = locate(files, feature, layer, project.as_deref())?;
+        let path = located.plan.ok_or_else(|| {
+            SpecError::new(
+                "task_not_found",
+                format!("{feature} has no plan to hold tasks"),
+            )
+        })?;
+        let text = files.get(&path).map_or(&[][..], Vec::as_slice);
+        let PlanForm::Headings(form) = plan_form(&path, text) else {
+            return Err(SpecError::new(
+                "task_form_unsupported",
+                format!(
+                    "{path} tracks units in a | Unit | Status | table; edit the status cell with write"
+                ),
+            ));
+        };
+        Ok(BoundPlan {
+            path,
+            form,
+            source: located.source,
+        })
+    }
+
+    /// Set one box whose number and text both still match the plan. Both are
+    /// checked under the transaction lock, so no revision is needed and a
+    /// tick elsewhere in the file never refuses this one. A box already in
+    /// the asked state writes nothing.
+    pub(crate) fn tick_op(&self, request: &TickRequest) -> Result<SpecResponse, SpecError> {
+        let mut result = Value::Null;
+        let mut event = None;
+        let response =
+            crate::transaction::apply_checked_planned(self, &request.selector, |context| {
+                let files = documents::collect(context)?;
+                let BoundPlan { path, form, source } =
+                    self.bound_plan(context, &request.selector, &files, &request.feature)?;
+                let text = files.get(&path).map_or(&[][..], Vec::as_slice);
+                let before = task_steps(text, form, &request.feature);
+                let (task, step) = named_step(&before, request)?;
+                check_step_text(task, step, &request.step_text)?;
+                let changed = step.done != request.done;
+                let (after, changes, new_digest) = if changed {
+                    let new = tick(
+                        text,
+                        form,
+                        &request.feature,
+                        &request.task,
+                        Some(request.step),
+                        request.done,
+                    )
+                    .map_err(|e| tick_error(&e, &request.target(), &[]))?;
+                    let source =
+                        with_revision(source, &path, &vibe_core::markers::hash_bytes(&new));
+                    (
+                        task_steps(&new, form, &request.feature),
+                        vec![documents::Change {
+                            path,
+                            content: Some(new),
+                        }],
+                        Some(digest(&source)),
+                    )
+                } else {
+                    (before.clone(), Vec::new(), None)
+                };
+                let status = after
+                    .iter()
+                    .find(|t| t.info.id == request.task)
+                    .map_or("todo", |t| t.info.status);
+                event = new_digest.map(|digest| ChangeEvent {
+                    feature: request.feature.clone(),
+                    id: Some(request.task.clone()),
+                    from: task.info.status.to_owned(),
+                    to: status.to_owned(),
+                    digest,
+                });
+                result = json!({
+                    "v": 1,
+                    "feature": request.feature,
+                    "task": request.task,
+                    "step": request.step,
+                    "step_text": step.text,
+                    "done": request.done,
+                    "changed": changed,
+                    "task_status": status,
+                    "next": next_step(&after),
+                });
+                Ok((changes, crate::transaction::PlannedResponse::Receipt))
+            })?;
+        self.emit(event);
+        Ok(SpecResponse {
+            context: response.context,
+            data: result,
+        })
+    }
+}
+
+/// The one box `task` and `step` name.
+fn named_step<'a>(
+    tasks: &'a [TaskSteps],
+    request: &TickRequest,
+) -> Result<(&'a TaskSteps, &'a Step), SpecError> {
+    let refuse = |e: TickError| {
+        let ids: Vec<String> = tasks.iter().map(|t| t.info.id.clone()).collect();
+        tick_error(&e, &request.target(), &ids)
+    };
+    let mut hits = tasks.iter().filter(|t| t.info.id == request.task);
+    let task = hits.next().ok_or_else(|| refuse(TickError::TaskNotFound))?;
+    if hits.next().is_some() {
+        return Err(refuse(TickError::TaskAmbiguous));
+    }
+    let step = request
+        .step
+        .checked_sub(1)
+        .and_then(|k| task.steps.get(k))
+        .ok_or_else(|| refuse(TickError::StepNotFound))?;
+    Ok((task, step))
+}
+
+/// `step` must be the step `sent` names: its whole text, or a long enough
+/// start of it that no other step of the task shares. `**` and runs of
+/// spaces do not count.
+fn check_step_text(task: &TaskSteps, step: &Step, sent: &str) -> Result<(), SpecError> {
+    let plain = |text: &str| {
+        text.replace("**", "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let want = plain(sent);
+    let actual = plain(&step.text);
+    if actual == want {
+        return Ok(());
+    }
+    let long = want.chars().count() >= STEP_TEXT_MIN;
+    // The whole text of another step names that step, even where it also
+    // starts this one.
+    let whole = task.steps.iter().any(|other| plain(&other.text) == want);
+    if whole || !actual.starts_with(&want) {
+        let mut others = task.steps.iter().filter(|other| {
+            let text = plain(&other.text);
+            other.step != step.step && (text == want || (!whole && long && text.starts_with(&want)))
+        });
+        let found = match (others.next(), others.next()) {
+            (Some(other), None) => format!(" That text is step {}.", other.step),
+            _ => String::new(),
+        };
+        return Err(SpecError::new(
+            "step_text_mismatch",
+            format!(
+                "Step {} of `{}` is \"{}\", not \"{sent}\". Nothing was changed.{found}",
+                step.step, task.info.id, step.text
+            ),
+        ));
+    }
+    if !long {
+        return Err(SpecError::new(
+            "step_text_too_short",
+            format!("Send the whole step text, or at least its first {STEP_TEXT_MIN} characters."),
+        ));
+    }
+    if task
+        .steps
+        .iter()
+        .filter(|other| plain(&other.text).starts_with(&want))
+        .count()
+        > 1
+    {
+        return Err(SpecError::new(
+            "step_text_ambiguous",
+            "More than one step starts with this text. Send the whole step text.",
+        ));
+    }
+    Ok(())
 }
 
 /// A strategy path is a logical `spec/...` path outside the feature layer:
@@ -754,14 +952,42 @@ fn bound_elsewhere(e: SpecError, files: &Files, call: &WriteCall) -> SpecError {
     )
 }
 
-fn tick_error(e: &TickError, call: &TaskCall, ids: &[String]) -> SpecError {
-    let id = &call.id;
+/// The box a tick names, for its refusals.
+struct Target<'a> {
+    feature: &'a str,
+    id: &'a str,
+    step: usize,
+    done: bool,
+}
+impl TaskCall {
+    fn target(&self) -> Target<'_> {
+        Target {
+            feature: &self.feature,
+            id: &self.id,
+            step: self.step.unwrap_or(0),
+            done: self.done,
+        }
+    }
+}
+impl TickRequest {
+    fn target(&self) -> Target<'_> {
+        Target {
+            feature: &self.feature,
+            id: &self.task,
+            step: self.step,
+            done: self.done,
+        }
+    }
+}
+
+fn tick_error(e: &TickError, target: &Target<'_>, ids: &[String]) -> SpecError {
+    let id = target.id;
     match e {
         TickError::TaskNotFound => SpecError::new(
             "task_not_found",
             format!(
                 "no task `{id}` in the plan of {}; {}",
-                call.feature,
+                target.feature,
                 if ids.is_empty() {
                     "it has no tasks".to_owned()
                 } else {
@@ -778,14 +1004,14 @@ fn tick_error(e: &TickError, call: &TaskCall, ids: &[String]) -> SpecError {
         }
         TickError::StepNotFound => SpecError::new(
             "step_not_found",
-            format!("`{id}` has no box {}", call.step.unwrap_or(0)),
+            format!("`{id}` has no box {}", target.step),
         ),
         TickError::AlreadySet => SpecError::new(
             "already_set",
             format!(
                 "box {} of `{id}` is already {}",
-                call.step.unwrap_or(0),
-                if call.done { "ticked" } else { "unticked" }
+                target.step,
+                if target.done { "ticked" } else { "unticked" }
             ),
         ),
     }
@@ -888,30 +1114,27 @@ fn plan_view(
             }));
         }
     }
-    let table = !plan.starts_with("superpowers/") && !query::table_rows(text).is_empty();
     let mut steps = Vec::new();
-    let (tasks, done, total, note) = if table {
-        let rows = plan_rows(&plan, text, name);
-        let done = rows.iter().map(|r| r.1).sum::<usize>();
-        let total = rows.iter().map(|r| r.2).sum::<usize>();
-        let tasks: Vec<Value> = rows
-            .into_iter()
-            .map(|(r, ..)| {
-                json!({"id": r["id"], "title": r["title"], "status": r["status"], "steps": []})
-            })
-            .collect();
-        (tasks, done, total, Some(TABLE_NOTE))
-    } else {
-        let form = if plan.starts_with("superpowers/") {
-            Form::Task
-        } else {
-            Form::Unit
-        };
-        steps = task_steps(text, form, name);
-        let note = (steps.is_empty() && loose_boxes(text) > 0).then_some(NO_HEADINGS_NOTE);
-        let done = steps.iter().map(|t| t.info.done).sum();
-        let total = steps.iter().map(|t| t.info.total).sum();
-        (steps.iter().map(task_value).collect(), done, total, note)
+    let (tasks, done, total, note) = match plan_form(&plan, text) {
+        PlanForm::Table(_) => {
+            let rows = plan_rows(&plan, text, name);
+            let done = rows.iter().map(|r| r.1).sum::<usize>();
+            let total = rows.iter().map(|r| r.2).sum::<usize>();
+            let tasks: Vec<Value> = rows
+                .into_iter()
+                .map(|(r, ..)| {
+                    json!({"id": r["id"], "title": r["title"], "status": r["status"], "steps": []})
+                })
+                .collect();
+            (tasks, done, total, Some(TABLE_NOTE))
+        }
+        PlanForm::Headings(form) => {
+            steps = task_steps(text, form, name);
+            let note = (steps.is_empty() && loose_boxes(text) > 0).then_some(NO_HEADINGS_NOTE);
+            let done = steps.iter().map(|t| t.info.done).sum();
+            let total = steps.iter().map(|t| t.info.total).sum();
+            (steps.iter().map(task_value).collect(), done, total, note)
+        }
     };
     Ok(json!({
         "v": 1,
@@ -1055,24 +1278,17 @@ fn resolve(
 /// table (no boxes: a `done` cell counts 1/1, any other 0/1) or, without a
 /// table, `### <f>/<n>` headings. Counts are `- [x]`/`- [ ]` boxes.
 fn plan_rows(path: &str, text: &[u8], name: &str) -> Vec<(Value, usize, usize)> {
-    let table = if path.starts_with("superpowers/") {
-        Vec::new()
-    } else {
-        query::table_rows(text)
-    };
-    if !table.is_empty() {
-        return table
-            .into_iter()
-            .map(|r| {
-                let done = usize::from(r.status == "done");
-                (row(&r.id, &r.status, r.title.as_deref(), done, 1), done, 1)
-            })
-            .collect();
-    }
-    let form = if path.starts_with("superpowers/") {
-        Form::Task
-    } else {
-        Form::Unit
+    let form = match plan_form(path, text) {
+        PlanForm::Headings(form) => form,
+        PlanForm::Table(table) => {
+            return table
+                .into_iter()
+                .map(|r| {
+                    let done = usize::from(r.status == "done");
+                    (row(&r.id, &r.status, r.title.as_deref(), done, 1), done, 1)
+                })
+                .collect();
+        }
     };
     tasks(text, form, name)
         .into_iter()

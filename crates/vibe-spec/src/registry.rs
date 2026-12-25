@@ -495,9 +495,17 @@ pub(crate) fn lock_controlled(
         if let Some(control) = control {
             control.check()?;
         }
-        match vibe_core::lock::Lock::acquire(path, vibe_core::lock::STALE)
-            .map_err(|e| invalid(e.to_string()))?
-        {
+        let acquired = match vibe_core::lock::Lock::acquire(path, vibe_core::lock::STALE) {
+            // A releasing holder removed the empty lock directory; the next
+            // attempt creates it again.
+            Err(vibe_core::Error::Io { source, .. })
+                if source.kind() == std::io::ErrorKind::NotFound =>
+            {
+                continue;
+            }
+            result => result.map_err(|e| invalid(e.to_string()))?,
+        };
+        match acquired {
             vibe_core::lock::Acquired::Got(lock) => return Ok(lock),
             vibe_core::lock::Acquired::Busy => {
                 #[cfg(test)]

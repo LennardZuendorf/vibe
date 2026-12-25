@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use vibe_spec::{
     ChangeEvent, ChangeSink, ContextSelector, FeatureOp, FeatureOpRequest, FeatureRequest, Runtime,
-    SpecApi, SpecError, SpecRequest, StrategyOp, StrategyOpRequest, WriteDocumentRequest,
+    SpecApi, SpecError, SpecRequest, StrategyOp, StrategyOpRequest, TickRequest,
+    WriteDocumentRequest,
 };
 
 const PLAN: &str = "docs/superpowers/plans/2026-01-15-alpha.md";
@@ -2484,4 +2485,227 @@ fn the_absolute_path_opens() {
         assert_eq!(path, root.join(PLAN));
         assert_eq!(std::fs::read_to_string(path).unwrap(), ALPHA_PLAN);
     }
+}
+
+// spec_tick
+
+fn tick_on(
+    api: &SpecApi,
+    selector: ContextSelector,
+    task: &str,
+    step: usize,
+    step_text: &str,
+    done: bool,
+) -> Result<Value, SpecError> {
+    api.execute(SpecRequest::Tick(TickRequest {
+        selector,
+        feature: "alpha".into(),
+        task: task.into(),
+        step,
+        step_text: step_text.into(),
+        done,
+    }))
+    .map(|r| r.data)
+}
+
+fn tick_step(p: &Path, step: usize, step_text: &str, done: bool) -> Result<Value, SpecError> {
+    tick_on(
+        &api(p),
+        ContextSelector::default(),
+        "Task 1",
+        step,
+        step_text,
+        done,
+    )
+}
+
+fn plan_text(p: &Path) -> String {
+    std::fs::read_to_string(p.join(PLAN)).unwrap()
+}
+
+const TWO_TASKS: &str = "# Alpha\n\n### Task 1: First\n- [ ] one\n- [ ] **Step 2:** write   the **docs**\n\n### Task 2: Second\n- [ ] three\n";
+
+#[test]
+fn a_tick_changes_one_byte_and_returns_the_next_step() {
+    let p = project("ft-tick-one");
+    common::write(&p, PLAN, TWO_TASKS);
+    let (api, sink) = recording_api(&p);
+    let data = tick_on(&api, ContextSelector::default(), "Task 1", 1, "one", true).unwrap();
+    assert_eq!(
+        data,
+        serde_json::json!({
+            "v": 1,
+            "feature": "alpha",
+            "task": "Task 1",
+            "step": 1,
+            "step_text": "one",
+            "done": true,
+            "changed": true,
+            "task_status": "in-progress",
+            "next": {"task": "Task 1", "step": 2, "text": "Step 2: write   the docs"},
+        })
+    );
+    assert_eq!(plan_text(&p), TWO_TASKS.replace("- [ ] one", "- [x] one"));
+    let events = events(&sink);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].from.as_str(), events[0].to.as_str()),
+        ("todo", "in-progress")
+    );
+    // `**` and runs of spaces do not count, and twelve characters are enough.
+    let data = tick_step(&p, 2, "Step 2: write the", true).unwrap();
+    assert_eq!(data["task_status"], "done");
+    assert_eq!(data["next"]["task"], "Task 2");
+}
+
+#[test]
+fn ticking_twice_reports_no_change() {
+    let p = project("ft-tick-twice");
+    tick_step(&p, 2, "two", true).unwrap();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(p.join(PLAN))
+        .unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    drop(file);
+    let before = plan_text(&p);
+    let (api, sink) = recording_api(&p);
+    let data = tick_on(&api, ContextSelector::default(), "Task 1", 2, "two", true).unwrap();
+    assert_eq!(data["changed"], false);
+    assert_eq!(data["task_status"], "done");
+    assert!(data["next"].is_null());
+    assert_eq!(plan_text(&p), before);
+    assert_eq!(
+        std::fs::metadata(p.join(PLAN)).unwrap().modified().unwrap(),
+        std::time::SystemTime::UNIX_EPOCH
+    );
+    assert!(events(&sink).is_empty());
+}
+
+#[test]
+fn done_false_unticks() {
+    let p = project("ft-tick-undo");
+    let data = tick_step(&p, 1, "one", false).unwrap();
+    assert_eq!(data["changed"], true);
+    assert_eq!(data["done"], false);
+    assert_eq!(data["task_status"], "todo");
+    assert_eq!(plan_text(&p), ALPHA_PLAN.replace("- [x] one", "- [ ] one"));
+}
+
+#[test]
+fn a_moved_step_is_not_ticked() {
+    let p = project("ft-tick-moved");
+    let moved = ALPHA_PLAN.replace("- [x] one\n", "- [ ] zero\n- [x] one\n");
+    common::write(&p, PLAN, &moved);
+    let err = tick_step(&p, 2, "two", true).unwrap_err();
+    assert_eq!(err.code, "step_text_mismatch");
+    assert_eq!(
+        err.message,
+        "Step 2 of `Task 1` is \"one\", not \"two\". Nothing was changed. That text is step 3."
+    );
+    let err = tick_step(&p, 2, "nowhere to be found", true).unwrap_err();
+    assert_eq!(
+        err.message,
+        "Step 2 of `Task 1` is \"one\", not \"nowhere to be found\". Nothing was changed."
+    );
+    assert_eq!(plan_text(&p), moved);
+}
+
+#[test]
+fn the_box_number_counts_boxes_not_labels() {
+    let p = project("ft-tick-labels");
+    let text = "### Task 1\n- [ ] Step 1: a\n- [ ] Step 2: b\n- [ ] Step 3: c\n- [ ] Step 3b: d\n- [ ] Step 4: the last one\n";
+    common::write(&p, PLAN, text);
+    let err = tick_step(&p, 4, "Step 4: the last one", true).unwrap_err();
+    assert_eq!(err.code, "step_text_mismatch");
+    assert!(
+        err.message.ends_with("That text is step 5."),
+        "{}",
+        err.message
+    );
+    assert_eq!(plan_text(&p), text);
+}
+
+#[test]
+fn a_short_or_shared_start_is_refused() {
+    let p = project("ft-tick-start");
+    let text = "### Task 1\n- [ ] Run the tests\n- [ ] Run the tests again\n";
+    common::write(&p, PLAN, text);
+    let err = tick_step(&p, 2, "Run the", true).unwrap_err();
+    assert_eq!(err.code, "step_text_too_short");
+    assert_eq!(
+        err.message,
+        "Send the whole step text, or at least its first 12 characters."
+    );
+    let err = tick_step(&p, 2, "Run the tests ", true).unwrap_err();
+    assert_eq!(
+        err.code, "step_text_mismatch",
+        "a full match of step 1: {err}"
+    );
+    let err = tick_step(&p, 2, "Run the test", true).unwrap_err();
+    assert_eq!(err.code, "step_text_ambiguous");
+    assert_eq!(
+        err.message,
+        "More than one step starts with this text. Send the whole step text."
+    );
+    assert_eq!(plan_text(&p), text);
+    // An exact full match is never ambiguous.
+    assert_eq!(
+        tick_step(&p, 1, "Run the tests", true).unwrap()["changed"],
+        true
+    );
+}
+
+#[test]
+fn a_tick_in_a_worktree_leaves_the_main_checkout_alone() {
+    let owner = common::project("ft-tick-tree");
+    let code = owner.join("code");
+    let tree = owner.join("tree");
+    common::write(&code, "docs/spec/product.md", "# Product\n");
+    common::write(&code, PLAN, ALPHA_PLAN);
+    let date = "2026-01-01T00:00:00Z";
+    common::git(&code, date, &["init", "-b", "main"]);
+    common::git(&code, date, &["add", "."]);
+    common::git(&code, date, &["commit", "-m", "initial"]);
+    common::git(
+        &code,
+        date,
+        &["worktree", "add", "-b", "side", tree.to_str().unwrap()],
+    );
+    let selector = ContextSelector {
+        checkout: Some(tree.clone()),
+        ..ContextSelector::default()
+    };
+    tick_on(&api(&code), selector, "Task 1", 2, "two", true).unwrap();
+    assert_eq!(plan_text(&code), ALPHA_PLAN);
+    assert_eq!(
+        plan_text(&tree),
+        ALPHA_PLAN.replace("- [ ] two", "- [x] two")
+    );
+}
+
+#[test]
+fn a_global_first_plan_can_be_ticked() {
+    let (_owner, _code, api) = global_fixture("ft-tick-global");
+    let token = || {
+        api.resolve_context(&ContextSelector::default())
+            .unwrap()
+            .revision_token
+    };
+    api.execute(SpecRequest::WriteDocument(WriteDocumentRequest {
+        selector: ContextSelector::default(),
+        path: "superpowers/plans/2026-01-15-alpha.md".into(),
+        content: ALPHA_PLAN.into(),
+        expected_revision: token(),
+    }))
+    .unwrap();
+    let tick = || tick_on(&api, ContextSelector::default(), "Task 1", 2, "two", true);
+    let data = tick().unwrap();
+    assert_eq!(data["changed"], true);
+    assert_eq!(data["task_status"], "done");
+    // A tick that changes nothing commits nothing.
+    let committed = token();
+    assert_eq!(tick().unwrap()["changed"], false);
+    assert_eq!(token(), committed);
 }

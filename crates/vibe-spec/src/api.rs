@@ -149,6 +149,7 @@ pub enum SpecRequest {
     FeatureOp(crate::FeatureOpRequest),
     PlanSteps(crate::PlanStepsRequest),
     StrategyOp(crate::StrategyOpRequest),
+    Tick(crate::TickRequest),
     Lessons(crate::LessonsRequest),
     ListSpecs(crate::ContextSelector),
     ScanMerges {
@@ -288,6 +289,7 @@ impl SpecApi {
             SpecRequest::FeatureOp(request) => self.feature_op(request),
             SpecRequest::PlanSteps(request) => self.plan_steps(&request),
             SpecRequest::StrategyOp(request) => self.strategy_op(request),
+            SpecRequest::Tick(request) => self.tick_op(&request),
             SpecRequest::Lessons(request) => self.read_domain(&request.selector, |_, files| {
                 crate::lessons::data(
                     files.get("spec/lessons.md").map_or(&[], Vec::as_slice),

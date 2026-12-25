@@ -241,7 +241,7 @@ fn both_lifecycles_list_complete_tools_and_reject_bad_arguments() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 29);
+        assert_eq!(tools.len(), 30);
         for tool in tools {
             assert_eq!(tool["inputSchema"]["type"], "object");
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
@@ -2059,7 +2059,7 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 29);
+        assert_eq!(tools.len(), 30);
         let find = |name: &str| {
             tools
                 .iter()
@@ -2136,6 +2136,26 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
         for key in ["oneOf", "anyOf", "allOf", "not"] {
             assert!(plan.get(key).is_none(), "spec_plan has a root {key}");
         }
+        let tick = &find("spec_tick")["inputSchema"];
+        assert_eq!(
+            tick["required"],
+            json!(["feature", "task", "step", "step_text"])
+        );
+        assert_eq!(
+            tick["properties"],
+            json!({"feature":{"type":"string"},"task":{"type":"string"},"step":{"type":"integer","minimum":1},"step_text":{"type":"string"},"done":{"type":"boolean"},"checkout":{"type":"string"},"project":{"type":"string"},"branch":{"type":"string"}})
+        );
+        for key in ["oneOf", "anyOf", "allOf", "not"] {
+            assert!(tick.get(key).is_none(), "spec_tick has a root {key}");
+        }
+        let refused = c.call(
+            "spec_tick",
+            json!({"feature":"alpha","task":"Task 1","step":1}),
+        );
+        assert_eq!(
+            failure(&refused)["message"],
+            "Missing field `step_text`. Required: feature, task, step, step_text."
+        );
         for name in ["spec_strategy", "spec_feature"] {
             assert_eq!(find(name)["outputSchema"]["type"], "object");
         }
@@ -2637,4 +2657,122 @@ fn a_refusal_says_what_would_work() {
     let message = error["message"].as_str().unwrap();
     assert!(message.ends_with(", f18 and 3 more"), "{message}");
     c.close();
+}
+
+const STEPS: usize = 10;
+
+fn step_of(task: usize, step: usize) -> String {
+    format!("task {task} step {step} of the plan")
+}
+
+/// `feature_repo` with two tasks of `STEPS` open boxes each.
+fn two_task_repo() -> (
+    vibe_core::testscratch::Scratch,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    let (s, code, store) = feature_repo();
+    let mut plan = String::from("# Alpha plan\n");
+    for task in 1..=2 {
+        plan.push_str(&format!("\n### Task {task}: T\n"));
+        for step in 1..=STEPS {
+            plan.push_str(&format!("- [ ] {}\n", step_of(task, step)));
+        }
+    }
+    std::fs::write(
+        code.join("docs/superpowers/plans/2026-01-15-alpha.md"),
+        plan,
+    )
+    .unwrap();
+    (s, code, store)
+}
+
+/// Two servers, one per task, run `tick` over their task's steps at the same time.
+fn in_parallel(
+    code: &std::path::Path,
+    store: &std::path::Path,
+    tick: impl Fn(&mut Client, usize, usize) -> Vec<Value> + Sync,
+) -> Vec<Value> {
+    let start = std::sync::Barrier::new(2);
+    let clients = [1, 2].map(|task| (task, Client::new(code, store, true, &[])));
+    let refused: Vec<Value> = std::thread::scope(|scope| {
+        let workers: Vec<_> = clients
+            .into_iter()
+            .map(|(task, mut c)| {
+                let (tick, start) = (&tick, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    let refused: Vec<Value> = (1..=STEPS)
+                        .flat_map(|step| tick(&mut c, task, step))
+                        .collect();
+                    c.close();
+                    refused
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    let plan =
+        std::fs::read_to_string(code.join("docs/superpowers/plans/2026-01-15-alpha.md")).unwrap();
+    assert_eq!(
+        plan.matches("- [x] ").count(),
+        2 * STEPS,
+        "{refused:?}\n{plan}"
+    );
+    refused
+}
+
+#[test]
+fn parallel_ticks_all_land() {
+    let (_s, code, store) = two_task_repo();
+    let refused = std::sync::Mutex::new(Vec::new());
+    in_parallel(&code, &store, |c, task, step| {
+        let r = c.call(
+            "spec_tick",
+            json!({"feature":"alpha","task":format!("Task {task}"),"step":step,"step_text":step_of(task, step)}),
+        );
+        if r["result"]["isError"] == true {
+            refused.lock().unwrap().push(r.clone());
+            // Land the box anyway, so the count below reports only lost writes.
+            data(&c.call(
+                "spec_tick",
+                json!({"feature":"alpha","task":format!("Task {task}"),"step":step,"step_text":step_of(task, step)}),
+            ));
+        } else {
+            assert_eq!(data(&r)["changed"], true, "{r}");
+        }
+        Vec::new()
+    });
+    let refused = refused.into_inner().unwrap();
+    assert!(refused.is_empty(), "{} of 20: {refused:?}", refused.len());
+}
+
+#[test]
+fn parallel_feature_ticks_never_blame_the_registration() {
+    let (_s, code, store) = two_task_repo();
+    let refused = in_parallel(&code, &store, |c, task, step| {
+        let mut refused = Vec::new();
+        loop {
+            let revision = plan_revision(c);
+            let r = c.call(
+                "spec_feature",
+                json!({"op":"task","feature":"alpha","id":format!("Task {task}"),"step":step,"done":true,"expected_revision":revision}),
+            );
+            if r["result"]["isError"] != true {
+                return refused;
+            }
+            refused.push(failure(&r).clone());
+            assert!(refused.len() < 100, "{refused:?}");
+        }
+    });
+    for error in refused {
+        assert_eq!(error["code"], "revision_changed", "{error}");
+        assert_eq!(
+            error["message"],
+            "superpowers/plans/2026-01-15-alpha.md changed since it was read; read a fresh revision before retrying",
+        );
+    }
 }
