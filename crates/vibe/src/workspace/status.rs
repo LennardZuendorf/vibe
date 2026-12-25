@@ -103,7 +103,8 @@ pub fn collect_at(
     }
 }
 
-fn now_secs() -> u64 {
+/// The time now, in epoch seconds.
+pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -248,16 +249,17 @@ fn repo_row(repo: &Repo, branch: &str, problems: &mut Vec<String>) -> RepoRow {
 }
 
 /// What the ledger tells.
-struct Ledger {
-    transitions: Vec<String>,
+pub(crate) struct Ledger {
+    pub(crate) transitions: Vec<String>,
     /// The timestamp of the last readable line, in epoch seconds.
     last_ts: Option<u64>,
     /// The file's modification time, in epoch seconds.
     mtime: Option<u64>,
-    problem: Option<String>,
+    pub(crate) problem: Option<String>,
 }
 
-fn ledger(path: &Path) -> Ledger {
+/// Reads the last [`TRANSITIONS`] moves of the ledger at `path`; a missing file has none.
+pub(crate) fn ledger(path: &Path) -> Ledger {
     let mut out = Ledger {
         transitions: Vec::new(),
         last_ts: None,

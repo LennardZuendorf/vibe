@@ -5,14 +5,13 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use vibe_core::dirs::Env;
 use vibe_core::markers::hash_bytes;
 
+use super::in_parallel;
 use crate::paths::Paths;
 use crate::workspace::git;
 use crate::workspace::registry::{self, Entry};
@@ -20,8 +19,6 @@ use crate::workspace::status::parse_ts;
 
 /// How long a note lasts without a new flow move, in seconds: 90 days.
 const NOTE_LIFE: u64 = 90 * 86_400;
-/// How many repositories are asked at the same time.
-const GIT_CALLS: usize = 4;
 
 /// What a folder is to vibe.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,8 +129,9 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
     candidates.retain(|(folder, _)| {
         git::common_from_files(folder).is_some_and(|common| asked.insert(common))
     });
-    let folders: Vec<&Path> = candidates.iter().map(|(path, _)| path.as_path()).collect();
-    let answers = ask_all(&folders, limit);
+    let answers = in_parallel(&candidates, |(folder, _)| {
+        git::worktrees_within(folder, limit)
+    });
     for ((folder, global_first), answer) in candidates.iter().zip(answers) {
         match answer {
             Ok(found) => {
@@ -148,37 +146,6 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
         }
     }
     known
-}
-
-/// The worktrees that Git lists for each folder, in the order of `folders`.
-fn ask_all(folders: &[&Path], limit: Duration) -> Vec<Result<Vec<PathBuf>, String>> {
-    let next = AtomicUsize::new(0);
-    let work = || {
-        let mut done = Vec::new();
-        loop {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            let Some(folder) = folders.get(index) else {
-                return done;
-            };
-            done.push((index, git::worktrees_within(folder, limit)));
-        }
-    };
-    // The calling thread works too, so every folder is asked even when no helper can start.
-    let mut answers = thread::scope(|scope| {
-        let helpers: Vec<_> = (1..GIT_CALLS.min(folders.len()))
-            .filter_map(|_| thread::Builder::new().spawn_scoped(scope, work).ok())
-            .collect();
-        let mut all = work();
-        for helper in helpers {
-            match helper.join() {
-                Ok(done) => all.extend(done),
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
-        }
-        all
-    });
-    answers.sort_by_key(|(index, _)| *index);
-    answers.into_iter().map(|(_, answer)| answer).collect()
 }
 
 /// Best effort: notes that a cursor moved in `folder`. Never fails the caller.

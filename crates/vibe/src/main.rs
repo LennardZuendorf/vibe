@@ -96,6 +96,12 @@ enum Command {
         #[command(subcommand)]
         event: HookEvent,
     },
+    /// Every active task on this machine: flow state, plan and what needs you.
+    Status {
+        /// Print the table, also in a terminal.
+        #[arg(long)]
+        plain: bool,
+    },
     /// Project memory in docs/spec/.
     Spec {
         /// Arguments passed to the spec tool.
@@ -794,11 +800,7 @@ fn main() -> ExitCode {
         return code(cmd::review::review(&argv[2..]));
     }
     if argv.len() == 1 {
-        eprint!(
-            "{}",
-            vibe::ui::help(&vibe::ui::style::Style::stderr(), env!("CARGO_PKG_VERSION"))
-        );
-        return ExitCode::from(exit::USAGE);
+        return code(cmd::board::run(false, true));
     }
     if argv.len() == 2 && (argv[1] == "--help" || argv[1] == "-h") {
         print!(
@@ -849,6 +851,7 @@ fn main() -> ExitCode {
             dry_run,
         } => uninstall_command(&hosts, &scope, dry_run),
         Command::Doctor { hosts, scope, json } => doctor_command(&hosts, &scope, json),
+        Command::Status { plain } => code(cmd::board::run(plain, false)),
         Command::Spec { args } => {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
             code(cmd::spec::spec(&args))

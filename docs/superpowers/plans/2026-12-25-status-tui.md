@@ -209,17 +209,17 @@ Rules:
 - Bare `vibe` without a terminal: the table when something is known, else today's help on stderr and exit 2. In this task a terminal also gets the table; Task 6 opens the screen.
 - `ui::help` lists `status` first in `WORK`. `vibe --help` changes only by that word; update the pinned help tests.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - In `rows.rs`: one test per rank; `an_old_receipt_belongs_to_the_previous_round`; `a_plan_that_just_changed_is_still_planning`; `groups_follow_their_most_urgent_row`; `idle_is_counted_and_hidden`; `a_future_time_is_now`; `a_task_is_named_by_workspace_then_feature_then_branch`.
   - In `board_status.rs`, through the binary: one registered checkout in `feature.impl` with a 1 of 2 plan, one hand-made worktree in `quick.fix`, one workspace in `feature.design`, one corrupt cursor. All four print with their words; `1/2` is present; the exit code is 0.
   - `an_old_workspace_shows_its_progress`; `a_plan_in_the_store_is_named_not_guessed`.
   - `bare_vibe_without_any_task_prints_help_and_exits_two`; `status_without_any_task_explains_how_tasks_appear`.
   - `status_makes_two_git_calls_per_folder_and_one_per_repository`, with a counting shim.
   - `status_writes_nothing_in_a_repository`: file list, bytes and mtimes of the checkout, `.git/index` included, are equal before and after.
-- [ ] **Step 2: Run** `cargo test -p vibe --lib board` and `cargo test -p vibe --test board_status`. Expected: fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them again plus `--test cli_brand --test cli_surface --test task_status`.** Expected: all pass.
-- [ ] **Step 5: Commit** `feat(cli): print every task with vibe status`
+- [x] **Step 2: Run** `cargo test -p vibe --lib board` and `cargo test -p vibe --test board_status`. Expected: fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them again plus `--test cli_brand --test cli_surface --test task_status`.** Expected: all pass.
+- [x] **Step 5: Commit** `feat(cli): print every task with vibe status`
 
 ### Task 5: Draw the screen
 
