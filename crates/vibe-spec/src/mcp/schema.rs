@@ -1184,13 +1184,21 @@ pub(super) fn tools(set: ToolSet) -> Vec<Tool> {
 fn invalid(message: impl Into<String>) -> SpecError {
     error("invalid_arguments", message)
 }
+/// Refused arguments, with the field at fault in `details`.
+fn refused(
+    field: impl Into<Value>,
+    problem: impl Into<Value>,
+    message: impl Into<String>,
+) -> SpecError {
+    let mut refused = invalid(message);
+    refused.details = json!({"field":field.into(),"problem":problem.into()});
+    refused
+}
 fn mismatch(schema: &Value, value: &Value) -> SpecError {
     let Some(found) = super::explain::explain(schema, value) else {
         return invalid("arguments do not match the tool schema");
     };
-    let mut refused = invalid(found.message);
-    refused.details = json!({"field":found.field,"problem":found.problem});
-    refused
+    refused(found.field, found.problem, found.message)
 }
 /// Validate precisely the JSON Schema subset emitted above; domain constructors
 /// then enforce opaque identities, native paths and semantic cross-field rules.
@@ -1365,12 +1373,12 @@ pub(super) fn request(
     }
     if let Some(p) = v.get("checkout") {
         let checkout = crate::registry::path(p).map_err(|_| {
-            let mut refused = invalid(format!(
-                "`checkout` must be an absolute path without `..`. You sent {}.",
-                super::explain::sent(p, false)
-            ));
-            refused.details = json!({"field":"checkout","problem":"wrong_value"});
-            refused
+            let sent = super::explain::sent(p, false);
+            refused(
+                "checkout",
+                "wrong_value",
+                format!("`checkout` must be an absolute path without `..`. You sent {sent}."),
+            )
         })?;
         sel.checkout = Some(checkout);
         sel.branch = None;
@@ -1380,9 +1388,11 @@ pub(super) fn request(
         sel.checkout = None;
     }
     if v.get("checkout").is_some() && v.get("branch").is_some() {
-        let mut refused = invalid("Pass `checkout` or `branch`, not both.");
-        refused.details = json!({"field":"checkout","problem":"conflict"});
-        return Err(refused);
+        return Err(refused(
+            "checkout",
+            "conflict",
+            "Pass `checkout` or `branch`, not both.",
+        ));
     }
     // As the CLI without `--spec-only`; `spec_only` covers a call with no code.
     let scope = if opt(v, "scope").as_deref() == Some("spec-only") {

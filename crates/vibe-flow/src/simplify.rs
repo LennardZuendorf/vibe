@@ -11,7 +11,7 @@ use crate::candidate;
 use crate::cursor::{now_utc_seconds, read_cursor};
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
-use crate::review::settings::{branch_point, git};
+use crate::review::settings::{base_point, git};
 
 /// Dependency lock files: written by tools, so there is nothing to simplify.
 const LOCKS: [&str; 9] = [
@@ -75,11 +75,7 @@ pub fn changed(root: &Path, base: Option<&str>) -> Result<Vec<Changed>, String> 
         )?;
         listed.split('\0').map(str::to_string).collect()
     } else {
-        let base = base
-            .map(str::to_string)
-            .or_else(|| crate::review::run::default_base(root))
-            .unwrap_or_else(|| "HEAD".to_string());
-        crate::review::brief::changed_files(root, &branch_point(root, &base)?)?
+        crate::review::brief::changed_files(root, &base_point(root, base)?)?
     };
     Ok(names
         .into_iter()

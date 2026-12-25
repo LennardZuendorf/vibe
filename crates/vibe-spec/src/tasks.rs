@@ -6,7 +6,7 @@
 //! derived with the readers `plan` uses (`query::{task_heading, unit_heading,
 //! count_box, close}`), so the two cannot diverge. Ticking flips one marker
 //! byte and nothing else, so line endings and every other byte survive.
-use crate::query::{Row, close, count_box, task_heading, unit_heading};
+use crate::query::{self, count_box, task_heading, unit_heading};
 use crate::text::{Fences, lines, trim_space, trim_start_space};
 
 /// The heading form a plan uses for its tasks.
@@ -140,13 +140,6 @@ pub(crate) fn task_steps(text: &[u8], form: Form, feature: &str) -> Vec<TaskStep
         .map(|s| {
             let done = s.boxes.iter().filter(|b| b.done).count();
             let total = s.boxes.len();
-            let mut rows = [Row {
-                id: s.id.clone(),
-                status: String::new(),
-                title: None,
-            }];
-            close(&mut rows, &mut Some((done, total - done)));
-            let [row] = rows;
             let steps = s
                 .boxes
                 .into_iter()
@@ -161,7 +154,7 @@ pub(crate) fn task_steps(text: &[u8], form: Form, feature: &str) -> Vec<TaskStep
                 info: TaskInfo {
                     id: s.id,
                     title: s.title,
-                    status: status_str(&row.status),
+                    status: query::status(done, total - done),
                     done,
                     total,
                 },
@@ -178,15 +171,6 @@ pub(crate) fn loose_boxes(text: &[u8]) -> usize {
         .into_iter()
         .filter(|line| !fences.skip(line) && marker(line).is_some())
         .count()
-}
-
-/// `close` writes one of three literals; map back to the static one.
-fn status_str(s: &str) -> &'static str {
-    match s {
-        "done" => "done",
-        "in-progress" => "in-progress",
-        _ => "todo",
-    }
 }
 
 /// `text` with box `step` (1-based, over every box) of task `id` set to

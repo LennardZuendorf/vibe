@@ -76,31 +76,7 @@ enum Command {
     },
     /// Wrap up in `feature.compound` or `quick.verify`: check, add the lesson, render the
     /// rules, remove the design and plan, return to `idle`.
-    Compound {
-        /// The lesson to add: a `### ` block with `**Rule:**` and `**Tags:**`; `-` reads stdin.
-        #[arg(
-            long,
-            value_name = "FILE",
-            conflicts_with = "no_lesson",
-            required_unless_present = "no_lesson"
-        )]
-        lesson: Option<PathBuf>,
-        /// Why there is no lesson.
-        #[arg(long, value_name = "REASON")]
-        no_lesson: Option<String>,
-        /// Why there is nothing to promote into the spec.
-        #[arg(long, value_name = "REASON")]
-        no_facts: Option<String>,
-        /// Why open plan steps may stay open.
-        #[arg(long, value_name = "REASON")]
-        open_steps: Option<String>,
-        /// The base ref of the branch; defaults to the review's.
-        #[arg(long, value_name = "REF")]
-        base: Option<String>,
-        /// Print what would happen and change nothing.
-        #[arg(long)]
-        dry_run: bool,
-    },
+    Compound(cmd::compound::Args),
     /// Write the provider manifest and seed the payload.
     Init,
     /// Render the flow's own managed content.
@@ -306,24 +282,7 @@ fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
         Command::Doctor => doctor::run(paths, &doctor::Options::default()),
         Command::Emit => emit::run(paths),
         Command::Init => init::run(paths),
-        Command::Compound {
-            lesson,
-            no_lesson,
-            no_facts,
-            open_steps,
-            base,
-            dry_run,
-        } => cmd::compound::run(
-            paths,
-            &cmd::compound::Args {
-                lesson,
-                no_lesson,
-                no_facts,
-                open_steps,
-                base,
-                dry_run,
-            },
-        ),
+        Command::Compound(args) => cmd::compound::run(paths, &args),
         Command::Simplify {
             command,
             base,

@@ -999,12 +999,12 @@ pub(crate) fn managed_cli(
         api,
         PromoteRequest {
             selector: selector.clone(),
-            feature: a.feature,
+            feature: a.feature.clone(),
             expected_revision: expected,
             dry_run: a.dry_run,
             done: a.done,
-            target: a.target,
-            base: a.base,
+            target: a.target.clone(),
+            base: a.base.clone(),
         },
         a.no_facts.as_deref(),
     )?;
@@ -1016,44 +1016,37 @@ pub(crate) fn managed_cli(
     if a.json {
         return Ok((0, format!("{data}\n").into_bytes()));
     }
-    let mut out = String::new();
     if a.done {
-        if let Some(reason) = &a.no_facts {
-            out += &format!("NO FACTS {reason}\n");
-        }
-        for path in data["artifacts"]
+        let artifacts: Vec<String> = data["artifacts"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-        {
-            out += &format!(
-                "{} {path}\n",
-                if a.dry_run { "WOULD DELETE" } else { "DELETED" }
-            );
-        }
-    } else {
-        if let Some(merge) = data.get("merge") {
-            out += &format!(
-                "{} {} block(s) from {} → {} ({} already present)\n",
-                if a.dry_run {
-                    "WOULD PROMOTE"
-                } else {
-                    "PROMOTED"
-                },
-                merge["appended"],
-                merge["source"].as_str().unwrap_or_default(),
-                merge["target"].as_str().unwrap_or_default(),
-                merge["skipped"]
-            );
-        }
-        for item in data["checklist"].as_array().into_iter().flatten() {
-            out += &format!(
-                "  [ ] {} → {}\n",
-                item["what"].as_str().unwrap_or_default(),
-                item["target"].as_str().unwrap_or_default()
-            );
-        }
+            .map(str::to_string)
+            .collect();
+        return Ok((0, done_report(&a, &artifacts, &artifacts)));
+    }
+    let mut out = String::new();
+    if let Some(merge) = data.get("merge") {
+        out += &format!(
+            "{} {} block(s) from {} → {} ({} already present)\n",
+            if a.dry_run {
+                "WOULD PROMOTE"
+            } else {
+                "PROMOTED"
+            },
+            merge["appended"],
+            merge["source"].as_str().unwrap_or_default(),
+            merge["target"].as_str().unwrap_or_default(),
+            merge["skipped"]
+        );
+    }
+    for item in data["checklist"].as_array().into_iter().flatten() {
+        out += &format!(
+            "  [ ] {} → {}\n",
+            item["what"].as_str().unwrap_or_default(),
+            item["target"].as_str().unwrap_or_default()
+        );
     }
     Ok((0, out.into_bytes()))
 }

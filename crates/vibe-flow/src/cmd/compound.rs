@@ -19,7 +19,7 @@ use crate::hook::diagnostic_value;
 use crate::machine::Requirement;
 use crate::paths::FlowPaths;
 use crate::review::finding::id_ok;
-use crate::review::settings::{branch_point, git};
+use crate::review::settings::{base_point, git};
 use crate::review::spawn::Answer;
 use crate::{active_rules, candidate, ledger, orders, payload, requires, spec_tool};
 
@@ -37,14 +37,31 @@ pub(crate) const MOVED_ON: &str =
 const NEXT: &str =
     "next: commit the wrap-up. Push, merge or open a pull request only when asked.\n";
 
-/// The command line of one run.
-#[derive(Debug, Default)]
+// The command line of one run; `cli.rs` words the command's help.
+#[derive(Debug, Default, clap::Args)]
 pub struct Args {
+    /// The lesson to add: a `### ` block with `**Rule:**` and `**Tags:**`; `-` reads stdin.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with = "no_lesson",
+        required_unless_present = "no_lesson"
+    )]
     pub lesson: Option<PathBuf>,
+    /// Why there is no lesson.
+    #[arg(long, value_name = "REASON")]
     pub no_lesson: Option<String>,
+    /// Why there is nothing to promote into the spec.
+    #[arg(long, value_name = "REASON")]
     pub no_facts: Option<String>,
+    /// Why open plan steps may stay open.
+    #[arg(long, value_name = "REASON")]
     pub open_steps: Option<String>,
+    /// The base ref of the branch; defaults to the review's.
+    #[arg(long, value_name = "REF")]
     pub base: Option<String>,
+    /// Print what would happen and change nothing.
+    #[arg(long)]
     pub dry_run: bool,
 }
 
@@ -451,9 +468,7 @@ impl<'a> Tool<'a> {
     }
 
     fn json(&self, args: &[&str]) -> Result<Value, String> {
-        let answer = self.accept(args, READ_DEADLINE)?;
-        serde_json::from_str(answer.stdout.trim())
-            .map_err(|_| format!("{}: vibe-spec printed no JSON", named(args)))
+        parsed(args, &self.accept(args, READ_DEADLINE)?)
     }
 
     /// The dry run of `close`, with the command as it was asked.
@@ -495,14 +510,17 @@ impl<'a> Tool<'a> {
                 Err(refusal(&args, &answer))
             };
         }
-        serde_json::from_str(answer.stdout.trim())
-            .map(Some)
-            .map_err(|_| format!("{}: vibe-spec printed no JSON", named(&args)))
+        parsed(&args, &answer).map(Some)
     }
 }
 
 fn named(args: &[&str]) -> String {
     format!("vibe-spec {}", args.join(" "))
+}
+
+fn parsed(args: &[&str], answer: &Answer) -> Result<Value, String> {
+    serde_json::from_str(answer.stdout.trim())
+        .map_err(|_| format!("{}: vibe-spec printed no JSON", named(args)))
 }
 
 fn refusal(args: &[&str], answer: &Answer) -> String {
@@ -544,11 +562,7 @@ fn documents_removed(
     base: Option<&str>,
 ) -> bool {
     let root = paths.root();
-    let base = base
-        .map(str::to_string)
-        .or_else(|| crate::review::run::default_base(root))
-        .unwrap_or_else(|| "HEAD".to_string());
-    let Ok(base) = branch_point(root, &base) else {
+    let Ok(base) = base_point(root, base) else {
         return false;
     };
     let layered = paths.posix_relative(&spec_root.join("features").join(feature));
@@ -1023,12 +1037,7 @@ fn check_shape_changes(
         run.warn("Git does not answer, so the declared shape changes are not checked");
         return Ok(false);
     }
-    let base = args
-        .base
-        .clone()
-        .or_else(|| crate::review::run::default_base(spec_root))
-        .unwrap_or_else(|| "HEAD".to_string());
-    let base = branch_point(spec_root, &base)?;
+    let base = base_point(spec_root, args.base.as_deref())?;
     let mut same = Vec::new();
     for path in &named {
         let then = git(

@@ -8,26 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use support::{manifest, root as data_root, run};
+use support::{git, manifest, put, root as data_root, run};
 use vibe_core::testscratch::Scratch;
-
-fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .status()
-        .expect("git");
-    assert!(ok.success(), "git {args:?}");
-}
-
-fn put(root: &Path, path: &str, body: &str) {
-    let full = root.join(path);
-    fs::create_dir_all(full.parent().expect("parent")).expect("dir");
-    fs::write(full, body).expect("write");
-}
 
 /// A repository on a work branch: the machine and one source file are on `main`.
 fn repo(name: &str) -> Scratch {

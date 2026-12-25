@@ -5,6 +5,8 @@
 
 mod support;
 
+use support::{git, put};
+
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -52,24 +54,6 @@ struct Fx {
     base: Scratch,
     root: PathBuf,
     stub: PathBuf,
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .status()
-        .expect("git");
-    assert!(ok.success(), "git {args:?}");
-}
-
-fn put(root: &Path, path: &str, body: &str) {
-    let full = root.join(path);
-    fs::create_dir_all(full.parent().expect("parent")).expect("dir");
-    fs::write(full, body).expect("write");
 }
 
 fn read(root: &Path, path: &str) -> String {

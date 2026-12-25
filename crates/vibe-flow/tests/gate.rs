@@ -881,26 +881,14 @@ fn refusals_print_the_real_command_and_how_a_human_approves() {
 
 /// The Stop gate over a real Git tree: what counts as evidence for the work now on disk.
 mod receipt_scope {
+    use super::support::git;
     use super::{Path, fs, support};
     use std::path::PathBuf;
-    use std::process::Command;
     use std::time::{Duration, SystemTime};
     use vibe_flow::paths::FlowPaths;
 
     const RUN: &str = "rev-0123456789ab-1";
     const CANDIDATE: &str = "git-object:0123456789abcdef0123456789abcdef01234567";
-
-    fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .status()
-            .expect("git");
-        assert!(ok.success(), "git {args:?}");
-    }
 
     /// A repository in `quick.verify` with one uncommitted source file.
     fn repo(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
@@ -1172,26 +1160,9 @@ mod receipt_scope {
 
 /// Where no review can ever snapshot the tree, the gate must not ask for one.
 mod unreviewable {
+    use super::support::git;
     use super::{fs, support};
     use std::path::Path;
-    use std::process::Command;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args([
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "protocol.file.allow=always",
-            ])
-            .args(args)
-            .status()
-            .expect("git");
-        assert!(ok.success(), "git {args:?}");
-    }
 
     fn project(root: &Path) {
         let source = support::manifest().join("../..");
