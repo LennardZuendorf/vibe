@@ -1,9 +1,9 @@
 # Review summary and PR diagram: design
 
 Status: rev 3, direction confirmed by the maintainer on 2026-12-25. Rev 3 takes in two reviews of the
-plan. The plan is not approved yet.
+plan. The maintainer approved design and plan on 2026-12-25.
 Issue: [#293](https://github.com/LennardZuendorf/vibe/issues/293). Builds on
-[#292](https://github.com/LennardZuendorf/vibe/pull/292) once it is merged; its receipt checks stay untouched.
+[#292](https://github.com/LennardZuendorf/vibe/pull/292); its receipt checks stay untouched.
 
 ## Context
 

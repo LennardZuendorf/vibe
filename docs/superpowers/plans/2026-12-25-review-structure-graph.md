@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Starts only after [#292](https://github.com/LennardZuendorf/vibe/pull/292) is merged (Task 0). Do not modify its receipt and gate checks: `hook.rs`, `gate.rs`, `candidate::record_tree`, `candidate::tree_is_current`, `comparable` in `review/run.rs`.
+- Stacked on the branch of [#292](https://github.com/LennardZuendorf/vibe/pull/292), `claude/round2-s1-fixes` (Task 0). Do not modify its receipt and gate checks: `hook.rs`, `gate.rs`, `candidate::record_tree`, `candidate::tree_is_current`, `comparable` in `review/run.rs`.
 - Limits: `did` 300 characters; `points` 4 of 200; `unrelated` 4 of 200; 2 to 8 distinct participants, 1 to 15 messages, names 40, texts 80. Summary text is cut; a diagram outside its limits is dropped whole.
 - Summary and diagram never change a stage, finding, verdict or exit code.
 - Diagram text keeps ASCII letters, digits, space and `. _ , ( ) / : -`; every other character becomes `_`. Participant ids are `P1`…`P8`.
@@ -33,10 +33,12 @@
 
 ---
 
-### Task 0: Base the branch on merged #292
+### Task 0: Base the branch on #292
 
-- [ ] **Step 1:** `gh api repos/LennardZuendorf/vibe/pulls/292 --jq .merged` prints `true`. Anything else: stop and report.
-- [ ] **Step 2:** `git fetch origin main && git merge origin/main`.
+The maintainer asked for stacked pull requests, so this does not wait for the merge.
+
+- [ ] **Step 1:** `git fetch origin claude/round2-s1-fixes && git merge origin/claude/round2-s1-fixes`.
+- [ ] **Step 2:** Before the pull request is opened, merge the branch it will be based on, and run the full checks again.
 - [ ] **Step 3:** `rg -n "fn comparable|fn parse_reviewer|fn ask|fn existing_run|fn fill|fn check_cap|fn result_json|fn report_md" crates/vibe-flow/src` finds each. Adjust a task whose signature differs before writing code.
 - [ ] **Step 4:** `bash scripts/check.sh test`. Expected: PASS.
 
