@@ -49,8 +49,9 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 | Work | Do this | Writes |
 |---|---|---|
 | Strategy: product direction, architecture, decisions, the Feature Sequence, design language, topic docs | Load [strategy.md](strategy.md). Edit the root spec yourself (dialogue via `superpowers:brainstorming` allowed) | `<root>` root docs only |
-| Feature, new or structural | `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
-| A change asked for outright: bug, typo, flag, small feature | Load `quick` | per `quick` |
+| Feature, new or structural | Load `flow`, so that the cursor moves; it runs `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
+| A wording fix in a root spec document (a hub or a decision) | Load `strategy`; its gate needs the user's yes | per `strategy` |
+| A change asked for outright, outside those documents: bug, typo, flag, small feature | Load `quick` | per `quick` |
 | Implementing an approved plan | Follow the plan; the design doc is frozen. | code and tests |
 | Question (not design: "how should we build X" is a feature) | Answer from the spec and the code | nothing |
 | Feature wrap-up | Follow § Wrap-up | declared shape changes, `lessons.md` |
@@ -108,14 +109,20 @@ only what the task needs.
 
 ## Wrap-up
 
-Todo each step; mark done once its check passes. In the default (superpowers) layer:
+Todo each step; mark done once its check passes.
+
+In the default (superpowers) layer, with the cursor in `feature.compound` (`vibe flow status`):
 1. Write the shape changes that the design declared in `## Shape changes`. Ship approval
    covers them; no second approval. Never rules (D56).
 2. Settle each `questions/tension-*` note: resolve it in strategy or move it to the PR body; delete it.
-3. Run `vibe flow compound`; [flow](../flow/SKILL.md#compound) has its options.
+3. Commit the design and the plan, ticks included. Run `vibe flow compound`;
+   [flow](../flow/SKILL.md#compound) has its options.
 4. Last: invoke `superpowers:finishing-a-development-branch` for the git close-out only.
 
-The fallback layer, and a global spec store (where `vibe flow compound` refuses), keep these steps:
+`vibe flow compound` refuses outside that state and with a global spec store. Wrap up by hand
+then, and in the fallback layer, with the steps below. Outside a flow,
+`vibe flow policy decide <path>` may block `lessons.md` and the root hubs. Do not write a
+blocked file: put the lesson in your report, and take a hub change to `strategy`.
 1. Preview: `vibe spec promote <feature> --dry-run`; promote only declared shape
    changes, never rules (D56). Get a yes; apply via spec-promoter.
 2. Lesson: append one tagged entry to `<root>/lessons.md` only when a durable rule
@@ -123,7 +130,8 @@ The fallback layer, and a global spec store (where `vibe flow compound` refuses)
 3. Resolve each `questions/tension-*` note in strategy or move it to the PR body; delete it.
    Fallback only: mark the feature DONE in the root Feature Sequence.
 4. Remove the feature layer: superpowers → `vibe spec promote <feature> --done`
-   (commit the plan and design first; it refuses what git cannot restore);
+   (commit the plan and design first; it refuses what git cannot restore;
+   add `--no-facts "<why>"` when the wrap-up changes nothing in the spec root);
    fallback → `git mv <root>/features/<feature> <root>/archive/<feature>`.
 5. Check: `vibe spec validate` and `vibe spec check-drift --pre-merge`. Fix and
    re-run until both exit 0.

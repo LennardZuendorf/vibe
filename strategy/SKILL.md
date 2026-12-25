@@ -22,6 +22,7 @@ skill owns what the two strategy states write.
 Enter when the work starts from nothing and changes the rules, not the code:
 
 - a new direction, product principle, requirement, decision or milestone;
+- a wording fix in a root spec document (a hub or a decision);
 - a `questions/tension-<slug>.md` note that waits for a ruling;
 - a milestone that closed, or a periodic review distilling lessons into rules;
 - a spec root that exists but no longer states the direction.

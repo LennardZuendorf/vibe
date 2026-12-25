@@ -24,9 +24,9 @@ Rules constrain the next change. A feature that conflicts with a rule conforms, 
 | `design.md` | Cross-cutting design language, UX principles, interaction conventions | Persistent |
 | `plan.md` | Lifecycle milestones with completion evidence, current focus | Persistent file, current content |
 | `lessons.md` | Mistakes and rules — read by tag with `vibe-spec lessons-for` | Persistent, pruned when stale |
-| `product-{topic}.md` | Topic doc: cross-cutting product (design system, conventions) | Persistent |
-| `tech-{topic}.md` | Topic doc: cross-cutting tech (infra, observability, deployment) | Persistent |
-| `plan-{topic}.md` | Topic doc: cross-cutting sub-plan when main `plan.md` grows large | Persistent |
+| `product-{topic}.md` | Flat layout only. Topic doc: cross-cutting product (design system, conventions) | Persistent |
+| `tech-{topic}.md` | Flat layout only. Topic doc: cross-cutting tech (infra, observability, deployment) | Persistent |
+| `plan-{topic}.md` | Flat layout only. Topic doc: cross-cutting sub-plan when main `plan.md` grows large | Persistent |
 
 **Root `product.md` / `tech.md`:** stay high-level. Boundary: [SKILL.md](SKILL.md) § Layers (Rule 2). The root holds milestones, never a per-feature status table or an item backlog; feature status comes from the feature layer (`vibe-spec feature status`), and an external tracker holds the backlog.
 
@@ -56,9 +56,9 @@ Step 1: product.md     — story / requirements / principles / milestones. Stay 
         tech.md        — architecture shape / stack / contracts. Stay high-level.
         design.md      — shared UX/design language. Stay high-level.
 
-Step 2: Topic docs, cross-cutting only — when a concern truly spans every feature:
-        product-{topic}.md
-        tech-{topic}.md
+Step 2: Topic docs, cross-cutting only — when a concern truly spans every feature.
+        Flat layout: product-{topic}.md, tech-{topic}.md.
+        Layered layout: a folder note (SKILL.md § Layers), never a root *-{topic}.md.
 
 Step 3: plan.md        — milestones with completion evidence, current focus
 ```
@@ -109,7 +109,7 @@ Full guides: [reference/product.md](reference/product.md), [reference/tech.md](r
 
 Unit IDs are `<feature>/n` — assigned once, never renumbered on reorder (add a new `<feature>/n` for new work). Cite in commits and tests during `impl`.
 
-`plan-{topic}.md` is for genuinely **cross-cutting** plans that don't belong to one feature (e.g. a migration touching every feature). Rare. Prefer feature-scoped plans.
+In the flat layout, `plan-{topic}.md` is for genuinely **cross-cutting** plans that don't belong to one feature (e.g. a migration touching every feature). Rare. Prefer feature-scoped plans.
 
 Guide: [reference/plan.md](reference/plan.md).
 
@@ -137,7 +137,7 @@ Guide: [reference/plan.md](reference/plan.md).
 
 ## Promotion from feature layer (wrap-up)
 
-At wrap-up, promote only **declared shape changes**: the architecture, contract or component changes the approved design named. They update the description of the code in root `tech.md` (or a topic doc `tech-{topic}.md`). Rules never promote from a feature; a rule change is a strategy session. Feature-specific detail does **not** merge. Never read `archive/` for active work (CODE IS TRUTH).
+At wrap-up, promote only **declared shape changes**: the architecture, contract or component changes the approved design named. They update the description of the code in root `tech.md` (or a topic doc: `tech-{topic}.md` in the flat layout only). Rules never promote from a feature; a rule change is a strategy session. Feature-specific detail does **not** merge. Never read `archive/` for active work (CODE IS TRUTH).
 
 Wrap-up: spec SKILL.md § Wrap-up.
 

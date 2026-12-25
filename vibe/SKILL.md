@@ -90,7 +90,7 @@ vibe has one CLI and one small MCP server over the same files.
 
 - **Plans:** use the MCP tools `spec_plan` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
 - **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, `vibe task` and `vibe config`.
-- **In a worktree,** pass its path as `checkout` in every MCP call.
+- **In a worktree,** pass its path as `checkout` in every MCP call. In a `vibe task` workspace pass the workspace root instead: [why](reference/tools.md#in-a-worktree-or-another-folder).
 - **Tick** a plan step as soon as you saw its check pass. Workers do not tick.
 
 Before your first plan read, tick or spec check, read [reference/tools.md](reference/tools.md). It has the tool and the command for each job.

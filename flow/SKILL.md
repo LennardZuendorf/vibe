@@ -85,7 +85,13 @@ Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or r
 
 1. For a named feature, read the matching lessons and the root hubs.
 2. Create the design through `superpowers:brainstorming`. Its `## Context` names what it serves and the rules that constrain it, or `none`. The design has a `## Shape changes` section: the spec files that the wrap-up will change, or `none`. Each entry is a list item that starts with the path in backticks, relative to the spec root. A conflict with a rule becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy. Use `code-explorer` for trace and `code-architect` for needed sketches.
-3. Create the plan through `superpowers:writing-plans`. It links the design with `Spec:` and defines verification for each task.
+3. Create the plan through `superpowers:writing-plans`. It defines verification for each task and links the design with this line, backticks included:
+
+   ```text
+   **Spec:** `docs/superpowers/specs/<file>.md`
+   ```
+
+   Run `vibe spec validate --strict` right after writing the plan; a wrong link would otherwise stop the wrap-up, after ship approval.
 4. Implement with `superpowers:executing-plans` or `superpowers:subagent-driven-development`, and `superpowers:test-driven-development`. Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report. On review re-entry, use `superpowers:receiving-code-review`.
 5. Tick each plan step once you saw its check pass ([tools](../vibe/reference/tools.md#tick-a-plan-step)).
 6. Verify each plan task and record evidence. Use `superpowers:systematic-debugging` for failed checks. Route findings to implementation or planning.
@@ -109,7 +115,7 @@ Write no source. Route targeted findings to the fix state and design drift to pl
 
 ## compound
 
-After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes.
+After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes. Commit the design and the plan, ticks included, before it: it does not delete what Git cannot restore.
 
 It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. Finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges. `quick` ends with the same command from `quick.verify`.
 
@@ -161,7 +167,7 @@ skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · read
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.plan -->
-skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (Spec: → design) · accept: Spec: links the design, each task has a check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
+skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · accept: Spec: links the design, each task has a check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.impl -->
@@ -185,5 +191,5 @@ skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · w
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why> | else → vibe flow state set quick.fix
+skill=vibe · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why> | gaps → vibe flow state set quick.fix
 <!-- /vibe:orders -->
