@@ -275,7 +275,7 @@ fn pr_section_refuses() {
     let dirty = Fx::closed("pr-dirty", &[drawn("vibe", None)]);
     assert_eq!(
         dirty.refused(HEAD, None, None),
-        "the diagram has no commit: the worktree had uncommitted or untracked files; commit, then run `vibe flow review --diagram --continue`"
+        "the diagram has no commit: the worktree had uncommitted or untracked files (commit, then run `vibe flow review --diagram --continue`), or it is a sparse checkout, from which a diagram cannot be posted"
     );
 }
 
@@ -426,19 +426,45 @@ fn splice_refuses_an_edited_section() {
         .filter(|l| !l.starts_with("  "))
         .collect();
     refused(none.join("\n"));
+    // Text that only starts like a diagram line is the author's.
+    for mine in [
+        "  Payment retries are NOT shown here, see ADR 7.",
+        "  PS: retries are left out",
+        "  P1->>P2 without a colon",
+        "  P1->>Payments: retries",
+        "  P->>P2: retries",
+        "  P1->>P2: ",
+        "  participant Payments",
+        "  participant P1",
+        "  participant Px as Payments",
+    ] {
+        let mut added = lines.clone();
+        let at = lines.iter().position(|l| l.starts_with("  ")).unwrap();
+        added.insert(at + 1, mine);
+        refused(added.join("\n"));
+    }
 }
 
-/// A fence that an indented line seemed to close may still be open.
+/// A fence closed by a line indented less than its opener may belong to a list,
+/// where that line opens a new one instead.
 #[test]
-fn splice_does_not_append_after_an_unclosed_unindented_fence() {
-    const FENCED: &str = "the description has a vibe-review marker line in a code fence, or ends inside an open fence; fix it by hand";
-    for body in ["- a\n  ```\n```\n", "  ~~~\n~~~\n"] {
-        assert_eq!(pr::splice(body, NEW), Err(FENCED.to_string()), "{body:?}");
+fn splice_does_not_append_after_a_fence_closed_with_less_indent() {
+    const DEDENTED: &str = "the description has a code fence closed by a line indented less than its opening, so it may still be open; fix it by hand";
+    for body in [
+        "- a\n  ```\n```\n",
+        "1. Run:\n\n   ```sh\n   make\n  ```\n",
+        "- a\n  ```\n```\n  ```\n  ```\n",
+        "  ~~~\n~~~\n",
+        "- a\r\n  ```\r\n```\r\n",
+    ] {
+        assert_eq!(pr::splice(body, NEW), Err(DEDENTED.to_string()), "{body:?}");
     }
     for body in [
-        "```\n  x\n```\n  ```\n  ```\n",
         "```sh\nls\n  ```\n",
+        "- a\n  ```\n  x\n  ```\n",
+        "```\nx\n```\n",
         "~~~\nls\n   ~~~\n",
+        "  ```\n  x\n  ```\n```\n```\n",
     ] {
         assert!(pr::splice(body, NEW).is_ok(), "{body:?}");
     }

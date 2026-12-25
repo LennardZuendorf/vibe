@@ -21,7 +21,6 @@ pub const END_MARKER: &str = "<!-- vibe-review:end -->";
 const SUMMARY_OPENS: &str = "<details><summary>How it flows (at `";
 const SUMMARY_CLOSES: &str = "`)</summary>";
 const DIAGRAM_OPENS: [&str; 3] = ["", "```mermaid", "sequenceDiagram"];
-const DIAGRAM_LINES: [&str; 2] = ["  participant P", "  P"];
 const NOTICE: &str = "Drawn by a reviewer agent, not verified.";
 const DIAGRAM_CLOSES: [&str; 5] = ["```", "", NOTICE, "", "</details>"];
 
@@ -75,13 +74,17 @@ fn unindented(text: &str) -> Option<&str> {
     (text.len() - rest.len() <= 3).then_some(rest)
 }
 
-/// The character and length of an open fence.
-type Fence = Option<(char, usize)>;
+/// The character, length and indent of an open fence.
+type Fence = Option<(char, usize, usize)>;
+
+fn indent(text: &str) -> usize {
+    text.len() - text.trim_start_matches(' ').len()
+}
 
 /// Whether `text` belongs to a fence, moving `open` past it.
 fn fenced(open: &mut Fence, text: &str) -> bool {
     match (*open, unindented(text).and_then(run_of)) {
-        (Some((mark, length)), Some((c, n, rest))) => {
+        (Some((mark, length, _)), Some((c, n, rest))) => {
             if c == mark && n >= length && rest.trim_matches([' ', '\t']).is_empty() {
                 *open = None;
             }
@@ -89,16 +92,25 @@ fn fenced(open: &mut Fence, text: &str) -> bool {
         }
         (Some(_), None) => true,
         (None, Some((c, n, info))) if c == '~' || !info.contains('`') => {
-            *open = Some((c, n));
+            *open = Some((c, n, indent(text)));
             true
         }
         (None, _) => false,
     }
 }
 
-/// The lines, and whether a fence is still open after the last.
-fn walk(body: &str) -> (Vec<Line<'_>>, bool) {
-    let mut open = None;
+struct Walked<'a> {
+    lines: Vec<Line<'a>>,
+    /// A fence is still open after the last line.
+    open: bool,
+    /// A line indented less than a fence's opener closed it. The opener may sit
+    /// in a list, which that line leaves, opening a fence of its own.
+    dedented: bool,
+}
+
+fn walk(body: &str) -> Walked<'_> {
+    let mut open: Fence = None;
+    let mut dedented = false;
     let mut lines = Vec::new();
     let mut at = 0;
     for raw in body.split_inclusive('\n') {
@@ -108,26 +120,20 @@ fn walk(body: &str) -> (Vec<Line<'_>>, bool) {
         if at == 0 {
             text = text.strip_prefix('\u{feff}').unwrap_or(text);
         }
+        let opener = open;
         lines.push(Line {
             text,
             span: end - text.len()..end,
             fenced: fenced(&mut open, text),
         });
+        dedented |= open.is_none() && opener.is_some_and(|(_, _, by)| indent(text) < by);
         at += raw.len();
     }
-    (lines, open.is_some())
-}
-
-/// Whether a fence stays open when indented lines open none: one of them may
-/// sit in a list, where it opens nothing at the top level.
-fn open_without_indented(lines: &[Line]) -> bool {
-    let mut open = None;
-    for line in lines {
-        if open.is_some() || !line.text.starts_with([' ', '\t']) {
-            fenced(&mut open, line.text);
-        }
+    Walked {
+        lines,
+        open: open.is_some(),
+        dedented,
     }
-    open.is_some()
 }
 
 /// `Some(true)` for a start marker line, `Some(false)` for an end marker line.
@@ -168,6 +174,26 @@ fn by_hand(why: &str) -> String {
     format!("the description has {why}; fix it by hand")
 }
 
+/// `text` after a participant id, `P<n>`.
+fn after_id(text: &str) -> Option<&str> {
+    let number = text.strip_prefix('P')?;
+    let rest = number.trim_start_matches(|c: char| c.is_ascii_digit());
+    (rest.len() < number.len()).then_some(rest)
+}
+
+/// A participant or a message, the two lines `mermaid` writes.
+fn diagram_line(text: &str) -> bool {
+    let said = match text.strip_prefix("  participant ") {
+        Some(rest) => after_id(rest).and_then(|r| r.strip_prefix(" as ")),
+        None => text
+            .strip_prefix("  ")
+            .and_then(after_id)
+            .and_then(|r| after_id(r.strip_prefix("->>")?))
+            .and_then(|r| r.strip_prefix(": ")),
+    };
+    said.is_some_and(|said| !said.is_empty())
+}
+
 /// Whether the lines between two markers are a section as vibe writes it.
 fn as_written(inner: &[Line]) -> bool {
     let mut texts = inner.iter().map(|l| l.text);
@@ -177,9 +203,8 @@ fn as_written(inner: &[Line]) -> bool {
     if !summary || !DIAGRAM_OPENS.iter().all(|&want| texts.next() == Some(want)) {
         return false;
     }
-    let drawn = |text: &&str| DIAGRAM_LINES.iter().any(|start| text.starts_with(start));
     let rest: Vec<&str> = texts.collect();
-    let lines = rest.iter().take_while(|text| drawn(text)).count();
+    let lines = rest.iter().take_while(|text| diagram_line(text)).count();
     lines > 0 && rest[lines..] == DIAGRAM_CLOSES
 }
 
@@ -217,15 +242,21 @@ fn found(lines: &[Line]) -> Result<Option<(usize, usize)>, String> {
 pub fn splice(body: &str, section: &str) -> Result<String, String> {
     let nl = if body.contains("\r\n") { "\r\n" } else { "\n" };
     let section = section.replace('\n', nl);
-    let (lines, open) = walk(body);
+    let Walked {
+        lines,
+        open,
+        dedented,
+    } = walk(body);
     let fence =
         || by_hand("a vibe-review marker line in a code fence, or ends inside an open fence");
     if open || lines.iter().any(|l| l.fenced && marker(l.text).is_some()) {
         return Err(fence());
     }
     let Some((first, last)) = found(&lines)? else {
-        if open_without_indented(&lines) {
-            return Err(fence());
+        if dedented {
+            return Err(by_hand(
+                "a code fence closed by a line indented less than its opening, so it may still be open",
+            ));
         }
         return Ok(appended(body, &section, nl));
     };
@@ -323,7 +354,7 @@ fn section_at(id: &str, entry: &DiagramEntry, head: &str) -> Result<String, Refu
     })?;
     let Some(commit) = entry.commit.as_deref() else {
         return Err(refused(
-            "the diagram has no commit: the worktree had uncommitted or untracked files; commit, then run `vibe flow review --diagram --continue`",
+            "the diagram has no commit: the worktree had uncommitted or untracked files (commit, then run `vibe flow review --diagram --continue`), or it is a sparse checkout, from which a diagram cannot be posted",
         ));
     };
     if commit != head {

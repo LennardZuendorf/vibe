@@ -941,10 +941,11 @@ pub fn sensitive_changes(changed: &[String], settings: &Settings) -> Vec<String>
 
 pub(crate) fn invisible(c: char) -> bool {
     matches!(c,
-        '\u{200B}'..='\u{200F}'
+        '\u{061C}'
+        | '\u{200B}'..='\u{200F}'
         | '\u{202A}'..='\u{202E}'
         | '\u{2060}'..='\u{2064}'
-        | '\u{2066}'..='\u{2069}'
+        | '\u{2066}'..='\u{206F}'
         | '\u{FEFF}'
         | '\u{00AD}')
 }
@@ -1060,8 +1061,9 @@ fn render_finding(f: &Finding) -> String {
     )
 }
 
-/// The rules and the change itself: what reviewers, verifiers and the diagram
-/// agent are all given, so none of them can be shown a different change.
+/// The rules and the change itself, laid out alike for reviewers, verifiers and
+/// the diagram agent. What fills the layout can differ: with a commit the
+/// diagram agent's change is read from that commit, not from the work tree.
 fn change_sections(
     out: &mut String,
     instructions: &Instructions,

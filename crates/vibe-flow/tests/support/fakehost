@@ -18,7 +18,9 @@
 #     <key>.exit (exit code, answers nothing), <key>.hang (sleeps),
 #     touch.<key> (holds a path the call appends to, as a commit landing
 #     mid-review), revert.<key> and commit.<key> (hold a repository whose
-#     edits the call drops, or that gets an empty commit), delay.<key> or delay.all (seconds to sleep). Each call logs
+#     edits the call drops, or that gets an empty commit), block.<key> (holds a
+#     name to take beside the call's directory), <key>.stderr (printed before
+#     the exit of <key>.exit), delay.<key> or delay.all (seconds to sleep). Each call logs
 #     to prompt.<key>.<n>, starts.log, models.log, cwd.log and
 #     concurrency.log. The diagram agent has no default answer.
 set -eu
@@ -199,6 +201,9 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
     if [ -f "$dir/touch.$key" ]; then
       printf 'x\n' >>"$(cat "$dir/touch.$key")"
     fi
+    if [ -f "$dir/block.$key" ]; then
+      mkdir "../$(cat "$dir/block.$key")"
+    fi
     if [ -f "$dir/revert.$key" ]; then
       git -C "$(cat "$dir/revert.$key")" checkout -q -- .
     fi
@@ -217,6 +222,9 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
     if [ -f "$dir/$key.exit" ]; then
       if [ -f "$dir/$key" ]; then
         cat "$dir/$key"
+      fi
+      if [ -f "$dir/$key.stderr" ]; then
+        cat "$dir/$key.stderr" >&2
       fi
       printf 'fakehost-failure\n' >&2
       exit "$(cat "$dir/$key.exit")"

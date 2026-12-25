@@ -2724,7 +2724,7 @@ fn diagram_runs_only_when_asked() {
 
 #[test]
 fn diagram_failure_changes_only_the_note() {
-    let gave_none = "the diagram agent gave no answer: ";
+    let gave_none = "no answer from the diagram agent: ";
     // (tag, the file that scripts the diagram agent, how its note starts)
     type Case<'a> = (&'a str, Option<(&'a str, String)>, &'a str);
     let cases: [Case; 5] = [
@@ -2739,7 +2739,7 @@ fn diagram_failure_changes_only_the_note() {
         (
             "too-many",
             Some(("diagram", wrap(&flow(9)))),
-            "the reviewer's diagram was dropped: ",
+            "the diagram agent's drawing was dropped: ",
         ),
     ];
     for (tag, file, note) in cases {
@@ -2769,6 +2769,38 @@ fn diagram_failure_changes_only_the_note() {
         assert!(e.get("commit").is_none(), "{tag}: {e}");
         assert!(e.get("participants").is_none(), "{tag}: {e}");
     }
+}
+
+/// The last line of an error says what went wrong, so a long one loses its start.
+#[test]
+fn diagram_note_keeps_the_end_of_a_long_error() {
+    let fx = drawn("diagram-long");
+    fx.put("diagram.exit", "1");
+    fx.put(
+        "diagram.stderr",
+        &format!("FIRST LINE\n{}\nLAST LINE\n", "noise ".repeat(60)),
+    );
+    let r = fx.run_with(&drawing()).unwrap();
+    let note = entry(&r)["note"].as_str().unwrap();
+    let kept = note.strip_prefix("no answer from the diagram agent: ");
+    assert!(kept.is_some_and(|k| !k.contains("FIRST LINE")), "{note}");
+    assert!(note.ends_with("noise LAST LINE fakehost-failure"), "{note}");
+    assert!((190..=200).contains(&note.chars().count()), "{note}");
+}
+
+/// No agent was asked, so the note must not say one gave no answer.
+#[test]
+fn diagram_note_says_when_no_agent_was_asked() {
+    let fx = drawn("diagram-unprepared");
+    // The S-2 agent takes the place of the diagram agent's scratch copy.
+    fx.put("block.s2", "diagram0-repo");
+    let r = fx.run_with(&drawing()).unwrap();
+    assert_eq!(fx.calls("diagram"), 0);
+    let note = entry(&r)["note"].as_str().unwrap();
+    let kept = note.strip_prefix("the diagram could not be prepared: ");
+    assert!(kept.is_some(), "{note}");
+    assert!(note.ends_with("diagram0-repo already exists"), "{note}");
+    assert!(note.chars().count() <= 200, "{note}");
 }
 
 #[test]

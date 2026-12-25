@@ -119,14 +119,14 @@ fn diagram_outside_limits_is_dropped_whole() {
 #[test]
 fn diagram_note_says_why() {
     let note = |answer: Value| answer_diagram(&answer).unwrap_err();
-    assert_eq!(note(json!({})), "the reviewer gave no diagram");
+    assert_eq!(note(json!({})), "the diagram agent gave no diagram");
     assert_eq!(
         note(json!({"diagram": null})),
-        "the reviewer found no flow to show"
+        "the diagram agent found no flow to show"
     );
     assert_eq!(
         note(json!({"diagram": two("secret", "b", "")})),
-        "the reviewer's diagram was dropped: a message text has 1 to 80 characters"
+        "the diagram agent's drawing was dropped: a message text has 1 to 80 characters"
     );
     assert!(answer_diagram(&json!({"diagram": two("a", "b", "t")})).is_ok());
 }
@@ -205,7 +205,7 @@ fn entries_are_written_and_read_back() {
     let none = DiagramEntry {
         worktree: "other".into(),
         commit: None,
-        drawing: Err("the reviewer gave no diagram".into()),
+        drawing: Err("the diagram agent gave no diagram".into()),
     };
     assert_eq!(
         drawn.to_value(),
@@ -214,7 +214,7 @@ fn entries_are_written_and_read_back() {
     );
     assert_eq!(
         none.to_value(),
-        json!({"worktree": "other", "note": "the reviewer gave no diagram"})
+        json!({"worktree": "other", "note": "the diagram agent gave no diagram"})
     );
     let result = json!({
         "parts": [part.to_value()],
@@ -255,7 +255,7 @@ fn stored_entries_pass_the_limits_again() {
     assert_eq!(diagrams[1].commit, None);
     assert_eq!(
         diagrams[1].drawing,
-        Err("the reviewer's diagram was dropped: needs 2 to 8 distinct participants".into())
+        Err("the diagram agent's drawing was dropped: needs 2 to 8 distinct participants".into())
     );
     assert_eq!(diagrams[2].drawing, Err(format!("a {}", "n".repeat(198))));
 

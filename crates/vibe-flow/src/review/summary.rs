@@ -161,17 +161,17 @@ fn parse_message(value: &Value, participants: &[String]) -> Result<Message, &'st
     })
 }
 
-/// The reviewer's diagram, or a note. No reviewer text enters the note.
+/// The agent's diagram, or a note. No text of the agent enters the note.
 pub fn answer_diagram(answer: &Value) -> Result<Diagram, String> {
     match answer.get("diagram") {
-        None => Err("the reviewer gave no diagram".into()),
-        Some(Value::Null) => Err("the reviewer found no flow to show".into()),
+        None => Err("the diagram agent gave no diagram".into()),
+        Some(Value::Null) => Err("the diagram agent found no flow to show".into()),
         Some(value) => parse_diagram(value).map_err(dropped),
     }
 }
 
 fn dropped(why: &str) -> String {
-    format!("the reviewer's diagram was dropped: {why}")
+    format!("the diagram agent's drawing was dropped: {why}")
 }
 
 /// Reviewer text as Mermaid may hold it. A leading `wrap:` or `nowrap:` is a

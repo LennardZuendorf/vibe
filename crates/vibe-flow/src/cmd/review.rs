@@ -292,10 +292,11 @@ fn record_target(paths: &FlowPaths, feature_flag: Option<&str>) -> Result<Eviden
 }
 
 /// What the reviewers said the change does, one line per worktree that said it.
-fn did(result: &Value) -> String {
+/// `several` names the worktree even when only one of them said anything.
+fn did(result: &Value, several: bool) -> String {
     let parts = read_parts(result);
     let line = |p: &Part| {
-        if parts.len() > 1 {
+        if several || parts.len() > 1 {
             format!("did ({}): {}\n", shown_path(&p.worktree), p.summary.did)
         } else {
             format!("did: {}\n", p.summary.did)
@@ -304,7 +305,7 @@ fn did(result: &Value) -> String {
     parts.iter().map(line).collect()
 }
 
-fn summary(e: &Executed) -> String {
+fn summary(e: &Executed, several: bool) -> String {
     let verdict = e
         .verdict
         .map_or_else(|| e.state.clone(), |v| v.as_str().to_string());
@@ -342,7 +343,7 @@ fn summary(e: &Executed) -> String {
             n("disputed"),
         ));
     }
-    out.push_str(&did(&e.result));
+    out.push_str(&did(&e.result, several));
     if let Some(report) = &e.report {
         out.push_str(&format!("report: {report}\n"));
     }
@@ -435,7 +436,7 @@ fn run_blocking(
             let out = if json {
                 json_out(&done)
             } else {
-                summary(&done)
+                summary(&done, worktrees.len() > 1)
             };
             Outcome::new(done.exit, out, String::new())
         }

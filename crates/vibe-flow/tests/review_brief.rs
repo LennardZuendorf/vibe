@@ -288,13 +288,16 @@ fn brief_commit_message_is_only_inside_a_data_fence() {
 fn brief_fence_strips_comments_and_invisible_characters() {
     let out = fence(
         "t",
-        "keep<!-- hidden order -->this\u{200B}text\u{202E}!\u{FEFF}\u{00AD}\u{2066}\u{2069}\nend<!-- unterminated\nmore",
+        "keep<!-- hidden order -->this\u{200B}text\u{202E}!\u{FEFF}\u{00AD}\u{2066}\u{2069}\u{061C}\u{206A}\u{206F}\nend<!-- unterminated\nmore",
     );
     assert!(out.contains("keepthistext!\nend\n"), "{out}");
     assert!(!out.contains("hidden order"));
     assert!(!out.contains("unterminated"));
     assert!(!out.contains("more"));
-    for c in ['\u{200B}', '\u{202E}', '\u{FEFF}', '\u{00AD}', '\u{2066}'] {
+    for c in [
+        '\u{200B}', '\u{202E}', '\u{FEFF}', '\u{00AD}', '\u{2066}', '\u{061C}', '\u{206A}',
+        '\u{206F}',
+    ] {
         assert!(!out.contains(c));
     }
     let nested = fence("t", "a<!<!-- x -->-- y -->b");

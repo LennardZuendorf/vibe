@@ -955,6 +955,23 @@ fn command_prints_what_the_change_does() {
         ),
         "{text}"
     );
+
+    // One of the two says nothing: the other line still names its worktree.
+    fx.put("s2.6", &wrap(&json!({"findings": []})));
+    fx.touch_source(2);
+    let o = fx.review(&[
+        "--worktree",
+        &fx.repo.display().to_string(),
+        "--worktree",
+        &consumer.display().to_string(),
+    ]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    let text = out(&o);
+    assert_eq!(text.matches("Comments the function.").count(), 1, "{text}");
+    assert!(
+        text.contains("\ndid (repo): ") || text.contains("\ndid (consumer): "),
+        "{text}"
+    );
 }
 
 #[test]

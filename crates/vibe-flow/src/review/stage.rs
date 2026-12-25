@@ -559,10 +559,8 @@ fn untrusted_for(sh: &Shared, idxs: &[usize]) -> Vec<(String, String)> {
 /// nothing from the review, as the answer may be published, and whatever goes
 /// wrong is only a note.
 pub fn diagram(sh: &Shared, i: usize) -> DiagramEntry {
-    let (commit, drawing) = draw(sh, i).unwrap_or_else(|e| {
-        let note = summary::clean(&format!("the diagram agent gave no answer: {e}"));
-        (None, Err(head(&note, NOTE_CHARS).trim_end().to_string()))
-    });
+    let (commit, drawing) = draw(sh, i)
+        .unwrap_or_else(|e| (None, Err(note("the diagram could not be prepared: ", &e))));
     DiagramEntry {
         worktree: sh.wts[i].label.clone(),
         commit: commit.filter(|_| drawing.is_ok()),
@@ -571,6 +569,14 @@ pub fn diagram(sh: &Shared, i: usize) -> DiagramEntry {
 }
 
 type Drawn = (Option<String>, Result<summary::Diagram, String>);
+
+/// `lead` and as much of the end of `error` as a note holds: the last line of
+/// an error says what went wrong.
+fn note(lead: &str, error: &str) -> String {
+    let room = NOTE_CHARS.saturating_sub(lead.chars().count());
+    let end = tail(&summary::clean(error), room);
+    format!("{lead}{}", end.trim_start())
+}
 
 fn draw(sh: &Shared, i: usize) -> Result<Drawn, String> {
     let wt = &sh.wts[i];
@@ -600,7 +606,9 @@ fn draw(sh: &Shared, i: usize) -> Result<Drawn, String> {
         attempts: 1,
         deadline: Some(Duration::from_secs(seconds)),
     };
-    let (drawing, _) = ask(sh, &ws, &prompt, &opts, &|v| Ok(summary::answer_diagram(v)))?;
+    let drawing = ask(sh, &ws, &prompt, &opts, &|v| Ok(summary::answer_diagram(v)))
+        .map_err(|e| note("no answer from the diagram agent: ", &e))
+        .and_then(|(drawing, _)| drawing);
     Ok((commit, drawing))
 }
 
