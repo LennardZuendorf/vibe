@@ -8,7 +8,7 @@ Status: waiting for the maintainer's approval. No code exists.
 
 **Constrained by:** D19 (Rust, allowlisted dependencies), D20 and D54 (`vibe` is the only crate that links the tools), D27 (only the writer moves the cursor), D42 (never scan the disk), D61 (records of one checkout on one machine belong in the state dir; planned, today the cursor is still in the repository).
 
-**Conflicts with recorded rules:** D29, D19, D42/D54 and a non-goal. See [the tension note](../../spec/questions/tension-status-tui.md) and § Rule changes. This feature does not edit those rules itself.
+**Conflicts with recorded rules:** D29, D19 and D42/D54. See [the tension note](../../spec/questions/tension-status-tui.md) and § Rule changes. This feature does not edit those rules itself.
 
 ## Intent
 
@@ -202,7 +202,8 @@ These need the strategy step, which has its own approval. The maintainer chose a
 1. **D29** is reversed: a new decision allows one read-only status screen. Recorded workflows stay "never built".
 2. **D19:** the three crates and the `foldhash` exception are allowed.
 3. **D42/D54:** `seen/` is allowed. It is a disposable list in the state dir, not a second project registry. Deleting it loses nothing except hints.
-4. **Non-goal** "no UI beyond its CLI" becomes "no UI beyond its CLI and one read-only status screen".
+
+The non-goal "no UI beyond its CLI" stays as it is. The maintainer's ruling: this screen is part of the CLI.
 
 **Shape changes to promote at wrap-up:** `tech/cli/cli-binary.md` (bare `vibe`, `vibe status`), `tech/cli/cli-worktree.md` (artifact location), `tech/cli/cli-registry.md` (`seen/`), `tech/rust/rust-workspace.md` (dependencies).
 
