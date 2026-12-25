@@ -416,11 +416,15 @@ pub fn execute_with_profile(
         let mut stages: Vec<Stage> = Vec::new();
         let mut raised: Vec<Raised> = Vec::new();
         let mut human: Vec<String> = Vec::new();
+        let mut parts = Vec::new();
+        let mut unrelated: Option<Vec<String>> = None;
         let mut record_stage = |r: &stage::StageResult| -> Result<(), String> {
             handle.write_immutable(&format!("stages/{}.json", r.stage.id.as_str()), &r.report)?;
             stages.push(r.stage.clone());
             raised.extend(r.raised.iter().cloned());
             human.extend(r.human_checks.iter().cloned());
+            parts.extend(r.parts.iter().cloned());
+            unrelated = unrelated.take().or_else(|| r.unrelated.clone());
             handle.progress(&stages, &raised_findings(&raised))
         };
         let ready = match forged {
@@ -490,8 +494,8 @@ pub fn execute_with_profile(
                 settings_ignored: &loaded.ignored,
                 ignored_files_not_copied: &ignored_copy,
                 nested_repositories: &nested,
-                parts: &[],
-                unrelated: None,
+                parts: &parts,
+                unrelated: unrelated.as_deref(),
                 diagrams: None,
                 derived: &derived,
             },

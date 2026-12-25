@@ -2480,3 +2480,147 @@ fn review_providers_9_evidence_names_the_file_not_its_renamed_copy() {
     assert_eq!(evidence_files(&r, "e"), ["repo/sub/AGENTS.md"]);
     assert_eq!(evidence_files(&r, "s3"), ["other/AGENTS.md"]);
 }
+
+// ------------------------------------------------------------------ summary
+
+const OPTIONAL_NOTE: &str = r#"Leave out "summary" and "unrelated" this time; they are optional."#;
+
+fn said(did: &str) -> Value {
+    json!({"findings": [], "summary": {"did": did, "points": ["a point"]}})
+}
+
+fn with_unrelated(unrelated: Value) -> Value {
+    json!({"findings": [], "unrelated": unrelated})
+}
+
+/// S-1 runs for the feature `login`, against a requirement the fake spec tool gives.
+fn run_login(fx: &Fx) -> Executed {
+    fx.fake_spec(
+        r#"case "$1 $2" in
+'feature status') printf '%s\n' '{"v":1,"docs":[{"kind":"product","path":"spec/login.md"}]}' ;;
+'feature read') printf '%s\n' '{"v":1,"content":"The user MUST log in."}' ;;
+*) exit 2 ;;
+esac"#,
+    );
+    fx.run_with(&Opts {
+        feature: Some("login"),
+        ..Opts::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn summary_reaches_parts() {
+    let fx = Fx::new("summary-parts");
+    fx.skip_s1();
+    let consumer = make_repo(&fx.base, "consumer", &[]);
+    fx.script("s2.1", &said("Renames the field."));
+    fx.script("s2.2", &said("Reads the field."));
+    let r = fx
+        .run_with(&Opts {
+            worktrees: vec![fx.repo.clone(), consumer],
+            ..Opts::default()
+        })
+        .unwrap();
+    assert_eq!(
+        r.result["parts"],
+        json!([
+            {"worktree": "repo", "did": "Renames the field.", "points": ["a point"]},
+            {"worktree": "consumer", "did": "Reads the field.", "points": ["a point"]}
+        ])
+    );
+    let s3 = fx.prompt("s3", 1);
+    assert!(
+        !s3.contains("Renames the field.") && !s3.contains("Reads the field."),
+        "{s3}"
+    );
+    let report = fx
+        .paths
+        .reviews_dir()
+        .join(&r.run_id)
+        .join("stages/S-2.json");
+    let report = fs::read_to_string(report).unwrap();
+    assert!(!report.contains("Renames the field."), "{report}");
+}
+
+#[test]
+fn summary_malformed_changes_nothing() {
+    let fx = Fx::new("summary-bad");
+    fx.skip_s1();
+    fx.script("s2", &json!({"findings": [], "summary": 5}));
+    let r = fx.run();
+    assert_eq!(stage(&r, "S-2")["outcome"], "ran", "{}", r.result);
+    assert_eq!(verdict_of(&r), "passed");
+    assert_eq!(r.exit, 0);
+    assert_eq!(fx.calls("s2"), 1);
+    assert!(r.result.get("parts").is_none(), "{}", r.result);
+}
+
+#[test]
+fn unrelated_comes_from_s1_only() {
+    let fx = Fx::new("unrelated");
+    fx.script("s1", &with_unrelated(json!(["A rename."])));
+    fx.script("s2", &with_unrelated(json!(["From S-2."])));
+    let r = run_login(&fx);
+    assert_eq!(r.result["unrelated"], json!(["A rename."]), "{}", r.result);
+
+    // S-1 saying nothing is not filled in by another stage.
+    let fx = Fx::new("unrelated-none");
+    fx.script("s2", &with_unrelated(json!(["From S-2."])));
+    let r = run_login(&fx);
+    assert!(r.result.get("unrelated").is_none(), "{}", r.result);
+
+    let fx = Fx::new("unrelated-bad");
+    fx.script("s1", &with_unrelated(json!(3)));
+    let r = run_login(&fx);
+    assert_eq!(stage(&r, "S-1")["outcome"], "ran", "{}", r.result);
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert_eq!(fx.calls("s1"), 1);
+    assert!(r.result.get("unrelated").is_none(), "{}", r.result);
+}
+
+#[test]
+fn unparsed_retry_drops_the_optional_fields() {
+    let fx = Fx::new("unparsed-s2");
+    fx.skip_s1();
+    fx.put("s2.1", &wrap_text("nonsense"));
+    fx.run();
+    let retry = fx.prompt("s2", 2);
+    assert!(retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    let fx = Fx::new("unparsed-s1");
+    fx.put("s1.1", &wrap_text("nonsense"));
+    run_login(&fx);
+    let retry = fx.prompt("s1", 2);
+    assert!(retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    // S-3 is asked for neither field.
+    let fx = Fx::new("unparsed-s3");
+    fx.skip_s1();
+    let consumer = make_repo(&fx.base, "consumer", &[]);
+    fx.put("s3.1", &wrap_text("nonsense"));
+    fx.run_with(&Opts {
+        worktrees: vec![fx.repo.clone(), consumer],
+        ..Opts::default()
+    })
+    .unwrap();
+    let retry = fx.prompt("s3", 2);
+    assert!(!retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    // A readable answer of the wrong shape is not the fields' fault.
+    let fx = Fx::new("unparsed-shape");
+    fx.skip_s1();
+    fx.script("s2.1", &json!({"findings": 3}));
+    fx.run();
+    let retry = fx.prompt("s2", 2);
+    assert!(!retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    let fx = Fx::new("unparsed-verify");
+    fx.skip_s1();
+    raise(&fx, vec![fnd("f-hard", "must_fix", "src/lib.rs", 1)]);
+    fx.put("verify.1", &wrap_text("nonsense"));
+    fx.script("verify.2", &verdict("confirmed"));
+    fx.run();
+    let retry = fx.prompt("verify", 2);
+    assert!(!retry.contains(OPTIONAL_NOTE), "{retry}");
+}

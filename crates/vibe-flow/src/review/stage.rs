@@ -17,6 +17,7 @@ use super::settings::{Settings, git};
 use super::skill;
 use super::spawn::{SpawnRequest, spawn};
 use super::store::{Prior, PriorState};
+use super::summary::{self, Part, Summary};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,9 @@ const COMMIT_CHARS: usize = 20_000;
 const FIRST_ANSWER_CHARS: usize = 8_000;
 /// The most stderr quoted in a failure reason.
 const STDERR_CHARS: usize = 400;
+/// Said when an answer asked for the optional fields could not be read: they
+/// must not cost a stage its findings.
+const DROP_OPTIONAL: &str = r#"Leave out "summary" and "unrelated" this time; they are optional."#;
 
 /// One reviewed worktree, prepared once per run.
 #[derive(Debug)]
@@ -90,6 +94,11 @@ pub struct StageResult {
     pub report: Value,
     /// Requirements only a human can settle (S-1).
     pub human_checks: Vec<String>,
+    /// What each worktree's change does (S-2). Like `unrelated`, it stays out
+    /// of `report`, which S-3 reads.
+    pub parts: Vec<Part>,
+    /// What the change carries unasked (S-1); `None` when it did not say.
+    pub unrelated: Option<Vec<String>>,
 }
 
 /// What resolving a feature's requirements gave.
@@ -171,22 +180,33 @@ pub(crate) fn preflight(sh: &Shared) -> Result<(), String> {
         .map_err(|e| format!("pre-flight failed: {e}"))
 }
 
-/// Ask one agent. On an invalid answer, ask once more in a new process with
-/// the validation errors and the first answer in the prompt.
+/// How one question is put to an agent.
+pub(crate) struct AskOptions<'a> {
+    pub model: Option<&'a str>,
+    /// Added to the retry's order when no JSON could be read from the answer.
+    pub unparsed_note: &'a str,
+    pub attempts: u32,
+    /// `None` is the settings' `wall_seconds`.
+    pub deadline: Option<Duration>,
+}
+
+/// Ask one agent. On an invalid answer, ask again in a new process with the
+/// validation errors and the previous answer in the prompt.
 pub(crate) fn ask<T>(
     sh: &Shared,
     ws: &Workspace,
     prompt: &str,
-    model: Option<&str>,
+    opts: &AskOptions,
     validate: &dyn Fn(&Value) -> Result<T, Vec<String>>,
 ) -> Result<(T, bool), String> {
     let mut current = prompt.to_string();
     let mut errors: Vec<String> = Vec::new();
-    for attempt in 0..2 {
-        let run = HostRun {
-            model,
+    for attempt in 0..opts.attempts {
+        let mut run = HostRun {
+            model: opts.model,
             ..host_run(sh, ws, &current)
         };
+        run.deadline = opts.deadline.unwrap_or(run.deadline);
         let answer = host::run_host(sh.profile, &run).map_err(|e| format!("no answer: {e}"))?;
         if !answer.success() {
             let code = answer
@@ -212,15 +232,22 @@ pub(crate) fn ask<T>(
             return Err(format!("no answer: the host printed {refused:?}"));
         }
         let text = (sh.profile.answer)(&answer.stdout);
-        errors = match text.as_deref().map(unwrap_answer) {
-            Ok(Ok(v)) => match validate(&v) {
-                Ok(value) => return Ok((value, attempt == 1)),
+        let read = text
+            .as_deref()
+            .map_err(String::clone)
+            .and_then(unwrap_answer);
+        let note = match read {
+            Err(_) if !opts.unparsed_note.is_empty() => format!(" {}", opts.unparsed_note),
+            _ => String::new(),
+        };
+        errors = match read {
+            Ok(v) => match validate(&v) {
+                Ok(value) => return Ok((value, attempt > 0)),
                 Err(e) => e,
             },
-            Ok(Err(e)) => vec![e],
-            Err(e) => vec![e.clone()],
+            Err(e) => vec![e],
         };
-        if attempt == 0 {
+        if attempt + 1 < opts.attempts {
             let quoted = text.map_or_else(
                 |_| String::new(),
                 |t| {
@@ -231,7 +258,7 @@ pub(crate) fn ask<T>(
                 },
             );
             current = format!(
-                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\n{quoted}Answer again with exactly one corrected JSON document.\n",
+                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\n{quoted}Answer again with exactly one corrected JSON document.{note}\n",
                 errors
                     .iter()
                     .map(|e| format!("- {e}\n"))
@@ -239,10 +266,12 @@ pub(crate) fn ask<T>(
             );
         }
     }
-    Err(format!(
-        "no valid answer after one retry: {}",
-        errors.join("; ")
-    ))
+    let tried = if opts.attempts > 1 {
+        " after one retry"
+    } else {
+        ""
+    };
+    Err(format!("no valid answer{tried}: {}", errors.join("; ")))
 }
 
 /// A reviewer's answer after validation.
@@ -253,6 +282,8 @@ struct Parsed {
     worse: BTreeSet<String>,
     dropped_no_evidence: usize,
     human_checks: Vec<String>,
+    summary: Option<Summary>,
+    unrelated: Option<Vec<String>>,
 }
 
 fn prefix_evidence(v: &Value, prefix: &str) -> Value {
@@ -345,6 +376,12 @@ fn parse_reviewer(v: &Value, stage: StageId, prefix: Option<&str>) -> Result<Par
             }
             None => errors.push("human_checks must be a list of strings".into()),
         }
+    }
+    // Optional and never an error: they must not change what a stage finds.
+    match stage {
+        StageId::S1 => parsed.unrelated = summary::parse_unrelated(v.get("unrelated")),
+        StageId::S2 => parsed.summary = summary::parse_summary(&v["summary"]),
+        StageId::S3 => {}
     }
     if errors.is_empty() {
         Ok(parsed)
@@ -677,7 +714,17 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
     prompt.push('\n');
     let stage = r.stage;
     let prefix = r.prefix.as_deref();
-    let (mut parsed, retried) = ask(sh, &ws, &prompt, Some("opus"), &|v| {
+    let opts = AskOptions {
+        model: Some("opus"),
+        unparsed_note: if stage == StageId::S3 {
+            ""
+        } else {
+            DROP_OPTIONAL
+        },
+        attempts: 2,
+        deadline: None,
+    };
+    let (mut parsed, retried) = ask(sh, &ws, &prompt, &opts, &|v| {
         parse_reviewer(&name_originals(sh, &r.idxs, v), stage, prefix)
     })?;
     let skip = dismissed(sh);
@@ -739,6 +786,8 @@ fn finished(
         raised,
         report,
         human_checks,
+        parts: Vec::new(),
+        unrelated: None,
     }
 }
 
@@ -818,6 +867,7 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
         Ok(done) => {
             let extra = counts(&done);
             let reraised = done.reraised;
+            let unrelated = done.parsed.unrelated;
             let raised: Vec<Raised> = done
                 .parsed
                 .findings
@@ -828,13 +878,16 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
                     wts: all(sh),
                 })
                 .collect();
-            finished(
-                StageId::S1,
-                Outcome::Ran,
-                raised,
-                done.parsed.human_checks,
-                extra,
-            )
+            StageResult {
+                unrelated,
+                ..finished(
+                    StageId::S1,
+                    Outcome::Ran,
+                    raised,
+                    done.parsed.human_checks,
+                    extra,
+                )
+            }
         }
         Err(e) => finished(
             StageId::S1,
@@ -854,6 +907,7 @@ pub fn s2(sh: &Shared) -> StageResult {
     let mut retried = false;
     let mut cuts: Vec<String> = Vec::new();
     let mut per = Vec::new();
+    let mut parts = Vec::new();
     for (i, wt) in sh.wts.iter().enumerate() {
         let r = Review {
             stage: StageId::S2,
@@ -879,6 +933,10 @@ pub fn s2(sh: &Shared) -> StageResult {
                 per.push(
                     json!({ "worktree": wt.label, "outcome": "ran", "diff_cut": done.diff_cut }),
                 );
+                parts.extend(done.parsed.summary.map(|summary| Part {
+                    worktree: wt.label.clone(),
+                    summary,
+                }));
                 let reraised = done.reraised;
                 raised.extend(done.parsed.findings.into_iter().map(|finding| Raised {
                     reraised: reraised.contains(&finding.id),
@@ -897,22 +955,25 @@ pub fn s2(sh: &Shared) -> StageResult {
     } else {
         Outcome::CouldNotRun(failures.join("; "))
     };
-    finished(
-        StageId::S2,
-        outcome,
-        raised,
-        Vec::new(),
-        vec![
-            ("dropped_without_evidence", json!(dropped)),
-            ("dropped_dismissed", json!(dismissed_n)),
-            ("retried", json!(retried)),
-            (
-                "diff_cut",
-                json!((!cuts.is_empty()).then(|| cuts.join("; "))),
-            ),
-            ("worktrees", Value::Array(per)),
-        ],
-    )
+    StageResult {
+        parts,
+        ..finished(
+            StageId::S2,
+            outcome,
+            raised,
+            Vec::new(),
+            vec![
+                ("dropped_without_evidence", json!(dropped)),
+                ("dropped_dismissed", json!(dismissed_n)),
+                ("retried", json!(retried)),
+                (
+                    "diff_cut",
+                    json!((!cuts.is_empty()).then(|| cuts.join("; "))),
+                ),
+                ("worktrees", Value::Array(per)),
+            ],
+        )
+    }
 }
 
 pub fn s3(sh: &Shared, reports: &[Value]) -> StageResult {
