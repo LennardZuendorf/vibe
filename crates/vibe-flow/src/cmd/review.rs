@@ -29,7 +29,7 @@ use crate::review::store::Store;
 use crate::review::summary::{Part, read_parts};
 use crate::review::{EXIT_INCOMPLETE, EXIT_USAGE};
 
-const USAGE: &str = "usage: vibe-flow review [start] [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram] [--json]\n       vibe-flow review fetch <run_id> [--wait <seconds>]\n       vibe-flow review dismiss <finding_id>... [--feature <name>] [--json]\n       vibe-flow review pr-section <run_id> --head <commit> [--worktree <label>] [--body <file>]\n";
+const USAGE: &str = "usage: vibe-flow review [start] [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram] [--json]\n       vibe-flow review fetch <run_id> [--wait <seconds>]\n       vibe-flow review dismiss <finding_id>... [--feature <name>] [--json]\n       vibe-flow review pr-section <run_id> --head <commit> [--worktree <label>] [--body <file>] [--root <dir>]\n";
 
 /// How long `start` waits for the background run to create its run.
 const START_WAIT: Duration = Duration::from_secs(120);

@@ -29,7 +29,7 @@ untrusted text reaches the agent only inside a data fence.
 - `vibe flow review start` takes the same flags and prints a run id. `vibe flow review fetch <run> --wait <seconds>` polls it.
 - `vibe flow review dismiss <finding_id>... [--feature <name>]` stops a finding being raised again.
 - `--diagram` (on the run and on `start`) also draws the change, with one more agent per worktree.
-- `vibe flow review pr-section <run> --head <commit> [--worktree <label>] [--body <file>]` prints a `--diagram` run's pull request section. It posts nothing.
+- `vibe flow review pr-section <run> --head <commit> [--worktree <label>] [--body <file>] [--root <dir>]` prints a `--diagram` run's pull request section. It posts nothing.
 
 A review runs only from the CLI; no MCP tool records a verdict.
 `--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
