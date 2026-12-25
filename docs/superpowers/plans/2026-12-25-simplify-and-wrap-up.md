@@ -97,12 +97,12 @@ When a receipt exists but the tree changed, the first line ends in `… over the
 
 For `review`, reuse `evidence_receipt_check` of the Stop gate with state `feature.verify`. One difference: a receipt whose only problem is the verdict `human_needed` passes here, because `--confirm` on this edge is the human's answer. `gaps_found`, a missing, old, unbound or stale receipt is refused. `--confirm` is checked first.
 
-- [ ] **Step 1: Write failing tests** in `tests/simplify.rs`: `code_cannot_go_to_verify_without_a_pass` (both edges); `a_pass_opens_the_edge`; `an_edit_after_the_pass_closes_it`; `a_commit_after_the_pass_does_not`; `a_failing_check_writes_no_receipt`; `a_check_that_edits_files_writes_no_receipt`; `docs_and_lock_files_need_no_pass`; `a_skill_file_needs_one`; `a_receipt_from_earlier_work_does_not_count`; `the_second_pass_lists_only_new_changes`; `idle_is_always_open`; `a_machine_without_requires_asks_nothing`; `without_git_it_warns_and_passes`; `a_file_name_with_spaces_and_quotes_is_listed`.
-- [ ] **Step 2: Write failing tests** in `tests/gate.rs`: `shipping_needs_a_passed_review` (missing, old and `gaps_found` are refused with `--confirm`); `human_needed_ships_when_the_human_confirms`; `confirm_is_asked_first`.
-- [ ] **Step 3: Run** `cargo test --locked -p vibe-flow --test simplify --test gate`. Expected: compile errors, then failures.
-- [ ] **Step 4: Implement.** Check the requirement in `run_set` after `check_transition` and before anything is written. Existing tests that walk the machine get a receipt through one shared test helper, or a machine without `requires`; do not weaken an assertion.
-- [ ] **Step 5: Run** `cargo test --locked -p vibe-flow` and `cargo test --locked -p vibe`. Expected: pass.
-- [ ] **Step 6: Commit** `feat(flow): require a simplify pass and a review`
+- [x] **Step 1: Write failing tests** in `tests/simplify.rs`: `code_cannot_go_to_verify_without_a_pass` (both edges); `a_pass_opens_the_edge`; `an_edit_after_the_pass_closes_it`; `a_commit_after_the_pass_does_not`; `a_failing_check_writes_no_receipt`; `a_check_that_edits_files_writes_no_receipt`; `docs_and_lock_files_need_no_pass`; `a_skill_file_needs_one`; `a_receipt_from_earlier_work_does_not_count`; `the_second_pass_lists_only_new_changes`; `idle_is_always_open`; `a_machine_without_requires_asks_nothing`; `without_git_it_warns_and_passes`; `a_file_name_with_spaces_and_quotes_is_listed`.
+- [x] **Step 2: Write failing tests** in `tests/gate.rs`: `shipping_needs_a_passed_review` (missing, old and `gaps_found` are refused with `--confirm`); `human_needed_ships_when_the_human_confirms`; `confirm_is_asked_first`.
+- [x] **Step 3: Run** `cargo test --locked -p vibe-flow --test simplify --test gate`. Expected: compile errors, then failures.
+- [x] **Step 4: Implement.** Check the requirement in `run_set` after `check_transition` and before anything is written. Existing tests that walk the machine get a receipt through one shared test helper, or a machine without `requires`; do not weaken an assertion.
+- [x] **Step 5: Run** `cargo test --locked -p vibe-flow` and `cargo test --locked -p vibe`. Expected: pass.
+- [x] **Step 6: Commit** `feat(flow): require a simplify pass and a review`
 
 ### Task 2: A feature can finish honestly
 
@@ -117,11 +117,11 @@ For `review`, reuse `evidence_receipt_check` of the Stop gate with state `featur
 - The refusal for an unchanged root names `--no-facts` too.
 - The rule that uncommitted documents are never deleted stays.
 
-- [ ] **Step 1: Write failing tests:** `a_blank_line_is_no_promotion`; `no_facts_needs_a_reason`; `no_facts_closes_a_feature_without_spec_changes`; `no_facts_still_refuses_uncommitted_documents`; the same for a managed (global-first) project where that path shares the check.
-- [ ] **Step 2: Run** `cargo test --locked -p vibe-spec --test promote`. Expected: fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `cargo test --locked -p vibe-spec`. Expected: pass.
-- [ ] **Step 5: Commit** `feat(spec): close a feature without facts honestly`
+- [x] **Step 1: Write failing tests:** `a_blank_line_is_no_promotion`; `no_facts_needs_a_reason`; `no_facts_closes_a_feature_without_spec_changes`; `no_facts_still_refuses_uncommitted_documents`; the same for a managed (global-first) project where that path shares the check.
+- [x] **Step 2: Run** `cargo test --locked -p vibe-spec --test promote`. Expected: fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `cargo test --locked -p vibe-spec`. Expected: pass.
+- [x] **Step 5: Commit** `feat(spec): close a feature without facts honestly`
 
 ### Task 3: `vibe flow compound`
 
@@ -151,11 +151,11 @@ The last line of the output is `next: commit the wrap-up. Push, merge or open a 
 
 The ledger's last event gets `"compound": {"lesson": <heading or null>, "no_lesson": <reason or null>, "no_facts": …, "open_steps": …}`. When the last event leaves `feature.compound` for `idle` without that field, `vibe flow status` prints one more line: `unfinished: the wrap-up of <feature> was skipped`. It disappears with the next flow move.
 
-- [ ] **Step 1: Write failing tests** in `tests/compound.rs`, with a real `vibe-spec` where the suite already finds one, else a stub on `PATH` as `review_command.rs` does: `it_finishes_a_feature_in_one_run`; `open_steps_stop_it_and_nothing_changes`; `a_reason_lets_open_steps_pass`; `a_declared_shape_change_must_exist`; `shape_changes_none_is_enough`; `a_missing_section_warns`; `a_shape_path_cannot_leave_the_spec_root`; `a_lesson_needs_a_rule_and_tags`; `an_open_tension_note_stops_it`; `a_second_run_after_a_failure_adds_no_second_lesson`; `a_failing_validation_deletes_nothing`; `dry_run_changes_nothing`; `quick_work_finishes_too`; `quick_work_without_a_spec_root_keeps_its_lesson`; `a_skipped_wrap_up_is_visible_in_status`; `it_refuses_in_other_states`.
-- [ ] **Step 2: Run** `cargo test --locked -p vibe-flow --test compound`. Expected: fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `cargo test --locked -p vibe-flow -p vibe`. Expected: pass.
-- [ ] **Step 5: Commit** `feat(flow): wrap up with one command`
+- [x] **Step 1: Write failing tests** in `tests/compound.rs`, with a real `vibe-spec` where the suite already finds one, else a stub on `PATH` as `review_command.rs` does: `it_finishes_a_feature_in_one_run`; `open_steps_stop_it_and_nothing_changes`; `a_reason_lets_open_steps_pass`; `a_declared_shape_change_must_exist`; `shape_changes_none_is_enough`; `a_missing_section_warns`; `a_shape_path_cannot_leave_the_spec_root`; `a_lesson_needs_a_rule_and_tags`; `an_open_tension_note_stops_it`; `a_second_run_after_a_failure_adds_no_second_lesson`; `a_failing_validation_deletes_nothing`; `dry_run_changes_nothing`; `quick_work_finishes_too`; `quick_work_without_a_spec_root_keeps_its_lesson`; `a_skipped_wrap_up_is_visible_in_status`; `it_refuses_in_other_states`.
+- [x] **Step 2: Run** `cargo test --locked -p vibe-flow --test compound`. Expected: fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `cargo test --locked -p vibe-flow -p vibe`. Expected: pass.
+- [x] **Step 5: Commit** `feat(flow): wrap up with one command`
 
 ### Task 4: The skills and orders use both
 
@@ -183,10 +183,10 @@ Texts:
 - `flow`, `## feature`, design step: `The design has a \`## Shape changes\` section: the spec files that the wrap-up will change, or \`none\`.`
 - `tools.md`: two rows for `vibe flow simplify` and `vibe flow compound`; the `promote --done` row becomes fallback only.
 
-- [ ] **Step 1: Write the failing test** `the_orders_name_simplify_and_compound` in `state_machine.rs`.
-- [ ] **Step 2: Change the texts and the goldens.** Shorten other orders if a budget fails, and say which.
-- [ ] **Step 3: Run** `cargo test --locked -p vibe-flow -p vibe`. Expected: pass.
-- [ ] **Step 4: Commit** `docs(skills): simplify first and wrap up in one step`
+- [x] **Step 1: Write the failing test** `the_orders_name_simplify_and_compound` in `state_machine.rs`.
+- [x] **Step 2: Change the texts and the goldens.** Shorten other orders if a budget fails, and say which.
+- [x] **Step 3: Run** `cargo test --locked -p vibe-flow -p vibe`. Expected: pass.
+- [x] **Step 4: Commit** `docs(skills): simplify first and wrap up in one step`
 
 ### Task 5: Decisions, old documents and the changelog
 
@@ -194,8 +194,8 @@ Texts:
 - Modify: `docs/spec/decisions/d46-promote-then-delete.md`, `docs/spec/decisions/d56-the-spec-is-context.md`, `docs/spec/parts/flow/flows/workflow-surface.md`, `docs/spec/tech/flow-review.md`, `CHANGELOG.md`
 - Delete: the design and plan of `tooling-skill-reliability` and `unified-homebrew-publishing`
 
-- [ ] **Step 1: Amend D46 and D56:** wrap-up is one command; ship approval covers the declared shape changes; `--no-facts` with a reason replaces fake edits. Update the two notes: which edges need a receipt, and what the simplify receipt proves (a declared pass and passing checks on those files) and does not prove (that the agent looked hard).
-- [ ] **Step 2: Clean up the four finished documents.** For each, list its durable facts and find each one in `docs/spec/`. A missing fact goes into the note that owns the topic. Then run `vibe-spec promote <feature> --done`. Keep `do-it-anywhere`; it is open.
-- [ ] **Step 3: Changelog** under `[Unreleased]`: Added (`simplify`, `compound`, `--no-facts`), Changed (which moves need a receipt).
-- [ ] **Step 4: Run** `vibe spec validate --strict` and `cargo test --locked -p vibe --test docs_truth`. Expected: 0 errors, 0 warnings, pass.
-- [ ] **Step 5: Commit** `docs(spec): record the simplify step and wrap-up`
+- [x] **Step 1: Amend D46 and D56:** wrap-up is one command; ship approval covers the declared shape changes; `--no-facts` with a reason replaces fake edits. Update the two notes: which edges need a receipt, and what the simplify receipt proves (a declared pass and passing checks on those files) and does not prove (that the agent looked hard).
+- [x] **Step 2: Clean up the four finished documents.** For each, list its durable facts and find each one in `docs/spec/`. A missing fact goes into the note that owns the topic. Then run `vibe-spec promote <feature> --done`. Keep `do-it-anywhere`; it is open.
+- [x] **Step 3: Changelog** under `[Unreleased]`: Added (`simplify`, `compound`, `--no-facts`), Changed (which moves need a receipt).
+- [x] **Step 4: Run** `vibe spec validate --strict` and `cargo test --locked -p vibe --test docs_truth`. Expected: 0 errors, 0 warnings, pass.
+- [x] **Step 5: Commit** `docs(spec): record the simplify step and wrap-up`

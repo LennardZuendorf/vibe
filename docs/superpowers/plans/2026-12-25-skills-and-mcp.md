@@ -63,7 +63,7 @@ pub(super) fn explain(schema: &Value, value: &Value) -> Option<Problem>;
 
 Order: for a schema with ops, check `op`, then only that op's branch. Inside one object: unknown field, missing field, wrong type or value. `checkout` with `branch` comes last.
 
-- [ ] **Step 1: Write the failing test** `a_wrong_argument_is_named` in `tests/mcp.rs`. Call `spec_feature` and compare the exact messages:
+- [x] **Step 1: Write the failing test** `a_wrong_argument_is_named` in `tests/mcp.rs`. Call `spec_feature` and compare the exact messages:
 
 | Arguments | Message |
 |---|---|
@@ -76,16 +76,16 @@ Order: for a schema with ops, check `op`, then only that op's branch. Inside one
 
 Values longer than 60 characters are cut and end in `…`.
 
-- [ ] **Step 2: Write the failing test** `a_refusal_says_what_would_work`:
+- [x] **Step 2: Write the failing test** `a_refusal_says_what_would_work`:
   - `no_spec_root` over MCP ends with ``Pass `checkout` with the absolute path of the repository or worktree you work in.``
   - `checkout: "../wt"` gives `invalid_arguments` and `` `checkout` must be an absolute path. You sent "../wt". ``
   - a missing absolute `checkout` names that path in the message
   - an unknown task id lists the ids of the plan; an unknown feature lists the known features (at most 20, then `and N more`)
-- [ ] **Step 3: Run** `cargo test --locked -p vibe-spec --test mcp`. Expected: both new tests fail on the message.
-- [ ] **Step 4: Implement.** Keep `validate` as the gate. Change `registry::expect` to `the spec or its registration changed; read a fresh revision before retrying`. The CLI shares `tick_error` and `miss`, so it gets the same lists; the checkout hint is added in `mcp.rs` only.
-- [ ] **Step 5: Update** the helper `assert_schema_refusal`: it checks the code and that `details.field` is a string. Update CLI goldens that quote the changed messages.
-- [ ] **Step 6: Run** `cargo test --locked -p vibe-spec`. Expected: pass.
-- [ ] **Step 7: Commit** `fix(spec): name the wrong mcp argument`
+- [x] **Step 3: Run** `cargo test --locked -p vibe-spec --test mcp`. Expected: both new tests fail on the message.
+- [x] **Step 4: Implement.** Keep `validate` as the gate. Change `registry::expect` to `the spec or its registration changed; read a fresh revision before retrying`. The CLI shares `tick_error` and `miss`, so it gets the same lists; the checkout hint is added in `mcp.rs` only.
+- [x] **Step 5: Update** the helper `assert_schema_refusal`: it checks the code and that `details.field` is a string. Update CLI goldens that quote the changed messages.
+- [x] **Step 6: Run** `cargo test --locked -p vibe-spec`. Expected: pass.
+- [x] **Step 7: Commit** `fix(spec): name the wrong mcp argument`
 
 ### Task 2: `spec_plan` shows the steps
 
@@ -123,12 +123,12 @@ Result with `feature`:
 
 This replaces `rows` and `source` in the MCP tool. The CLI `vibe spec plan` keeps its output.
 
-- [ ] **Step 1: Write failing unit tests** in `tasks.rs`: `steps_carry_their_text_and_number`, `a_fenced_box_is_no_step`, `crlf_is_not_part_of_the_text`, `steps_and_counts_agree` (for each task, `steps.len() == info.total`).
-- [ ] **Step 2: Write failing tests** through the API: `the_plan_shows_the_next_open_step`; `a_finished_plan_has_no_next_step` (`next` is null); `without_a_feature_every_plan_is_listed`; `a_plan_without_task_headings_says_so` with the note `` This plan has checkboxes but no `### Task <n>: title` headings, so its steps cannot be ticked here. ``; `a_table_plan_says_so` with the note `This plan keeps its status in a table. Edit the status cell in the file.`; `the_absolute_path_opens` (the file at `absolute_path` exists, in a repository and in a worktree passed as `checkout`).
-- [ ] **Step 3: Run** `cargo test --locked -p vibe-spec`. Expected: compile errors for the new names.
-- [ ] **Step 4: Implement.** `sections()` keeps the step text; `tasks()` and `tick()` keep their behaviour. Take the feature list from the function behind `feature status`. In `mcp.rs` tests, `spec_plan` now requires no field.
-- [ ] **Step 5: Run** `cargo test --locked -p vibe-spec && cargo test --locked -p vibe --test spec_mcp --test contracts`. Expected: pass.
-- [ ] **Step 6: Commit** `feat(spec): show plan steps over mcp`
+- [x] **Step 1: Write failing unit tests** in `tasks.rs`: `steps_carry_their_text_and_number`, `a_fenced_box_is_no_step`, `crlf_is_not_part_of_the_text`, `steps_and_counts_agree` (for each task, `steps.len() == info.total`).
+- [x] **Step 2: Write failing tests** through the API: `the_plan_shows_the_next_open_step`; `a_finished_plan_has_no_next_step` (`next` is null); `without_a_feature_every_plan_is_listed`; `a_plan_without_task_headings_says_so` with the note `` This plan has checkboxes but no `### Task <n>: title` headings, so its steps cannot be ticked here. ``; `a_table_plan_says_so` with the note `This plan keeps its status in a table. Edit the status cell in the file.`; `the_absolute_path_opens` (the file at `absolute_path` exists, in a repository and in a worktree passed as `checkout`).
+- [x] **Step 3: Run** `cargo test --locked -p vibe-spec`. Expected: compile errors for the new names.
+- [x] **Step 4: Implement.** `sections()` keeps the step text; `tasks()` and `tick()` keep their behaviour. Take the feature list from the function behind `feature status`. In `mcp.rs` tests, `spec_plan` now requires no field.
+- [x] **Step 5: Run** `cargo test --locked -p vibe-spec && cargo test --locked -p vibe --test spec_mcp --test contracts`. Expected: pass.
+- [x] **Step 6: Commit** `feat(spec): show plan steps over mcp`
 
 ### Task 3: `spec_tick`, and no false conflicts
 
@@ -169,7 +169,7 @@ Text check: remove `**` and join runs of spaces on both sides, then the step's t
 | `step_text_too_short` | `` Send the whole step text, or at least its first 12 characters. `` |
 | `step_text_ambiguous` | two steps in the task start with `step_text`: `` More than one step starts with this text. Send the whole step text. `` An exact full match is never ambiguous. |
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `a_tick_changes_one_byte_and_returns_the_next_step`
   - `ticking_twice_reports_no_change`: `changed` is false and the file's bytes and modification time stay
   - `done_false_unticks`
@@ -179,10 +179,10 @@ Text check: remove `**` and join runs of spaces on both sides, then the step's t
   - `parallel_feature_ticks_never_blame_the_registration`: the same with `spec_feature` `op: task`; each refusal names the plan file
   - `a_tick_in_a_worktree_leaves_the_main_checkout_alone`
   - `a_global_first_plan_can_be_ticked`
-- [ ] **Step 2: Run** `cargo test --locked -p vibe-spec --test feature_tools --test mcp`. Expected: compile errors, then failures.
-- [ ] **Step 3: Implement.** Use `apply_checked_planned` for `feature_task`, `guarded_write` and the new tick. All three compare the file inside the lock. A tick that changes nothing plans no change and emits no `ChangeEvent`. Keep `spec_feature` `op: task` strict: an old revision and `already_set` are still refusals.
-- [ ] **Step 4: Run** `cargo test --locked -p vibe-spec` twice, to catch an unstable parallel test. Expected: pass both times.
-- [ ] **Step 5: Commit** `feat(spec): add spec_tick and stop false conflicts`
+- [x] **Step 2: Run** `cargo test --locked -p vibe-spec --test feature_tools --test mcp`. Expected: compile errors, then failures.
+- [x] **Step 3: Implement.** Use `apply_checked_planned` for `feature_task`, `guarded_write` and the new tick. All three compare the file inside the lock. A tick that changes nothing plans no change and emits no `ChangeEvent`. Keep `spec_feature` `op: task` strict: an old revision and `already_set` are still refusals.
+- [x] **Step 4: Run** `cargo test --locked -p vibe-spec` twice, to catch an unstable parallel test. Expected: pass both times.
+- [x] **Step 5: Commit** `feat(spec): add spec_tick and stop false conflicts`
 
 ### Task 4: The agent tool set
 
@@ -210,11 +210,11 @@ Instructions for the agent set, word for word:
 
 For `all`, replace the last sentence with: `project, checkout and branch in a call replace the ones the server was started with. Take each revision value from the call that the parameter names. Most tools here are for administration.`
 
-- [ ] **Step 1: Write failing tests:** `the_agent_set_is_two_tools`; `the_agent_set_is_small` (reply at most 8,192 bytes; names, descriptions and input schemas at most 4,096); `agent_schemas_are_plain_objects`; `the_server_introduces_itself` (name `vibe`, instructions at most 1,500 characters); `without_the_flag_every_tool_is_served` (30); `a_hidden_tool_is_refused_and_never_runs`: `spec_promote` in the agent set gives JSON-RPC error -32602 with `` `spec_promote` is not in this server's tool set (agent). Run `vibe spec promote` instead, or start the server with `--tools all`. ``; `an_unknown_tool_lists_the_real_ones`; `a_wrong_set_name_is_a_usage_error` (exit 2).
-- [ ] **Step 2: Run** `cargo test --locked -p vibe-spec --test mcp`. Expected: fail.
-- [ ] **Step 3: Implement.** Change the two counts of 29 in `tests/mcp.rs` to 30.
-- [ ] **Step 4: Run** `cargo test --locked -p vibe-spec && cargo test --locked -p vibe --test spec_mcp --test workspace_graph`. Expected: pass.
-- [ ] **Step 5: Commit** `feat(spec): serve a small tool set for agents`
+- [x] **Step 1: Write failing tests:** `the_agent_set_is_two_tools`; `the_agent_set_is_small` (reply at most 8,192 bytes; names, descriptions and input schemas at most 4,096); `agent_schemas_are_plain_objects`; `the_server_introduces_itself` (name `vibe`, instructions at most 1,500 characters); `without_the_flag_every_tool_is_served` (30); `a_hidden_tool_is_refused_and_never_runs`: `spec_promote` in the agent set gives JSON-RPC error -32602 with `` `spec_promote` is not in this server's tool set (agent). Run `vibe spec promote` instead, or start the server with `--tools all`. ``; `an_unknown_tool_lists_the_real_ones`; `a_wrong_set_name_is_a_usage_error` (exit 2).
+- [x] **Step 2: Run** `cargo test --locked -p vibe-spec --test mcp`. Expected: fail.
+- [x] **Step 3: Implement.** Change the two counts of 29 in `tests/mcp.rs` to 30.
+- [x] **Step 4: Run** `cargo test --locked -p vibe-spec && cargo test --locked -p vibe --test spec_mcp --test workspace_graph`. Expected: pass.
+- [x] **Step 5: Commit** `feat(spec): serve a small tool set for agents`
 
 ### Task 5: Descriptions, hints and defaults for every tool
 
@@ -283,11 +283,11 @@ In the agent tools `checkout` is a plain string.
 | `spec_reconciliation_resolve` | Submit the full resolution of a conflicting spec merge. | Change |
 | `spec_refresh` | Run the delayed spec merge check now (global-first projects). | Add, idempotent |
 
-- [ ] **Step 1: Write failing tests:** `every_tool_has_its_own_description` (all different, none longer than 700 characters); `read_tools_say_so` (the hints match this table for all 30 names); `every_agent_parameter_is_described`; `validate_and_drift_match_the_cli` (a spec with a link to a code file: no `scope` gives the same error count as `vibe-spec validate` and `vibe-spec check-drift`); `an_unknown_tag_lists_the_real_ones` (`available_tags` is filled when no lesson matches).
-- [ ] **Step 2: Run** `cargo test --locked -p vibe-spec --test mcp`. Expected: fail.
-- [ ] **Step 3: Implement.** Without `scope`, use the CLI's rule from `cli.rs:1395`. An explicit `scope` keeps its meaning.
-- [ ] **Step 4: Run** `cargo test --locked -p vibe-spec`. Expected: pass. Read the real `tools/list` once and check that the texts are as above.
-- [ ] **Step 5: Commit** `feat(spec): say when to use each mcp tool`
+- [x] **Step 1: Write failing tests:** `every_tool_has_its_own_description` (all different, none longer than 700 characters); `read_tools_say_so` (the hints match this table for all 30 names); `every_agent_parameter_is_described`; `validate_and_drift_match_the_cli` (a spec with a link to a code file: no `scope` gives the same error count as `vibe-spec validate` and `vibe-spec check-drift`); `an_unknown_tag_lists_the_real_ones` (`available_tags` is filled when no lesson matches).
+- [x] **Step 2: Run** `cargo test --locked -p vibe-spec --test mcp`. Expected: fail.
+- [x] **Step 3: Implement.** Without `scope`, use the CLI's rule from `cli.rs:1395`. An explicit `scope` keeps its meaning.
+- [x] **Step 4: Run** `cargo test --locked -p vibe-spec`. Expected: pass. Read the real `tools/list` once and check that the texts are as above.
+- [x] **Step 5: Commit** `feat(spec): say when to use each mcp tool`
 
 ### Task 6: `vibe install` registers the server
 
@@ -309,16 +309,16 @@ Template (its name has no leading dot, because `build.rs` skips dotfiles):
 | OpenCode | the shim registers `{type:"local", command:[VIBE,"spec","mcp","--stdio","--tools","agent"]}` when neither the user nor the store has `vibe`, also when the store file is missing or broken |
 | Hermes | a built-in server `vibe` in vibe's block, only when vibe's hooks are installed and the store has no server with that name |
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `payload.rs`: `every_plugin_registers_the_vibe_server` (the four paths, the absolute command, the exact arguments, no `droid/.mcp.json`)
   - `shim.test.mjs`: the server is registered with no store file, with a broken store file, and next to store servers; a `vibe` of the user or the store wins
   - `adapter_hermes.rs`: `install_registers_the_vibe_server`, `a_users_own_vibe_server_is_kept`, `a_store_server_named_vibe_wins`, `a_sync_without_install_adds_nothing`, `uninstall_removes_the_vibe_server`
-- [ ] **Step 2: Run** `cargo test --locked -p vibe --test payload --test adapter_hermes` and `node --test crates/vibe/tests/shim.test.mjs`. Expected: fail.
-- [ ] **Step 3: Implement.** Render the template once in `payload::build`. No change to `doctor`, `state.rs`, `uninstall.rs` or the other adapters.
-- [ ] **Step 4: Extend `eval/probe`:** after an install, Claude Code's captured request names `spec_plan` and `spec_tick` once each and no other `spec_` tool of vibe.
-- [ ] **Step 5: Run** the tests of Step 2, then `cargo test --locked -p vibe` and `bash scripts/check.sh e2e`. Expected: pass.
-- [ ] **Step 6: Check the real hosts.** In an isolated home, install with the built binary, list the servers of Codex, Droid, OpenCode, Hermes and OMP, and note what each shows. No login and no paid call. Report a host that cannot be checked.
-- [ ] **Step 7: Commit** `feat(install): register the vibe mcp server`
+- [x] **Step 2: Run** `cargo test --locked -p vibe --test payload --test adapter_hermes` and `node --test crates/vibe/tests/shim.test.mjs`. Expected: fail.
+- [x] **Step 3: Implement.** Render the template once in `payload::build`. No change to `doctor`, `state.rs`, `uninstall.rs` or the other adapters.
+- [x] **Step 4: Extend `eval/probe`:** after an install, Claude Code's captured request names `spec_plan` and `spec_tick` once each and no other `spec_` tool of vibe.
+- [x] **Step 5: Run** the tests of Step 2, then `cargo test --locked -p vibe` and `bash scripts/check.sh e2e`. Expected: pass.
+- [x] **Step 6: Check the real hosts.** In an isolated home, install with the built binary, list the servers of Codex, Droid, OpenCode, Hermes and OMP, and note what each shows. No login and no paid call. Report a host that cannot be checked.
+- [x] **Step 7: Commit** `feat(install): register the vibe mcp server`
 
 ### Task 7: The skills explain the tools
 
@@ -450,11 +450,11 @@ put the option before the command: `vibe spec --checkout <dir> feature status`. 
 
 The reviewer fallback sentence stays in `flow`, `quick` and `review`: `review_prose.rs` requires it, and an agent may load only one of them.
 
-- [ ] **Step 1: Write failing tests:** in `docs_truth.rs`, add all eight `SKILL.md` files and `vibe/reference/tools.md` to the list whose commands must exist. In `payload.rs`, add `every_host_ships_the_tools_reference` and copy the reference file in `tooling_skill_reliability_6_deduplicates_an_owned_identical_link`. Add `the_reference_names_only_agent_tools`: each MCP tool named in `tools.md` is served by `--tools agent`.
-- [ ] **Step 2: Run** `cargo test --locked -p vibe --test docs_truth --test payload`. Expected: fail on the missing file.
-- [ ] **Step 3: Write the texts above.** Keep every fenced `vibe:` block byte for byte.
-- [ ] **Step 4: Run** `cargo test --locked -p vibe --test payload --test frontmatter --test docs_truth --test house_rules --test adapter_claude --test cmd_install_local`, `cargo test --locked -p vibe-flow` and `cargo test --locked -p vibe-spec --test hook_session --test shipped_docs`. Expected: pass.
-- [ ] **Step 5: Commit** `docs(skills): explain the mcp tools and the cli`
+- [x] **Step 1: Write failing tests:** in `docs_truth.rs`, add all eight `SKILL.md` files and `vibe/reference/tools.md` to the list whose commands must exist. In `payload.rs`, add `every_host_ships_the_tools_reference` and copy the reference file in `tooling_skill_reliability_6_deduplicates_an_owned_identical_link`. Add `the_reference_names_only_agent_tools`: each MCP tool named in `tools.md` is served by `--tools agent`.
+- [x] **Step 2: Run** `cargo test --locked -p vibe --test docs_truth --test payload`. Expected: fail on the missing file.
+- [x] **Step 3: Write the texts above.** Keep every fenced `vibe:` block byte for byte.
+- [x] **Step 4: Run** `cargo test --locked -p vibe --test payload --test frontmatter --test docs_truth --test house_rules --test adapter_claude --test cmd_install_local`, `cargo test --locked -p vibe-flow` and `cargo test --locked -p vibe-spec --test hook_session --test shipped_docs`. Expected: pass.
+- [x] **Step 5: Commit** `docs(skills): explain the mcp tools and the cli`
 
 ### Task 8: Orders, spelling and unused text
 
@@ -468,13 +468,13 @@ Exact texts:
 - `idle.inject`: `state=idle · do: quick.triage | plan: feature.design | rules: strategy.brainstorm | setup: setup.detect → vibe flow state set <state>`
 - `idle.injectSpecLess`: `state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init`
 
-- [ ] **Step 1: Write the failing tests:** `idle_says_what_each_state_is_for` and `the_build_order_says_who_ticks` in `state_machine.rs`; `skills_use_one_spelling` in `docs_truth.rs`: outside frontmatter, no `SKILL.md` has `vibe-flow <word>` or `vibe-spec <word>` as a command.
-- [ ] **Step 2: Run** `cargo test --locked -p vibe-flow --test state_machine` and `cargo test --locked -p vibe --test docs_truth`. Expected: fail.
-- [ ] **Step 3: Change the texts.** In skills write `vibe flow …`, `vibe spec …` and `vibe flow review …`. Keep `compatibility:` lines, clap usage strings and names of links as they are. Do not raise a budget; if a text does not fit, shorten another order and say so in the report.
-- [ ] **Step 4: Move** the tests that read `agents-global.md` to texts that ship: the approval rules are in `flow/SKILL.md`, the request rule in the house rules. Then delete the file.
-- [ ] **Step 5: Update** the goldens. Read each changed line; only these texts may differ.
-- [ ] **Step 6: Run** `cargo test --locked -p vibe-flow -p vibe` and `bash scripts/check.sh test`. Expected: pass.
-- [ ] **Step 7: Commit** `docs(flow): say who ticks and what idle offers`
+- [x] **Step 1: Write the failing tests:** `idle_says_what_each_state_is_for` and `the_build_order_says_who_ticks` in `state_machine.rs`; `skills_use_one_spelling` in `docs_truth.rs`: outside frontmatter, no `SKILL.md` has `vibe-flow <word>` or `vibe-spec <word>` as a command.
+- [x] **Step 2: Run** `cargo test --locked -p vibe-flow --test state_machine` and `cargo test --locked -p vibe --test docs_truth`. Expected: fail.
+- [x] **Step 3: Change the texts.** In skills write `vibe flow …`, `vibe spec …` and `vibe flow review …`. Keep `compatibility:` lines, clap usage strings and names of links as they are. Do not raise a budget; if a text does not fit, shorten another order and say so in the report.
+- [x] **Step 4: Move** the tests that read `agents-global.md` to texts that ship: the approval rules are in `flow/SKILL.md`, the request rule in the house rules. Then delete the file.
+- [x] **Step 5: Update** the goldens. Read each changed line; only these texts may differ.
+- [x] **Step 6: Run** `cargo test --locked -p vibe-flow -p vibe` and `bash scripts/check.sh test`. Expected: pass.
+- [x] **Step 7: Commit** `docs(flow): say who ticks and what idle offers`
 
 ### Task 9: Decisions and documentation
 
@@ -483,17 +483,17 @@ Approving this plan approves these rule changes.
 **Files:**
 - Modify: `docs/spec/decisions/d55-two-spec-tools-with-ops.md`, `docs/spec/decisions/d48-global-store-and-projection.md`, `docs/spec/tech/spec/spec-projects-mcp.md`, `docs/spec/tech/spec/spec-feature-tools.md`, `docs/spec/areas/installer.md`, `docs/spec/tech/cli/cli-store.md`, `docs/spec-storage.md`, `docs/cli.md`, `CHANGELOG.md`
 
-- [ ] **Step 1: Amend D55:** two agent tools beside the full set; `spec_plan` shows steps; `spec_tick` guards with the step's text under the lock instead of a revision; why (one safe call instead of three, and no delete in the agent set).
-- [ ] **Step 2: Amend D48:** `vibe install` registers vibe's own server through the plugin, the shim or the Hermes block; it is not a store entry. Correct the stale line that Claude's store servers are projected only by `sync`: `install` does it too.
-- [ ] **Step 3: Update the notes:** 30 tools, `--tools`, the host table with the MCP route, how to switch the server off per host, and the known limits from the design. For Codex, do not document a bare `[mcp_servers.vibe] enabled=false`: it stops Codex from starting.
-- [ ] **Step 4: Changelog,** under `[Unreleased]`: Added (server registration, `spec_tick`, `--tools`), Changed (`spec_plan` result over MCP, `spec_validate` default), Fixed (false tick conflicts, named arguments).
-- [ ] **Step 5: Run** `vibe spec validate --strict` and `cargo test --locked -p vibe --test docs_truth`. Expected: 0 errors, 0 warnings, pass.
-- [ ] **Step 6: Commit** `docs(spec): record the agent tool set`
+- [x] **Step 1: Amend D55:** two agent tools beside the full set; `spec_plan` shows steps; `spec_tick` guards with the step's text under the lock instead of a revision; why (one safe call instead of three, and no delete in the agent set).
+- [x] **Step 2: Amend D48:** `vibe install` registers vibe's own server through the plugin, the shim or the Hermes block; it is not a store entry. Correct the stale line that Claude's store servers are projected only by `sync`: `install` does it too.
+- [x] **Step 3: Update the notes:** 30 tools, `--tools`, the host table with the MCP route, how to switch the server off per host, and the known limits from the design. For Codex, do not document a bare `[mcp_servers.vibe] enabled=false`: it stops Codex from starting.
+- [x] **Step 4: Changelog,** under `[Unreleased]`: Added (server registration, `spec_tick`, `--tools`), Changed (`spec_plan` result over MCP, `spec_validate` default), Fixed (false tick conflicts, named arguments).
+- [x] **Step 5: Run** `vibe spec validate --strict` and `cargo test --locked -p vibe --test docs_truth`. Expected: 0 errors, 0 warnings, pass.
+- [x] **Step 6: Commit** `docs(spec): record the agent tool set`
 
 ### Task 10: Check the whole change
 
-- [ ] **Step 1: Run** `bash scripts/check.sh check -- --all`. Expected: pass. Quote the result.
-- [ ] **Step 2: Use it once.** In a scratch repository with a plan, start the server as the plugin does, show the plan, tick every step, and confirm that the file and `vibe spec feature status` agree. Repeat from a worktree with `checkout`.
+- [x] **Step 1: Run** `bash scripts/check.sh check -- --all`. Expected: pass. Quote the result.
+- [x] **Step 2: Use it once.** In a scratch repository with a plan, start the server as the plugin does, show the plan, tick every step, and confirm that the file and `vibe spec feature status` agree. Repeat from a worktree with `checkout`.
 - [ ] **Step 3: Review** the branch with `vibe flow review --record`, and fix what it finds.
 - [ ] **Step 4: Ask the maintainer** whether to run the paid eval (D63; about $4 to $7 by an earlier estimate). Do not start it without a yes.
 
