@@ -67,7 +67,8 @@ pub struct GitFacts {
     /// Whether an answer is missing, so that a value is from before, or absent.
     pub old: bool,
     /// Whether the time of a change is not known: Git gave no answer, more than 200 files
-    /// changed, a submodule has changes inside, or a file has no readable time. Then a newer change can exist.
+    /// changed, a submodule has changes inside, or a file or the folder that a file left has no
+    /// readable time. Then a newer change can exist.
     pub times_missing: bool,
     /// Why `old` is set, one line per checkout.
     pub problems: Vec<String>,
@@ -525,6 +526,8 @@ struct Change {
     deleted: bool,
     /// Whether this is a submodule with changed files inside, which Git does not name.
     hides_changes: bool,
+    /// The old name of a renamed or copied file, relative like `path`.
+    from: Option<PathBuf>,
 }
 
 fn parse_status(answer: &[u8]) -> Status {
@@ -552,9 +555,7 @@ fn parse_status(answer: &[u8]) -> Status {
             b"?" => 0,
             _ => continue,
         };
-        if kind == b"2" {
-            records.next(); // the old name of a rename
-        }
+        let from = (kind == b"2").then(|| records.next()).flatten();
         let tracked = kind != b"?";
         if let Some(path) = rest.splitn(fields + 1, |byte| *byte == b' ').nth(fields) {
             status.changed.push(Change {
@@ -564,6 +565,7 @@ fn parse_status(answer: &[u8]) -> Status {
                 // `XY S<commit><modified><untracked> …`
                 hides_changes: tracked
                     && matches!(rest.get(3..7), Some([b'S', _, m, u]) if *m == b'M' || *u == b'U'),
+                from: from.map(git::path_from_git),
             });
         }
     }
@@ -579,6 +581,7 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
         .take(FILE_TIMES + 1)
         .map(|change| Change {
             path: top.join(&change.path),
+            from: change.from.as_ref().map(|from| top.join(from)),
             ..change.clone()
         })
         .collect();
@@ -588,12 +591,20 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
             break;
         };
         complete &= !change.hides_changes;
-        let meta = match fs::symlink_metadata(&change.path) {
-            Ok(meta) => meta,
-            Err(e) => {
-                complete &= change.deleted && e.kind() == ErrorKind::NotFound;
-                continue;
+        // A rename keeps the time of the file, so the old name counts as deleted.
+        let deleted = change.deleted.then_some(&change.path);
+        for path in deleted.into_iter().chain(&change.from) {
+            match left(top, path) {
+                Some(time) => newest = newest.max(Some(time)),
+                None => complete = false,
             }
+        }
+        if change.deleted {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&change.path) else {
+            complete = false;
+            continue;
         };
         match meta.modified() {
             Ok(time) => newest = newest.max(Some(epoch(time))),
@@ -612,6 +623,7 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
                         folder: true,
                         deleted: false,
                         hides_changes: false,
+                        from: None,
                     }),
                     Err(_) => complete = false,
                 }
@@ -619,6 +631,32 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
         }
     }
     (newest, complete && queue.is_empty())
+}
+
+/// When the file at `path` below `top` was deleted: the time of the nearest folder above it that
+/// is still there, no link followed. A file that is there after all, as after `git rm --cached`,
+/// has its own time. `None` when that cannot be read.
+fn left(top: &Path, path: &Path) -> Option<u64> {
+    let absent =
+        |e: &std::io::Error| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
+    let mut parts = path.strip_prefix(top).ok()?.components();
+    let name = parts.next_back()?;
+    let mut folder = top.to_path_buf();
+    for part in parts {
+        let below = folder.join(part);
+        match fs::symlink_metadata(&below) {
+            Ok(meta) if meta.is_dir() => folder = below,
+            Ok(_) => return modified(&folder),
+            Err(e) if absent(&e) => return modified(&folder),
+            Err(_) => return None,
+        }
+    }
+    match fs::symlink_metadata(folder.join(name)) {
+        Ok(meta) if !meta.is_dir() => Some(epoch(meta.modified().ok()?)),
+        Ok(_) => modified(&folder),
+        Err(e) if absent(&e) => modified(&folder),
+        Err(_) => None,
+    }
 }
 
 fn is_worktree(path: &Path) -> bool {
@@ -673,6 +711,12 @@ mod tests {
             folder,
             deleted,
             hides_changes: false,
+            from: None,
+        };
+        let renamed = |path: &str, from: &str, change: Change| Change {
+            from: Some(PathBuf::from(from)),
+            path: PathBuf::from(path),
+            ..change
         };
         let submodule = |path: &str, hides_changes| Change {
             hides_changes,
@@ -685,11 +729,11 @@ mod tests {
                 unborn: false,
                 changed: vec![
                     change("with space.rs", false, false),
-                    change("new name.rs", false, false),
+                    renamed("new name.rs", "old name.rs", change("", false, false)),
                     change("both.rs", false, false),
                     change("gone.rs", false, true),
                     submodule("edited", true),
-                    submodule("with new file", true),
+                    renamed("with new file", "old sub", submodule("", true)),
                     submodule("moved on", false),
                     change("fresh/", true, false),
                 ],
@@ -744,6 +788,7 @@ mod tests {
                 folder,
                 deleted: false,
                 hides_changes: false,
+                from: None,
             };
             let mut changed = Vec::new();
             for index in 0..FILE_TIMES {
@@ -763,17 +808,68 @@ mod tests {
             assert!(newest(&dir, &[named("new/".to_string(), true)]).1);
         }
 
-        #[test]
-        fn a_deleted_file_is_expected_to_be_absent_and_another_is_not() {
-            let owner = scratch("vibe", "facts-absent");
-            let absent = |deleted| Change {
-                path: PathBuf::from("gone.rs"),
+        fn change(path: &str, deleted: bool) -> Change {
+            Change {
+                path: PathBuf::from(path),
                 folder: false,
                 deleted,
                 hides_changes: false,
+                from: None,
+            }
+        }
+
+        #[test]
+        fn a_deleted_file_has_the_time_of_the_folder_that_is_still_there() {
+            let owner = scratch("vibe", "facts-deleted");
+            let top = owner.canonicalize().unwrap().join("top");
+            for folder in ["kept", "f", "elsewhere"] {
+                fs::create_dir_all(top.join(folder)).unwrap();
+            }
+            fs::write(top.join("d"), "").unwrap();
+            fs::write(top.join("elsewhere/x.rs"), "").unwrap();
+            std::os::unix::fs::symlink("elsewhere", top.join("link")).unwrap();
+            age_file(&top.join("elsewhere/x.rs"), 9_000);
+            age_file(&top.join("d"), 50);
+            age_file(&top.join("f"), 50);
+            age_file(&top.join("kept"), 2_000);
+            age_file(&top, 1_000);
+            let of = |path| newest(&top, &[change(path, true)]);
+            assert_eq!(of("gone.rs"), (Some(1_000), true));
+            assert_eq!(of("kept/gone.rs"), (Some(2_000), true));
+            assert_eq!(of("kept/removed/gone.rs"), (Some(2_000), true));
+            assert_eq!(of("d/x.rs"), (Some(1_000), true), "a folder became a file");
+            assert_eq!(of("f"), (Some(1_000), true), "a file became a folder");
+            assert_eq!(
+                of("link/x.rs"),
+                (Some(1_000), true),
+                "a folder became a link"
+            );
+            assert_eq!(of("d"), (Some(50), true), "only gone from the index");
+        }
+
+        #[test]
+        fn a_time_that_cannot_be_read_leaves_the_last_change_unknown() {
+            let owner = scratch("vibe", "facts-absent");
+            assert_eq!(newest(&owner, &[change("gone.rs", false)]), (None, false));
+            let long = format!("{}/gone.rs", "x".repeat(300));
+            assert_eq!(newest(&owner, &[change(&long, true)]), (None, false));
+            let missing = owner.join("missing");
+            assert_eq!(newest(&missing, &[change("gone.rs", true)]), (None, false));
+        }
+
+        #[test]
+        fn a_rename_is_a_change_although_the_file_keeps_its_time() {
+            let owner = scratch("vibe", "facts-rename");
+            let top = owner.canonicalize().unwrap();
+            fs::create_dir(top.join("old")).unwrap();
+            fs::write(top.join("new.rs"), "").unwrap();
+            age_file(&top.join("new.rs"), 50);
+            age_file(&top.join("old"), 2_000);
+            let moved = Change {
+                from: Some(PathBuf::from("old/name.rs")),
+                ..change("new.rs", false)
             };
-            assert_eq!(newest(&owner, &[absent(true)]), (None, true));
-            assert_eq!(newest(&owner, &[absent(false)]), (None, false));
+            assert_eq!(newest(&top, &[moved]), (Some(2_000), true));
         }
 
         #[test]
