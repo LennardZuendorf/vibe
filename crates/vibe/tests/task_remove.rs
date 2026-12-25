@@ -690,3 +690,22 @@ fn a_linked_docs_folder_is_a_stray() {
         }
     }
 }
+
+#[test]
+fn finder_files_do_not_stop_a_removal() {
+    let (fx, _main) = idle_workspace("tr-finder");
+    let ws = fx.ws(ID);
+    for folder in [
+        "",
+        "docs",
+        "docs/superpowers",
+        "docs/superpowers/plans",
+        "spec",
+    ] {
+        put(&ws.join(folder).join(".DS_Store"), "finder");
+    }
+    let out = fx.vibe(&fx.plain_dir(), &["task", "remove", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stderr, "", "Finder files are not worth a warning");
+    assert!(!ws.exists() && !fx.has_entry(ID));
+}

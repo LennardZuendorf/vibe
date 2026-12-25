@@ -140,7 +140,11 @@ fn bytes_by(
     if Instant::now() >= deadline {
         return Err(late());
     }
-    let mut child = probe(dir, args)
+    let mut git = probe(dir, args);
+    // In a group of its own, so that [`stop`] reaches what Git has started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut git, 0);
+    let mut child = git
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -203,9 +207,16 @@ fn drain(
     Ok(receiver)
 }
 
-/// Kills and reaps `child`. A process stuck in the kernel dies late, so a thread waits for it;
+/// Kills `child` with everything in its process group and reaps it. A process stuck in the kernel dies late, so a thread waits for it;
 /// without a thread the caller does.
 fn stop(mut child: Child, start: &dyn Fn(Job) -> io::Result<()>) {
+    // Not reaped yet, so the group id cannot belong to another process.
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     let _ = child.kill();
     let (sender, receiver) = mpsc::channel::<Child>();
     let reaper = start(Box::new(move || {
@@ -770,6 +781,28 @@ pub(crate) mod tests {
         let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
         assert!(made.success());
         git(repo, &["config", "include.path", fifo.to_str().unwrap()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_call_that_is_given_up_leaves_no_child_behind() {
+        let s = scratch("vibe", "git-group");
+        let repo = s.join("r");
+        init_repo(&repo);
+        let marker = format!("47.{}", std::process::id());
+        let alias = format!("alias.slow=!sleep {marker}; true");
+        let limit = Duration::from_millis(500);
+        run_within(&repo, &["-c", &alias, "slow"], limit).unwrap_err();
+        let sleeps = || {
+            let list = Command::new("ps").args(["-A", "-o", "command="]).output();
+            let text = String::from_utf8_lossy(&list.unwrap().stdout).into_owned();
+            text.lines().any(|line| line == format!("sleep {marker}"))
+        };
+        let end = Instant::now() + Duration::from_secs(3);
+        while sleeps() && Instant::now() < end {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!sleeps(), "the child of git still runs");
     }
 
     #[cfg(unix)]

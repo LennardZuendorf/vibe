@@ -368,7 +368,7 @@ impl Plans<'_> {
         let design = || {
             self.artifacts
                 .iter()
-                .find_map(|home| vibe_spec::feature_design(home, feature))
+                .find_map(|home| vibe_spec::feature_design(self.project, home, feature))
         };
         for home in &self.artifacts {
             match vibe_spec::plan_progress(self.project, home, feature) {

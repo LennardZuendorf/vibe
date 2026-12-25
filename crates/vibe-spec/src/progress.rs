@@ -62,7 +62,7 @@ pub fn plan_progress(
     let mut others = if forced == Some(FeatureLayer::Fallback) {
         Vec::new()
     } else {
-        documents(artifacts, "plans", feature, ".md")?
+        documents(project, artifacts, "plans", feature, ".md")?
     };
     let superpowers = others.pop();
     others.reverse();
@@ -86,7 +86,7 @@ pub fn plan_progress(
         Err(e) => return Err(format!("{}: {e}", plan.display())),
     };
     Ok(Some(PlanProgress {
-        design: documents(artifacts, "specs", feature, "-design.md")?.pop(),
+        design: documents(project, artifacts, "specs", feature, "-design.md")?.pop(),
         others,
         tasks: plan_rows(is_superpowers, &text, feature)
             .into_iter()
@@ -97,27 +97,34 @@ pub fn plan_progress(
 }
 
 /// The design of `feature`, also when there is no plan yet.
-pub fn feature_design(artifacts: &Path, feature: &str) -> Option<PathBuf> {
+pub fn feature_design(project: &Path, artifacts: &Path, feature: &str) -> Option<PathBuf> {
     if !valid_name(feature) {
         return None;
     }
-    documents(artifacts, "specs", feature, "-design.md")
+    documents(project, artifacts, "specs", feature, "-design.md")
         .ok()?
         .pop()
 }
 
-/// The dated documents of `feature` in `artifacts/<folder>`, oldest first.
+/// The dated documents of `feature` in `artifacts/<folder>`, oldest first. No folder between
+/// `project` and them may be a link; an `artifacts` outside `project` may be reached by one.
 fn documents(
+    project: &Path,
     artifacts: &Path,
     folder: &str,
     feature: &str,
     suffix: &str,
 ) -> Result<Vec<PathBuf>, String> {
     let dir = artifacts.join(folder);
-    refuse_links(artifacts, &dir)?;
+    let anchor = if artifacts.starts_with(project) {
+        project
+    } else {
+        artifacts
+    };
+    refuse_links(anchor, &dir)?;
     let found = dated(&dir, feature, suffix).map_err(|e| format!("{}: {e}", dir.display()))?;
     for path in &found {
-        refuse_links(artifacts, path)?;
+        refuse_links(anchor, path)?;
     }
     Ok(found)
 }
