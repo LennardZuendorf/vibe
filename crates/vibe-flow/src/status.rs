@@ -222,6 +222,10 @@ fn judged(paths: &FlowPaths, receipt: &str) -> Option<(PathBuf, String)> {
         paths.data_dir().join("evidence").join(name),
     ];
     for file in candidates {
+        // Opening a pipe would wait for a writer.
+        if !std::fs::metadata(&file).is_ok_and(|meta| meta.is_file()) {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
@@ -393,6 +397,22 @@ mod tests {
         let found = receipt(&paths, "feature.verify", Some("login")).unwrap();
         assert_eq!(found.verdict, "passed");
         assert_eq!(found.written, written);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_place_of_a_receipt_is_no_receipt() {
+        let (root, paths) = flow_repo("receipt-fifo");
+        let file = root.join(".vibe/run/flow/evidence/feature-login.md");
+        std::fs::remove_file(&file).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&file).status();
+        assert!(made.unwrap().success());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(receipt(&paths, "feature.verify", Some("login")).is_none());
+        });
+        let limit = std::time::Duration::from_secs(10);
+        assert_eq!(receiver.recv_timeout(limit), Ok(true));
     }
 
     #[test]

@@ -26,25 +26,32 @@ pub fn run(_plain: bool, bare: bool) -> u8 {
         }
     };
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let known = places::known(&env, &paths, &cwd);
-    if known.places.is_empty() {
-        report(&known.problems);
-        if bare {
-            return help();
-        }
-        print(NO_TASK_YET);
-        return exit::OK;
-    }
-    let known = places::with_worktrees(known);
-    let read = in_parallel(&known.places, |place| {
+    let mut known = places::with_worktrees(places::known(&env, &paths, &cwd));
+    let mut read = in_parallel(&known.places, |place| {
         let mut facts = facts::read(place);
         if !rows::is_idle(&facts) {
             facts.git = Some(facts::read_git(place, None));
         }
         facts
     });
+    let mut problems = std::mem::take(&mut known.problems);
+    read.retain(|facts| {
+        let counts = !rows::is_idle(facts) || !known.is_visited(&facts.place.path);
+        if !counts {
+            problems.extend(facts.problems.iter().cloned());
+        }
+        counts
+    });
+    if read.is_empty() {
+        report(&problems);
+        if bare {
+            return help();
+        }
+        print(NO_TASK_YET);
+        return exit::OK;
+    }
     let now = now_secs();
-    let board = rows::board(read, known.problems, now, false);
+    let board = rows::board(read, problems, now, false);
     print(&plain::table(&board, &Style::stdout(), now));
     report(&plain::problems(&board));
     exit::OK
@@ -64,7 +71,7 @@ fn print(text: &str) {
 fn report(problems: &[String]) {
     let style = Style::stderr();
     for problem in problems {
-        let line = format!("{}\n", style.warn(&plain::clean(problem, &style)));
+        let line = format!("{}\n", style.warn(&style.clean(problem)));
         let _ = std::io::stderr().write_all(line.as_bytes());
     }
 }

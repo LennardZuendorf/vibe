@@ -19,6 +19,8 @@ use crate::workspace::status::parse_ts;
 
 /// How long a note lasts without a new flow move, in seconds: 90 days.
 const NOTE_LIFE: u64 = 90 * 86_400;
+/// How long Git may take when vibe knows no folder but the one it runs in.
+const VISIT_LIMIT: Duration = Duration::from_secs(1);
 
 /// What a folder is to vibe.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +53,9 @@ pub struct Known {
     pub problems: Vec<String>,
     /// The home directory, which is never a place.
     home: PathBuf,
+    /// The places that no list names: the folder where vibe runs, and the other worktrees of its
+    /// repository.
+    visited: Vec<PathBuf>,
 }
 
 /// Every folder that the files name, plus the one around `cwd`. Runs no Git, writes nothing.
@@ -93,7 +98,12 @@ pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
         .ancestors()
         .find(|dir| dir.join(".git").exists() || dir.join(".vibe").exists())
     {
+        let listed = known.places.len();
         known.add_checkout(folder, false);
+        known.visited = known.places[listed..]
+            .iter()
+            .map(|place| place.path.clone())
+            .collect();
     }
     for place in &mut known.places {
         if place.kind == Kind::Checkout
@@ -106,8 +116,18 @@ pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
 }
 
 /// Adds the other worktrees of every repository in `known`, with one Git call per repository.
+/// When no list names a folder, Git gets less time: there may be nothing to show.
 pub fn with_worktrees(known: Known) -> Known {
-    with_worktrees_within(known, git::PROBE_LIMIT)
+    let listed = known
+        .places
+        .iter()
+        .any(|place| !known.is_visited(&place.path));
+    let limit = if listed {
+        git::PROBE_LIMIT
+    } else {
+        VISIT_LIMIT
+    };
+    with_worktrees_within(known, limit)
 }
 
 fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
@@ -125,6 +145,14 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
     }
     // Checkouts first: the project registry knows the storage mode better than an old workspace.
     candidates.sort_by_key(|(path, _)| !known.has(path));
+    let listed: BTreeSet<PathBuf> = candidates
+        .iter()
+        .filter(|(path, _)| !known.is_visited(path))
+        .filter_map(|(path, _)| git::common_from_files(path))
+        .collect();
+    let is_listed =
+        |path: &Path| git::common_from_files(path).is_some_and(|common| listed.contains(&common));
+    known.visited.retain(|path| !is_listed(path));
     let mut asked = BTreeSet::new();
     candidates.retain(|(folder, _)| {
         git::common_from_files(folder).is_some_and(|common| asked.insert(common))
@@ -135,11 +163,16 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
     for ((folder, global_first), answer) in candidates.iter().zip(answers) {
         match answer {
             Ok(found) => {
+                let before = known.places.len();
                 for path in found {
                     // For a submodule Git lists its Git directory, not its checkout.
                     if path.join(".git").exists() {
                         known.add_checkout(&path, *global_first);
                     }
+                }
+                if known.is_visited(folder) {
+                    let more = known.places[before..].iter().map(|p| p.path.clone());
+                    known.visited.extend(more);
                 }
             }
             Err(e) => known.problems.push(format!("{}: {e}", folder.display())),
@@ -226,6 +259,12 @@ pub fn seen(paths: &Paths) -> Result<Option<Seen>, String> {
 }
 
 impl Known {
+    /// Whether vibe knows `path` only because it runs there. Without a task such a folder does
+    /// not count as known.
+    pub fn is_visited(&self, path: &Path) -> bool {
+        self.visited.iter().any(|visited| visited == path)
+    }
+
     fn has(&self, path: &Path) -> bool {
         self.places.iter().any(|place| place.path == path)
     }

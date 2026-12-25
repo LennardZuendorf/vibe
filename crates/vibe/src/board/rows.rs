@@ -28,7 +28,8 @@ pub enum Status {
     Broken,
     /// The review found gaps.
     FixFindings,
-    /// An active state with a change in the last day; the word names the work.
+    /// An active state with a change in the last day, or without a known last change; the word
+    /// names the work.
     Active(&'static str),
     /// An active state without a change for a day.
     Quiet,
@@ -70,6 +71,9 @@ pub struct Row {
     pub status: Status,
     /// The newest known change, in epoch seconds.
     pub changed: Option<u64>,
+    /// Whether nothing newer can have been missed. If not, `changed` says nothing about how long
+    /// the task has been still, and no age is shown.
+    pub changed_known: bool,
     /// What the row was made from.
     pub facts: Facts,
 }
@@ -81,8 +85,24 @@ pub struct Board {
     pub rows: Vec<Row>,
     /// How many folders are idle, shown or not.
     pub idle: usize,
-    /// What could not be read while looking for folders.
+    /// What could not be read while looking for folders, and the problems of hidden rows.
     pub problems: Vec<String>,
+}
+
+impl Row {
+    /// What is wrong with the task, each line with its name.
+    pub fn problems(&self) -> Vec<String> {
+        let plan = match &self.facts.plan {
+            Plan::Unreadable(why) => Some(format!("plan: {why}")),
+            _ => None,
+        };
+        let git = self.facts.git.iter().flat_map(|git| &git.problems);
+        (self.facts.problems.iter().cloned())
+            .chain(plan)
+            .chain(git.cloned())
+            .map(|problem| format!("{}: {problem}", self.name))
+            .collect()
+    }
 }
 
 impl Status {
@@ -136,11 +156,17 @@ impl Status {
 }
 
 /// Sorts the tasks: groups by their most urgent row, rows by urgency and then by latest change.
-/// Idle folders are counted, and get a row only with `show_idle`.
-pub fn board(facts: Vec<Facts>, problems: Vec<String>, now: u64, show_idle: bool) -> Board {
+/// Idle folders are counted, and get a row only with `show_idle`; their problems are kept.
+pub fn board(facts: Vec<Facts>, mut problems: Vec<String>, now: u64, show_idle: bool) -> Board {
     let mut rows: Vec<Row> = facts.into_iter().map(|facts| row(facts, now)).collect();
     let idle = rows.iter().filter(|r| r.status == Status::Idle).count();
-    rows.retain(|r| show_idle || r.status != Status::Idle);
+    rows.retain(|r| {
+        let shown = show_idle || r.status != Status::Idle;
+        if !shown {
+            problems.extend(r.problems());
+        }
+        shown
+    });
     let urgency = |r: &Row| (r.status.rank(), Reverse(r.changed));
     let mut groups = HashMap::new();
     for r in &rows {
@@ -181,7 +207,7 @@ pub fn age(changed: u64, now: u64) -> String {
 pub fn status_text(row: &Row, now: u64) -> String {
     let word = row.status.word();
     match (row.status, row.changed) {
-        (Status::Active(_) | Status::FixFindings, Some(changed)) => {
+        (Status::Active(_) | Status::FixFindings, Some(changed)) if row.changed_known => {
             format!("{word} \u{b7} {}", age(changed, now))
         }
         (Status::Quiet, Some(changed)) => format!("{word} {}", age(changed, now)),
@@ -195,7 +221,9 @@ fn row(facts: Facts, now: u64) -> Row {
         .filter_map(|repo| repo.touched)
         .chain(facts.moved)
         .chain(facts.plan_touched)
+        .chain(facts.design_touched)
         .max();
+    let changed_known = changed_known(&facts);
     Row {
         name: name(&facts),
         group: facts.place.group.clone(),
@@ -205,8 +233,9 @@ fn row(facts: Facts, now: u64) -> Row {
         },
         state: facts.state.clone(),
         progress: progress(&facts),
-        status: status(&facts, changed, now),
+        status: status(&facts, changed.filter(|_| changed_known), now),
         changed,
+        changed_known,
         facts,
     }
 }
@@ -243,7 +272,14 @@ fn progress(facts: &Facts) -> Progress {
     }
 }
 
-/// The first match of the table "Status words" in the design.
+/// Whether Git was asked and gave every time that could be the last change. A folder outside
+/// Git has only its flow files, and those are always read.
+fn changed_known(facts: &Facts) -> bool {
+    (facts.git.as_ref()).is_some_and(|git| !git.old && !git.times_missing)
+}
+
+/// The first match of the table "Status words" in the design. `changed` is `None` when the last
+/// change is not fully known: then the task never counts as still.
 fn status(facts: &Facts, changed: Option<u64>, now: u64) -> Status {
     let since = changed.map(|changed| now.saturating_sub(changed));
     let verdict = current_verdict(facts);
@@ -279,10 +315,8 @@ fn status(facts: &Facts, changed: Option<u64>, now: u64) -> Status {
 /// The verdict, unless the receipt is older than the last flow move: then it belongs to an
 /// earlier round.
 fn current_verdict(facts: &Facts) -> Option<&str> {
-    facts
-        .verdict
-        .as_deref()
-        .filter(|_| facts.verdict_at >= facts.moved)
+    let current = facts.verdict_at? >= facts.moved?;
+    facts.verdict.as_deref().filter(|_| current)
 }
 
 /// Whether `vibe task start` did not finish.
@@ -336,10 +370,11 @@ mod tests {
             plan: Plan::None,
             design: None,
             plan_touched: None,
+            design_touched: None,
             verdict: None,
             verdict_at: None,
             moves: Vec::new(),
-            git: None,
+            git: Some(GitFacts::default()),
             problems: Vec::new(),
         }
     }
@@ -557,6 +592,68 @@ mod tests {
     }
 
     #[test]
+    fn a_task_is_never_still_when_the_last_change_is_not_known() {
+        let failed = GitFacts {
+            old: true,
+            ..GitFacts::default()
+        };
+        let incomplete = GitFacts {
+            times_missing: true,
+            ..GitFacts::default()
+        };
+        let gaps = Facts {
+            moved: Some(NOW - 3_600),
+            ..reviewed("feature.verify", "gaps_found", NOW)
+        };
+        for git in [None, Some(failed), Some(incomplete)] {
+            let with = |facts: Facts| {
+                shown(Facts {
+                    git: git.clone(),
+                    ..facts
+                })
+            };
+            for plan in [plan(0, 2), Plan::InStore] {
+                let written = Facts {
+                    plan,
+                    ..facts("login", "feature.plan")
+                };
+                assert_eq!(with(written), is(6, "Planning"));
+            }
+            let old = Facts {
+                moved: Some(NOW - 9 * DAY),
+                ..facts("login", "feature.impl")
+            };
+            assert_eq!(with(old), is(6, "Building"));
+            assert_eq!(with(gaps.clone()), is(5, "Fix findings"));
+            assert_eq!(
+                with(reviewed("feature.verify", "passed", NOW)),
+                is(1, "Approve ship")
+            );
+        }
+    }
+
+    #[test]
+    fn a_receipt_needs_a_known_flow_move() {
+        let mut facts = reviewed("feature.verify", "passed", NOW);
+        facts.moved = None;
+        assert_eq!(shown(facts.clone()), is(6, "Reviewing"));
+        facts.moved = Some(NOW);
+        facts.verdict_at = None;
+        assert_eq!(shown(facts), is(6, "Reviewing \u{b7} now"));
+    }
+
+    #[test]
+    fn problems_of_hidden_rows_are_kept() {
+        let mut idle = facts("a", IDLE);
+        idle.problems.push("ledger".to_string());
+        let hidden = board(vec![idle.clone()], vec!["registry".to_string()], NOW, false);
+        assert_eq!(hidden.problems, ["registry", "a: ledger"]);
+        let shown = board(vec![idle], Vec::new(), NOW, true);
+        assert_eq!(shown.problems, Vec::<String>::new());
+        assert_eq!(shown.rows[0].problems(), ["a: ledger"]);
+    }
+
+    #[test]
     fn the_latest_change_counts() {
         let mut all = facts("login", "feature.impl");
         assert_eq!(only(all.clone()).changed, Some(NOW - 3_600));
@@ -566,6 +663,9 @@ mod tests {
         assert_eq!(only(all.clone()).changed, Some(NOW - 30));
         all.git = git(None, None);
         assert_eq!(only(all.clone()).changed, Some(NOW - 60));
+        all.design_touched = Some(NOW - 20);
+        assert_eq!(only(all.clone()).changed, Some(NOW - 20));
+        all.design_touched = None;
         (all.moved, all.plan_touched) = (None, None);
         assert_eq!(shown(all), is(6, "Building"));
     }

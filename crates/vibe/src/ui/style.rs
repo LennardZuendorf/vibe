@@ -159,6 +159,27 @@ impl Style {
         if self.unicode { UNICODE } else { ASCII }
     }
 
+    /// `text` on one line, without terminal codes and without controls that reorder text.
+    /// Without a UTF-8 locale it is ASCII: another character is written as `\u{e9}`, so that
+    /// nothing is lost.
+    pub fn clean(&self, text: &str) -> String {
+        let mut out = String::new();
+        for c in text.chars() {
+            let reorders = matches!(
+                c,
+                '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            );
+            if matches!(c, '\n' | '\r' | '\t') {
+                out.push(' ');
+            } else if c.is_control() || reorders || !(c.is_ascii() || self.unicode) {
+                out.extend(c.escape_unicode());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
     fn open(&self, t: Tone, bold: bool) -> String {
         let b = if bold { "1;" } else { "" };
         match self.depth {
@@ -321,6 +342,19 @@ mod tests {
         assert_eq!(a.mute("path"), "- path");
         let lc = Style::resolve(env(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")]), false);
         assert!(!lc.unicode, "LC_ALL outranks LANG");
+    }
+
+    #[test]
+    fn controls_that_reorder_text_are_escaped() {
+        let unicode = Style {
+            unicode: true,
+            ..Style::PLAIN
+        };
+        for c in "\u{61c}\u{200e}\u{200f}\u{202a}\u{202e}\u{2066}\u{2069}".chars() {
+            let want = format!("a{}b", c.escape_unicode());
+            assert_eq!(unicode.clean(&format!("a{c}b")), want);
+        }
+        assert_eq!(unicode.clean("\u{65e5}\u{200d}"), "\u{65e5}\u{200d}");
     }
 
     #[test]

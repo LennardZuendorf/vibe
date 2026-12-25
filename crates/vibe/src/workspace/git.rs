@@ -19,8 +19,35 @@ pub struct Change {
     pub untracked: bool,
 }
 
+/// Variables of the caller, besides the ones that name another repository, that change what
+/// Git prints or make it write files. `GIT_TRACE*` is removed as a group.
+const SIDE_EFFECTS: [&str; 14] = [
+    "GIT_ATTR_SOURCE",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_DIFF_OPTS",
+    "GIT_REDIRECT_STDIN",
+    "GIT_REDIRECT_STDOUT",
+    "GIT_REDIRECT_STDERR",
+    "GIT_INDEX_VERSION",
+    "GIT_FORCE_UNTRACKED_CACHE",
+    "GIT_REFLOG_ACTION",
+];
+
 fn command(dir: &Path, args: &[&str]) -> Command {
     let mut git = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_TRACE") {
+            git.env_remove(name);
+        }
+    }
+    for name in SIDE_EFFECTS {
+        git.env_remove(name);
+    }
     git.arg("-C")
         .arg(dir)
         .args(args)
@@ -76,8 +103,12 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
 
 /// [`run`] that stops Git and fails when there is no complete answer within `limit`.
 pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+    output_within(dir, args, limit).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// [`run_within`] with the bytes that Git printed, for paths that are not UTF-8.
+pub(crate) fn output_within(dir: &Path, args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
     bytes_within(dir, args, limit, &start_thread)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -188,7 +219,7 @@ pub fn worktrees(dir: &Path) -> Result<Vec<PathBuf>, String> {
 /// [`worktrees`] with a limit of the caller.
 pub(crate) fn worktrees_within(dir: &Path, limit: Duration) -> Result<Vec<PathBuf>, String> {
     let args = ["worktree", "list", "--porcelain", "-z"];
-    let list = bytes_within(dir, &args, limit, &start_thread)?;
+    let list = output_within(dir, &args, limit)?;
     let fields: Vec<&[u8]> = list.split(|b| *b == 0).collect();
     Ok(fields
         .split(|field| field.is_empty())
@@ -203,7 +234,7 @@ pub(crate) fn worktrees_within(dir: &Path, limit: Duration) -> Result<Vec<PathBu
         .collect())
 }
 
-fn path_from_git(bytes: &[u8]) -> PathBuf {
+pub(crate) fn path_from_git(bytes: &[u8]) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;

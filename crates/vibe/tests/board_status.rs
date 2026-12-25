@@ -354,7 +354,7 @@ fn status_makes_two_git_calls_per_folder_and_one_per_repository() {
     common::write_exec(
         &fx.base.join("bin/git"),
         &format!(
-            "#!/bin/sh\necho \"$2 $3 locks=$GIT_OPTIONAL_LOCKS\" >> '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nshift\necho \"$* locks=$GIT_OPTIONAL_LOCKS\" >> '{}'\nexec '{}' -C \"$@\"\n",
             log.display(),
             real.display()
         ),
@@ -376,10 +376,13 @@ fn status_makes_two_git_calls_per_folder_and_one_per_repository() {
     let ws = fx.ws("big");
     let mut want: Vec<String> = [&api, &web]
         .iter()
-        .map(|main| format!("{} worktree locks=0", main.display()))
+        .map(|main| format!("{} worktree list --porcelain -z locks=0", main.display()))
         .collect();
     for folder in [&api, &web, &side, &ws.join("api"), &ws.join("web")] {
-        for call in ["status", "log"] {
+        for call in [
+            "-c core.fsmonitor=false status --porcelain=v2 --branch -z --untracked-files=normal",
+            "log -1 --format=%ct",
+        ] {
             want.push(format!("{} {call} locks=0", folder.display()));
         }
     }
@@ -422,4 +425,233 @@ fn status_writes_nothing_in_a_repository() {
     assert_eq!(cells(&status(&fx), "login")[3], "1/2");
     let after: Vec<_> = folders.iter().map(|dir| state_of(dir)).collect();
     assert_eq!(before, after);
+}
+
+/// A checkout in `feature.plan` whose cursor, plan and last commit are weeks old.
+fn settled_plan(fx: &Fx, prepare: impl FnOnce(&Path)) -> PathBuf {
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    put(&api.join(".gitignore"), ".vibe/run/\n");
+    put(&api.join(PLAN), HALF_DONE);
+    prepare(&api);
+    commit_all_at(&api, "2001-01-01T00:00:00Z");
+    touch(&api.join(PLAN), 3_000_000);
+    cursor(&api, "feature", "plan", "login", "2025-11-29T10:00:00Z");
+    api
+}
+
+#[test]
+fn a_plan_is_not_ready_while_git_cannot_say_what_changed() {
+    let fx = Fx::new("board-corrupt-index");
+    let api = settled_plan(&fx, |_| {});
+    assert_eq!(cells(&status(&fx), "login")[4], "! Approve plan");
+    fs::write(api.join(".git/index"), "broken").unwrap();
+    put(&api.join("fresh.rs"), "x");
+    let out = status(&fx);
+    assert_eq!(cells(&out, "login")[4], "~ Planning");
+    assert!(out.stderr.contains("login: api: "), "{}", out.stderr);
+}
+
+#[test]
+fn a_plan_is_not_ready_when_too_many_files_changed_to_check_them_all() {
+    let fx = Fx::new("board-many-files");
+    let names: Vec<String> = (0..300).map(|n| format!("f{n:03}.rs")).collect();
+    let api = settled_plan(&fx, |api| {
+        for name in &names {
+            put(&api.join(name), "a");
+        }
+    });
+    for name in &names {
+        put(&api.join(name), "changed");
+        touch(&api.join(name), 3_000_000);
+    }
+    touch(&api.join("f299.rs"), 0);
+    assert_eq!(cells(&status(&fx), "login")[4], "~ Planning");
+}
+
+#[test]
+fn a_changed_design_is_a_change() {
+    let fx = Fx::new("board-design");
+    let design = "docs/superpowers/specs/2026-12-20-login-design.md";
+    let api = settled_plan(&fx, |api| put(&api.join(design), "# Design\n"));
+    touch(&api.join(design), 3_000_000);
+    cursor(&api, "feature", "design", "login", "2025-11-29T10:00:00Z");
+    assert_eq!(cells(&status(&fx), "login")[4], "= Quiet 34d");
+    touch(&api.join(design), 7_300);
+    assert_eq!(cells(&status(&fx), "login")[4], "~ Designing - 2h");
+}
+
+#[test]
+fn a_workspace_shows_a_plan_that_a_member_repository_holds() {
+    let fx = Fx::new("board-member-plan");
+    fx.registered_unique("api", "api", false, "repo-first");
+    fx.registered_unique("web", "web", false, "repo-first");
+    fx.start("big", &["--repo", "api", "--repo", "web"]);
+    let ws = fx.ws("big");
+    write_cursor(&ws, "feature", "impl", "login");
+    assert_eq!(cells(&status(&fx), "big")[3], "-");
+    let unit = "| Unit | Status |\n|---|---|\n| U1 | done |\n";
+    put(&ws.join("api/docs/spec/product.md"), "# P\n");
+    put(&ws.join("api/docs/spec/features/login/plan.md"), unit);
+    assert_eq!(cells(&status(&fx), "big")[3], "1/1", "the fallback plan");
+    put(&ws.join("web").join(PLAN), HALF_DONE);
+    assert_eq!(cells(&status(&fx), "big")[3], "1/2", "before a fallback");
+    put(&ws.join("api").join(PLAN), &HALF_DONE.replace("[ ]", "[x]"));
+    assert_eq!(cells(&status(&fx), "big")[3], "2/2", "the first member");
+    put(&ws.join(PLAN), "### Task 1: x\n- [ ] a\n");
+    assert_eq!(cells(&status(&fx), "big")[3], "0/1", "the workspace itself");
+}
+
+#[test]
+fn a_workspace_design_stops_the_search_in_its_members() {
+    let fx = Fx::new("board-ws-design");
+    fx.registered_unique("api", "api", false, "repo-first");
+    fx.start("big", &["--repo", "api"]);
+    let ws = fx.ws("big");
+    write_cursor(&ws, "feature", "plan", "login");
+    put(&ws.join("api").join(PLAN), HALF_DONE);
+    assert_eq!(cells(&status(&fx), "big")[3], "1/2");
+    put(
+        &ws.join("docs/superpowers/specs/2026-12-20-login-design.md"),
+        "# Design\n",
+    );
+    assert_eq!(cells(&status(&fx), "big")[3], "no plan yet");
+}
+
+#[test]
+fn a_global_first_member_means_plan_in_store_when_nothing_else_is_found() {
+    let fx = Fx::new("board-store-member");
+    fx.registered_unique("api", "api", false, "global-first");
+    fx.registered_unique("web", "web", false, "repo-first");
+    fx.start("big", &["--repo", "api", "--repo", "web"]);
+    let ws = fx.ws("big");
+    write_cursor(&ws, "feature", "impl", "login");
+    put(&ws.join("api").join(PLAN), HALF_DONE);
+    assert_eq!(cells(&status(&fx), "big")[3], "plan in store");
+    put(&ws.join("web").join(PLAN), &HALF_DONE.replace("[ ]", "[x]"));
+    assert_eq!(cells(&status(&fx), "big")[3], "2/2");
+}
+
+#[test]
+fn an_idle_folder_is_not_known_because_vibe_runs_there() {
+    let fx = Fx::new("board-here");
+    let here = fx.base.join("code/here");
+    init_repo(&here);
+    let side = fx.base.join("code/side");
+    worktree(&here, &side, "side");
+    let bare = fx.vibe(&here, &[]);
+    assert_eq!((bare.code, bare.text().as_str()), (2, ""));
+    assert!(bare.stderr.starts_with("vibe/kit "), "{}", bare.stderr);
+    let out = fx.vibe(&here, &["status"]);
+    assert_eq!((out.code, out.text().as_str()), (0, NO_TASK_YET));
+
+    write_cursor(&side, "quick", "fix", "typo");
+    let out = fx.vibe(&here, &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(cells(&out, "typo")[2], "quick.fix");
+    write_cursor(&side, "idle", "idle", "");
+    write_cursor(&here, "quick", "fix", "local");
+    assert_eq!(cells(&fx.vibe(&here, &[]), "local")[2], "quick.fix");
+}
+
+#[test]
+fn an_idle_folder_from_a_list_is_known_also_where_vibe_runs() {
+    let fx = Fx::new("board-here-listed");
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    for args in [&[][..], &["status"]] {
+        let out = fx.vibe(&api, args);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(out.text(), "Nothing active. 1 idle folder.\n");
+    }
+    let side = fx.base.join("side");
+    worktree(&api, &side, "side");
+    let out = fx.vibe(&side, &["status"]);
+    assert_eq!(out.text(), "Nothing active. 2 idle folders.\n");
+    let stranger = fx.base.join("code/stranger");
+    init_repo(&stranger);
+    let out = fx.vibe(&stranger, &["status"]);
+    assert_eq!(out.text(), "Nothing active. 2 idle folders.\n");
+}
+
+#[test]
+fn git_variables_of_the_caller_change_nothing_and_write_nothing() {
+    let fx = Fx::new("board-git-env");
+    settled_plan(&fx, |_| {});
+    let trace = fx.base.join("trace");
+    let mut cmd = fx.command(&fx.plain_dir());
+    cmd.arg("status")
+        .env("GIT_ATTR_SOURCE", "no-such-tree")
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("GIT_GLOB_PATHSPECS", "1");
+    for name in ["GIT_TRACE", "GIT_TRACE_SETUP", "GIT_TRACE2_EVENT"] {
+        cmd.env(name, &trace);
+    }
+    let out = common::output(&mut cmd).unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("! Approve plan"), "{text}");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert!(!trace.exists());
+}
+
+/// Only Linux file systems accept such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_changed_file_whose_name_is_not_utf_8_counts() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let fx = Fx::new("board-bytes");
+    let api = settled_plan(&fx, |_| {});
+    let odd = api.join(OsStr::from_bytes(b"caf\xe9.rs"));
+    put(&odd, "x");
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Planning - "), "{row:?}");
+    let _ = fs::remove_file(&odd);
+}
+
+#[test]
+fn a_pipe_in_place_of_a_flow_file_does_not_hang() {
+    let fx = Fx::new("board-fifo");
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    cursor(&api, "feature", "verify", "login", "2026-11-29T10:00:00Z");
+    let run = api.join(".vibe/run/flow");
+    fs::create_dir_all(run.join("evidence")).unwrap();
+    for pipe in ["ledger.jsonl", "evidence/feature-login.md"] {
+        let made = std::process::Command::new("mkfifo")
+            .arg(run.join(pipe))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut cmd = fx.command(&fx.plain_dir());
+        cmd.arg("status").stdout(std::process::Stdio::null());
+        let mut child = common::spawn_guarded(&mut cmd).unwrap();
+        let start = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if start.elapsed() > Duration::from_secs(20) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("{pipe} hangs vibe status");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if pipe == "ledger.jsonl" {
+            let out = status(&fx);
+            assert!(out.stderr.contains("not a regular file"), "{}", out.stderr);
+            fs::remove_file(run.join(pipe)).unwrap();
+        }
+    }
+    assert!(cells(&status(&fx), "login")[4].starts_with("~ Reviewing"));
+}
+
+#[test]
+fn a_problem_of_an_idle_folder_is_not_lost() {
+    let fx = Fx::new("board-idle-problem");
+    fx.registered_unique("api", "api", false, "repo-first");
+    fx.start("later", &["--repo", "api"]);
+    fs::remove_dir_all(fx.ws("later").join("api")).unwrap();
+    let out = status(&fx);
+    assert_eq!(out.text(), "Nothing active. 2 idle folders.\n");
+    assert!(
+        out.stderr.contains("later: api: the worktree is missing"),
+        "{}",
+        out.stderr
+    );
 }

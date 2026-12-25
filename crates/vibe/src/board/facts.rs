@@ -4,6 +4,7 @@
 //! `VIBE_ROOT` or `VIBE_SPEC_ROOT` in a shell must not redirect the read of another folder.
 use std::collections::VecDeque;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,7 +17,7 @@ use super::places::{Kind, Place};
 use crate::flow::FlowEnv;
 use crate::workspace::git;
 use crate::workspace::layout::Layout;
-use crate::workspace::registry::{Entry, State};
+use crate::workspace::registry::{Entry, Repo, State};
 use crate::workspace::status::{ledger, parse_ts};
 
 /// The state of a folder without an active flow.
@@ -61,7 +62,10 @@ pub struct GitFacts {
     pub repos: Vec<RepoGit>,
     /// Whether an answer is missing, so that a value is from before, or absent.
     pub old: bool,
-    /// Why, one line per checkout.
+    /// Whether the time of a change is not known: Git gave no answer, more than 200 files
+    /// changed, or a file has no readable time. Then a newer change can exist.
+    pub times_missing: bool,
+    /// Why `old` is set, one line per checkout.
     pub problems: Vec<String>,
 }
 
@@ -82,6 +86,8 @@ pub struct Facts {
     pub design: Option<PathBuf>,
     /// The last change of the plan file.
     pub plan_touched: Option<u64>,
+    /// The last change of the design file.
+    pub design_touched: Option<u64>,
     /// The verdict of the review receipt, also when it is from an earlier round.
     pub verdict: Option<String>,
     /// When that receipt was written.
@@ -104,6 +110,7 @@ pub fn read(place: &Place) -> Facts {
                 project: &place.path,
                 artifacts: vec![artifacts(&place.path)],
                 in_store: place.global_first,
+                members: Vec::new(),
             };
             facts(place, flow, &plans, Vec::new())
         }
@@ -148,7 +155,8 @@ fn read_workspace(place: &Place, entry: &Entry) -> Facts {
         let plans = Plans {
             project: &repo.path,
             artifacts: vec![artifacts(&repo.path)],
-            in_store: repo.spec_mode == "global-first",
+            in_store: in_store(repo),
+            members: Vec::new(),
         };
         return facts(place, flow, &plans, problems);
     }
@@ -161,6 +169,9 @@ fn read_workspace(place: &Place, entry: &Entry) -> Facts {
         project: &place.path,
         artifacts: homes,
         in_store: false,
+        members: (entry.repos.iter())
+            .filter(|repo| is_worktree(&repo.path))
+            .collect(),
     };
     facts(place, root, &plans, problems)
 }
@@ -185,6 +196,7 @@ fn facts(place: &Place, flow: Flow, plans: &Plans, mut problems: Vec<String>) ->
             _ => None,
         },
         plan,
+        design_touched: design.as_deref().and_then(modified),
         design,
         verdict: flow.verdict,
         verdict_at: flow.verdict_at,
@@ -239,7 +251,7 @@ impl Flow {
         Flow {
             feature: feature.map(str::to_string),
             moved: cursor.updated.as_str().and_then(parse_ts).or_else(written),
-            verdict_at: receipt.as_ref().and_then(|receipt| epoch(receipt.written)),
+            verdict_at: receipt.as_ref().map(|receipt| epoch(receipt.written)),
             verdict: receipt.map(|receipt| receipt.verdict),
             moves: ledger.transitions,
             problem: ledger.problem,
@@ -254,11 +266,51 @@ struct Plans<'a> {
     /// The `docs/superpowers` folders, in the order in which they count.
     artifacts: Vec<PathBuf>,
     in_store: bool,
+    /// The repositories of a workspace. They are searched when the workspace itself has neither
+    /// a plan nor a design of the feature.
+    members: Vec<&'a Repo>,
 }
 
 impl Plans<'_> {
     /// The plan and the design of `feature`.
     fn of(&self, feature: &str) -> (Plan, Option<PathBuf>) {
+        match self.own(feature) {
+            (Plan::None, None) => self.of_members(feature),
+            found => found,
+        }
+    }
+
+    /// The first plan in the `docs/superpowers` of a member, else the first fallback plan in a
+    /// spec root. Plans in the store are not read, so they count only when nothing is found.
+    fn of_members(&self, feature: &str) -> (Plan, Option<PathBuf>) {
+        let (stored, readable): (Vec<&Repo>, Vec<&Repo>) =
+            self.members.iter().partition(|repo| in_store(repo));
+        let mut fallback = None;
+        let mut design = None;
+        for repo in readable {
+            let home = artifacts(&repo.path);
+            let plans = Plans {
+                project: &repo.path,
+                artifacts: vec![home.clone()],
+                in_store: false,
+                members: Vec::new(),
+            };
+            match plans.own(feature) {
+                (Plan::Read(plan), own) if plan.plan.starts_with(&home) => {
+                    return (Plan::Read(plan), own);
+                }
+                (Plan::None, own) => design = design.or(own),
+                found => fallback = fallback.or(Some(found)),
+            }
+        }
+        match fallback {
+            Some((plan, own)) => (plan, own.or(design)),
+            None if design.is_none() && !stored.is_empty() => (Plan::InStore, None),
+            None => (Plan::None, design),
+        }
+    }
+
+    fn own(&self, feature: &str) -> (Plan, Option<PathBuf>) {
         if self.in_store {
             return (Plan::InStore, None);
         }
@@ -279,6 +331,10 @@ impl Plans<'_> {
         }
         (Plan::None, design())
     }
+}
+
+fn in_store(repo: &Repo) -> bool {
+    repo.spec_mode == "global-first"
 }
 
 fn artifacts(project: &Path) -> PathBuf {
@@ -319,42 +375,53 @@ fn read_git_within(place: &Place, previous: Option<&GitFacts>, limit: Duration) 
                 unsaved: None,
                 touched: None,
             });
-        match top.filter(|top| place.kind == Kind::Checkout || *top == path) {
-            Some(top) => {
-                if let Err(problem) = ask(&mut repo, top, limit) {
-                    facts.old = true;
-                    facts.problems.push(format!("{name}: {problem}"));
-                }
+        let answer = match top.filter(|top| place.kind == Kind::Checkout || *top == path) {
+            Some(top) => ask(&mut repo, top, limit).map_err(Some),
+            None => Err(None), // a missing worktree of a workspace; `read` names it
+        };
+        match answer {
+            Ok(complete) => facts.times_missing |= !complete,
+            Err(problem) => {
+                (facts.old, facts.times_missing) = (true, true);
+                facts
+                    .problems
+                    .extend(problem.map(|p| format!("{name}: {p}")));
             }
-            // A missing worktree of a workspace; `read` names it.
-            None => facts.old = true,
         }
         facts.repos.push(repo);
     }
     facts
 }
 
-/// Fills `repo` with what Git answers. After an error the values that are missing stay as they
-/// were, and a repository that did not answer is not asked again.
-fn ask(repo: &mut RepoGit, top: &Path, limit: Duration) -> Result<(), String> {
-    let mut args = vec!["status", "--porcelain=v2", "--branch", "-z"];
+/// Fills `repo` with what Git answers, and tells whether every time is known. After an error the
+/// values that are missing stay as they were, and a repository that did not answer is not asked
+/// again.
+fn ask(repo: &mut RepoGit, top: &Path, limit: Duration) -> Result<bool, String> {
+    // The file system monitor would start a daemon that stays.
+    let mut args = vec!["-c", "core.fsmonitor=false", "status", "--porcelain=v2"];
+    args.extend(["--branch", "-z", "--untracked-files=normal"]);
     if top != repo.path {
         args.extend(["--", "."]);
     }
-    let status = parse_status(&git::run_within(&repo.path, &args, limit)?);
+    let status = parse_status(&git::output_within(&repo.path, &args, limit)?);
     repo.branch = status.branch;
     repo.unsaved = Some(status.changed.len());
-    let files = newest(top, &status.changed);
+    let (files, complete) = newest(top, &status.changed);
     if status.unborn {
         repo.touched = files;
-        return Ok(());
+        return Ok(complete);
     }
-    match git::run_within(&repo.path, &["log", "-1", "--format=%ct"], limit) {
-        Ok(text) => {
-            // `log.showSignature` prints more lines before it.
-            let commit = text.lines().rev().find_map(|line| line.trim().parse().ok());
-            repo.touched = files.max(commit);
-            Ok(())
+    let commit = git::run_within(&repo.path, &["log", "-1", "--format=%ct"], limit).and_then(
+        // `log.showSignature` prints more lines before it.
+        |text| {
+            let time = text.lines().rev().find_map(|line| line.trim().parse().ok());
+            time.ok_or_else(|| "git log gave no commit time".to_string())
+        },
+    );
+    match commit {
+        Ok(commit) => {
+            repo.touched = files.max(Some(commit));
+            Ok(complete)
         }
         Err(problem) => {
             repo.touched = repo.touched.max(files);
@@ -369,67 +436,106 @@ struct Status {
     branch: Option<String>,
     /// Whether there is no commit yet.
     unborn: bool,
-    /// Relative to the root of the checkout. An untracked folder ends with `/`.
-    changed: Vec<String>,
+    changed: Vec<Change>,
 }
 
-fn parse_status(text: &str) -> Status {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Change {
+    /// Relative to the root of the checkout.
+    path: PathBuf,
+    /// Whether Git names this folder in place of the untracked files in it.
+    folder: bool,
+    /// Whether the file can be absent.
+    deleted: bool,
+}
+
+fn parse_status(answer: &[u8]) -> Status {
     let mut status = Status::default();
-    let mut records = text.split('\0');
+    let mut records = answer.split(|byte| *byte == 0);
     while let Some(record) = records.next() {
-        let Some((kind, rest)) = record.split_once(' ') else {
+        let mut parts = record.splitn(2, |byte| *byte == b' ');
+        let (Some(kind), Some(rest)) = (parts.next(), parts.next()) else {
             continue;
         };
         // How many fields stand before the path.
         let fields = match kind {
-            "#" => {
-                if let Some(branch) = rest.strip_prefix("branch.head ") {
-                    status.branch = (branch != "(detached)").then(|| branch.to_string());
-                } else if rest == "branch.oid (initial)" {
+            b"#" => {
+                if let Some(branch) = rest.strip_prefix(b"branch.head ") {
+                    status.branch = (branch != b"(detached)")
+                        .then(|| String::from_utf8_lossy(branch).into_owned());
+                } else if rest == b"branch.oid (initial)" {
                     status.unborn = true;
                 }
                 continue;
             }
-            "1" => 7,
-            "2" => 8,
-            "u" => 9,
-            "?" => 0,
+            b"1" => 7,
+            b"2" => 8,
+            b"u" => 9,
+            b"?" => 0,
             _ => continue,
         };
-        if kind == "2" {
+        if kind == b"2" {
             records.next(); // the old name of a rename
         }
-        if let Some(path) = rest.splitn(fields + 1, ' ').nth(fields) {
-            status.changed.push(path.to_string());
+        let tracked = kind != b"?";
+        if let Some(path) = rest.splitn(fields + 1, |byte| *byte == b' ').nth(fields) {
+            status.changed.push(Change {
+                path: git::path_from_git(path),
+                folder: !tracked && path.ends_with(b"/"),
+                deleted: tracked && rest.iter().take(2).any(|code| *code == b'D'),
+            });
         }
     }
     status
 }
 
-/// The newest time of the changed files. Git names an untracked folder, not its files, so those
-/// are looked up; links are not followed. At most [`FILE_TIMES`] entries are checked.
-fn newest(top: &Path, changed: &[String]) -> Option<u64> {
-    let mut queue: VecDeque<(PathBuf, bool)> = changed
+/// The newest time of the changed files, and whether every one of them is known. Git names an
+/// untracked folder, not its files, so those are looked up; links are not followed. At most
+/// [`FILE_TIMES`] entries are checked.
+fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
+    let mut queue: VecDeque<Change> = changed
         .iter()
-        .take(FILE_TIMES)
-        .map(|path| (top.join(path), path.ends_with('/')))
+        .take(FILE_TIMES + 1)
+        .map(|change| Change {
+            path: top.join(&change.path),
+            ..change.clone()
+        })
         .collect();
-    let mut newest = None;
+    let (mut newest, mut complete) = (None, true);
     for _ in 0..FILE_TIMES {
-        let Some((path, untracked)) = queue.pop_front() else {
+        let Some(change) = queue.pop_front() else {
             break;
         };
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
+        let meta = match fs::symlink_metadata(&change.path) {
+            Ok(meta) => meta,
+            Err(e) => {
+                complete &= change.deleted && e.kind() == ErrorKind::NotFound;
+                continue;
+            }
         };
-        newest = newest.max(meta.modified().ok().and_then(epoch));
-        if untracked && meta.is_dir() {
-            let entries = fs::read_dir(&path).into_iter().flatten().flatten();
-            let inside = entries.filter(|entry| entry.file_name() != ".git");
-            queue.extend(inside.take(FILE_TIMES).map(|entry| (entry.path(), true)));
+        match meta.modified() {
+            Ok(time) => newest = newest.max(Some(epoch(time))),
+            Err(_) => complete = false,
+        }
+        if change.folder && meta.is_dir() {
+            let Ok(entries) = fs::read_dir(&change.path) else {
+                complete = false;
+                continue;
+            };
+            for entry in entries.take(FILE_TIMES + 1) {
+                match entry {
+                    Ok(entry) if entry.file_name() == ".git" => {}
+                    Ok(entry) => queue.push_back(Change {
+                        path: entry.path(),
+                        folder: true,
+                        deleted: false,
+                    }),
+                    Err(_) => complete = false,
+                }
+            }
         }
     }
-    newest
+    (newest, complete && queue.is_empty())
 }
 
 fn is_worktree(path: &Path) -> bool {
@@ -437,11 +543,12 @@ fn is_worktree(path: &Path) -> bool {
 }
 
 fn modified(path: &Path) -> Option<u64> {
-    epoch(fs::metadata(path).ok()?.modified().ok()?)
+    Some(epoch(fs::metadata(path).ok()?.modified().ok()?))
 }
 
-fn epoch(time: SystemTime) -> Option<u64> {
-    Some(time.duration_since(UNIX_EPOCH).ok()?.as_secs())
+/// A time before 1970 is 0.
+fn epoch(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]
@@ -469,23 +576,33 @@ mod tests {
             "2 R. N... 100644 100644 100644 aaaa bbbb R100 new name.rs",
             "old name.rs",
             "u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.rs",
+            "1 .D N... 100644 100644 000000 aaaa bbbb gone.rs",
             "? fresh/",
             "",
         ]
         .join("\0");
+        let change = |path: &str, folder, deleted| Change {
+            path: PathBuf::from(path),
+            folder,
+            deleted,
+        };
         assert_eq!(
-            parse_status(&text),
+            parse_status(text.as_bytes()),
             Status {
                 branch: Some("topic/x".to_string()),
                 unborn: false,
-                changed: ["with space.rs", "new name.rs", "both.rs", "fresh/"]
-                    .map(str::to_string)
-                    .to_vec(),
+                changed: vec![
+                    change("with space.rs", false, false),
+                    change("new name.rs", false, false),
+                    change("both.rs", false, false),
+                    change("gone.rs", false, true),
+                    change("fresh/", true, false),
+                ],
             }
         );
-        let detached = parse_status("# branch.oid 1234\0# branch.head (detached)\0");
+        let detached = parse_status(b"# branch.oid 1234\0# branch.head (detached)\0");
         assert_eq!(detached.branch, None);
-        assert!(parse_status("# branch.oid (initial)\0# branch.head main\0").unborn);
+        assert!(parse_status(b"# branch.oid (initial)\0# branch.head main\0").unborn);
     }
 
     #[cfg(unix)]
@@ -495,7 +612,6 @@ mod tests {
 
         use super::*;
         use crate::workspace::git::tests::{hang, init_repo};
-        use crate::workspace::registry::Repo;
 
         fn age_file(path: &Path, seconds: u64) {
             let file = fs::File::options().write(true).open(path);
@@ -524,15 +640,43 @@ mod tests {
         }
 
         #[test]
-        fn at_most_two_hundred_file_times_are_read() {
+        fn more_files_than_the_limit_leave_the_last_change_unknown() {
             let owner = scratch("vibe", "facts-many");
             let dir = owner.canonicalize().unwrap();
-            for index in 0..FILE_TIMES + 1 {
-                fs::write(dir.join(format!("{index:03}")), "").unwrap();
-                age_file(&dir.join(format!("{index:03}")), 1_000 + index as u64);
+            fs::create_dir(dir.join("new")).unwrap();
+            let named = |name: String, folder| Change {
+                path: PathBuf::from(name),
+                folder,
+                deleted: false,
+            };
+            let mut changed = Vec::new();
+            for index in 0..FILE_TIMES {
+                for name in [format!("{index:03}"), format!("new/{index:03}")] {
+                    fs::write(dir.join(&name), "").unwrap();
+                    age_file(&dir.join(&name), 1_000 + index as u64);
+                }
+                changed.push(named(format!("{index:03}"), false));
             }
-            let changed: Vec<String> = (0..FILE_TIMES + 1).map(|i| format!("{i:03}")).collect();
-            assert_eq!(newest(&dir, &changed), Some(1_000 + FILE_TIMES as u64 - 1));
+            let last = 1_000 + FILE_TIMES as u64 - 1;
+            assert_eq!(newest(&dir, &changed), (Some(last), true));
+            changed.insert(0, named("000".to_string(), false));
+            assert_eq!(newest(&dir, &changed), (Some(last - 1), false));
+            // The folder itself takes one of the entries.
+            assert!(!newest(&dir, &[named("new/".to_string(), true)]).1);
+            fs::remove_file(dir.join("new/000")).unwrap();
+            assert!(newest(&dir, &[named("new/".to_string(), true)]).1);
+        }
+
+        #[test]
+        fn a_deleted_file_is_expected_to_be_absent_and_another_is_not() {
+            let owner = scratch("vibe", "facts-absent");
+            let absent = |deleted| Change {
+                path: PathBuf::from("gone.rs"),
+                folder: false,
+                deleted,
+            };
+            assert_eq!(newest(&owner, &[absent(true)]), (None, true));
+            assert_eq!(newest(&owner, &[absent(false)]), (None, false));
         }
 
         #[test]
@@ -626,7 +770,7 @@ mod tests {
             let after = read_git_within(&checkout(&repo), Some(&before), limit);
             let unknown = read_git_within(&checkout(&repo), None, limit);
             assert!(start.elapsed() < Duration::from_secs(3));
-            assert!(after.old);
+            assert!(after.old && after.times_missing);
             assert_eq!(after.repos, before.repos);
             assert!(after.problems[0].contains("no answer"), "{after:?}");
             assert!(unknown.old);

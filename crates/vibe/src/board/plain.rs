@@ -1,5 +1,4 @@
 //! The board as a plain table, for a pipe and for `vibe status --plain`.
-use super::facts::Plan;
 use super::rows::{Board, Progress, Row, Status, status_text};
 use crate::ui::style::{ERROR, SMOKE, Style, VOLT, WARN};
 
@@ -45,39 +44,10 @@ pub fn table(board: &Board, style: &Style, now: u64) -> String {
     out
 }
 
-/// What could not be read: first while looking for folders, then per row with its name.
+/// What could not be read: first that of no row, then per row with its name.
 pub fn problems(board: &Board) -> Vec<String> {
-    let mut all = board.problems.clone();
-    for row in &board.rows {
-        let plan = match &row.facts.plan {
-            Plan::Unreadable(why) => Some(format!("plan: {why}")),
-            _ => None,
-        };
-        let git = row.facts.git.iter().flat_map(|git| &git.problems);
-        all.extend(
-            (row.facts.problems.iter().cloned())
-                .chain(plan)
-                .chain(git.cloned())
-                .map(|problem| format!("{}: {problem}", row.name)),
-        );
-    }
-    all
-}
-
-/// `text` on one line and without terminal codes. Without a UTF-8 locale it is ASCII: another
-/// character is written as `\u{e9}`, so that nothing is lost.
-pub fn clean(text: &str, style: &Style) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        if matches!(c, '\n' | '\r' | '\t') {
-            out.push(' ');
-        } else if c.is_control() || !(c.is_ascii() || style.unicode) {
-            out.extend(c.escape_unicode());
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    let rows = board.rows.iter().flat_map(Row::problems);
+    board.problems.iter().cloned().chain(rows).collect()
 }
 
 fn cells(row: &Row, style: &Style, now: u64) -> [String; 6] {
@@ -88,12 +58,12 @@ fn cells(row: &Row, style: &Style, now: u64) -> [String; 6] {
     let text = status_text(row, now).replace('\u{b7}', style.glyphs().mute);
     let status = format!("{} {text}", row.status.symbol(&style.glyphs()));
     [
-        clean(&row.name, style),
-        clean(&project, style),
-        clean(&row.state, style),
+        style.clean(&row.name),
+        style.clean(&project),
+        style.clean(&row.state),
         progress(row.progress, style),
         status,
-        clean(&row.facts.place.path.to_string_lossy(), style),
+        style.clean(&row.facts.place.path.to_string_lossy()),
     ]
 }
 
@@ -134,6 +104,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::board::facts::Plan;
     use crate::board::facts::{Facts, GitFacts, UNKNOWN};
     use crate::board::places::{Kind, Place};
     use crate::board::rows::board;
@@ -159,10 +130,11 @@ mod tests {
             plan: Plan::None,
             design: None,
             plan_touched: None,
+            design_touched: None,
             verdict: None,
             verdict_at: None,
             moves: Vec::new(),
-            git: None,
+            git: Some(GitFacts::default()),
             problems: Vec::new(),
         }
     }
@@ -227,8 +199,8 @@ search  api      feature.design  no plan yet  = Quiet 16d     /code/search
     #[test]
     fn a_name_cannot_break_the_line_or_the_terminal() {
         let odd = "a\nb\u{1b}[2J\u{e9}";
-        assert_eq!(clean(odd, &Style::PLAIN), "a b\\u{1b}[2J\\u{e9}");
-        assert_eq!(clean(odd, &UNICODE), "a b\\u{1b}[2J\u{e9}");
+        assert_eq!(Style::PLAIN.clean(odd), "a b\\u{1b}[2J\\u{e9}");
+        assert_eq!(UNICODE.clean(odd), "a b\\u{1b}[2J\u{e9}");
         let text = show(vec![facts(odd, "quick.fix", 1)], &Style::PLAIN);
         assert_eq!(text.lines().count(), 2, "{text}");
         assert!(text.is_ascii() && !text.contains('\u{1b}'), "{text:?}");

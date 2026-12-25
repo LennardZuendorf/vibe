@@ -266,6 +266,10 @@ pub(crate) fn ledger(path: &Path) -> Ledger {
         mtime: None,
         problem: None,
     };
+    if fs::metadata(path).is_ok_and(|meta| !meta.is_file()) {
+        out.problem = Some(format!("ledger {}: not a regular file", path.display()));
+        return out;
+    }
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == ErrorKind::NotFound => return out,
