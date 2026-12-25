@@ -2614,7 +2614,7 @@ fn a_wrong_argument_is_named() {
             json!({"op":"status","checkout":"../wt"}),
             "checkout",
             "wrong_value",
-            "`checkout` must be an absolute path. You sent \"../wt\".",
+            "`checkout` must be an absolute path without `..`. You sent \"../wt\".",
         ),
     ] {
         let error = refusal(&mut c, args);
@@ -2643,6 +2643,18 @@ fn a_refusal_says_what_would_work() {
 
     let (_s, code, store) = feature_repo();
     let mut c = Client::new(&code, &store, false, &[]);
+    let empty = code.with_file_name("empty");
+    std::fs::create_dir(&empty).unwrap();
+    let error = refusal(&mut c, json!({"op":"status","checkout":empty}));
+    assert_eq!(error["code"], "no_spec_root", "{error}");
+    assert_eq!(
+        error["message"],
+        format!(
+            "The folder {} has no spec root. A spec root is never created without being asked.",
+            empty.display()
+        )
+    );
+    assert!(!empty.join("docs").exists());
     let gone = code.join("gone");
     let error = refusal(&mut c, json!({"op":"status","checkout":gone}));
     assert_eq!(error["code"], "checkout_unavailable", "{error}");
@@ -2771,7 +2783,9 @@ fn parallel_ticks_all_land() {
 #[test]
 fn parallel_feature_ticks_never_blame_the_registration() {
     let (_s, code, store) = two_task_repo();
-    let refused = in_parallel(&code, &store, |c, task, step| {
+    let mut c = Client::new(&code, &store, false, &[]);
+    let stale = plan_revision(&mut c);
+    let mut refused = in_parallel(&code, &store, |c, task, step| {
         let mut refused = Vec::new();
         loop {
             let revision = plan_revision(c);
@@ -2786,6 +2800,13 @@ fn parallel_feature_ticks_never_blame_the_registration() {
             assert!(refused.len() < 100, "{refused:?}");
         }
     });
+    // At least one refusal to check, however the race went.
+    let late = c.call(
+        "spec_feature",
+        json!({"op":"task","feature":"alpha","id":"Task 1","step":1,"done":true,"expected_revision":stale}),
+    );
+    refused.push(failure(&late).clone());
+    c.close();
     for error in refused {
         assert_eq!(error["code"], "revision_changed", "{error}");
         assert_eq!(
@@ -2907,28 +2928,60 @@ fn without_the_flag_every_tool_is_served() {
     }
 }
 
+fn tree(root: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.ends_with(".git") {
+                continue;
+            }
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                files.insert(path, bytes);
+            }
+        }
+    }
+    files
+}
+
 #[test]
 fn a_hidden_tool_is_refused_and_never_runs() {
     let (_s, code, store) = feature_repo();
+    let mut all = Client::new(&code, &store, false, &[]);
+    let context = all.call("spec_context", json!({}));
+    let write = json!({"path":"spec/concepts/new.md","content":"# New\n","expected_revision":data(&context)["revision_token"]});
+    let before = tree(&code);
+
     let mut c = Client::agent(&code, &store, false);
-    let refused = c.call("spec_promote", json!({"feature":"alpha"}));
+    let refused = c.call("spec_write", write.clone());
     assert_eq!(refused["error"]["code"], -32602, "{refused}");
     assert_eq!(
         refused["error"]["message"],
-        "`spec_promote` is not in this server's tool set (agent). Run `vibe spec promote` instead, or start the server with `--tools all`."
+        "`spec_write` is not in this server's tool set (agent). Run `vibe spec document write` instead, or start the server with `--tools all`."
     );
-    let refused = c.call("spec_init", json!({"expected_revision":"absent"}));
-    assert_eq!(refused["error"]["code"], -32602, "{refused}");
-    let refused = c.call("spec_read", json!({"path":"spec/product.md"}));
-    assert!(
-        refused["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("Run `vibe spec document read` instead"),
-        "{refused}"
-    );
-    assert!(!code.join("docs/spec/lessons.md").exists());
+    assert_eq!(tree(&code), before);
+    // Every hidden tool names the command that does its work.
+    for name in listed_names(&mut all) {
+        if ["spec_plan", "spec_tick"].contains(&name.as_str()) {
+            continue;
+        }
+        let message = c.call(&name, json!({}))["error"]["message"].to_string();
+        assert!(
+            message.contains("Run `vibe spec ") && !message.contains("`vibe spec `"),
+            "{name}: {message}"
+        );
+    }
+    assert_eq!(tree(&code), before);
     c.close();
+
+    // The refused call would have written.
+    data(&all.call("spec_write", write));
+    assert_ne!(tree(&code), before);
+    all.close();
 }
 
 #[test]
@@ -2988,6 +3041,7 @@ fn every_tool_has_its_own_description() {
     let mut seen = std::collections::BTreeSet::new();
     for tool in &tools {
         let text = tool["description"].as_str().unwrap();
+        assert!(!text.is_empty(), "{tool}");
         assert!(seen.insert(text), "shared description: {tool}");
         assert!(text.len() <= 700, "{} is {} long", tool["name"], text.len());
     }
@@ -3214,4 +3268,32 @@ fn an_unknown_tag_lists_the_real_ones() {
         json!({"v":1,"tags":["nope"],"lessons":[]}),
         "{out:?}"
     );
+}
+
+#[test]
+fn a_checkout_with_traversal_or_nul_names_the_rule() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let traversal = format!("{}/../code", code.display());
+    let nul = format!("{}/\0", code.display());
+    for checkout in [traversal, nul] {
+        for (tool, args) in [
+            ("spec_plan", json!({"checkout":checkout})),
+            ("spec_context", json!({"checkout":checkout})),
+        ] {
+            let refused = c.call(tool, args);
+            let error = failure(&refused);
+            assert_eq!(error["code"], "invalid_arguments", "{refused}");
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.starts_with("`checkout` must be an absolute path without `..`. You sent "),
+                "{message}"
+            );
+            assert_eq!(
+                error["details"],
+                json!({"field":"checkout","problem":"wrong_value"})
+            );
+        }
+    }
+    c.close();
 }

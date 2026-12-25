@@ -114,11 +114,11 @@ pub(super) fn about(name: &str) -> About {
         "spec_reconciliation_resolve" => {
             change("Submit the full resolution of a conflicting spec merge.")
         }
-        // `spec_refresh`, the last of the tools.
-        _ => About {
+        "spec_refresh" => About {
             idempotent: true,
             ..add("Run the delayed spec merge check now (global-first projects).")
         },
+        _ => read(""),
     }
 }
 
@@ -140,8 +140,9 @@ pub(super) fn parameter(name: &str) -> &'static str {
         }
         "done" => "true ticks the step (the default). false unticks it.",
         "project" => "Id of a registered spec project. Rarely needed.",
-        _ => {
+        "branch" => {
             "Stored spec branch of a global-first project. Rarely needed. Not together with `checkout`."
         }
+        _ => "",
     }
 }

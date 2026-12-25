@@ -72,7 +72,8 @@ pub(super) fn command(name: &str) -> &'static str {
         "spec_reconciliation_read" => "reconcile read",
         "spec_reconciliation_resolve" => "reconcile resolve",
         // A refresh runs with any command; `context` shows its result.
-        _ => "context",
+        "spec_context" | "spec_refresh" => "context",
+        _ => "",
     }
 }
 fn s() -> Value {
@@ -1363,17 +1364,15 @@ pub(super) fn request(
         }
     }
     if let Some(p) = v.get("checkout") {
-        if let Some(text) = p.as_str()
-            && !std::path::Path::new(text).is_absolute()
-        {
+        let checkout = crate::registry::path(p).map_err(|_| {
             let mut refused = invalid(format!(
-                "`checkout` must be an absolute path. You sent {}.",
+                "`checkout` must be an absolute path without `..`. You sent {}.",
                 super::explain::sent(p, false)
             ));
             refused.details = json!({"field":"checkout","problem":"wrong_value"});
-            return Err(refused);
-        }
-        sel.checkout = Some(crate::registry::path(p)?);
+            refused
+        })?;
+        sel.checkout = Some(checkout);
         sel.branch = None;
     }
     if let Some(p) = opt(v, "branch") {
