@@ -33,7 +33,7 @@ cursor and `vibe flow orders` for the current state's orders. `vibe install` wir
 
 ## Contract
 
-The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe-flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe-flow state set`; the GSD aliases are data, not executable commands yet.
+The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe flow state set`; the GSD aliases are data, not executable commands yet.
 
 ## Delegation protocol
 
@@ -104,9 +104,9 @@ Append a tagged durable lesson, promote durable facts, regenerate the active rul
 <!-- vibe:doctrine -->
 vibe flow — working model. The sessions are ephemeral. Read `plan.md`, active design and plan; `lessons.md` via `vibe-spec lessons-for`. No `.vibe/run/flow/state.json` means idle.
 
-Orders own sequencing and paths; delegates own method. Never edit `.vibe/run/flow/state.json` by hand; use `vibe-flow state set`.
+Orders own sequencing and paths; delegates own method. Never edit `.vibe/run/flow/state.json` by hand; use `vibe flow state set`.
 
-At non-gated edges, run `vibe-flow state set <next>` yourself. Gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` need approval and `--confirm`.
+At non-gated edges, run `vibe flow state set <next>` yourself. Gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` need approval and `--confirm`.
 
 Output: brief technical English; answer first, one idea per sentence. Keep security and irreversible warnings in full; code, paths, commands byte-exact. Policy: `vibe-flow policy decide`.
 
@@ -119,49 +119,49 @@ Per-turn orders, one byte-stable block per skill-owning state; only `<feature>` 
 `vibe flow orders` resolves the current one.
 
 <!-- vibe:orders:setup.detect -->
-skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md block, adapters · report missing/present · preflight plugins · write nothing · accept: report lists both · done → vibe-flow state set setup.apply
+skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md block, adapters · report missing/present · preflight plugins · write nothing · accept: report lists both · done → vibe flow state set setup.apply
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:setup.apply -->
-skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe-flow state set idle
+skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.brainstorm -->
-skill=vibe · no root → vibe spec init · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · scratch only · accept: direction stated · human gate · approval → vibe-flow state set strategy.spec --confirm
+skill=vibe · no root → vibe spec init · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · scratch only · accept: direction stated · human gate · approval → vibe flow state set strategy.spec --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=vibe · delegate spec (sonnet) · rules: hubs, decisions, milestones · resolve or carry each tension note · accept: vibe-spec validate passes · lesson? append tagged lessons.md + regen rules · done → vibe-flow state set idle | iterate: strategy.brainstorm
+skill=vibe · delegate spec (sonnet) · rules: hubs, decisions, milestones · resolve or carry each tension note · accept: vibe-spec validate passes · lesson? append tagged lessons.md + regen rules · done → vibe flow state set idle | iterate: strategy.brainstorm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.design -->
-skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · read lessons + hubs · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by) · rule conflict → conform or questions/tension-<slug>.md · accept: design exists · done → vibe-flow state set feature.plan
+skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · read lessons + hubs · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by) · rule conflict → conform or questions/tension-<slug>.md · accept: design exists · done → vibe flow state set feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.plan -->
-skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (Spec: → design) · accept: Spec: links the design, each task has a check · human gate: show Context + tension notes · approval → vibe-flow state set feature.impl --confirm
+skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (Spec: → design) · accept: Spec: links the design, each task has a check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.impl -->
-skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD · write src/**, tests/** · freeze docs/spec/** + docs/superpowers/** · cite plan tasks · accept: each plan task has a passing test · re-entry: receiving-code-review · done → vibe-flow state set feature.verify
+skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD · write src/**, tests/** · freeze docs/spec/** + docs/superpowers/** · cite plan tasks · accept: each plan task has a passing test · re-entry: receiving-code-review · done → vibe flow state set feature.verify
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.verify -->
-skill=vibe · delegate verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · accept: verdict set · human gate · ship → vibe-flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
+skill=vibe · delegate verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · accept: verdict set · human gate · ship → vibe flow state set feature.compound --confirm | fix → feature.impl | drift → feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
-skill=vibe · append tagged lesson · promote declared shape changes only · tensions resolved or carried to PR · vibe-spec promote <feature> --done · regen rules · finishing-a-development-branch (opus) last · accept: lesson, branch done · done → vibe-flow state set idle
+skill=vibe · append tagged lesson · promote declared shape changes only · tensions resolved or carried to PR · vibe-spec promote <feature> --done · regen rules · finishing-a-development-branch (opus) last · accept: lesson, branch done · done → vibe flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->
-skill=vibe · read lessons.md by tag if a root exists · defect → superpowers:systematic-debugging (opus, diagnose) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe-flow state set quick.fix
+skill=vibe · read lessons.md by tag if a root exists · defect → superpowers:systematic-debugging (opus, diagnose) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe flow state set quick.fix
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.fix -->
-skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass, docs true · re-entry: receiving-code-review · done → vibe-flow state set quick.verify | docs-only → idle
+skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass, docs true · re-entry: receiving-code-review · done → vibe flow state set quick.verify | docs-only → idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · lesson? append tagged lessons.md if root, else in receipt · passed → vibe-flow state set idle | else → vibe-flow state set quick.fix
+skill=vibe · superpowers:verification-before-completion · vibe-flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · lesson? append tagged lessons.md if root, else in receipt · passed → vibe flow state set idle | else → vibe flow state set quick.fix
 <!-- /vibe:orders -->

@@ -213,7 +213,7 @@ fn a_corrupt_cursor_still_degrades_to_idle_and_still_accepts_it() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("run `vibe state set idle` to recover"),
+        stderr.contains("run `vibe flow state set idle` to recover"),
         "{stderr}"
     );
     assert_eq!(run(&root, &["state", "set", IDLE]).0, 0);
@@ -840,4 +840,27 @@ mod review_binding {
             .expect("git");
         assert!(status.success(), "git {args:?}");
     }
+}
+
+/// Every command a refusal prints exists, and a gated edge says who approves and how.
+#[test]
+fn refusals_print_the_real_command_and_how_a_human_approves() {
+    let root = root("gate-commands");
+    for (current, target, approval) in [
+        ("strategy.brainstorm", "strategy.spec", "approve direction"),
+        ("feature.plan", "feature.impl", "approve plan"),
+        ("feature.verify", "feature.compound", "approve ship"),
+    ] {
+        write_cursor(&root, &cursor_for(current));
+        let (_, _, stderr) = run(&root, &["state", "set", target]);
+        assert!(stderr.contains(approval), "{target}: {stderr}");
+        assert!(
+            stderr.contains(&format!("vibe flow state set {target} [feature] --confirm")),
+            "{target}: {stderr}"
+        );
+        assert!(!stderr.contains("vibe state set"), "{stderr}");
+    }
+    write_cursor(&root, &cursor_for("idle"));
+    let (_, _, stderr) = run(&root, &["state", "set"]);
+    assert!(stderr.contains("Usage: vibe flow state set"), "{stderr}");
 }

@@ -235,7 +235,7 @@ impl Refusal {
             } => {
                 let legal = if next.is_empty() {
                     format!(
-                        "none — the cursor names no known state; run `vibe state set {IDLE}` to recover"
+                        "none — the cursor names no known state; run `vibe flow state set {IDLE}` to recover"
                     )
                 } else {
                     next.join(", ")
@@ -249,11 +249,19 @@ impl Refusal {
                 current,
                 target,
                 requirement,
-            } => format!(
-                "vibe state: ERROR: '{current}' -> '{target}' is a human gate: {requirement}.\n\
-                 vibe state: Re-run with --confirm once the human has approved: \
-                 vibe state set {target} [feature] --confirm\n"
-            ),
+            } => {
+                let word = match target.as_str() {
+                    "strategy.spec" => "approve direction",
+                    "feature.impl" => "approve plan",
+                    "feature.compound" => "approve ship",
+                    _ => "approve",
+                };
+                format!(
+                    "vibe state: ERROR: '{current}' -> '{target}' is a human gate: {requirement}.\n\
+                     vibe state: The human approves it by replying with words that name this gate (`{word}`).\n\
+                     vibe state: Only then run: vibe flow state set {target} [feature] --confirm\n"
+                )
+            }
         }
     }
 }

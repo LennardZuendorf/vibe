@@ -88,7 +88,7 @@ pub fn run_set(
             1,
             String::new(),
             line(
-                "vibe state: ERROR: no target state given. Usage: vibe state set <flow.phase> [feature]",
+                "vibe state: ERROR: no target state given. Usage: vibe flow state set <flow.phase> [feature]",
             ),
         );
     }
@@ -124,7 +124,7 @@ pub fn run_set(
     let mut stderr = String::new();
     if flow == "feature" && feature.is_null() {
         stderr.push_str(&line(&format!(
-            "vibe state: WARN: entering '{target}' with no feature set. Pass one: vibe state set {target} <feature>"
+            "vibe state: WARN: entering '{target}' with no feature set. Pass one: vibe flow state set {target} <feature>"
         )));
     }
     // D28's append side: exactly one event per accepted write, and none for a
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(out.code, 1);
         assert_eq!(
             out.stderr,
-            "vibe state: ERROR: no target state given. Usage: vibe state set <flow.phase> [feature]\n"
+            "vibe state: ERROR: no target state given. Usage: vibe flow state set <flow.phase> [feature]\n"
         );
     }
 
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(out.code, 0);
         assert_eq!(
             out.stderr,
-            "vibe state: WARN: entering 'feature.plan' with no feature set. Pass one: vibe state set feature.plan <feature>\n"
+            "vibe state: WARN: entering 'feature.plan' with no feature set. Pass one: vibe flow state set feature.plan <feature>\n"
         );
     }
 
@@ -574,7 +574,7 @@ mod tests {
         assert_eq!(out.code, 1);
         assert!(
             out.stderr.contains(
-                "Legal next: none — the cursor names no known state; run `vibe state set idle` to recover"
+                "Legal next: none — the cursor names no known state; run `vibe flow state set idle` to recover"
             ),
             "{}",
             out.stderr

@@ -23,7 +23,7 @@ path to `flow/`. The code that reads it is `crates/vibe-flow`.
 - Bash MUST use `set -euo pipefail`; MUST be shellcheck-clean.
 - The state machine is **data** — change `state-machine.json`, never duplicate
   its transitions in prose.
-- Never edit the runtime cursor by hand — use `vibe-flow state set <state> [feature] [--confirm]`.
+- Never edit the runtime cursor by hand — use `vibe flow state set <state> [feature] [--confirm]`.
 - Self-locate by upward marker search (`docs/spec` / `.git`), not `../` hop counts.
 - This `AGENTS.md` is a contributor artifact, not part of the shipped skill.
 
