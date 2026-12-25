@@ -92,6 +92,7 @@ When vibe knows no folder at all, bare `vibe` prints today's help and exits 2 as
 - One row per `vibe task` workspace with an active cursor, or whose creation was interrupted. Its member worktrees get no rows of their own.
 - Idle folders and idle workspaces are hidden. The footer counts them, and `a` shows them.
 - Two sessions in one folder share one cursor, so they are one row.
+- A member worktree of a workspace can carry a cursor of its own. If the workspace is idle, its row shows that cursor. Otherwise the details name it.
 
 **Name:** workspace id, else the cursor's feature, else the branch.
 **Group:** the main checkout's folder name. A workspace with several repositories belongs to its first one and shows `+1`.
@@ -107,7 +108,7 @@ vibe never scans the disk. It joins three lists, then asks Git for the other wor
 
 The folder where `vibe` runs is always included.
 
-The `vibe` front door writes list 3 after a successful `vibe flow state set` or `vibe-flow state set`. It is the same binary, so both spellings are covered. `vibe-flow` itself keeps its rule of never touching a per-user directory. A failed write (for example in a sandbox) never fails or delays the transition. The writer also drops entries whose folder is gone. `vibe uninstall` removes the directory.
+The `vibe` front door writes list 3 after a successful `vibe flow state set` or `vibe-flow state set`. It is the same binary, so both spellings are covered. `vibe-flow` itself keeps its rule of never touching a per-user directory. A failed write (for example in a sandbox) never fails or delays the transition. The writer also drops entries that are older than 90 days. It does not look at the remembered folders: a dead network drive must not stall a flow move, and an unplugged drive must not lose its tasks. `vibe uninstall` removes only the notes that vibe wrote.
 
 **Limit:** a folder that is in no list and whose repository is unknown appears only after its next flow move. The `?` page and the empty list say so.
 
