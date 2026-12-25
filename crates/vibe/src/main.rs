@@ -267,7 +267,7 @@ enum TaskAction {
         /// The workspace id.
         id: String,
     },
-    /// Move uncommitted spec files into the main checkout, then remove.
+    /// Move uncommitted spec files into the store's archive, then remove.
     Archive {
         /// The workspace id.
         id: String,

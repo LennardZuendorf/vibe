@@ -95,7 +95,7 @@ pub fn workspace_block(
          current state. Three gates need the user's explicit approval in this conversation: \
          plan to implementation, verify to ship, and strategy direction. Move between states only with \
          `vibe flow state set <flow.phase> [feature]`; never edit the cursor by hand. \
-         `vibe flow state` prints where you are.\n\n",
+         `vibe flow status` prints where you are.\n\n",
     );
     if brief.is_some() {
         md.push_str("Start from `brief.md` in the workspace root.\n\n");
