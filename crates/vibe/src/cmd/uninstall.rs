@@ -206,6 +206,20 @@ fn dirs_to_remove(paths: &Paths, created: &[String], proj: &Projection) -> Vec<S
     lines
 }
 
+/// Removes the remembered folders of the status screen (`<state>/seen`), or only names them on
+/// a dry run. `None` when there are none.
+fn remove_seen(paths: &Paths, dry_run: bool) -> Result<Option<String>, String> {
+    let dir = paths.seen_dir();
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return Ok(None);
+    }
+    if dry_run {
+        return Ok(Some(format!("would remove {}", dir.display())));
+    }
+    fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(Some(format!("remove {}", dir.display())))
+}
+
 /// The paths with the directories of the multicall links added: they lie beside the binary,
 /// outside the configuration roots; the directory of a recorded checkout-parent block too.
 fn with_link_dirs(paths: &Paths, state: &state::State) -> Paths {
@@ -320,6 +334,7 @@ fn run(
             .applied
             .extend(would_remove.into_iter().map(|l| format!("would {l}")));
         if sel.full && !omp_receipt_remains {
+            outcome.applied.extend(remove_seen(paths, true)?);
             outcome.applied.push(format!("would {state_line}"));
         }
         return Ok(outcome);
@@ -351,6 +366,7 @@ fn run(
     outcome.applied.extend(remove_created_dirs(paths, &created));
     vibe_core::lock::verify_path(&paths.lock_file())?;
     if sel.full && !after.owned.omp_official_marketplace {
+        outcome.applied.extend(remove_seen(paths, false)?);
         fs::remove_file(paths.state_file())
             .map_err(|e| format!("{}: {e}", paths.state_file().display()))?;
         outcome.applied.push(state_line);
@@ -370,11 +386,12 @@ fn run(
 /// Runs `vibe uninstall [hosts]`. The plan comes from `state.json` alone; the store keeps
 /// everything but the house rules, and the state directory stays: it keeps its (released) lock file.
 /// Nothing named means every host; a named host reverses only its own records, and the
-/// shared ones (skills hub, multicall links, marketplaces, `state.json`) go with the last
-/// host. A failed or refused target keeps `state.json` and the created directories, so a
-/// re-run finishes the job once the target is repaired. Exit 1 when something failed, a
+/// shared ones (skills hub, multicall links, marketplaces, remembered folders, `state.json`)
+/// go with the last host. A failed or refused target keeps `state.json` and the created
+/// directories, so a re-run finishes the job once the target is repaired. Exit 1 when something failed, a
 /// target was refused, `state.json` holds no records, or another run holds the lock. No state
-/// file at all is "nothing installed", exit 0. A dry run reads only: it takes no lock.
+/// file at all is "nothing installed", exit 0; only remembered folders go then. A dry run
+/// reads only: it takes no lock.
 pub fn uninstall(
     paths: &Paths,
     hosts: &[Harness],
@@ -384,8 +401,18 @@ pub fn uninstall(
     err: &mut dyn Write,
 ) -> u8 {
     if fs::symlink_metadata(paths.state_file()).is_err() {
-        let _ = writeln!(out, "note nothing installed");
-        return 0;
+        let result = match remove_seen(paths, dry_run) {
+            Ok(None) => {
+                let _ = writeln!(out, "note nothing installed");
+                return 0;
+            }
+            Ok(Some(line)) => Ok(Outcome {
+                applied: vec![line],
+                ..Outcome::default()
+            }),
+            Err(e) => Err(e),
+        };
+        return common::finish(Ok(Some(result)), dry_run, false, out, err);
     }
     let work = || run(paths, hosts, dry_run, claude_bin);
     let result = if dry_run {

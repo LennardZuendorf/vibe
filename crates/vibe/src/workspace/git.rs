@@ -1,7 +1,14 @@
 //! Thin wrappers over the `git` command line. Arguments are passed as an argv, never through a shell.
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long the status screen waits for one Git call.
+pub const PROBE_LIMIT: Duration = Duration::from_secs(5);
 
 /// One uncommitted path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,12 +44,15 @@ fn command(dir: &Path, args: &[&str]) -> Command {
 }
 
 /// A probe must neither refresh an index nor fetch missing promisor objects.
+fn probe(dir: &Path, args: &[&str]) -> Command {
+    let mut git = command(dir, args);
+    git.env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1");
+    git
+}
+
 fn output(dir: &Path, args: &[&str]) -> Result<Output, String> {
-    command(dir, args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .output()
-        .map_err(|e| format!("git: {e}"))
+    probe(dir, args).output().map_err(|e| format!("git: {e}"))
 }
 
 fn failure(out: &Output) -> String {
@@ -54,14 +64,86 @@ fn failure(out: &Output) -> String {
     }
 }
 
-/// Runs `git -C <dir> <args>`; the error is the trimmed stderr.
-pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = output(dir, args)?;
+fn answer(out: &Output) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(failure(&out))
+        Err(failure(out))
     }
+}
+
+/// Runs `git -C <dir> <args>`; the error is the trimmed stderr.
+pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
+    answer(&output(dir, args)?)
+}
+
+/// [`run`] that stops Git and fails when there is no complete answer within `limit`.
+pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+    let deadline = Instant::now() + limit;
+    let mut child = probe(dir, args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))?;
+    if let Some(out) = output_before(&mut child, deadline) {
+        return answer(&out);
+    }
+    let _ = child.kill();
+    // A process stuck in the kernel dies late: reaping it here could pass the limit.
+    let _ = thread::Builder::new().spawn(move || child.wait());
+    Err(format!("git gave no answer within {limit:?}"))
+}
+
+fn output_before(child: &mut Child, deadline: Instant) -> Option<Output> {
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let stdout = stdout.recv_timeout(left()).ok()?;
+    let stderr = stderr.recv_timeout(left()).ok()?;
+    loop {
+        if let Some(status) = child.try_wait().ok()? {
+            return Some(Output {
+                status,
+                stdout,
+                stderr,
+            });
+        }
+        if left().is_zero() {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Reads `pipe` to its end on a thread of its own. A child of Git can hold the pipe open after
+/// Git is gone, so the caller waits for the message, never for the thread.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+    let (sender, receiver) = mpsc::channel();
+    if let Some(mut pipe) = pipe {
+        let _ = thread::Builder::new().spawn(move || {
+            let mut bytes = Vec::new();
+            if pipe.read_to_end(&mut bytes).is_ok() {
+                let _ = sender.send(bytes);
+            }
+        });
+    }
+    receiver
+}
+
+/// The checkouts of the repository that holds `dir`, its main one included. A bare repository
+/// and a worktree whose folder is gone have none.
+pub fn worktrees(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let list = run_within(dir, &["worktree", "list", "--porcelain", "-z"], PROBE_LIMIT)?;
+    Ok(list
+        .split("\0\0")
+        .filter_map(|record| {
+            let mut fields = record.split('\0');
+            let path = fields.next()?.strip_prefix("worktree ")?;
+            let absent = fields.any(|f| f == "bare" || f.split(' ').next() == Some("prunable"));
+            (!absent).then(|| PathBuf::from(path))
+        })
+        .collect())
 }
 
 /// Whether `dir` is inside a git work tree.
@@ -282,6 +364,13 @@ fn checkout_admin(checkout: &Path) -> Option<PathBuf> {
         .trim_end_matches(['\r', '\n'])
         .strip_prefix("gitdir: ")?;
     checkout.join(target).canonicalize().ok()
+}
+
+/// The Git directory that every worktree of the repository of `checkout` shares, read from
+/// files alone.
+pub(crate) fn common_from_files(checkout: &Path) -> Option<PathBuf> {
+    let admin = checkout_admin(checkout)?;
+    Some(admin_path(&admin, "commondir").unwrap_or(admin))
 }
 
 pub(super) fn common_directory(path: &Path) -> Result<Directory, String> {
@@ -547,6 +636,28 @@ mod tests {
         );
         let err = run(&repo, &["checkout", "no-such-branch"]).unwrap_err();
         assert!(err.contains("no-such-branch"), "{err}");
+    }
+
+    #[test]
+    fn a_large_answer_is_not_a_hang() {
+        let s = scratch("vibe", "git-large");
+        let repo = s.join("r");
+        init_repo(&repo);
+        fs::write(repo.join("big.txt"), "x".repeat(1 << 20)).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "big"]);
+        let text = run_within(&repo, &["show", "HEAD:big.txt"], Duration::from_secs(60)).unwrap();
+        assert_eq!(text.len(), 1 << 20);
+    }
+
+    #[test]
+    fn a_limited_run_reports_stderr() {
+        let s = scratch("vibe", "git-limited-error");
+        let repo = s.join("r");
+        init_repo(&repo);
+        let err =
+            run_within(&repo, &["show", "no-such-commit"], Duration::from_secs(60)).unwrap_err();
+        assert!(err.contains("no-such-commit"), "{err}");
     }
 
     #[test]

@@ -150,7 +150,7 @@ Rules:
 - `uninstall` removes `<state>/seen` in the global scope and lists it in `--dry-run`, as it does for other state files.
 - The limit for every Git call of the board is 5 seconds.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `a_flow_move_is_remembered_and_a_refused_one_is_not`, through the built binary, for `vibe flow state set`, the `vibe-flow` link and `--root`.
   - `a_flow_move_succeeds_when_the_state_dir_is_read_only`.
   - `registered_noted_and_workspace_folders_are_found_once`, including one folder through a symlink.
@@ -158,10 +158,10 @@ Rules:
   - `a_corrupt_registry_is_a_problem_and_hides_nothing_else`.
   - `a_git_call_that_hangs_is_stopped`: a shim that sleeps 60 s and a limit of 200 ms returns within 2 s.
   - `uninstall_removes_the_remembered_folders`.
-- [ ] **Step 2: Run** `cargo test -p vibe --test board_places --test cmd_uninstall`. Expected: fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them again plus `cargo test -p vibe --lib board` and `--test cmd_flow`.** Expected: all pass.
-- [ ] **Step 5: Commit** `feat(cli): find every folder with a task`
+- [x] **Step 2: Run** `cargo test -p vibe --test board_places --test cmd_uninstall`. Expected: fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run them again plus `cargo test -p vibe --lib board` and `--test cmd_flow`.** Expected: all pass.
+- [x] **Step 5: Commit** `feat(cli): find every folder with a task`
 
 ### Task 4: `vibe status` prints the tasks
 

@@ -156,6 +156,56 @@ fn uninstall_without_state_is_noop() {
 }
 
 #[test]
+fn uninstall_removes_the_remembered_folders() {
+    let home = store_home("uninstall-seen");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let repo = repo(&home);
+    let seen = home.path(".local/state/vibe/seen");
+    let has = |out: &Out, want: &str| out.text().lines().any(|l| l == want);
+    for installed in [true, false] {
+        if installed {
+            assert_ok(&install(&home, &kit, &[]));
+        }
+        assert_ok(&home.vibe_in(&repo, &["flow", "state", "set", "quick.triage"], &[]));
+        assert_eq!(fs::read_dir(&seen).unwrap().count(), 1);
+
+        let dry = home.vibe(&["uninstall", "--dry-run"], &[]);
+        assert_ok(&dry);
+        assert!(
+            has(&dry, &format!("would remove {}", seen.display())),
+            "{}",
+            dry.text()
+        );
+        assert_eq!(fs::read_dir(&seen).unwrap().count(), 1);
+
+        let out = home.vibe(&["uninstall"], &[]);
+        assert_ok(&out);
+        assert!(
+            has(&out, &format!("removed {}", seen.display())),
+            "{}",
+            out.text()
+        );
+        assert!(!seen.exists());
+        fs::remove_dir_all(repo.join(".vibe")).unwrap();
+    }
+}
+
+#[test]
+fn a_partial_uninstall_keeps_the_remembered_folders() {
+    let home = store_home("uninstall-seen-partial");
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    let repo = repo(&home);
+    assert_ok(&install(&home, &kit, &[]));
+    assert_ok(&home.vibe_in(&repo, &["flow", "state", "set", "quick.triage"], &[]));
+    let out = home.vibe(&["uninstall", "--codex"], &[]);
+    assert_ok(&out);
+    assert!(!out.text().contains("seen"), "{}", out.text());
+    assert!(home.path(".local/state/vibe/seen").is_dir());
+}
+
+#[test]
 fn uninstall_dry_run_changes_nothing() {
     let home = store_home("uninstall-dry");
     common::fake_claude(&home);
