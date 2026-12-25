@@ -332,6 +332,8 @@ fn on_disk(path: &Path) -> Option<Vec<u8>> {
                 .into_os_string()
                 .into_encoded_bytes(),
         ),
+        // The file is gone; what the directory holds is listed on its own.
+        Ok(m) if m.is_dir() => Some(Vec::new()),
         Ok(_) => std::fs::read(path).ok(),
         Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Some(Vec::new()),
         Err(_) => None,

@@ -464,6 +464,32 @@ fn a_blank_line_is_no_promotion() {
 }
 
 #[test]
+fn a_spec_file_replaced_by_a_directory_is_a_change() {
+    let p = sp_repo("pr-done-dir");
+    fs::remove_file(p.join(".spec/plan.md")).unwrap();
+    fs::create_dir(p.join(".spec/plan.md")).unwrap();
+    let out = spec(&p, &["promote", "auth", "--done"], &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(bound_exist(&p), (false, false));
+}
+
+#[test]
+fn no_facts_takes_one_line() {
+    let p = sp_repo("pr-nofacts-line");
+    for reason in ["a\nDELETED x", "a\rb", "a\u{1b}[2K"] {
+        let out = spec(
+            &p,
+            &["promote", "auth", "--done", "--no-facts", reason],
+            &[],
+        );
+        assert_eq!(out.code, 2, "{reason:?}: {}", out.stderr);
+        assert!(out.text().is_empty(), "{reason:?}: {}", out.text());
+        assert_eq!(out.stderr, "promote: --no-facts takes one line of text\n");
+        assert_eq!(bound_exist(&p), (true, true), "{reason:?}");
+    }
+}
+
+#[test]
 fn no_facts_needs_a_reason() {
     let p = sp_repo("pr-nofacts-usage");
     let cases: [(&[&str], &str); 5] = [

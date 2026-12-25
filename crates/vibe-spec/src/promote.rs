@@ -64,6 +64,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
                     .get(i + 1)
                     .filter(|r| !r.trim().is_empty() && !r.starts_with('-'))
                     .ok_or_else(|| "promote: --no-facts requires a reason".to_string())?;
+                // A newline would forge a line of the report.
+                if r.chars().any(char::is_control) {
+                    return Err("promote: --no-facts takes one line of text".to_string());
+                }
                 a.no_facts = Some(r.clone());
                 i += 1;
             }
