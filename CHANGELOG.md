@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The `ci` verdict gate has a test that can fail.** Its jq program lived inline in `ci.yml` and nothing
+  had ever run it against a red verdict, so a permissive edit — a dropped `passed(...)` clause, or a job
+  added to `needs:` and judged nowhere — would have landed green. `tests/ci-verdict-gate.sh` extracts the
+  step's own `run:` block and hands it fixture `needs`: a failed, cancelled or wrongly skipped job is
+  refused, only a skip the change rules asked for is accepted, and every job the gate waits for is judged
+  by its own failure.
+
 - **Codex and OpenCode can review.** `vibe review --host codex` works with Codex on Linux, with your
   `codex login` or `CODEX_API_KEY`. `--host opencode` works with OpenCode 1.19.6 on Linux and your stored login. Before
   any model call, a Codex run checks that its sandbox blocks reading outside the copy, writing and the network;
