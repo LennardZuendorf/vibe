@@ -18,6 +18,7 @@ struct Client {
     send_elapsed: Duration,
     response_budget: Duration,
     test_name: String,
+    hello: Value,
 }
 impl Client {
     fn new(
@@ -35,6 +36,19 @@ impl Client {
         defaults: &[&str],
         extra: &[(&str, &std::ffi::OsStr)],
     ) -> Self {
+        Self::launch(cwd, store, modern, defaults, extra, &[])
+    }
+    fn agent(cwd: &std::path::Path, store: &std::path::Path, modern: bool) -> Self {
+        Self::launch(cwd, store, modern, &[], &[], &["--tools", "agent"])
+    }
+    fn launch(
+        cwd: &std::path::Path,
+        store: &std::path::Path,
+        modern: bool,
+        defaults: &[&str],
+        extra: &[(&str, &std::ffi::OsStr)],
+        flags: &[&str],
+    ) -> Self {
         let bin = code_bin(cwd);
         let mut paths = vec![bin];
         paths.extend(std::env::split_paths(
@@ -48,6 +62,7 @@ impl Client {
             .envs(extra.iter().copied())
             .args(defaults)
             .args(["mcp", "--stdio"])
+            .args(flags)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -71,6 +86,7 @@ impl Client {
             modern,
             last_request: "no request".into(),
             sent_at: Instant::now(),
+            hello: Value::Null,
             send_elapsed: Duration::ZERO,
             response_budget: Duration::from_secs(120),
             test_name: std::thread::current()
@@ -80,6 +96,7 @@ impl Client {
         };
         if modern {
             let discovered = c.rpc("server/discover", json!({}));
+            c.hello = discovered["result"].clone();
             assert!(
                 discovered["result"]["supportedVersions"]
                     .as_array()
@@ -89,6 +106,7 @@ impl Client {
             );
         } else {
             let initialized=c.rpc("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}));
+            c.hello = initialized["result"].clone();
             assert_eq!(
                 initialized["result"]["protocolVersion"], "2025-11-25",
                 "{initialized}"
@@ -241,7 +259,7 @@ fn both_lifecycles_list_complete_tools_and_reject_bad_arguments() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 29);
+        assert_eq!(tools.len(), 30);
         for tool in tools {
             assert_eq!(tool["inputSchema"]["type"], "object");
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
@@ -706,8 +724,12 @@ fn every_lifecycle_tool_returns_its_typed_result_and_disables_external_lint() {
         json!({"project":project,"feature":"sample"}),
     ));
     assert_eq!(
-        data(&c.call("spec_plan", json!({"project":project,"feature":"sample"})))["rows"][0]["id"],
+        data(&c.call("spec_plan", json!({"project":project,"feature":"sample"})))["tasks"][0]["id"],
         "sample/1"
+    );
+    assert_eq!(
+        data(&c.call("spec_plan", json!({"project":project})))["features"][0]["feature"],
+        "sample"
     );
     data(&c.call("spec_lessons", json!({"project":project,"tags":["mcp"]})));
     data(&c.call("spec_trace", json!({"project":project})));
@@ -2055,7 +2077,7 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 29);
+        assert_eq!(tools.len(), 30);
         let find = |name: &str| {
             tools
                 .iter()
@@ -2123,23 +2145,54 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
             3,
             "three strategy ops"
         );
+        let plan = &find("spec_plan")["inputSchema"];
+        assert_eq!(plan["required"], json!([]));
         assert_eq!(
-            find("spec_plan")["inputSchema"]["required"],
-            json!(["feature"])
+            undescribed(&plan["properties"]),
+            json!({"feature":{"type":"string"},"checkout":{"type":"string"},"project":{"type":"string"},"branch":{"type":"string"}})
+        );
+        for key in ["oneOf", "anyOf", "allOf", "not"] {
+            assert!(plan.get(key).is_none(), "spec_plan has a root {key}");
+        }
+        let tick = &find("spec_tick")["inputSchema"];
+        assert_eq!(
+            tick["required"],
+            json!(["feature", "task", "step", "step_text"])
+        );
+        assert_eq!(
+            undescribed(&tick["properties"]),
+            json!({"feature":{"type":"string"},"task":{"type":"string"},"step":{"type":"integer","minimum":1},"step_text":{"type":"string"},"done":{"type":"boolean"},"checkout":{"type":"string"},"project":{"type":"string"},"branch":{"type":"string"}})
+        );
+        for key in ["oneOf", "anyOf", "allOf", "not"] {
+            assert!(tick.get(key).is_none(), "spec_tick has a root {key}");
+        }
+        let refused = c.call(
+            "spec_tick",
+            json!({"feature":"alpha","task":"Task 1","step":1}),
+        );
+        assert_eq!(
+            failure(&refused)["message"],
+            "Missing field `step_text`. Required: feature, task, step, step_text."
         );
         for name in ["spec_strategy", "spec_feature"] {
             assert_eq!(find(name)["outputSchema"]["type"], "object");
         }
+        let refused = c.call("spec_plan", json!({"checkout":"/a","branch":"b"}));
+        let error = failure(&refused);
+        assert_eq!(error["code"], "invalid_arguments", "{refused}");
+        assert_eq!(error["message"], "Pass `checkout` or `branch`, not both.");
+        assert_eq!(
+            error["details"],
+            json!({"field":"checkout","problem":"conflict"})
+        );
         c.close();
     }
 }
 
-const SCHEMA_REFUSAL: &str = "arguments do not match the tool schema";
-
 fn assert_schema_refusal(r: &Value) {
     let error = failure(r);
     assert_eq!(error["code"], "invalid_arguments", "{r}");
-    assert_eq!(error["message"], SCHEMA_REFUSAL, "{r}");
+    assert!(error["details"]["field"].is_string(), "{r}");
 }
 
 #[test]
@@ -2466,4 +2519,699 @@ fn a_write_over_the_8_mib_document_bound_is_refused_and_the_file_is_unchanged() 
     );
     assert_eq!(plan_revision(&mut c), revision);
     c.close();
+}
+
+fn refusal(c: &mut Client, args: Value) -> Value {
+    failure(&c.call("spec_feature", args)).clone()
+}
+
+#[test]
+fn a_wrong_argument_is_named() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let task = json!({"op":"task","feature":"x","id":"Task 1","step":1,"done":true});
+    let with = |extra: Value| {
+        let mut args = task.clone();
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    };
+    let long = "t".repeat(61);
+    let cut = format!(
+        "`op` must be one of status, read, write, task, check, close. You sent \"{}…\".",
+        "t".repeat(60)
+    );
+    for (args, field, problem, message) in [
+        (
+            json!({"op":"tick"}),
+            "op",
+            "wrong_value",
+            "`op` must be one of status, read, write, task, check, close. You sent \"tick\".",
+        ),
+        (
+            task.clone(),
+            "expected_revision",
+            "missing",
+            "Missing field `expected_revision` for op `task`. Required: feature, id, done, expected_revision.",
+        ),
+        (
+            with(json!({"expected_revision":"r","task":"Task 1"})),
+            "task",
+            "unknown",
+            "Unknown field `task` for op `task`. Allowed: feature, id, step, done, expected_revision, project, checkout, branch.",
+        ),
+        (
+            with(json!({"expected_revision":"r","step":"1"})),
+            "step",
+            "wrong_type",
+            "`step` must be a whole number, 1 or higher. You sent the string \"1\".",
+        ),
+        (
+            json!({"op":"status","checkout":"/a","branch":"b"}),
+            "checkout",
+            "conflict",
+            "Pass `checkout` or `branch`, not both.",
+        ),
+        (
+            json!({}),
+            "op",
+            "missing",
+            "Missing field `op`. It must be one of status, read, write, task, check, close.",
+        ),
+        (json!({"op":long}), "op", "wrong_value", cut.as_str()),
+        (
+            json!({"feature":"alpha","id":"Task 1","done":true,"expected_revision":"r"}),
+            "op",
+            "missing",
+            "Missing field `op`. It must be one of status, read, write, task, check, close.",
+        ),
+        (
+            json!({"feature":"alpha","path":ALPHA_PATH,"content":"x","expected_revision":"r"}),
+            "op",
+            "missing",
+            "Missing field `op`. It must be one of status, read, write, task, check, close.",
+        ),
+        (
+            json!({"op":"status","checkout":{"unix_byte":[1]}}),
+            "checkout.unix_byte",
+            "unknown",
+            "Unknown field `checkout.unix_byte`. Allowed: unix_bytes, windows_wide.",
+        ),
+        (
+            json!({"op":"status","checkout":{"unix_bytes":[300]}}),
+            "checkout.unix_bytes[0]",
+            "wrong_value",
+            "`checkout.unix_bytes[0]` must be a whole number from 0 to 255. You sent 300.",
+        ),
+        (
+            json!({"op":"status","checkout":{}}),
+            "checkout",
+            "wrong_value",
+            "`checkout` must be a string or an object with `unix_bytes` or `windows_wide`. You sent {}.",
+        ),
+        (
+            json!({"op":"status","checkout":"../wt"}),
+            "checkout",
+            "wrong_value",
+            "`checkout` must be an absolute path. You sent \"../wt\".",
+        ),
+    ] {
+        let error = refusal(&mut c, args);
+        assert_eq!(error["code"], "invalid_arguments", "{error}");
+        assert_eq!(error["message"], message, "{error}");
+        assert_eq!(error["details"], json!({"field":field,"problem":problem}));
+    }
+    c.close();
+}
+
+#[test]
+fn a_refusal_says_what_would_work() {
+    let (_s, bare, store) = fixture();
+    git(&bare, &["init", "-b", "main"]);
+    let mut c = Client::new(&bare, &store, false, &[]);
+    let error = refusal(&mut c, json!({"op":"status"}));
+    assert_eq!(error["code"], "no_spec_root", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.ends_with(
+            "Pass `checkout` with the absolute path of the repository or worktree you work in."
+        ),
+        "{message}"
+    );
+    c.close();
+
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let gone = code.join("gone");
+    let error = refusal(&mut c, json!({"op":"status","checkout":gone}));
+    assert_eq!(error["code"], "checkout_unavailable", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains(gone.to_str().unwrap()),
+        "{error}"
+    );
+    let revision = plan_revision(&mut c);
+    let error = refusal(
+        &mut c,
+        json!({"op":"task","feature":"alpha","id":"Task 9","step":1,"done":true,"expected_revision":revision}),
+    );
+    assert_eq!(error["code"], "task_not_found", "{error}");
+    assert_eq!(
+        error["message"],
+        "no task `Task 9` in the plan of alpha; its tasks are Task 1"
+    );
+    let error = refusal(&mut c, json!({"op":"status","feature":"nope"}));
+    assert_eq!(error["code"], "feature_not_found", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.ends_with("; known features: alpha"), "{message}");
+    for n in 0..22 {
+        let plan = code.join(format!("docs/superpowers/plans/2026-02-01-f{n:02}.md"));
+        std::fs::write(plan, "### Task 1\n- [ ] a\n").unwrap();
+    }
+    let error = refusal(&mut c, json!({"op":"status","feature":"nope"}));
+    let message = error["message"].as_str().unwrap();
+    assert!(message.ends_with(", f18 and 3 more"), "{message}");
+    c.close();
+}
+
+const STEPS: usize = 10;
+
+fn step_of(task: usize, step: usize) -> String {
+    format!("task {task} step {step} of the plan")
+}
+
+/// `feature_repo` with two tasks of `STEPS` open boxes each.
+fn two_task_repo() -> (
+    vibe_core::testscratch::Scratch,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    let (s, code, store) = feature_repo();
+    let mut plan = String::from("# Alpha plan\n");
+    for task in 1..=2 {
+        plan.push_str(&format!("\n### Task {task}: T\n"));
+        for step in 1..=STEPS {
+            plan.push_str(&format!("- [ ] {}\n", step_of(task, step)));
+        }
+    }
+    std::fs::write(
+        code.join("docs/superpowers/plans/2026-01-15-alpha.md"),
+        plan,
+    )
+    .unwrap();
+    (s, code, store)
+}
+
+/// Two servers, one per task, run `tick` over their task's steps at the same time.
+fn in_parallel(
+    code: &std::path::Path,
+    store: &std::path::Path,
+    tick: impl Fn(&mut Client, usize, usize) -> Vec<Value> + Sync,
+) -> Vec<Value> {
+    let start = std::sync::Barrier::new(2);
+    let clients = [1, 2].map(|task| (task, Client::new(code, store, true, &[])));
+    let refused: Vec<Value> = std::thread::scope(|scope| {
+        let workers: Vec<_> = clients
+            .into_iter()
+            .map(|(task, mut c)| {
+                let (tick, start) = (&tick, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    let refused: Vec<Value> = (1..=STEPS)
+                        .flat_map(|step| tick(&mut c, task, step))
+                        .collect();
+                    c.close();
+                    refused
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    let plan =
+        std::fs::read_to_string(code.join("docs/superpowers/plans/2026-01-15-alpha.md")).unwrap();
+    assert_eq!(
+        plan.matches("- [x] ").count(),
+        2 * STEPS,
+        "{refused:?}\n{plan}"
+    );
+    refused
+}
+
+#[test]
+fn parallel_ticks_all_land() {
+    let (_s, code, store) = two_task_repo();
+    let refused = std::sync::Mutex::new(Vec::new());
+    in_parallel(&code, &store, |c, task, step| {
+        let r = c.call(
+            "spec_tick",
+            json!({"feature":"alpha","task":format!("Task {task}"),"step":step,"step_text":step_of(task, step)}),
+        );
+        if r["result"]["isError"] == true {
+            refused.lock().unwrap().push(r.clone());
+            // Land the box anyway, so the count below reports only lost writes.
+            data(&c.call(
+                "spec_tick",
+                json!({"feature":"alpha","task":format!("Task {task}"),"step":step,"step_text":step_of(task, step)}),
+            ));
+        } else {
+            assert_eq!(data(&r)["changed"], true, "{r}");
+        }
+        Vec::new()
+    });
+    let refused = refused.into_inner().unwrap();
+    assert!(refused.is_empty(), "{} of 20: {refused:?}", refused.len());
+}
+
+#[test]
+fn parallel_feature_ticks_never_blame_the_registration() {
+    let (_s, code, store) = two_task_repo();
+    let refused = in_parallel(&code, &store, |c, task, step| {
+        let mut refused = Vec::new();
+        loop {
+            let revision = plan_revision(c);
+            let r = c.call(
+                "spec_feature",
+                json!({"op":"task","feature":"alpha","id":format!("Task {task}"),"step":step,"done":true,"expected_revision":revision}),
+            );
+            if r["result"]["isError"] != true {
+                return refused;
+            }
+            refused.push(failure(&r).clone());
+            assert!(refused.len() < 100, "{refused:?}");
+        }
+    });
+    for error in refused {
+        assert_eq!(error["code"], "revision_changed", "{error}");
+        assert_eq!(
+            error["message"],
+            "superpowers/plans/2026-01-15-alpha.md changed since it was read; read a fresh revision before retrying",
+        );
+    }
+}
+
+fn listed_names(c: &mut Client) -> Vec<String> {
+    c.rpc("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_agent_set_is_two_tools() {
+    let (_s, code, store) = fixture();
+    for modern in [false, true] {
+        let mut c = Client::agent(&code, &store, modern);
+        assert_eq!(listed_names(&mut c), ["spec_plan", "spec_tick"]);
+        c.close();
+    }
+}
+
+#[test]
+fn the_agent_set_is_small() {
+    let (_s, code, store) = fixture();
+    for modern in [false, true] {
+        let mut c = Client::agent(&code, &store, modern);
+        let reply = c.rpc("tools/list", json!({}));
+        let all = serde_json::to_vec(&reply).unwrap().len();
+        let read: usize = reply["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|t| [&t["name"], &t["description"], &t["inputSchema"]])
+            .map(|v| serde_json::to_vec(v).unwrap().len())
+            .sum();
+        assert!(all <= 8192, "tools/list reply is {all} bytes");
+        assert!(
+            read <= 4096,
+            "names, descriptions and inputs are {read} bytes"
+        );
+        c.close();
+    }
+}
+
+#[test]
+fn agent_schemas_are_plain_objects() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::agent(&code, &store, false);
+    let listed = c.rpc("tools/list", json!({}));
+    for tool in listed["result"]["tools"].as_array().unwrap() {
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["type"], "object");
+        assert_eq!(schema["additionalProperties"], false);
+        for key in ["oneOf", "anyOf", "allOf", "not", "x-order"] {
+            assert!(schema.get(key).is_none(), "{tool}");
+        }
+        for (name, field) in schema["properties"].as_object().unwrap() {
+            assert!(field["type"].is_string(), "{name}: {field}");
+        }
+        assert_eq!(tool["outputSchema"]["type"], "object");
+    }
+    c.close();
+}
+
+#[test]
+fn the_server_introduces_itself() {
+    let (_s, code, store) = fixture();
+    for modern in [false, true] {
+        for agent in [true, false] {
+            let mut c = if agent {
+                Client::agent(&code, &store, modern)
+            } else {
+                Client::new(&code, &store, modern, &[])
+            };
+            let hello = c.hello.to_string();
+            assert!(
+                hello.contains(&format!(
+                    r#""name":"vibe","version":"{}""#,
+                    env!("CARGO_PKG_VERSION")
+                )),
+                "{hello}"
+            );
+            let text = c.hello["instructions"].as_str().unwrap();
+            assert!(text.len() <= 1500, "{} characters", text.len());
+            assert!(
+                text.starts_with("vibe keeps this repository's feature plans: "),
+                "{text}"
+            );
+            assert_eq!(
+                text.ends_with("`vibe spec validate --strict`."),
+                agent,
+                "{text}"
+            );
+            assert_eq!(
+                text.ends_with("Most tools here are for administration."),
+                !agent,
+                "{text}"
+            );
+            assert!(!listed_names(&mut c).is_empty());
+            c.close();
+        }
+    }
+}
+
+#[test]
+fn without_the_flag_every_tool_is_served() {
+    let (_s, code, store) = fixture();
+    for flags in [&[][..], &["--tools", "all"][..]] {
+        let mut c = Client::launch(&code, &store, false, &[], &[], flags);
+        assert_eq!(listed_names(&mut c).len(), 30);
+        c.close();
+    }
+}
+
+#[test]
+fn a_hidden_tool_is_refused_and_never_runs() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::agent(&code, &store, false);
+    let refused = c.call("spec_promote", json!({"feature":"alpha"}));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "`spec_promote` is not in this server's tool set (agent). Run `vibe spec promote` instead, or start the server with `--tools all`."
+    );
+    let refused = c.call("spec_init", json!({"expected_revision":"absent"}));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    let refused = c.call("spec_read", json!({"path":"spec/product.md"}));
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Run `vibe spec document read` instead"),
+        "{refused}"
+    );
+    assert!(!code.join("docs/spec/lessons.md").exists());
+    c.close();
+}
+
+#[test]
+fn an_unknown_tool_lists_the_real_ones() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::agent(&code, &store, false);
+    let refused = c.call("spec_plans", json!({}));
+    assert_eq!(refused["error"]["code"], -32602, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "No tool `spec_plans`. This server has: spec_plan, spec_tick."
+    );
+    c.close();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let message = c.call("nope", json!({}))["error"]["message"].to_string();
+    assert!(
+        message.contains("spec_projects, ") && message.contains(", spec_refresh."),
+        "{message}"
+    );
+    c.close();
+}
+
+#[test]
+fn a_wrong_set_name_is_a_usage_error() {
+    let (_s, code, store) = fixture();
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-spec"))
+        .current_dir(&code)
+        .env("VIBE_STORE", &store)
+        .args(["mcp", "--stdio", "--tools", "some"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+}
+
+fn undescribed(properties: &Value) -> Value {
+    let mut properties = properties.clone();
+    for field in properties.as_object_mut().unwrap().values_mut() {
+        field.as_object_mut().unwrap().remove("description");
+    }
+    properties
+}
+
+fn all_tools(c: &mut Client) -> Vec<Value> {
+    c.rpc("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn every_tool_has_its_own_description() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let tools = all_tools(&mut c);
+    let mut seen = std::collections::BTreeSet::new();
+    for tool in &tools {
+        let text = tool["description"].as_str().unwrap();
+        assert!(seen.insert(text), "shared description: {tool}");
+        assert!(text.len() <= 700, "{} is {} long", tool["name"], text.len());
+    }
+    assert_eq!(seen.len(), 30);
+    c.close();
+}
+
+#[test]
+fn read_tools_say_so() {
+    let read = [
+        "spec_plan",
+        "spec_projects",
+        "spec_project_show",
+        "spec_context",
+        "spec_documents",
+        "spec_read",
+        "spec_validate",
+        "spec_lessons",
+        "spec_list_specs",
+        "spec_scan_merges",
+        "spec_trace",
+        "spec_drift",
+        "spec_export",
+        "spec_reconciliation_status",
+        "spec_reconciliation_read",
+    ];
+    let add = [
+        "spec_tick",
+        "spec_project_init",
+        "spec_project_attach",
+        "spec_branch_init",
+        "spec_snapshot",
+        "spec_init",
+        "spec_refresh",
+    ];
+    let change = [
+        "spec_write",
+        "spec_remove",
+        "spec_feature",
+        "spec_strategy",
+        "spec_promote",
+        "spec_import",
+        "spec_reconcile",
+        "spec_reconciliation_resolve",
+    ];
+    let (_s, code, store) = fixture();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let tools = all_tools(&mut c);
+    assert_eq!(read.len() + add.len() + change.len(), tools.len());
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap();
+        let reads = read.contains(&name);
+        assert!(
+            reads || add.contains(&name) || change.contains(&name),
+            "{name}"
+        );
+        assert_eq!(
+            tool["annotations"],
+            json!({
+                "readOnlyHint": reads,
+                "destructiveHint": change.contains(&name),
+                "idempotentHint": reads || matches!(name, "spec_tick" | "spec_refresh"),
+                "openWorldHint": false,
+            }),
+            "{name}"
+        );
+        let title = match name {
+            "spec_plan" => json!("Show a plan"),
+            "spec_tick" => json!("Tick a plan step"),
+            _ => Value::Null,
+        };
+        assert_eq!(tool["title"], title, "{name}");
+    }
+    c.close();
+}
+
+#[test]
+fn every_agent_parameter_is_described() {
+    let (_s, code, store) = fixture();
+    let mut c = Client::agent(&code, &store, false);
+    for tool in all_tools(&mut c) {
+        for (name, field) in tool["inputSchema"]["properties"].as_object().unwrap() {
+            assert!(
+                field["description"].as_str().is_some_and(|d| !d.is_empty()),
+                "{} {name}",
+                tool["name"]
+            );
+        }
+    }
+    c.close();
+}
+
+fn cli_errors(code: &std::path::Path, store: &std::path::Path, args: &[&str]) -> u64 {
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-spec"))
+        .current_dir(code)
+        .env("VIBE_STORE", store)
+        .args(args)
+        .output()
+        .unwrap();
+    serde_json::from_slice::<Value>(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {out:?}"))["errors"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn validate_and_drift_match_the_cli() {
+    let (_s, code, store) = fixture();
+    git(&code, &["init", "-b", "main"]);
+    for (rel, text) in [
+        (
+            "docs/spec/product.md",
+            "# Product\n\nSee [the code](../../src/lib.rs).\n",
+        ),
+        ("src/lib.rs", "// code\n"),
+        // Both are read only with the code.
+        ("CLAUDE.md", "See [gone](docs/spec/gone.md).\n"),
+        ("README.md", "12 passed\n"),
+    ] {
+        let path = code.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let mut c = Client::new(&code, &store, false, &[]);
+    for (tool, cli) in [
+        ("spec_validate", &["validate", "--format", "json"][..]),
+        ("spec_drift", &["check-drift", "--json"][..]),
+    ] {
+        let found = |c: &mut Client, args: Value| data(&c.call(tool, args))["errors"].as_u64();
+        let spec_only: Vec<&str> = cli.iter().copied().chain(["--spec-only"]).collect();
+        let (with, without) = (
+            cli_errors(&code, &store, cli),
+            cli_errors(&code, &store, &spec_only),
+        );
+        assert!(with > without, "{tool}: the fixture needs a code finding");
+        assert_eq!(found(&mut c, json!({})), Some(with), "{tool}");
+        assert_eq!(
+            found(&mut c, json!({"scope":"with-code"})),
+            Some(with),
+            "{tool}"
+        );
+        assert_eq!(
+            found(&mut c, json!({"scope":"spec-only"})),
+            Some(without),
+            "{tool}"
+        );
+    }
+    c.close();
+}
+
+#[test]
+fn without_the_code_the_default_scope_checks_the_spec_alone() {
+    let (_s, code, store) = fixture();
+    git(&code, &["init", "-b", "main"]);
+    git(
+        &code,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        ],
+    );
+    let mut c = Client::new(&code, &store, false, &[]);
+    let init = c.call(
+        "spec_project_init",
+        json!({"mode":"global-first","expected_revision":"absent"}),
+    );
+    let project = data(&init)["project"]["id"].clone();
+    let show = c.call("spec_project_show", json!({"project":project}));
+    data(&c.call("spec_branch_init",json!({"project":project,"name":"topic","from":"main","expected_revision":data(&show)["revision"],"expected_project_revision":data(&show)["project_revision"]})));
+    for tool in ["spec_validate", "spec_drift"] {
+        let args = json!({"project":project,"branch":"topic"});
+        let found = c.call(tool, args.clone());
+        assert!(
+            data(&found)["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "code_checks_skipped"),
+            "{found}"
+        );
+        let mut with_code = args;
+        with_code["scope"] = json!("with-code");
+        let refused = c.call(tool, with_code);
+        assert_eq!(
+            failure(&refused)["code"],
+            "code_context_unavailable",
+            "{refused}"
+        );
+    }
+    c.close();
+}
+
+#[test]
+fn an_unknown_tag_lists_the_real_ones() {
+    let (_s, code, store) = feature_repo();
+    std::fs::write(
+        code.join("docs/spec/lessons.md"),
+        "# Lessons\n\n### One\n**Rule:** a\n**Tags:** rust, mcp\n\n### Two\n**Rule:** b\n**Tags:** ci\n",
+    )
+    .unwrap();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let none = c.call("spec_lessons", json!({"tags":["nope"]}));
+    assert_eq!(data(&none)["lessons"], json!([]));
+    assert_eq!(data(&none)["available_tags"], json!(["ci", "mcp", "rust"]));
+    let some = c.call("spec_lessons", json!({"tags":["ci"]}));
+    assert_eq!(data(&some)["lessons"][0]["title"], "Two");
+    assert!(data(&some).get("available_tags").is_none(), "{some}");
+    c.close();
+    // The CLI's Spec JSON v1 keeps its fields.
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-spec"))
+        .current_dir(&code)
+        .env("VIBE_STORE", &store)
+        .args(["lessons-for", "--json", "nope"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        json!({"v":1,"tags":["nope"],"lessons":[]}),
+        "{out:?}"
+    );
 }

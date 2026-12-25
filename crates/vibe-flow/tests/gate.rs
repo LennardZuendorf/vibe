@@ -874,6 +874,7 @@ fn refusals_print_the_real_command_and_how_a_human_approves() {
 /// The Stop gate over a real Git tree: what counts as evidence for the work now on disk.
 mod receipt_scope {
     use super::{Path, fs, support};
+    use std::path::PathBuf;
     use std::process::Command;
     use std::time::{Duration, SystemTime};
     use vibe_flow::paths::FlowPaths;
@@ -1000,6 +1001,144 @@ mod receipt_scope {
         let (code, err) = stop(&paths);
         assert_eq!(code, 2, "{err}");
         assert!(err.contains("earlier cycle"), "{err}");
+    }
+
+    /// The quick repository, moved to `feature.verify` with a receipt for `demo`.
+    fn shipping(name: &str) -> (vibe_core::testscratch::Scratch, PathBuf) {
+        let (root, _) = repo(name);
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"feature","phase":"verify","feature":"demo"}"#,
+        )
+        .expect("cursor");
+        let receipt = root.join(".vibe/run/flow/evidence/feature-demo.md");
+        (root, receipt)
+    }
+
+    /// A review run with `verdict` of the tree as it is now, and its receipt.
+    fn verdict(root: &Path, receipt: &Path, verdict: &str) {
+        let run = root.join(".vibe/run/flow/reviews").join(RUN);
+        fs::create_dir_all(&run).expect("run");
+        fs::write(
+            run.join("verdict.json"),
+            format!("{{\"verdict\":\"{verdict}\",\"candidate\":\"{CANDIDATE}\"}}\n"),
+        )
+        .expect("verdict");
+        vibe_flow::candidate::record_tree(&run, &[root.to_path_buf()]).expect("tree");
+        fs::write(
+            receipt,
+            format!("---\nverdict: {verdict}\nrun: {RUN}\ncandidate: {CANDIDATE}\n---\n"),
+        )
+        .expect("receipt");
+    }
+
+    fn ship(root: &Path) -> (u8, String) {
+        let args = ["state", "set", "feature.compound", "--confirm"];
+        let (code, _, err) = support::run(root, &args);
+        (code, err)
+    }
+
+    #[test]
+    fn shipping_needs_a_passed_review() {
+        let (root, receipt) = shipping("ship-review");
+        let cursor = root.join(".vibe/run/flow/state.json");
+        let before = fs::read(&cursor).expect("cursor");
+        let refused = |what: &str, says: &str| {
+            let (code, err) = ship(&root);
+            assert_eq!(code, 1, "{what}: {err}");
+            assert!(err.contains(says), "{what}: {err}");
+            assert_eq!(fs::read(&cursor).expect("cursor"), before, "{what}");
+            assert!(
+                !root.join(".vibe/run/flow/ledger.jsonl").exists() || what == "old",
+                "{what}"
+            );
+        };
+        refused("missing", "needs an evidence receipt");
+        verdict(&root, &receipt, "gaps_found");
+        refused(
+            "gaps_found",
+            "the review verdict is gaps_found, not passed.",
+        );
+        verdict(&root, &receipt, "passed");
+        fs::write(root.join("work.rs"), "fn other() {}\n").expect("edit");
+        age(&root.join("work.rs"), 60);
+        refused("stale", "changed since the review");
+        fs::write(&receipt, "cargo test: ok\n").expect("receipt");
+        refused("unbound", "not bound to a review run");
+        verdict(&root, &receipt, "passed");
+        age(&root.join("work.rs"), 7200);
+        age(&receipt, 3600);
+        ledger(
+            &root,
+            "idle",
+            "quick.triage",
+            &vibe_flow::cursor::now_utc_seconds(),
+        );
+        refused("old", "earlier cycle");
+        verdict(&root, &receipt, "passed");
+        assert_eq!(ship(&root), (0, String::new()));
+    }
+
+    #[test]
+    fn human_needed_ships_when_the_human_confirms() {
+        let (root, receipt) = shipping("ship-human");
+        verdict(&root, &receipt, "human_needed");
+        assert_eq!(ship(&root), (0, String::new()));
+
+        // Only the verdict is the human's to answer.
+        let (root, receipt) = shipping("ship-human-stale");
+        verdict(&root, &receipt, "human_needed");
+        fs::write(root.join("work.rs"), "fn other() {}\n").expect("edit");
+        age(&root.join("work.rs"), 60);
+        let (code, err) = ship(&root);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("changed since the review"), "{err}");
+    }
+
+    #[test]
+    fn shipping_needs_a_feature_name() {
+        let (root, receipt) = shipping("ship-unnamed");
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"feature","phase":"verify","feature":null}"#,
+        )
+        .expect("cursor");
+        assert_eq!(
+            ship(&root),
+            (
+                1,
+                "vibe state: ERROR: shipping needs a feature name, so that its review can be found. Pass it: vibe flow state set feature.compound <feature> --confirm\n"
+                    .to_string()
+            )
+        );
+        verdict(&root, &receipt, "passed");
+        let args = ["state", "set", "feature.compound", "demo", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    #[test]
+    fn the_shipped_feature_is_the_verified_one() {
+        let (root, receipt) = shipping("ship-other");
+        verdict(&root, &receipt, "passed");
+        // Another feature's passed receipt does not help.
+        fs::copy(&receipt, receipt.with_file_name("feature-other.md")).expect("copy");
+        let args = ["state", "set", "feature.compound", "other", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("'demo' was verified, not 'other'"), "{err}");
+        let args = ["state", "set", "feature.compound", "demo", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    #[test]
+    fn confirm_is_asked_first() {
+        let (root, _) = shipping("ship-confirm");
+        let (code, _, err) = support::run(&root, &["state", "set", "feature.compound"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("is a human gate"), "{err}");
+        assert!(!err.contains("evidence receipt"), "{err}");
     }
 
     #[test]

@@ -931,6 +931,79 @@ fn review_fix_unregistered_managed_mutations_obey_the_document_lock() {
     );
     drop(held);
 }
+/// The managed paths (global history, and repo-first through the typed API)
+/// apply the same promotion rule as the repo-first CLI.
+#[test]
+fn managed_completion_refuses_blank_changes_and_takes_no_facts() {
+    for global in [false, true] {
+        let f = Fixture::new(global);
+        f.root_fixture();
+        f.write("superpowers/specs/2026-01-15-blank-design.md", "# Blank\n");
+        if !global {
+            common::git(&f.code, "2026-01-01T00:00:00Z", &["add", "docs"]);
+            common::git(&f.code, "2026-01-01T00:00:00Z", &["commit", "-m", "design"]);
+        }
+        let request = |f: &Fixture| vibe_spec::PromoteRequest {
+            selector: f.selector(),
+            feature: "blank".into(),
+            expected_revision: f.api.resolve_context(&f.selector()).unwrap().revision_token,
+            dry_run: false,
+            done: true,
+            target: None,
+            base: None,
+        };
+        let refusal = |f: &Fixture| {
+            let error = f.api.execute(SpecRequest::Promote(request(f))).unwrap_err();
+            assert_eq!(error.code, "promotion_required", "{global}");
+            error.message
+        };
+        let unchanged = refusal(&f);
+        assert!(
+            unchanged.contains("is unchanged since")
+                && unchanged.contains(r#"--no-facts "<reason>""#),
+            "{global}: {unchanged}"
+        );
+        let tech = f
+            .api
+            .read_document(&f.selector(), "spec/tech.md")
+            .unwrap()
+            .document
+            .content;
+        f.write("spec/tech.md", &format!("{tech}\n  \n"));
+        let blank = refusal(&f);
+        assert!(
+            blank.contains("has only blank changes since"),
+            "{global}: {blank}"
+        );
+        let env = [("VIBE_STORE", f.store.to_str().unwrap())];
+        let revision = f.api.resolve_context(&f.selector()).unwrap().revision_token;
+        let mut args = vec![
+            "promote",
+            "blank",
+            "--done",
+            "--no-facts",
+            "nothing durable",
+        ];
+        if global {
+            args.extend(["--expect", revision.as_str()]);
+        }
+        let out = common::spec(&f.code, &args, &env);
+        assert_eq!(out.code, 0, "{global}: {}", out.stderr);
+        assert!(
+            out.text().starts_with("NO FACTS nothing durable\nDELETED "),
+            "{global}: {}",
+            out.text()
+        );
+        assert!(
+            f.api
+                .read_document(
+                    &f.selector(),
+                    "superpowers/specs/2026-01-15-blank-design.md"
+                )
+                .is_err()
+        );
+    }
+}
 #[test]
 fn review_fix_fallback_artifacts_never_substitute_for_durable_facts() {
     for fallback_target in [true, false] {

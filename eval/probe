@@ -4,11 +4,12 @@
 Usage: eval/probe [--vibe PATH] [--old PATH] [--crowded] [--show]
 --crowded adds two cases where Claude Code cuts descriptions to fit its skill list.
 vibe fails the 100-skills one today, so CI does not pass it.
-Exit 0: every shipped skill and the house rules arrive, a guest repository is untouched,
-and an upgrade from the released vibe delivers the new text.
+Exit 0: every shipped skill, the house rules and vibe's two spec tools arrive, a guest repository
+is untouched, and an upgrade from the released vibe delivers the new text.
 1: something does not. 2: the setup is broken.
 """
 import argparse
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -18,9 +19,13 @@ import harness  # noqa: E402
 def probe(label, install, vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": install, "prompt": "Fix the typo in the README."}
     box = harness.Sandbox(harness.CACHE / "probe" / install, case, vibe)
-    text = box.received("sonnet", box.home)
+    text = box.received("sonnet", box.home, mcp=True)
     if show:
         print(text)
+    tools = sorted(re.findall(r"mcp__plugin_vibe_vibe__(spec_\w+)", text))
+    served = tools == ["spec_plan", "spec_tick"]
+    print(f"{'PASS' if served else 'FAIL'}  {label}: vibe's MCP tools: {', '.join(tools) or 'none'} "
+          f"(spec_plan and spec_tick, once each)")
     skills = box.skills(text)
     bad = [name for name, seen in skills.items() if not seen]
     ok = bool(skills) and not bad
@@ -32,7 +37,7 @@ def probe(label, install, vibe, show):
     left = harness.git(box.repo, "status", "--porcelain", "--ignored") if install == "global" else ""
     if install == "global":
         print(f"{'FAIL' if left else 'PASS'}  {label}: {left.strip() or 'nothing written to the repository'}")
-    return ok and 150 <= rules <= 300 and not left
+    return served and ok and 150 <= rules <= 300 and not left
 
 
 def own_claude_md(vibe, show):

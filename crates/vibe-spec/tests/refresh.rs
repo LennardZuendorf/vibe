@@ -537,3 +537,42 @@ fn spec_projects_mcp_7_review_automatic_descendant_leaves_no_false_pending() {
         assert!(snapshot(&f.code) == code);
     }
 }
+#[test]
+fn a_tick_after_a_code_merge_brings_the_merged_specs_along() {
+    let f = Fixture::new();
+    let date = "2026-01-02T00:00:00Z";
+    f.write(
+        "main",
+        "superpowers/plans/2026-01-15-alpha.md",
+        "### Task 1: First\n- [ ] one\n",
+    );
+    f.snap("main");
+    common::git(&f.code, date, &["branch", "topic"]);
+    f.branch("topic");
+    f.api.refresh(&f.selector("main")).unwrap();
+    common::git(&f.code, date, &["checkout", "topic"]);
+    common::git(&f.code, date, &["commit", "--allow-empty", "-m", "topic"]);
+    f.write("topic", "spec/extra.md", "# Extra\n");
+    f.snap("topic");
+    common::git(&f.code, date, &["checkout", "main"]);
+    let spec = f
+        .api
+        .resolve_context(&f.selector("main"))
+        .unwrap()
+        .spec_root;
+    f.merge();
+    assert!(!spec.join("extra.md").exists());
+    let ticked = f
+        .api
+        .execute(SpecRequest::Tick(vibe_spec::TickRequest {
+            selector: f.selector("main"),
+            feature: "alpha".into(),
+            task: "Task 1".into(),
+            step: 1,
+            step_text: "one".into(),
+            done: true,
+        }))
+        .unwrap();
+    assert_eq!(ticked.data["changed"], true);
+    assert_eq!(fs::read(spec.join("extra.md")).unwrap(), b"# Extra\n");
+}

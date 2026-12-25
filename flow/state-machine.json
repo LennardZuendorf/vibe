@@ -9,6 +9,11 @@
     "feature.plan>feature.impl": "human approves plan units + picks impl mode",
     "feature.verify>feature.compound": "human approves ship"
   },
+  "requires": {
+    "feature.impl>feature.verify": "simplify",
+    "quick.fix>quick.verify": "simplify",
+    "feature.verify>feature.compound": "review"
+  },
   "style": "No filler or hedging. Compress receipts and subagent summaries. Security warnings and irreversible-action confirmations always stay in full prose. Compression never reduces reasoning depth; code, paths, commands stay byte-exact.",
   "states": {
     "idle": {

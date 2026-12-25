@@ -92,7 +92,7 @@ const TREE: &str = "tree.json";
 
 /// The tracked and untracked, non-ignored content of every reviewed root, as one identity.
 /// Ignored files are left out: logs and caches change under a review without changing the work.
-fn tree_of(roots: &[PathBuf]) -> Result<String, String> {
+pub(crate) fn tree_of(roots: &[PathBuf]) -> Result<String, String> {
     let first = roots.first().ok_or("no worktree was reviewed")?;
     let mut bytes = Vec::new();
     for root in roots {
@@ -396,7 +396,7 @@ fn snapshot_listing(root: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 /// What the harness itself writes while it gates: never part of the work under review.
-const OWN: [&str; 4] = [
+pub(crate) const OWN: [&str; 4] = [
     ".vibe/run/",
     ".vibe/last-inject",
     ".agents/flow/warnings.log",
@@ -406,16 +406,22 @@ const OWN: [&str; 4] = [
 /// The reviewed content of one root: tracked and untracked, non-ignored files that are on disk,
 /// without the harness's own. A deletion changes the list, and committing it does not.
 fn tree_snapshot(root: &Path) -> Result<String, String> {
+    tree_without(root, &[])
+}
+
+/// The identity of the tree at `root` without the files `skip` names.
+pub(crate) fn tree_without(root: &Path, skip: &[String]) -> Result<String, String> {
     let mut names = entries(root, NOT_IGNORED)?;
     names.retain(|name| {
         let shown = String::from_utf8_lossy(name);
-        let own = OWN.iter().any(|own| shown.starts_with(own));
+        let own = OWN.iter().any(|own| shown.starts_with(own))
+            || skip.iter().any(|skipped| shown == skipped.as_str());
         !own && path(name).is_ok_and(|rel| fs::symlink_metadata(root.join(rel)).is_ok())
     });
     snapshot_of(root, &names)
 }
 
-fn snapshot_of(root: &Path, names: &[Vec<u8>]) -> Result<String, String> {
+pub(crate) fn snapshot_of(root: &Path, names: &[Vec<u8>]) -> Result<String, String> {
     let mut bytes = b"flow-candidate-v1\0".to_vec();
     for name in names {
         let rel = path(name)?;

@@ -286,6 +286,26 @@ fn every_host_manifest_present() {
 }
 
 #[test]
+fn every_plugin_registers_the_vibe_server() {
+    let (_home, dir) = materialized("payload-mcp");
+    let want = serde_json::json!({"mcpServers": {"vibe": {
+        "type": "stdio",
+        "command": BIN,
+        "args": ["spec", "mcp", "--stdio", "--tools", "agent"],
+    }}});
+    for rel in [
+        "claude/.mcp.json",
+        "codex/.mcp.json",
+        "omp/.mcp.json",
+        "droid/mcp.json",
+    ] {
+        assert_eq!(json(&dir.join(rel)), want, "{rel}");
+    }
+    // Droid reads only `mcp.json`.
+    assert!(!dir.join("droid/.mcp.json").exists());
+}
+
+#[test]
 fn task_to_pr_installed_router_keeps_standalone_routes() {
     // Task 1: pin the shipped prose routes. Real model selection is verified in Task 6.
     let (_home, dir) = materialized("payload-task-to-pr-router");

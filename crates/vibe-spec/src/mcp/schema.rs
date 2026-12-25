@@ -1,4 +1,5 @@
 //! Strict transport contracts and typed request conversion.
+use super::about::{self, Effect};
 use super::*;
 use serde_json::Map;
 
@@ -19,6 +20,7 @@ pub(super) const NAMES: &[&str] = &[
     "spec_feature",
     "spec_strategy",
     "spec_plan",
+    "spec_tick",
     "spec_lessons",
     "spec_list_specs",
     "spec_scan_merges",
@@ -33,6 +35,46 @@ pub(super) const NAMES: &[&str] = &[
     "spec_reconciliation_resolve",
     "spec_refresh",
 ];
+pub(super) const AGENT: &[&str] = &["spec_plan", "spec_tick"];
+pub(super) fn names(set: ToolSet) -> &'static [&'static str] {
+    match set {
+        ToolSet::Agent => AGENT,
+        ToolSet::All => NAMES,
+    }
+}
+/// The `vibe spec` command that does a tool's work.
+pub(super) fn command(name: &str) -> &'static str {
+    match name {
+        "spec_projects" => "project list",
+        "spec_project_show" => "project show",
+        "spec_project_init" => "project init",
+        "spec_project_attach" => "project attach",
+        "spec_branch_init" => "branch init",
+        "spec_documents" => "document list",
+        "spec_read" => "document read",
+        "spec_write" => "document write",
+        "spec_remove" => "document remove",
+        "spec_snapshot" => "snapshot",
+        "spec_init" => "init",
+        "spec_validate" => "validate",
+        "spec_feature" => "feature",
+        "spec_strategy" => "strategy",
+        "spec_lessons" => "lessons-for",
+        "spec_list_specs" => "list-specs",
+        "spec_scan_merges" => "scan-merges",
+        "spec_trace" => "trace",
+        "spec_drift" => "check-drift",
+        "spec_promote" => "promote",
+        "spec_export" => "export",
+        "spec_import" => "import",
+        "spec_reconcile" => "reconcile",
+        "spec_reconciliation_status" => "reconcile status",
+        "spec_reconciliation_read" => "reconcile read",
+        "spec_reconciliation_resolve" => "reconcile resolve",
+        // A refresh runs with any command; `context` shows its result.
+        _ => "context",
+    }
+}
 fn s() -> Value {
     json!({"type":"string"})
 }
@@ -168,6 +210,28 @@ fn op_shapes(name: &str) -> Vec<OpShape> {
         ),
     ]
 }
+/// Record the listed field order (`properties` is a sorted map) for `explain`:
+/// the own fields, then the context selector. `tools()` strips it.
+fn ordered(mut schema: Value, fields: &[(&str, Value)]) -> Value {
+    let (context, own): (Vec<&str>, Vec<&str>) = fields
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| *k != "op")
+        .partition(|k| matches!(*k, "project" | "checkout" | "branch"));
+    schema["x-order"] = json!([own, context].concat());
+    schema
+}
+fn listed(mut schema: Value) -> Value {
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("x-order");
+    }
+    if let Some(branches) = schema.get_mut("oneOf").and_then(Value::as_array_mut) {
+        for branch in branches {
+            *branch = listed(branch.take());
+        }
+    }
+    schema
+}
 /// `oneOf` per `op` (a `const` discriminator, per-op `required`, no extra
 /// fields). The top-level `properties` is the union of every branch so the
 /// root stays a closed object. `spec_feature` also takes the legacy form: a
@@ -187,7 +251,7 @@ fn op_input(name: &str) -> Value {
         all.extend(fields.iter().cloned());
         let mut needs = vec!["op"];
         needs.extend(required.iter().copied());
-        variants.push(object(&all, &needs));
+        variants.push(ordered(object(&all, &needs), &all));
         for (key, value) in fields {
             push_union(key, value);
         }
@@ -195,7 +259,7 @@ fn op_input(name: &str) -> Value {
     if name == "spec_feature" {
         let mut legacy = selector();
         legacy.push(("feature", s()));
-        variants.push(object(&legacy, &["feature"]));
+        variants.push(ordered(object(&legacy, &["feature"]), &legacy));
     }
     let ops: Vec<&str> = shapes.iter().map(|(op, ..)| *op).collect();
     let mut fields = selector();
@@ -272,9 +336,28 @@ fn input(name: &str) -> Value {
             ("scope", json!({"enum":["spec-only","with-code"]})),
             ("strict", b()),
         ]),
+        // An agent tool: plain fields, so no `selector()` path forms.
         "spec_plan" => {
-            fields.push(("feature", s()));
-            required.push("feature");
+            fields = vec![
+                ("feature", s()),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
+        }
+        // As `spec_plan`: plain fields.
+        "spec_tick" => {
+            fields = vec![
+                ("feature", s()),
+                ("task", s()),
+                ("step", json!({"type":"integer","minimum":1})),
+                ("step_text", s()),
+                ("done", b()),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
+            required.extend(["feature", "task", "step", "step_text"]);
         }
         "spec_lessons" => {
             fields.push((
@@ -341,8 +424,17 @@ fn input(name: &str) -> Value {
         }
         _ => {}
     }
-    let mut result = object(&fields, &required);
-    if fields.iter().any(|(k, _)| *k == "checkout") && fields.iter().any(|(k, _)| *k == "branch") {
+    let mut result = ordered(object(&fields, &required), &fields);
+    if AGENT.contains(&name) {
+        for (key, _) in &fields {
+            result["properties"][key]["description"] = json!(about::parameter(key));
+        }
+    }
+    // The plan tools have no root `not`; `request` refuses the pair for them.
+    if !matches!(name, "spec_plan" | "spec_tick")
+        && fields.iter().any(|(k, _)| *k == "checkout")
+        && fields.iter().any(|(k, _)| *k == "branch")
+    {
         result["not"] = json!({"required":["checkout","branch"]});
     }
     if name == "spec_reconcile" {
@@ -643,6 +735,86 @@ fn shaped(extra: &[(&str, Value)], required: &[&str]) -> Value {
     object(&fields, &needs)
 }
 
+/// The first open box of a plan.
+fn next_box() -> Value {
+    object(
+        &[("task", s()), ("step", number()), ("text", s())],
+        &["task", "step", "text"],
+    )
+}
+
+/// The `spec_tick` result: the box as it now is, and what comes next.
+fn ticked() -> Value {
+    let fields = [
+        ("v", version()),
+        ("feature", s()),
+        ("task", s()),
+        ("step", number()),
+        ("step_text", s()),
+        ("done", b()),
+        ("changed", b()),
+        ("task_status", s()),
+        ("next", nullable(next_box())),
+    ];
+    let required: Vec<&str> = fields.iter().map(|(k, _)| *k).collect();
+    object(&fields, &required)
+}
+
+/// The `spec_plan` results: every feature's counts, or one feature step by step.
+fn plan_steps() -> Value {
+    let summary = object(
+        &[
+            ("feature", s()),
+            ("status", s()),
+            ("done", number()),
+            ("total", number()),
+        ],
+        &["feature", "status", "done", "total"],
+    );
+    let unreadable = object(&[("feature", s()), ("error", s())], &["feature", "error"]);
+    let listing = object(
+        &[
+            ("v", version()),
+            ("features", array(json!({"anyOf":[summary,unreadable]}))),
+        ],
+        &["v", "features"],
+    );
+    let file = object(
+        &[("kind", s()), ("path", s()), ("absolute_path", s())],
+        &["kind", "path", "absolute_path"],
+    );
+    let step = object(
+        &[("step", number()), ("text", s()), ("done", b())],
+        &["step", "text", "done"],
+    );
+    let task = object(
+        &[
+            ("id", s()),
+            ("title", nullable(s())),
+            ("status", s()),
+            ("steps", array(step)),
+        ],
+        &["id", "title", "status", "steps"],
+    );
+    let next = next_box();
+    let detail = object(
+        &[
+            ("v", version()),
+            ("feature", s()),
+            ("files", array(file)),
+            ("done", number()),
+            ("total", number()),
+            ("tasks", array(task)),
+            ("next", nullable(next)),
+            ("note", nullable(s())),
+        ],
+        &[
+            "v", "feature", "files", "done", "total", "tasks", "next", "note",
+        ],
+    );
+    json!({"anyOf":[listing,detail]})
+}
+
 fn data(name: &str) -> Value {
     match name {
         "spec_context" => context(),
@@ -794,24 +966,8 @@ fn data(name: &str) -> Value {
             shaped(&[("path", s()), ("revision", s())], &["path", "revision"]),
             shaped(&[("validation", json!({"type":"object"})), ("drift", json!({"type":"object"}))], &["validation", "drift"]),
         ]}),
-        "spec_plan" => object(
-            &[
-                ("v", version()),
-                ("feature", s()),
-                (
-                    "rows",
-                    array(object(
-                        &[("id", s()), ("status", s()), ("title", s())],
-                        &["id", "status"],
-                    )),
-                ),
-                (
-                    "source",
-                    object(&[("kind", s()), ("path", s())], &["kind", "path"]),
-                ),
-            ],
-            &["v", "feature", "rows", "source"],
-        ),
+        "spec_plan" => plan_steps(),
+        "spec_tick" => ticked(),
         "spec_lessons" => object(
             &[
                 ("v", version()),
@@ -830,6 +986,7 @@ fn data(name: &str) -> Value {
                         &["title", "rule", "tags"],
                     )),
                 ),
+                ("available_tags", strings()),
             ],
             &["v", "tags", "lessons"],
         ),
@@ -986,6 +1143,9 @@ fn output(name: &str) -> Value {
             | "spec_reconciliation_resolve"
     ) {
         json!({"type":"null"})
+    } else if AGENT.contains(&name) {
+        // Listed to every agent, so the full context shape is left out.
+        json!({"type":"object"})
     } else {
         context()
     };
@@ -994,21 +1154,46 @@ fn output(name: &str) -> Value {
         &["context", "data"],
     )
 }
-pub(super) fn tools() -> Vec<Tool> {
-    NAMES.iter().map(|&name|{
-    let mut tool=Tool::new(name,format!("Typed local spec operation: {name}. Immutable launch selectors are defaults. A per-call project replaces project and inherited checkout/branch; per-call checkout or branch replaces the other anchor. Attach uses its explicit destination project and inherits launch checkout when omitted. Projects lists the global registry. Project show/branch setup select project/checkout metadata, not a stored branch. Saved reconciliation apply uses only its complete captured plan; launch defaults never retarget it. No current project is stored."),input(name).as_object().cloned().unwrap_or_default());
-    tool.output_schema=Some(Arc::new(output(name).as_object().cloned().unwrap_or_default()));
-    tool.annotations=Some(ToolAnnotations::new().read_only(matches!(name,"spec_projects"|"spec_project_show")).destructive(!matches!(name,"spec_projects"|"spec_project_show")).idempotent(false).open_world(false));
-    tool
-}).collect()
+pub(super) fn tools(set: ToolSet) -> Vec<Tool> {
+    names(set)
+        .iter()
+        .map(|&name| {
+            let about = about::about(name);
+            let mut tool = Tool::new(
+                name,
+                about.text,
+                listed(input(name)).as_object().cloned().unwrap_or_default(),
+            );
+            tool.title = about.title.map(str::to_owned);
+            tool.output_schema = Some(Arc::new(
+                output(name).as_object().cloned().unwrap_or_default(),
+            ));
+            tool.annotations = Some(
+                ToolAnnotations::new()
+                    .read_only(about.effect == Effect::Read)
+                    .destructive(about.effect == Effect::Change)
+                    .idempotent(about.idempotent)
+                    .open_world(false),
+            );
+            tool
+        })
+        .collect()
 }
 
 fn invalid(message: impl Into<String>) -> SpecError {
     error("invalid_arguments", message)
 }
+fn mismatch(schema: &Value, value: &Value) -> SpecError {
+    let Some(found) = super::explain::explain(schema, value) else {
+        return invalid("arguments do not match the tool schema");
+    };
+    let mut refused = invalid(found.message);
+    refused.details = json!({"field":found.field,"problem":found.problem});
+    refused
+}
 /// Validate precisely the JSON Schema subset emitted above; domain constructors
 /// then enforce opaque identities, native paths and semantic cross-field rules.
-fn validate(schema: &Value, value: &Value) -> bool {
+pub(super) fn validate(schema: &Value, value: &Value) -> bool {
     if let Some(negative) = schema.get("not")
         && validate(negative, value)
     {
@@ -1154,8 +1339,9 @@ pub(super) fn request(
     v: &Value,
     defaults: &ContextSelector,
 ) -> Result<(Option<SpecRequest>, ContextSelector, bool), SpecError> {
-    if !validate(&input(name), v) {
-        return Err(invalid("arguments do not match the tool schema"));
+    let schema = input(name);
+    if !validate(&schema, v) {
+        return Err(mismatch(&schema, v));
     }
     fn sizes(v: &Value) -> Result<(), SpecError> {
         match v {
@@ -1177,6 +1363,16 @@ pub(super) fn request(
         }
     }
     if let Some(p) = v.get("checkout") {
+        if let Some(text) = p.as_str()
+            && !std::path::Path::new(text).is_absolute()
+        {
+            let mut refused = invalid(format!(
+                "`checkout` must be an absolute path. You sent {}.",
+                super::explain::sent(p, false)
+            ));
+            refused.details = json!({"field":"checkout","problem":"wrong_value"});
+            return Err(refused);
+        }
         sel.checkout = Some(crate::registry::path(p)?);
         sel.branch = None;
     }
@@ -1185,12 +1381,15 @@ pub(super) fn request(
         sel.checkout = None;
     }
     if v.get("checkout").is_some() && v.get("branch").is_some() {
-        return Err(invalid("checkout and branch are mutually exclusive"));
+        let mut refused = invalid("Pass `checkout` or `branch`, not both.");
+        refused.details = json!({"field":"checkout","problem":"conflict"});
+        return Err(refused);
     }
-    let scope = if opt(v, "scope").as_deref() == Some("with-code") {
-        ValidationScope::WithCode
-    } else {
+    // As the CLI without `--spec-only`; `spec_only` covers a call with no code.
+    let scope = if opt(v, "scope").as_deref() == Some("spec-only") {
         ValidationScope::SpecOnly
+    } else {
+        ValidationScope::WithCode
     };
     let expected = || text(v, "expected_revision");
     let request = match name {
@@ -1259,9 +1458,20 @@ pub(super) fn request(
             selector: sel.clone(),
             op: strategy_op(v)?,
         }),
-        "spec_plan" => SpecRequest::Plan(PlanRequest {
+        "spec_plan" => SpecRequest::PlanSteps(PlanStepsRequest {
+            selector: sel.clone(),
+            feature: opt(v, "feature"),
+        }),
+        "spec_tick" => SpecRequest::Tick(TickRequest {
             selector: sel.clone(),
             feature: text(v, "feature")?,
+            task: text(v, "task")?,
+            step: v["step"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| invalid("step"))?,
+            step_text: text(v, "step_text")?,
+            done: v["done"].as_bool().unwrap_or(true),
         }),
         "spec_lessons" => SpecRequest::Lessons(LessonsRequest {
             selector: sel.clone(),
@@ -1373,6 +1583,18 @@ pub(super) fn request(
     ))
 }
 
+/// The same check without the code, for a request that looks at it.
+pub(super) fn spec_only(request: &SpecRequest) -> Option<SpecRequest> {
+    let scope = ValidationScope::SpecOnly;
+    match request {
+        SpecRequest::Validate(r) => Some(SpecRequest::Validate(ValidateRequest {
+            scope,
+            ..r.clone()
+        })),
+        SpecRequest::Drift(r) => Some(SpecRequest::Drift(DriftRequest { scope, ..r.clone() })),
+        _ => None,
+    }
+}
 pub(super) fn validate_output(name: &str, value: &Value) -> Result<(), SpecError> {
     let schema = output(name);
     if validate(&schema, value) {

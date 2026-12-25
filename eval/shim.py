@@ -14,6 +14,8 @@ name, args = Path(sys.argv[0]).name, sys.argv[1:]
 cfg = json.loads(Path(sys.argv[0]).with_name("shim.json").read_text())
 model_call = name == "claude" and "-p" in args  # the nested reviewer: only this needs the login
 env = dict(os.environ, HOME=cfg["login_home" if model_call else "home"])
+if args[:2] == ["spec", "mcp"] and "--stdio" in args:  # a stdio server answers while it runs: nothing to hold back or log
+    os.execve(cfg["real"][name], [cfg["real"][name], *args], env)
 done = subprocess.run([cfg["real"][name], *args], env=env, stdout=subprocess.PIPE)
 sys.stdout.buffer.write(done.stdout)
 sys.stdout.flush()
