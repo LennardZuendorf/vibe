@@ -29,16 +29,16 @@ the tag, no prerelease without `--allow-prerelease`); `tests/release-homebrew.sh
 
 ## Tap ownership
 
-The tap is shared. Its `packages.json`, `README.md`, `scripts/` and `.github/` belong to the
-tap repository; its checker refuses stray files and any package whose homepage names another
-project. Vibe writes exactly one file there — `tests/release-homebrew.sh` asserts a render
-leaves every other tap file byte-identical and creates no other file:
+The tap is shared; its checker refuses stray files and any package whose homepage names another
+project. Vibe writes exactly one file there, which `tests/release-homebrew.sh` asserts:
 
 | Path | Owner |
 |---|---|
 | `Formula/vibe-kit.rb` | vibe (rendered from `packaging/homebrew/Formula/vibe-kit.rb.in`) |
 | `packages.json`, `README.md`, `scripts/`, `.github/` | the tap |
 | `Formula/shards-cli.rb`, `Casks/shards.rb` | shards |
+
+The tap never moves to an older version: it takes only stable `releases/latest` and rejects an older version, a removal, or a changed URL or checksum at the same version, so pulling a release does not roll the formula back. It relies on two owner settings: auto-merge allowed, and `verify` as a required check.
 
 ## Prove the install
 

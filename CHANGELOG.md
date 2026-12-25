@@ -40,8 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   open one; a feature without a plan answers `feature_not_found` or `plan_not_found`. `vibe spec plan`
   is unchanged.
 - **MCP `spec_validate` and `spec_drift` check with code by default,** as the CLI does.
-- **MCP tools say when to use them,** carry correct read-only and destructive hints, and name a wrong
-  argument. A relative `checkout` is now refused.
+- **MCP tools say when to use them** and carry correct read-only and destructive hints. A relative
+  `checkout` is now refused.
 
 ### Fixed
 
@@ -50,8 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are, unseen by `vibe spec` and `vibe flow`, until you run `vibe task start <id>` again; that moves
   the files, and if a target file exists, nothing moves. A workspace with a repository folder named
   `docs` keeps the old place, so this fix does not apply to it. The status screen reads both.
-- **Parallel ticks no longer fail for no reason.** Two agents ticking different steps do not get
-  "the spec or its registration changed".
+- **Parallel ticks no longer fail for no reason.** Two agents ticking different steps with `spec_tick`
+  do not refuse each other. A parallel `spec_feature` tick can still be refused, and the message now
+  names the file, not the registration.
+- **A wrong MCP argument is named.** The refusal said only that the arguments did not match the schema.
 
 ## [0.9.1] — 2026-12-25
 

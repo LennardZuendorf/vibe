@@ -22,8 +22,7 @@ Part of [Installer](installer.md).
   with a recovery hint (remove by hand, delete the record file). A missing host CLI drops
   the record with a Note, exit 0. Codex `--local` uninstall keeps the user plugin; the
   cursor is reported, never removed. A user-owned `vibe.ts` is never overwritten.
-
-- Install and doctor read the host's plugin listing. `--only` leaves unselected plugins and their records alone; a failed listing leaves that host's plugins pending and says so.
+- It also removes the status screen's [remembered folders](../tech/cli/cli-registry.md#remembered-folders).
 
 ## Migration
 

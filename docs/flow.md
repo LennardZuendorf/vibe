@@ -178,7 +178,7 @@ For a feature, it first checks, and a refusal changes nothing:
 - no `questions/tension-*.md` is open;
 - the spec root changed (or `--no-facts "<reason>"`), and `vibe spec validate --strict` passes.
 
-Then it adds the lesson to `lessons.md`, renders the active rules into `AGENTS.md`, validates, removes the design
+Write the facts into the spec yourself before you run it: the command does not write them. It only checks that the spec changed. Then it adds the lesson to `lessons.md`, renders the active rules into `AGENTS.md`, validates, removes the design
 and plan, and returns to `idle`. After an interruption, run it again. A project whose spec lives in the global
 store is wrapped up with `vibe-spec` instead.
 

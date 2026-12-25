@@ -44,17 +44,17 @@ merge only with unique clean unchanged evidence for both sides. Squash/rebase,
 intervening history and missing/ambiguous evidence need explicit reconcile.
 There is no code-merge blocker, daemon, fetch or automatic artifact cleanup.
 
-MCP is local stdio with immutable launch defaults and per-call selection. `vibe spec mcp --stdio` serves 30 typed tools, among them the `spec_strategy`, `spec_feature`, `spec_plan` and `spec_tick` ([feature tools](spec-feature-tools.md)). `--tools agent` serves only `spec_plan` and `spec_tick`; a call to another tool is a protocol error that names the CLI command. `vibe install` registers that set ([per host](../../areas/installer-mcp.md)). The server names itself `vibe` with its version and sends instructions on when to call the tools.
+MCP is local stdio with immutable launch defaults and per-call selection. `vibe spec mcp --stdio` serves 30 typed tools, among them `spec_strategy`, `spec_feature`, `spec_plan` and `spec_tick` ([feature tools](spec-feature-tools.md)). `--tools agent` serves only `spec_plan` and `spec_tick`; a call to another tool is a protocol error that names the CLI command. `vibe install` registers that set ([per host](../../areas/installer-mcp.md)). The server names itself `vibe` with its version and sends instructions on when to call the tools.
 
-- Each tool's description starts with its use, and its read-only, destructive and idempotent hints say what it does. A wrong argument is named (`details.field`, `details.problem`), a relative `checkout` is refused, and `no_spec_root` says to pass `checkout`.
+- Each tool's description starts with its use, and its read-only, destructive and idempotent hints say what it does. A wrong argument is named (`details.field`, `details.problem`), a `checkout` that is relative or holds `..` is refused, and `no_spec_root` says to pass `checkout`, or, when one was passed, that its folder has no spec root and none is created unasked.
 - Without `scope`, `spec_validate` and `spec_drift` check with code, as the CLI does, and fall back to the spec alone when the code is unavailable.
 - Every read takes a lock file, so it fails in a read-only checkout; the CLI's `lessons-for` and `validate` work there.
 - A read of a global-first project can run the delayed merge or finish an interrupted write in vibe's private store. Its tool is still marked read-only: no project file changes.
 
 The reviewed rmcp/Tokio dependency closure is spec-only. Admission is bounded at 32 application operations. Documents have an 8 MiB UTF-8 bound; encoded frames/envelopes include newline in their separate 8 MiB bound. Stdout is protocol-only. Post-publication cancellation finishes bookkeeping and preserves results; a reply may be absent.
 
-No mode migration, remote transport, multi-machine sync, Flow/Instruct, general
-Spaces is included. Locks are never stolen by age.
+No mode migration, remote transport, multi-machine sync, Flow/Instruct or
+general Spaces is included. Locks are never stolen by age.
 Unrecorded interrupted merge workspaces remain preserved needs-input material.
 
 The durable [contract](../../parts/spec/concepts/spec-framework-contract.md) records scope.

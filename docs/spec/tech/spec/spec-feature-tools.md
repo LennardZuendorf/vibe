@@ -16,7 +16,7 @@ Two typed tools, `spec_strategy` and `spec_feature`, let an agent read, write an
 Agents get two tools ([D55](../../decisions/d55-two-spec-tools-with-ops.md)). Both take `checkout`, since a host starts the server once and an agent may work in a worktree.
 
 - `spec_plan` without `feature` lists every feature with its done and total steps. With one it gives the full paths of its documents, each task's steps (number, text, done) and `next`, the first open step. A plan without task headings gets a note. It refuses with `feature_not_found` or `plan_not_found`, where the CLI's `plan` explains the layer.
-- `spec_tick` sets one box by `task`, `step` (position from 1) and `step_text`, the whole text or at least its first 12 characters; `done: false` unticks. It needs no revision: the text is checked under the lock (`step_text_mismatch`, `step_text_too_short`). Ticking twice answers `changed: false` and writes nothing. It returns the step's text and `next`.
+- `spec_tick` sets one box by `task`, `step` (position from 1) and `step_text`, the whole text or at least its first 12 characters; `done: false` unticks. It needs no revision: the text is checked under the lock (`step_text_mismatch`, `step_text_too_short`, `step_text_ambiguous`). Ticking twice answers `changed: false` and writes nothing. It returns the step's text and `next`.
 
 ## Ops
 

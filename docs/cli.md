@@ -101,7 +101,8 @@ These ship today:
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
-Not in a release yet: the house rules (on `main`, see below) and the status screen. Windows builds do not exist.
+Not in a release yet: the house rules (on `main`, see below), the status screen, vibe's MCP registration with
+`spec_tick`, and `vibe flow simplify` and `compound`. Windows builds do not exist.
 
 ## Instruction delivery
 
