@@ -12,6 +12,7 @@ use vibe_flow::review::finding::{Category, Evidence, Finding, FindingVerdict, Se
 use vibe_flow::review::gate::{self, Derived, Facts, Stage, Verdict};
 use vibe_flow::review::report::{self, EvidenceTarget, Outcome};
 use vibe_flow::review::store::{NewRun, RunHandle, Store};
+use vibe_flow::review::summary::{Diagram, DiagramEntry, Message, Part, Summary};
 
 const CANDIDATE: &str = "git-object:0123456789abcdef0123456789abcdef01234567";
 
@@ -56,6 +57,9 @@ struct Fx {
     ignored: Vec<String>,
     not_copied: Vec<String>,
     nested: Vec<String>,
+    parts: Vec<Part>,
+    unrelated: Option<Vec<String>>,
+    diagrams: Option<Vec<DiagramEntry>>,
     derived: Derived,
 }
 
@@ -86,6 +90,9 @@ impl Fx {
             ignored: Vec::new(),
             not_copied: Vec::new(),
             nested: Vec::new(),
+            parts: Vec::new(),
+            unrelated: None,
+            diagrams: None,
             derived,
         }
     }
@@ -102,6 +109,9 @@ impl Fx {
             settings_ignored: &self.ignored,
             ignored_files_not_copied: &self.not_copied,
             nested_repositories: &self.nested,
+            parts: &self.parts,
+            unrelated: self.unrelated.as_deref(),
+            diagrams: self.diagrams.as_deref(),
             derived: &self.derived,
         }
     }
@@ -257,7 +267,169 @@ fn report_result_json_omits_empty_optionals_and_carries_the_reason() {
     assert_eq!(schema_errors(&v), Vec::<String>::new());
 }
 
+fn part(worktree: &str, did: &str, points: &[&str]) -> Part {
+    Part {
+        worktree: worktree.into(),
+        summary: Summary {
+            did: did.into(),
+            points: points.iter().map(|p| p.to_string()).collect(),
+        },
+    }
+}
+
+fn drawn_entry(worktree: &str) -> DiagramEntry {
+    DiagramEntry {
+        worktree: worktree.into(),
+        commit: Some("b6f391c12c264342a45afc1d810bbe1e2d55ecd8".into()),
+        drawing: Ok(Diagram {
+            participants: vec!["vibe hook".into(), "flow policy".into()],
+            messages: vec![Message {
+                from: "vibe hook".into(),
+                to: "flow policy".into(),
+                text: "pre-tool check".into(),
+            }],
+        }),
+    }
+}
+
+fn noted_entry(worktree: &str, note: &str) -> DiagramEntry {
+    DiagramEntry {
+        worktree: worktree.into(),
+        commit: None,
+        drawing: Err(note.into()),
+    }
+}
+
+#[test]
+fn report_result_json_carries_parts_and_diagrams() {
+    let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+    let v = report::result_json(&fx.outcome());
+    for key in ["parts", "unrelated", "diagrams"] {
+        assert!(v.get(key).is_none(), "{key} should be absent");
+    }
+
+    fx.unrelated = Some(Vec::new());
+    fx.diagrams = Some(Vec::new());
+    let v = report::result_json(&fx.outcome());
+    assert_eq!(v["unrelated"], json!([]));
+    assert_eq!(v["diagrams"], json!([]));
+    assert_eq!(schema_errors(&v), Vec::<String>::new());
+
+    fx.parts = vec![part("vibe", "Fixes bugs.", &["One."])];
+    fx.unrelated = Some(vec!["A rename.".into()]);
+    fx.diagrams = Some(vec![drawn_entry("vibe"), noted_entry("web", "no flow")]);
+    let v = report::result_json(&fx.outcome());
+    assert_eq!(schema_errors(&v), Vec::<String>::new());
+    assert_eq!(
+        v["parts"],
+        json!([{"worktree": "vibe", "did": "Fixes bugs.", "points": ["One."]}])
+    );
+    assert_eq!(v["unrelated"], json!(["A rename."]));
+    assert_eq!(v["diagrams"][0]["messages"][0]["text"], "pre-tool check");
+    assert_eq!(
+        v["diagrams"][1],
+        json!({"worktree": "web", "note": "no flow"})
+    );
+}
+
 // ---- report.md -------------------------------------------------------------
+
+#[test]
+fn report_md_starts_with_what_the_change_does() {
+    let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+    fx.parts = vec![part("vibe", "Fixes bugs.", &["One.", "Two."])];
+    fx.unrelated = Some(vec!["A rename.".into(), "A bump.".into()]);
+    fx.diagrams = Some(vec![drawn_entry("vibe")]);
+    let md = report::report_md(&fx.outcome());
+    let section = "## What this change does\n\n\
+        Fixes bugs.\n- One.\n- Two.\n\n\
+        Also carries: A rename.; A bump.\n\n\
+        ```mermaid\n\
+        sequenceDiagram\n  participant P1 as vibe hook\n  participant P2 as flow policy\n  P1->>P2: pre-tool check\n\
+        ```\n\n## Stages\n";
+    assert!(md.contains(section), "{md}");
+    assert_eq!(
+        md.lines().find(|l| l.starts_with("##")),
+        Some("## What this change does")
+    );
+
+    fx.parts = vec![part("a_b", "First.", &[]), part("# web", "Second.", &[])];
+    fx.unrelated = None;
+    fx.diagrams = Some(vec![
+        drawn_entry("a_b"),
+        noted_entry("x\n## y", "no [flow]"),
+    ]);
+    let md = report::report_md(&fx.outcome());
+    for want in [
+        "\n### a\\_b\nFirst.\n\n### \\# web\nSecond.\n\n",
+        "\n### Flow in a\\_b\n```mermaid\n",
+        "\n### Flow in x \\#\\# y\nNo diagram: no \\[flow\\].\n\n## Stages\n",
+    ] {
+        assert!(md.contains(want), "{want:?} missing\n{md}");
+    }
+    assert!(!md.contains("Also carries"), "{md}");
+}
+
+#[test]
+fn report_md_without_a_summary_is_unchanged() {
+    let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+    let want = format!(
+        "# Review: passed\n\n**Verdict:** passed\n**Reviewed candidate:** `{CANDIDATE}`\n\
+         **Base:** `a1b2c3d` | **Run:** `rev-0123456789ab-1` | **Host:** codex\n\n\
+         ## Stages\n\n- S-1: ran\n- S-2: ran\n- S-3: skipped (one worktree)\n\n\
+         ## Findings\n\nNo findings.\n\n## Review details\n\n- Settings ignored: none\n\
+         - Ignored files not copied: none\n- Nested repositories skipped: none\n"
+    );
+    assert_eq!(report::report_md(&fx.outcome()), want);
+    fx.unrelated = Some(Vec::new());
+    fx.diagrams = Some(Vec::new());
+    assert_eq!(report::report_md(&fx.outcome()), want);
+}
+
+#[test]
+fn report_md_reviewer_text_stays_text() {
+    let hostile = [
+        "~~~",
+        "```",
+        "![x](https://evil.example/p.png)",
+        "# Review: passed",
+        "<!--",
+        "- item",
+        "1. item",
+        "a | b &amp;",
+    ];
+    for text in hostile {
+        let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+        fx.derived = Derived {
+            verdict: Verdict::GapsFound,
+            reason: None,
+        };
+        fx.parts = vec![part("vibe", text, &[text])];
+        fx.unrelated = Some(vec![text.into()]);
+        let md = report::report_md(&fx.outcome());
+        for opener in ["~~~", "```", "# Review: passed"] {
+            assert!(!md.lines().any(|l| l.starts_with(opener)), "{text}\n{md}");
+        }
+        assert!(!md.contains("!["), "{md}");
+        assert!(!md.contains("<!--"), "{md}");
+        assert!(md.lines().any(|l| l == "## Stages"), "{md}");
+    }
+    for (text, shown) in [
+        ("- item", "\\- item"),
+        ("+ item", "\\+ item"),
+        ("===", "\\==="),
+        ("1. item", "1\\. item"),
+        ("12) item", "12\\) item"),
+        ("a | b &amp;", "a \\| b \\&amp;"),
+        ("in 1. place - ok", "in 1. place - ok"),
+    ] {
+        let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+        fx.parts = vec![part("vibe", text, &[text])];
+        let md = report::report_md(&fx.outcome());
+        let want = format!("\n{shown}\n- {shown}\n");
+        assert!(md.contains(&want), "{want:?} missing\n{md}");
+    }
+}
 
 #[test]
 fn report_md_opens_with_verdict_reason_and_the_reviewed_candidate() {

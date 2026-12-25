@@ -6,6 +6,7 @@
 use super::finding::{Finding, FindingVerdict, Severity, StageId};
 use super::gate::{Derived, Outcome as StageOutcome, Stage, Verdict};
 use super::store::{RunHandle, RunState};
+use super::summary::{self, DiagramEntry, Part};
 use crate::paths::FlowPaths;
 use crate::runtime::confined;
 use serde_json::{Map, Value, json};
@@ -30,6 +31,12 @@ pub struct Outcome<'a> {
     pub ignored_files_not_copied: &'a [String],
     /// Nested Git repositories and worktrees the candidate digest skips.
     pub nested_repositories: &'a [String],
+    /// What each worktree's change does, in a reviewer's words.
+    pub parts: &'a [Part],
+    /// What the change carries unasked; `None` when no stage could say.
+    pub unrelated: Option<&'a [String]>,
+    /// `None` when the run was not asked for a diagram.
+    pub diagrams: Option<&'a [DiagramEntry]>,
     pub derived: &'a Derived,
 }
 
@@ -92,6 +99,17 @@ pub fn result_json(o: &Outcome) -> Value {
     }
     if !o.nested_repositories.is_empty() {
         m.insert("nested_repositories".into(), strings(o.nested_repositories));
+    }
+    if !o.parts.is_empty() {
+        let parts = o.parts.iter().map(Part::to_value).collect();
+        m.insert("parts".into(), Value::Array(parts));
+    }
+    if let Some(unrelated) = o.unrelated {
+        m.insert("unrelated".into(), strings(unrelated));
+    }
+    if let Some(diagrams) = o.diagrams {
+        let entries = diagrams.iter().map(DiagramEntry::to_value).collect();
+        m.insert("diagrams".into(), Value::Array(entries));
     }
     Value::Object(m)
 }
@@ -213,6 +231,7 @@ pub fn report_md(o: &Outcome) -> String {
         o.base, o.run_id, o.host
     ));
     out.push(String::new());
+    out.extend(summary::report_section(o.parts, o.unrelated, o.diagrams));
     out.push("## Stages".into());
     out.push(String::new());
     out.extend(o.stages.iter().map(stage_line));

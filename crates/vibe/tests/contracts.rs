@@ -85,6 +85,9 @@ const REQUIRED: [(&str, &[(&str, &str)]); 4] = [
                 "category evidence id severity stage summary verdict",
             ),
             ("review-evidence", "file line"),
+            ("review-part", "did worktree"),
+            ("review-diagram", "worktree"),
+            ("review-message", "from text to"),
         ],
     ),
 ];

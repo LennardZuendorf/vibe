@@ -292,3 +292,74 @@ fn read_entry(item: &Value) -> Option<DiagramEntry> {
         drawing,
     })
 }
+
+/// Reviewer text as Markdown prose that opens no block, link, image or HTML.
+fn prose(text: &str) -> String {
+    let line = clean(text);
+    let mut shown = String::with_capacity(line.len());
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let numbered = digits > 0 && line[digits..].starts_with(['.', ')']);
+    for (at, c) in line.char_indices() {
+        let opens = at == 0 && "-+=".contains(c);
+        if opens || (numbered && at == digits) || "\\`*_[]!#~|&<>".contains(c) {
+            shown.push('\\');
+        }
+        shown.push(c);
+    }
+    shown
+}
+
+fn part_lines(part: &Part, headed: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    if headed {
+        lines.push(format!("### {}", prose(&part.worktree)));
+    }
+    lines.push(prose(&part.summary.did));
+    let points = part.summary.points.iter();
+    lines.extend(points.map(|p| format!("- {}", prose(p))));
+    lines.push(String::new());
+    lines
+}
+
+fn entry_lines(entry: &DiagramEntry, headed: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    if headed {
+        lines.push(format!("### Flow in {}", prose(&entry.worktree)));
+    }
+    match &entry.drawing {
+        Ok(diagram) => lines.extend([
+            "```mermaid".into(),
+            mermaid(diagram).trim_end().to_string(),
+            "```".into(),
+        ]),
+        Err(note) => lines.push(format!("No diagram: {}.", prose(note))),
+    }
+    lines.push(String::new());
+    lines
+}
+
+/// The report's opening section, or nothing when there is nothing to say.
+pub fn report_section(
+    parts: &[Part],
+    unrelated: Option<&[String]>,
+    diagrams: Option<&[DiagramEntry]>,
+) -> Vec<String> {
+    let unrelated = unrelated.unwrap_or_default();
+    let diagrams = diagrams.unwrap_or_default();
+    if parts.is_empty() && unrelated.is_empty() && diagrams.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec!["## What this change does".into(), String::new()];
+    for part in parts {
+        lines.extend(part_lines(part, parts.len() > 1));
+    }
+    if !unrelated.is_empty() {
+        let carried: Vec<String> = unrelated.iter().map(|u| prose(u)).collect();
+        lines.push(format!("Also carries: {}", carried.join("; ")));
+        lines.push(String::new());
+    }
+    for entry in diagrams {
+        lines.extend(entry_lines(entry, diagrams.len() > 1));
+    }
+    lines
+}
