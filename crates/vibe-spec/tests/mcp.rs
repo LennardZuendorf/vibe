@@ -2912,6 +2912,7 @@ fn the_server_introduces_itself() {
                 !agent,
                 "{text}"
             );
+            assert!(text.contains("(a task workspace: its root)"), "{text}");
             assert!(!listed_names(&mut c).is_empty());
             c.close();
         }
