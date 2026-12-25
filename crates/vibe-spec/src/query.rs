@@ -49,11 +49,16 @@ fn checked<'a>(
     })
 }
 
-/// The newest `YYYY-MM-DD-<feature><suffix>` file in `dir`.
-fn newest(dir: &Path, feature: &str, suffix: &str) -> Option<PathBuf> {
+/// Every `YYYY-MM-DD-<feature><suffix>` file in `dir`, oldest first. A missing
+/// folder holds none.
+pub(crate) fn dated(dir: &Path, feature: &str, suffix: &str) -> std::io::Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
     let want = format!("-{feature}{suffix}");
-    let mut hits: Vec<String> = std::fs::read_dir(dir)
-        .ok()?
+    let mut hits: Vec<String> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_file())
         .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -63,7 +68,12 @@ fn newest(dir: &Path, feature: &str, suffix: &str) -> Option<PathBuf> {
         })
         .collect();
     hits.sort();
-    hits.pop().map(|n| dir.join(n))
+    Ok(hits.into_iter().map(|n| dir.join(n)).collect())
+}
+
+/// The newest [`dated`] file in `dir`.
+fn newest(dir: &Path, feature: &str, suffix: &str) -> Option<PathBuf> {
+    dated(dir, feature, suffix).ok()?.pop()
 }
 
 /// `path` relative to `project`, `/`-joined; the absolute path when it lies

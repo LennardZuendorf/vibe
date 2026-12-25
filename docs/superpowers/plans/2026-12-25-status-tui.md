@@ -100,16 +100,16 @@ Rules:
 - An invalid feature name (`query::valid_name`) is `Err`. It must never reach a path.
 - Rows come from the one parser that `feature status` uses. Do not copy it.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `progress_equals_feature_status` for three plans: `### Task` headings with a fenced fake task, a `| Unit | Status |` table, and `### <feature>/<n>` headings. Compare id, title, status, done and total with the `rows` of `vibe-spec feature status <f> --json`.
   - `the_newest_plan_counts_and_the_others_are_named`; `no_plan_is_not_an_error`; `the_fallback_layer_can_be_forced`; `a_feature_name_cannot_leave_the_folder` with `../x` and `/etc/passwd`.
   - `reading_progress_runs_no_git`: works with an empty `PATH` in a folder that is not a repository.
   - `a_missing_registry_is_an_empty_list`; `known_projects_reports_mode_and_checkouts`.
   - In flow: `a_receipt_carries_its_verdict_and_time`; `a_state_without_a_receipt_has_none`.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test progress` and `cargo test -p vibe-flow --lib status`. Expected: compile errors for the missing names.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run both again, then `cargo test -p vibe-spec -p vibe-flow`.** Expected: all pass.
-- [ ] **Step 5: Commit** `feat(spec): read plan progress without git`
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test progress` and `cargo test -p vibe-flow --lib status`. Expected: compile errors for the missing names.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run both again, then `cargo test -p vibe-spec -p vibe-flow`.** Expected: all pass.
+- [x] **Step 5: Commit** `feat(spec): read plan progress without git`
 
 ### Task 3: Find every folder that holds a task
 
