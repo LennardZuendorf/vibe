@@ -205,6 +205,12 @@ pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
 /// Adds the other worktrees of every repository in `known`, with one Git call per repository.
 /// When no list names a folder, Git gets less time: there may be nothing to show.
 pub fn with_worktrees(known: Known) -> Known {
+    with_worktrees_after(known, &Known::default())
+}
+
+/// [`with_worktrees`] for a screen that has looked before: a repository that Git is not asked
+/// about, or gives no answer for, keeps the folders of `earlier` that are still there.
+pub fn with_worktrees_after(known: Known, earlier: &Known) -> Known {
     let listed = known
         .places
         .iter()
@@ -214,10 +220,10 @@ pub fn with_worktrees(known: Known) -> Known {
     } else {
         VISIT_LIMIT
     };
-    with_worktrees_within(known, limit)
+    with_worktrees_within(known, earlier, limit)
 }
 
-fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
+fn with_worktrees_within(mut known: Known, earlier: &Known, limit: Duration) -> Known {
     let mut candidates = Vec::new();
     for place in &known.places {
         match &place.kind {
@@ -241,6 +247,13 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
         .collect();
     let is_listed = |path: &Path| common(path).is_some_and(|common| listed.contains(&common));
     known.visited.retain(|path| !is_listed(path));
+    // The repositories that Git has not answered for, each with its storage mode.
+    let mut unanswered = BTreeMap::new();
+    for (folder, global_first) in &candidates {
+        if let Some(common) = common(folder) {
+            unanswered.entry(common).or_insert(*global_first);
+        }
+    }
     // Git on a folder that does not answer would hang too, again in every round.
     let answers = |path: &Path| !known.is_silent(path) && seen.get(path).is_some_and(|s| !s.1);
     let mut asked = BTreeSet::new();
@@ -253,6 +266,9 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
     for ((folder, global_first), answer) in candidates.iter().zip(answers) {
         match answer {
             Ok(found) => {
+                if let Some(common) = common(folder) {
+                    unanswered.remove(&common);
+                }
                 let before = known.places.len();
                 let worktrees = look_at(found.iter().map(PathBuf::as_path));
                 for path in &found {
@@ -268,6 +284,9 @@ fn with_worktrees_within(mut known: Known, limit: Duration) -> Known {
             }
             Err(e) => known.problems.push(format!("{}: {e}", folder.display())),
         }
+    }
+    if !unanswered.is_empty() {
+        known.keep_worktrees(earlier, &unanswered, &listed);
     }
     known
 }
@@ -384,6 +403,34 @@ impl Known {
             }
         }
         self
+    }
+
+    /// Adds the folders of `earlier` that belong to one of the `repositories` and are still there.
+    fn keep_worktrees(
+        &mut self,
+        earlier: &Known,
+        repositories: &BTreeMap<PathBuf, bool>,
+        listed: &BTreeSet<PathBuf>,
+    ) {
+        let checkouts = || (earlier.places.iter()).filter(|place| place.kind == Kind::Checkout);
+        let seen = look_at(checkouts().map(|place| place.path.as_path()));
+        for seeing in checkouts().filter_map(|place| seen.get(&place.path)) {
+            let look = &seeing.0;
+            let Some(common) = look.common.as_ref().filter(|_| look.checkout) else {
+                continue;
+            };
+            let Some(&global_first) = repositories.get(common) else {
+                continue;
+            };
+            let before = self.places.len();
+            self.add_checkout(seeing, global_first);
+            if self.places.len() > before && !listed.contains(common) {
+                let added = &self.places[before].path;
+                if earlier.is_visited(added) {
+                    self.visited.push(added.clone());
+                }
+            }
+        }
     }
 
     /// Whether the folder did not answer in time.
@@ -641,7 +688,7 @@ mod tests {
         }
         let known = known(&env, &paths, &base);
         let start = std::time::Instant::now();
-        let all = with_worktrees_within(known, Duration::from_secs(1));
+        let all = with_worktrees_within(known, &Known::default(), Duration::from_secs(1));
         assert!(start.elapsed() < Duration::from_secs(2));
         let want = ["a", "b", "c", "d"].map(|name| {
             format!(
@@ -682,6 +729,39 @@ mod tests {
         fs::remove_dir_all(&side).unwrap();
         let folders: Vec<PathBuf> = again(&found).places.into_iter().map(|p| p.path).collect();
         assert_eq!(folders, [repo]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_that_hangs_for_one_round_keeps_the_worktrees() {
+        use crate::workspace::git::tests::{hang, init_repo};
+        let owner = scratch("vibe", "places-hang-once");
+        let base = owner.canonicalize().unwrap();
+        let (env, paths) = paths_in(&base);
+        let (repo, side) = (base.join("api"), base.join("side"));
+        init_repo(&repo);
+        note(&paths, &repo);
+        let added = std::process::Command::new("git")
+            .current_dir(&repo)
+            .args(["worktree", "add", "-q", "-b", "side"])
+            .arg(&side)
+            .status();
+        assert!(added.unwrap().success());
+        let round = |earlier: &Known| {
+            with_worktrees_within(known(&env, &paths, &base), earlier, Duration::from_secs(1))
+        };
+        let found = round(&Known::default());
+        assert_eq!(found.places.len(), 2);
+
+        let config = fs::read(repo.join(".git/config")).unwrap();
+        hang(&repo);
+        let hung = round(&found);
+        assert_eq!(hung.places, found.places);
+        let problem = format!("{}: git gave no answer within 1s", repo.display());
+        assert_eq!(hung.problems, [problem]);
+
+        fs::write(repo.join(".git/config"), config).unwrap();
+        assert_eq!(round(&hung), found);
     }
 
     #[test]

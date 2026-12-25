@@ -516,6 +516,10 @@ fn a_new_commit_inside_a_submodule_is_a_change_until_it_is_old() {
     settle();
     let row = cells(&status(&fx), "login");
     assert!(row[4].starts_with("~ Planning - "), "{row:?}");
+    git(&api, &["add", "sub"]);
+    settle();
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Planning - "), "staged: {row:?}");
     for file in ["logs/HEAD", "HEAD"] {
         touch(&api.join(".git/modules/sub").join(file), 3_000_000);
     }

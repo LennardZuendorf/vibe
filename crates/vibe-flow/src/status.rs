@@ -251,13 +251,15 @@ fn is_slug(name: &str) -> bool {
 }
 
 /// The review receipt that the orders of `state` name, for `feature`. A feature
-/// that is not a slug has none: it could name another file.
+/// that is not a slug is not put in a path, as it could name another file: a
+/// receipt that is named after the feature is then none.
 pub fn receipt(paths: &FlowPaths, state: &str, feature: Option<&str>) -> Option<Receipt> {
-    if feature.is_some_and(|f| !is_slug(f)) {
+    let slug = feature.filter(|f| is_slug(f));
+    let feature = slug.map_or(Value::Null, Value::from);
+    let named = receipt_in(&orders_text(paths, state, &feature))?;
+    if named.contains("<feature>") {
         return None;
     }
-    let feature = feature.map_or(Value::Null, Value::from);
-    let named = receipt_in(&orders_text(paths, state, &feature))?;
     let (file, verdict) = judged(paths, &named)?;
     let written = std::fs::metadata(file).ok()?.modified().ok()?;
     Some(Receipt { verdict, written })
@@ -397,6 +399,7 @@ mod tests {
             data.join("state-machine.json"),
             r#"{"states": {
                 "feature.verify": {"inject": "evidence .vibe/run/flow/evidence/feature-<feature>.md"},
+                "quick.verify": {"inject": "evidence .vibe/run/flow/evidence/quick.md"},
                 "feature.impl": {"inject": "build it"}
             }}"#,
         )
@@ -483,6 +486,18 @@ mod tests {
                 receipt(&paths, "feature.verify", Some(feature)).is_some(),
                 "{feature}"
             );
+        }
+    }
+
+    #[test]
+    fn a_receipt_that_names_no_feature_takes_any_feature() {
+        let (root, paths) = flow_repo("quick-receipt");
+        let file = root.join(".vibe/run/flow/evidence/quick.md");
+        std::fs::write(file, "---\nverdict: gaps_found\n---\n").unwrap();
+        for feature in [None, Some("login"), Some("Fix login"), Some("JIRA-12")] {
+            let found = receipt(&paths, "quick.verify", feature);
+            let verdict = found.map(|receipt| receipt.verdict);
+            assert_eq!(verdict.as_deref(), Some("gaps_found"), "{feature:?}");
         }
     }
 
