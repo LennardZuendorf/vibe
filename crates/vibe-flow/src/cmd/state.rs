@@ -82,6 +82,21 @@ pub fn run_set(
     feature_arg: Option<&str>,
     confirm: bool,
 ) -> Outcome {
+    set(paths, target, feature_arg, confirm, None)
+}
+
+/// The abort to `idle` that ends a wrap-up: its record goes on the ledger event.
+pub(crate) fn finish(paths: &FlowPaths, compound: &Value) -> Outcome {
+    set(paths, Some(IDLE), None, false, Some(compound))
+}
+
+fn set(
+    paths: &FlowPaths,
+    target: Option<&str>,
+    feature_arg: Option<&str>,
+    confirm: bool,
+    compound: Option<&Value>,
+) -> Outcome {
     let target = target.filter(|text| !text.is_empty()).unwrap_or("");
     if target.is_empty() {
         return Outcome::new(
@@ -190,7 +205,7 @@ pub fn run_set(
             line(&format!("vibe state: ERROR: failed to write cursor: {err}")),
         );
     }
-    if let Err(err) = ledger::append_transition(paths, &current, target, &feature, gated) {
+    if let Err(err) = ledger::append_wrap_up(paths, &current, target, &feature, gated, compound) {
         return Outcome::new(
             1,
             String::new(),

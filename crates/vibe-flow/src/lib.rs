@@ -29,4 +29,5 @@ pub mod requires;
 pub mod review;
 pub mod runtime;
 pub mod simplify;
+mod spec_tool;
 pub mod status;

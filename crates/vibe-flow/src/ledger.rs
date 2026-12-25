@@ -52,9 +52,29 @@ pub fn append_transition_at(
     confirm: Option<bool>,
     rotate_at: u64,
 ) -> Result<(), String> {
+    append(paths, &event_line(from, to, feature, confirm)?, rotate_at)
+}
+
+/// [`append_transition`] with the record of a wrap-up on the event.
+pub(crate) fn append_wrap_up(
+    paths: &FlowPaths,
+    from: &str,
+    to: &str,
+    feature: &Value,
+    confirm: Option<bool>,
+    compound: Option<&Value>,
+) -> Result<(), String> {
+    let mut body = event_line(from, to, feature, confirm)?;
+    if let Some(compound) = compound {
+        body.truncate(body.len() - "}\n".len());
+        body.push_str(&format!(",\"compound\":{compound}}}\n"));
+    }
+    append(paths, &body, ROTATE_AT)
+}
+
+fn append(paths: &FlowPaths, body: &str, rotate_at: u64) -> Result<(), String> {
     let path = paths.ledger_path();
     prepare_at(&path, rotate_at)?;
-    let body = event_line(from, to, feature, confirm)?;
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)

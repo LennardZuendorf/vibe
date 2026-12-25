@@ -1,6 +1,7 @@
 //! Command surfaces. Each returns an [`Outcome`] so the entry point only
 //! writes bytes and maps the exit code.
 
+pub mod compound;
 pub mod policy;
 pub mod review;
 pub mod simplify;

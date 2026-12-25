@@ -163,6 +163,19 @@ fn targets(root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(agents.into_iter().chain(claude).collect())
 }
 
+/// Whether `--write` has a file to write, or why it would fail. Writes nothing.
+pub(crate) fn preflight(paths: &FlowPaths) -> Result<bool, String> {
+    let block = block(paths)?;
+    let files = targets(paths.root())?;
+    for path in &files {
+        let show = path.display();
+        let text =
+            std::fs::read_to_string(path).map_err(|err| format!("cannot read {show}: {err}"))?;
+        placed(&text, &block).map_err(|err| format!("{show}: {err}"))?;
+    }
+    Ok(!files.is_empty())
+}
+
 /// Runs the requested mode.
 pub fn run(paths: &FlowPaths, mode: Mode) -> Outcome {
     match render(paths, mode) {

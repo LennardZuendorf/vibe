@@ -19,7 +19,7 @@ pub fn check(
 ) -> Result<Option<String>, String> {
     match need {
         Requirement::Simplify => simplified(paths),
-        Requirement::Review => reviewed(paths, state, feature),
+        Requirement::Review => reviewed(paths, state, feature, &[]),
     }
 }
 
@@ -103,12 +103,15 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
     ))
 }
 
-fn reviewed(
+/// The review receipt of `state`. A change to one of `ignore`, paths relative to the
+/// project root, does not make it stale.
+pub(crate) fn reviewed(
     paths: &FlowPaths,
     state: &str,
     feature: Option<&str>,
+    ignore: &[String],
 ) -> Result<Option<String>, String> {
-    let tree = hook::git_porcelain(paths.root());
+    let tree = hook::git_porcelain(paths.root()).without(ignore);
     if !tree.determined {
         return unreadable("git does not answer");
     }

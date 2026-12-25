@@ -15,7 +15,6 @@ use super::host::{self, HostRun, Profile};
 use super::scratch::{self, Private, Scratch};
 use super::settings::{Settings, git};
 use super::skill;
-use super::spawn::{SpawnRequest, spawn};
 use super::store::{Prior, PriorState};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -529,18 +528,7 @@ fn repo_path(spec_root: &str, logical: &str) -> Option<String> {
 
 /// One `vibe-spec <args>` call at `root`, answering with its JSON.
 fn ask_spec(root: &Path, args: &[&str], vars: &[(String, String)]) -> Result<Value, String> {
-    let answer = spawn(&SpawnRequest {
-        program: "vibe-spec".into(),
-        args: args.iter().map(|a| (*a).into()).collect(),
-        cwd: root.to_path_buf(),
-        deadline: SPEC_DEADLINE,
-        parent_env: vars.to_vec(),
-        auth_env: Vec::new(),
-        stdin_text: None,
-        set_env: Vec::new(),
-        step_cap: None,
-    })
-    .map_err(|e| format!("vibe-spec did not answer: {e}"))?;
+    let answer = crate::spec_tool::call(root, args, vars, SPEC_DEADLINE)?;
     if !answer.success() {
         return Err(tail(&answer.stderr, STDERR_CHARS).to_string());
     }
