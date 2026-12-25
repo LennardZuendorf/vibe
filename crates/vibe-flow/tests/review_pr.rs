@@ -294,6 +294,17 @@ fn pr_section_calls_a_damaged_run_broken() {
 }
 
 #[test]
+fn pr_section_calls_a_failing_git_broken() {
+    let fx = Fx::closed("pr-git", &[drawn("vibe", Some(HEAD))]);
+    fx.git(&["init", "-q"]);
+    fs::write(fx.root.join(".git/index"), "not an index").unwrap();
+    assert!(matches!(
+        fx.render(HEAD, None, None),
+        Err(Refusal::Broken(_))
+    ));
+}
+
+#[test]
 fn pr_section_refuses_a_tracked_store() {
     let fx = Fx::closed("pr-tracked", &[drawn("vibe", Some(HEAD))]);
     fx.git(&["init", "-q"]);
@@ -320,7 +331,7 @@ fn pr_section_escapes_a_hand_edited_result() {
     assert!(!shown.contains("<script"), "{shown}");
 }
 
-const NEW: &str = "<!-- vibe-review:start -->\n<details><summary>How it flows (at `fffffff`)</summary>\n\nNEW\n\n</details>\n<!-- vibe-review:end -->";
+const NEW: &str = "<!-- vibe-review:start -->\n<details><summary>How it flows (at `fffffff`)</summary>\n\n```mermaid\nsequenceDiagram\n  P1->>P2: NEW\n```\n\nDrawn by a reviewer agent, not verified.\n\n</details>\n<!-- vibe-review:end -->";
 
 fn old(nl: &str) -> String {
     pr::section(&example(), HEAD).replace('\n', nl)
@@ -377,6 +388,70 @@ fn splice_keeps_the_rest() {
     }
 }
 
+/// Replacing a section drops its lines, so each must be one vibe wrote.
+#[test]
+fn splice_refuses_an_edited_section() {
+    const EDITED: &str =
+        "the description has a vibe-review section with lines vibe did not write; fix it by hand";
+    let s = old("\n");
+    let lines: Vec<&str> = s.lines().collect();
+    let refused = |body: String| {
+        assert_eq!(pr::splice(&body, NEW), Err(EDITED.to_string()), "{body}");
+    };
+    refused(format!("{START_MARKER}\nmine\n{END_MARKER}\n"));
+    for at in 1..lines.len() {
+        let mut added = lines.clone();
+        added.insert(at, "mine");
+        refused(added.join("\n"));
+    }
+    // Every fixed line between the markers: all but the diagram's own.
+    for at in (1..lines.len() - 1).filter(|&at| !lines[at].starts_with("  ")) {
+        let mut gone = lines.clone();
+        gone.remove(at);
+        let mut edited = lines.clone();
+        edited[at] = "mine";
+        // Without one of its fences the body is refused for the open one.
+        for body in [gone, edited].map(|body| body.join("\n")) {
+            if lines[at].starts_with("```") {
+                assert!(pr::splice(&body, NEW).is_err(), "{body}");
+            } else {
+                refused(body);
+            }
+        }
+    }
+    let none: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.starts_with("  "))
+        .collect();
+    refused(none.join("\n"));
+}
+
+/// A fence that an indented line seemed to close may still be open.
+#[test]
+fn splice_does_not_append_after_an_unclosed_unindented_fence() {
+    const FENCED: &str = "the description has a vibe-review marker line in a code fence, or ends inside an open fence; fix it by hand";
+    for body in ["- a\n  ```\n```\n", "  ~~~\n~~~\n"] {
+        assert_eq!(pr::splice(body, NEW), Err(FENCED.to_string()), "{body:?}");
+    }
+    assert!(pr::splice("```\n  x\n```\n  ```\n  ```\n", NEW).is_ok());
+}
+
+#[test]
+fn splice_does_not_replace_beside_a_lone_carriage_return() {
+    const LONE_CR: &str = "the description has a carriage return without a line feed, so the old section cannot be found safely; remove the old section; fix it by hand";
+    let s = old("\r\n");
+    for body in [
+        format!("a\rb\r\n{s}"),
+        format!("{s}\r\na\rb"),
+        format!("{s}\r"),
+        format!("a\r\r\n{s}"),
+    ] {
+        assert_eq!(pr::splice(&body, NEW), Err(LONE_CR.to_string()), "{body:?}");
+    }
+    assert!(pr::splice("a\rb", NEW).is_ok(), "appending keeps it");
+}
+
 #[test]
 fn splice_refuses_odd_markers() {
     const MANY: &str = "the description has more than one vibe-review section; fix it by hand";
@@ -391,8 +466,6 @@ fn splice_refuses_odd_markers() {
     refused(format!("{START_MARKER}\nmine\n"), LONE);
     refused(format!("mine\n{END_MARKER}\n"), LONE);
     refused(format!("{END_MARKER}\nmine\n{START_MARKER}\n"), LONE);
-    refused(format!("{START_MARKER}\nmine\n{END_MARKER}\n"), LONE);
-    refused(s.replace("</details>", "mine"), LONE);
     refused(format!("{START_MARKER}\n{s}\n"), LONE);
     refused(format!("```\n{START_MARKER}\n```\n"), FENCED);
     refused(format!("~~~~\n~~~\n{END_MARKER}\n~~~~\n"), FENCED);
@@ -427,8 +500,13 @@ fn splice_keeps_every_byte_outside_the_section() {
     let section = old("\n");
     let start = format!("{START_MARKER}\n<details><summary>How it flows (at `abc`)</summary>");
     let end = format!("</details>\n{END_MARKER}");
+    let quoted = pr::section(&example(), "QUOTED1");
+    let quoted = format!("```````\n{quoted}\n```````");
+    // Each may leave a fence open, which the quote's first line would close.
+    let fences = ["```", "````md", "~~~", "~~~~", "  ```", "- ```"];
     let pieces = [
         section.as_str(),
+        quoted.as_str(),
         &start,
         &end,
         START_MARKER,
@@ -437,12 +515,12 @@ fn splice_keeps_every_byte_outside_the_section() {
         "    <!-- vibe-review:end -->",
         "<details><summary>How it flows (at `abc`)</summary>",
         "</details>",
-        "```",
-        "````md",
-        "~~~",
-        "~~~~",
-        "  ```",
-        "- ```",
+        fences[0],
+        fences[1],
+        fences[2],
+        fences[3],
+        fences[4],
+        fences[5],
         "- item",
         "a `quoted` line",
         "",
@@ -455,19 +533,29 @@ fn splice_keeps_every_byte_outside_the_section() {
         seed ^= seed << 17;
         (seed % n as u64) as usize
     };
-    let (mut appended, mut replaced, mut refused) = (0, 0, 0);
+    let (mut appended, mut replaced, mut refused, mut spared) = (0, 0, 0, 0);
     for _ in 0..30_000 {
         let crlf = next(3) == 0;
         let nl = if crlf { "\r\n" } else { "\n" };
         let mut body = String::new();
+        // Whether a quote stands where no earlier line can have opened a fence.
+        let (mut loose, mut enclosed) = (false, false);
         for _ in 0..1 + next(6) {
-            body.push_str(&pieces[next(pieces.len())].replace('\n', nl));
+            let piece = pieces[next(pieces.len())];
+            loose |= fences.contains(&piece);
+            enclosed |= !loose && piece == quoted;
+            body.push_str(&piece.replace('\n', nl));
             body.push_str(nl);
         }
         if next(2) == 0 {
             body.truncate(body.len() - nl.len());
         }
-        let Ok(shown) = pr::splice(&body, NEW) else {
+        let result = pr::splice(&body, NEW);
+        if enclosed {
+            assert!(result.is_err(), "{body:?}");
+            spared += 1;
+        }
+        let Ok(shown) = result else {
             refused += 1;
             continue;
         };
@@ -491,11 +579,9 @@ fn splice_keeps_every_byte_outside_the_section() {
             assert!(lines[1].starts_with("<details><summary>How it flows (at `"));
             assert_eq!(lines[lines.len() - 2], "</details>", "{body:?}");
             assert_eq!(lines[lines.len() - 1].trim(), END_MARKER, "{body:?}");
-            // Indented 4 or more, a marker is text of the section.
-            let markers = lines.iter().filter(|l| {
-                !l.starts_with("    ") && [START_MARKER, END_MARKER].contains(&l.trim())
-            });
-            assert_eq!(markers.count(), 2, "{body:?}");
+            assert_eq!(gone.matches(START_MARKER).count(), 1, "{body:?}");
+            assert_eq!(gone.matches(END_MARKER).count(), 1, "{body:?}");
+            assert!(!gone.ends_with(['\n', '\r']), "{body:?}");
             replaced += 1;
         }
         if let Ok(again) = pr::splice(&shown, NEW) {
@@ -503,7 +589,7 @@ fn splice_keeps_every_byte_outside_the_section() {
         }
     }
     assert!(
-        appended > 500 && replaced > 500 && refused > 500,
-        "{appended} {replaced} {refused}"
+        appended > 500 && replaced > 500 && refused > 500 && spared > 500,
+        "{appended} {replaced} {refused} {spared}"
     );
 }

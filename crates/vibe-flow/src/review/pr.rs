@@ -20,6 +20,10 @@ pub const END_MARKER: &str = "<!-- vibe-review:end -->";
 
 const SUMMARY_OPENS: &str = "<details><summary>How it flows (at `";
 const SUMMARY_CLOSES: &str = "`)</summary>";
+const DIAGRAM_OPENS: [&str; 3] = ["", "```mermaid", "sequenceDiagram"];
+const DIAGRAM_LINES: [&str; 2] = ["  participant P", "  P"];
+const NOTICE: &str = "Drawn by a reviewer agent, not verified.";
+const DIAGRAM_CLOSES: [&str; 5] = ["```", "", NOTICE, "", "</details>"];
 
 /// Why nothing was printed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +46,7 @@ fn short(commit: &str) -> &str {
 pub fn section(diagram: &Diagram, commit: &str) -> String {
     format!(
         "{START_MARKER}\n{SUMMARY_OPENS}{}{SUMMARY_CLOSES}\n\n```mermaid\n{}```\n\n\
-         Drawn by a reviewer agent, not verified.\n\n</details>\n{END_MARKER}",
+         {NOTICE}\n\n</details>\n{END_MARKER}",
         short(commit),
         mermaid(diagram),
     )
@@ -71,9 +75,30 @@ fn unindented(text: &str) -> Option<&str> {
     (text.len() - rest.len() <= 3).then_some(rest)
 }
 
+/// The character and length of an open fence.
+type Fence = Option<(char, usize)>;
+
+/// Whether `text` belongs to a fence, moving `open` past it.
+fn fenced(open: &mut Fence, text: &str) -> bool {
+    match (*open, unindented(text).and_then(run_of)) {
+        (Some((mark, length)), Some((c, n, rest))) => {
+            if c == mark && n >= length && rest.trim_matches([' ', '\t']).is_empty() {
+                *open = None;
+            }
+            true
+        }
+        (Some(_), None) => true,
+        (None, Some((c, n, info))) if c == '~' || !info.contains('`') => {
+            *open = Some((c, n));
+            true
+        }
+        (None, _) => false,
+    }
+}
+
 /// The lines, and whether a fence is still open after the last.
 fn walk(body: &str) -> (Vec<Line<'_>>, bool) {
-    let mut open: Option<(char, usize)> = None;
+    let mut open = None;
     let mut lines = Vec::new();
     let mut at = 0;
     for raw in body.split_inclusive('\n') {
@@ -83,29 +108,24 @@ fn walk(body: &str) -> (Vec<Line<'_>>, bool) {
         if at == 0 {
             text = text.strip_prefix('\u{feff}').unwrap_or(text);
         }
-        let fence = unindented(text).and_then(run_of);
-        let fenced = match (open, fence) {
-            (Some((mark, length)), Some((c, n, rest))) => {
-                if c == mark && n >= length && rest.trim_matches([' ', '\t']).is_empty() {
-                    open = None;
-                }
-                true
-            }
-            (Some(_), None) => true,
-            (None, Some((c, n, info))) if c == '~' || !info.contains('`') => {
-                open = Some((c, n));
-                true
-            }
-            (None, _) => false,
-        };
         lines.push(Line {
             text,
             span: end - text.len()..end,
-            fenced,
+            fenced: fenced(&mut open, text),
         });
         at += raw.len();
     }
     (lines, open.is_some())
+}
+
+/// Whether a fence stays open when indented lines are not counted: one of them
+/// may sit in a list, and so close nothing.
+fn open_without_indented(lines: &[Line]) -> bool {
+    let mut open = None;
+    for line in lines.iter().filter(|l| !l.text.starts_with([' ', '\t'])) {
+        fenced(&mut open, line.text);
+    }
+    open.is_some()
 }
 
 /// `Some(true)` for a start marker line, `Some(false)` for an end marker line.
@@ -146,6 +166,21 @@ fn by_hand(why: &str) -> String {
     format!("the description has {why}; fix it by hand")
 }
 
+/// Whether the lines between two markers are a section as vibe writes it.
+fn as_written(inner: &[Line]) -> bool {
+    let mut texts = inner.iter().map(|l| l.text);
+    let summary = texts.next().is_some_and(|summary| {
+        summary.starts_with(SUMMARY_OPENS) && summary.ends_with(SUMMARY_CLOSES)
+    });
+    if !summary || !DIAGRAM_OPENS.iter().all(|&want| texts.next() == Some(want)) {
+        return false;
+    }
+    let drawn = |text: &&str| DIAGRAM_LINES.iter().any(|start| text.starts_with(start));
+    let rest: Vec<&str> = texts.collect();
+    let lines = rest.iter().take_while(|text| drawn(text)).count();
+    lines > 0 && rest[lines..] == DIAGRAM_CLOSES
+}
+
 /// The first and last line of the one section, or `None` without marker lines.
 fn found(lines: &[Line]) -> Result<Option<(usize, usize)>, String> {
     let lone = || by_hand("a vibe-review marker line without its partner or its <details> lines");
@@ -154,14 +189,13 @@ fn found(lines: &[Line]) -> Result<Option<(usize, usize)>, String> {
     for (at, line) in lines.iter().enumerate() {
         match (marker(line.text), start) {
             (None, _) => {}
-            (Some(true), None) => {
-                let summary = lines.get(at + 1).map_or("", |next| next.text);
-                if !(summary.starts_with(SUMMARY_OPENS) && summary.ends_with(SUMMARY_CLOSES)) {
-                    return Err(lone());
+            (Some(true), None) => start = Some(at),
+            (Some(false), Some(first)) => {
+                if !as_written(&lines[first + 1..at]) {
+                    return Err(by_hand(
+                        "a vibe-review section with lines vibe did not write",
+                    ));
                 }
-                start = Some(at);
-            }
-            (Some(false), Some(first)) if lines[at - 1].text == "</details>" => {
                 sections.push((first, at));
                 start = None;
             }
@@ -182,14 +216,23 @@ pub fn splice(body: &str, section: &str) -> Result<String, String> {
     let nl = if body.contains("\r\n") { "\r\n" } else { "\n" };
     let section = section.replace('\n', nl);
     let (lines, open) = walk(body);
+    let fence =
+        || by_hand("a vibe-review marker line in a code fence, or ends inside an open fence");
     if open || lines.iter().any(|l| l.fenced && marker(l.text).is_some()) {
-        return Err(by_hand(
-            "a vibe-review marker line in a code fence, or ends inside an open fence",
-        ));
+        return Err(fence());
     }
     let Some((first, last)) = found(&lines)? else {
+        if open_without_indented(&lines) {
+            return Err(fence());
+        }
         return Ok(appended(body, &section, nl));
     };
+    // Markdown ends a line there and the walk does not, so it may miss a fence.
+    if body.replace("\r\n", "").contains('\r') {
+        return Err(by_hand(
+            "a carriage return without a line feed, so the old section cannot be found safely; remove the old section",
+        ));
+    }
     let mut outside = lines[..first].iter().chain(&lines[last + 1..]);
     if outside.any(|l| doubtful_fence(l.text)) {
         return Err(by_hand(
