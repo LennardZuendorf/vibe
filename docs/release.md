@@ -31,7 +31,7 @@ still succeeds and `notify-tap` fails: the release is public and the tap never h
 |---|---|
 | `Cargo.toml` | `[workspace.package] version = "<NEW>"` |
 | `Cargo.lock` | the four workspace crates (`vibe`, `vibe-core`, `vibe-spec`, `vibe-flow`) |
-| `contracts/spec-mcp-dependencies.json` | 11 occurrences today: five package `version` fields and six `vibe-core@…`, `vibe-flow@…`, `vibe-spec@…` dependency strings |
+| `contracts/spec-mcp-dependencies.json` | 9 occurrences today: four package `version` fields and five `vibe-core@…`, `vibe-flow@…`, `vibe-spec@…` dependency strings |
 | `CHANGELOG.md` | a new `## [<NEW>] — YYYY-MM-DD` section directly under `## [Unreleased]` |
 
 ```bash
@@ -40,11 +40,11 @@ git switch -c "release/$TAG"
 
 # Edit the one `version =` line under [workspace.package] in Cargo.toml, then:
 cargo update --workspace
-git diff --stat Cargo.lock            # only the five workspace entries' version lines
+git diff --stat Cargo.lock            # only the four workspace entries' version lines
 
 # The contracts pin is a literal copy of the resolved graph; replace every old version.
 perl -pi -e "s/\Q$OLD\E/$NEW/g" contracts/spec-mcp-dependencies.json
-grep -o "$NEW" contracts/spec-mcp-dependencies.json | wc -l   # 11
+grep -o "$NEW" contracts/spec-mcp-dependencies.json | wc -l   # 9
 ```
 
 Write the changelog section by hand in the existing style (`### Added`, `### Changed`,
