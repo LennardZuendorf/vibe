@@ -108,7 +108,18 @@ pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, 
 
 /// [`run_within`] with the bytes that Git printed, for paths that are not UTF-8.
 pub(crate) fn output_within(dir: &Path, args: &[&str], limit: Duration) -> Result<Vec<u8>, String> {
-    bytes_within(dir, args, limit, &start_thread)
+    output_by(dir, args, Instant::now() + limit, limit)
+}
+
+/// [`output_within`] up to `deadline`, which several calls can share; `limit` is what the error
+/// names.
+pub(crate) fn output_by(
+    dir: &Path,
+    args: &[&str],
+    deadline: Instant,
+    limit: Duration,
+) -> Result<Vec<u8>, String> {
+    bytes_by(dir, args, deadline, limit, &start_thread)
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -118,13 +129,17 @@ fn start_thread(job: Job) -> io::Result<()> {
 }
 
 /// The stdout of a successful Git call. `start` runs a job on a thread of its own, or fails.
-fn bytes_within(
+fn bytes_by(
     dir: &Path,
     args: &[&str],
+    deadline: Instant,
     limit: Duration,
     start: &dyn Fn(Job) -> io::Result<()>,
 ) -> Result<Vec<u8>, String> {
-    let deadline = Instant::now() + limit;
+    let late = || format!("git gave no answer within {limit:?}");
+    if Instant::now() >= deadline {
+        return Err(late());
+    }
     let mut child = probe(dir, args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -134,7 +149,7 @@ fn bytes_within(
     let error = match output_before(&mut child, deadline, start) {
         Ok(Some(out)) if out.status.success() => return Ok(out.stdout),
         Ok(Some(out)) => return Err(failure(&out)),
-        Ok(None) => format!("git gave no answer within {limit:?}"),
+        Ok(None) => late(),
         Err(e) => format!("cannot read the answer of git: {e}"),
     };
     stop(child, start);
@@ -777,7 +792,8 @@ pub(crate) mod tests {
             };
             let begin = Instant::now();
             let limit = Duration::from_millis(200);
-            let err = bytes_within(&repo, &["status"], limit, &start).unwrap_err();
+            let err =
+                bytes_by(&repo, &["status"], Instant::now() + limit, limit, &start).unwrap_err();
             assert!(err.contains(want), "{allowed}: {err}");
             assert!(begin.elapsed() < Duration::from_secs(5), "{allowed}");
         }
