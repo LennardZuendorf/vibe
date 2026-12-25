@@ -1,0 +1,372 @@
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+//! The simplify pass: the receipt, and the moves that ask for it.
+
+mod support;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use support::{manifest, root as data_root, run};
+use vibe_core::testscratch::Scratch;
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .status()
+        .expect("git");
+    assert!(ok.success(), "git {args:?}");
+}
+
+fn put(root: &Path, path: &str, body: &str) {
+    let full = root.join(path);
+    fs::create_dir_all(full.parent().expect("parent")).expect("dir");
+    fs::write(full, body).expect("write");
+}
+
+/// A repository on a work branch: the machine and one source file are on `main`.
+fn repo(name: &str) -> Scratch {
+    let root = data_root(name);
+    git(&root, &["init", "-q", "-b", "main"]);
+    put(&root, "src/lib.rs", "fn base() {}\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    git(&root, &["checkout", "-q", "-b", "work"]);
+    root
+}
+
+fn set(root: &Path, args: &[&str]) -> (u8, String, String) {
+    run(root, &[&["state", "set"][..], args].concat())
+}
+
+/// Walks to `quick.fix`, edits a source file there.
+fn fixing(name: &str) -> Scratch {
+    let root = repo(name);
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "src/lib.rs", "fn changed() {}\n");
+    root
+}
+
+fn done(root: &Path) -> (u8, String, String) {
+    run(root, &["simplify", "done", "--check", "true"])
+}
+
+fn receipt(root: &Path) -> PathBuf {
+    root.join(".vibe/run/flow/simplify.json")
+}
+
+fn snapshot(root: &Path) -> Vec<Option<String>> {
+    [
+        ".vibe/run/flow/state.json",
+        ".vibe/run/flow/ledger.jsonl",
+        ".vibe/run/inject/flow.json",
+    ]
+    .iter()
+    .map(|p| fs::read_to_string(root.join(p)).ok())
+    .collect()
+}
+
+const REFUSAL: &str = "vibe state: ERROR: 'quick.fix' -> 'quick.verify' needs a simplify pass over the current files.\n  start with: vibe flow simplify\n";
+
+fn verify(root: &Path) -> (u8, String, String) {
+    set(root, &["quick.verify"])
+}
+
+#[test]
+fn code_cannot_go_to_verify_without_a_pass() {
+    let root = fixing("simplify-refused");
+    let before = snapshot(&root);
+    assert_eq!(verify(&root), (1, String::new(), REFUSAL.to_string()));
+    assert_eq!(snapshot(&root), before);
+
+    let root = repo("simplify-refused-feature");
+    assert_eq!(set(&root, &["feature.design", "demo"]).0, 0);
+    assert_eq!(set(&root, &["feature.plan"]).0, 0);
+    assert_eq!(set(&root, &["feature.impl", "--confirm"]).0, 0);
+    put(&root, "src/new.rs", "fn new() {}\n");
+    let (code, _, err) = set(&root, &["feature.verify"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.starts_with("vibe state: ERROR: 'feature.impl' -> 'feature.verify' needs a simplify"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_pass_opens_the_edge() {
+    let root = fixing("simplify-open");
+    let (code, _, err) = done(&root);
+    assert_eq!(code, 0, "{err}");
+    let body: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(receipt(&root)).expect("receipt")).expect("json");
+    assert_eq!(body["v"], 1);
+    assert_eq!(body["check"], "true");
+    assert!(body["files"]["src/lib.rs"].is_string(), "{body}");
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+}
+
+#[test]
+fn an_edit_after_the_pass_closes_it() {
+    let root = fixing("simplify-edit");
+    assert_eq!(done(&root).0, 0);
+    put(&root, "src/lib.rs", "fn again() {}\n");
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 1);
+    assert!(
+        err.starts_with("vibe state: ERROR: 'quick.fix' -> 'quick.verify' needs a simplify pass over the current files; 1 changed since the last one.\n"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_commit_after_the_pass_does_not() {
+    let root = fixing("simplify-commit");
+    assert_eq!(done(&root).0, 0);
+    git(&root, &["add", "src"]);
+    git(&root, &["commit", "-q", "-m", "work"]);
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn a_committed_change_still_needs_a_pass() {
+    let root = fixing("simplify-committed");
+    git(&root, &["add", "src"]);
+    git(&root, &["commit", "-q", "-m", "work"]);
+    assert_eq!(verify(&root).2, REFUSAL);
+}
+
+#[test]
+fn a_failing_check_writes_no_receipt() {
+    let root = fixing("simplify-failing");
+    let (code, _, err) = run(&root, &["simplify", "done", "--check", "exit 3"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("the check failed"), "{err}");
+    assert!(!receipt(&root).exists());
+}
+
+#[test]
+fn a_check_that_edits_files_writes_no_receipt() {
+    let root = fixing("simplify-editing");
+    let (code, _, err) = run(
+        &root,
+        &["simplify", "done", "--check", "echo '// x' >> src/lib.rs"],
+    );
+    assert_eq!(code, 1);
+    assert!(err.contains("the check changed the tree"), "{err}");
+    assert!(!receipt(&root).exists());
+}
+
+#[test]
+fn the_check_runs_in_the_root_and_its_output_passes_through() {
+    let root = fixing("simplify-output");
+    let out = Command::new(env!("CARGO_BIN_EXE_vibe-flow"))
+        .arg("--root")
+        .arg(&*root)
+        .args(["simplify", "done", "--check", "ls src; echo warned >&2"])
+        .current_dir(manifest())
+        .output()
+        .expect("vibe-flow");
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "{stderr}");
+    assert!(stdout.starts_with("lib.rs\n"), "{stdout}");
+    assert!(stderr.contains("warned\n"), "{stderr}");
+}
+
+#[test]
+fn docs_and_lock_files_need_no_pass() {
+    let root = repo("simplify-docs");
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    for path in [
+        "README.md",
+        "notes.txt",
+        "guide.rst",
+        "docs/example.rs",
+        "Cargo.lock",
+        "web/package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "poetry.lock",
+        "uv.lock",
+        "go.sum",
+        "Gemfile.lock",
+        "composer.lock",
+    ] {
+        put(&root, path, "x\n");
+    }
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+}
+
+#[test]
+fn no_change_needs_no_pass() {
+    let root = repo("simplify-clean");
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    assert_eq!(verify(&root).0, 0);
+}
+
+#[test]
+fn a_skill_file_needs_one() {
+    let root = repo("simplify-skill");
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "docs/demo/SKILL.md", "run this\n");
+    assert_eq!(verify(&root).2, REFUSAL);
+}
+
+#[test]
+fn a_receipt_from_earlier_work_does_not_count() {
+    let root = fixing("simplify-old");
+    assert_eq!(done(&root).0, 0);
+    let mut body: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(receipt(&root)).expect("receipt")).expect("json");
+    body["at"] = "2000-01-01T00:00:00Z".into();
+    fs::write(receipt(&root), body.to_string()).expect("age");
+    assert_eq!(verify(&root).2, REFUSAL);
+    let (_, list, _) = run(&root, &["simplify"]);
+    assert!(
+        list.starts_with("No file changed since the last pass.\n"),
+        "{list}"
+    );
+}
+
+#[test]
+fn a_receipt_that_git_tracks_does_not_count() {
+    let root = fixing("simplify-tracked");
+    assert_eq!(done(&root).0, 0);
+    git(&root, &["add", "-f", ".vibe/run/flow/simplify.json"]);
+    assert_eq!(verify(&root).0, 1);
+}
+
+const CHECKLIST: &str = "Simplify pass. Read the whole change once more and make it smaller, without changing behaviour:
+- Reuse: is there already a function, type or test helper for this?
+- Delete: dead code, unused options, comments that repeat the code.
+- Flatten: needless layers, one-use abstractions, cases that cannot happen.
+- Tests: two tests for one behaviour become one.
+Use your host's simplify skill when it has one (`simplify` in Claude Code). Run the tests again, then:
+  vibe flow simplify done --check \"<the test command>\"
+";
+
+#[test]
+fn the_second_pass_lists_only_new_changes() {
+    let root = fixing("simplify-second");
+    put(&root, "src/two.rs", "fn two() {}\n");
+    let (code, list, err) = run(&root, &["simplify"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        list,
+        format!("Changed files:\n  src/lib.rs\n  src/two.rs\n\n{CHECKLIST}")
+    );
+    assert!(!receipt(&root).exists(), "listing changes nothing");
+
+    assert_eq!(done(&root).0, 0);
+    put(&root, "src/two.rs", "fn three() {}\n");
+    let (_, list, _) = run(&root, &["simplify"]);
+    assert_eq!(
+        list,
+        format!("Changed since the last pass:\n  src/two.rs\n\n{CHECKLIST}")
+    );
+}
+
+#[test]
+fn a_named_base_and_worktree_are_used() {
+    let root = fixing("simplify-base");
+    git(&root, &["add", "src"]);
+    git(&root, &["commit", "-q", "-m", "work"]);
+    put(&root, "src/two.rs", "fn two() {}\n");
+    let at = root.to_string_lossy().into_owned();
+    let (code, list, err) = run(&root, &["simplify", "--base", "HEAD", "--worktree", &at]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        list.starts_with("Changed files:\n  src/two.rs\n\n"),
+        "{list}"
+    );
+
+    let args = ["simplify", "done", "--check", "true", "--base", "HEAD"];
+    let (code, _, err) = run(&root, &[&args[..], &["--worktree", &at]].concat());
+    assert_eq!(code, 0, "{err}");
+    let (_, list, _) = run(&root, &["simplify", "--base", "HEAD"]);
+    assert!(
+        list.starts_with("No file changed since the last pass.\n"),
+        "{list}"
+    );
+    assert_eq!(run(&root, &["simplify", "--base", "nope"]).0, 1);
+}
+
+#[test]
+fn idle_is_always_open() {
+    let root = fixing("simplify-idle");
+    let path = root.join(".agents/flow/state-machine.json");
+    let mut machine: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("machine")).expect("json");
+    machine["requires"]["quick.fix>idle"] = "simplify".into();
+    fs::write(&path, machine.to_string()).expect("machine");
+    assert_eq!(set(&root, &["idle"]).0, 0);
+}
+
+fn edit_machine(root: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+    let path = root.join(".agents/flow/state-machine.json");
+    let mut machine: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("machine")).expect("json");
+    edit(&mut machine);
+    fs::write(&path, machine.to_string()).expect("machine");
+}
+
+#[test]
+fn a_machine_without_requires_asks_nothing() {
+    let root = fixing("simplify-old-machine");
+    edit_machine(&root, |machine| {
+        machine.as_object_mut().expect("object").remove("requires");
+    });
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+}
+
+#[test]
+fn an_unknown_requirement_is_refused_by_name() {
+    let root = fixing("simplify-unknown");
+    edit_machine(&root, |machine| {
+        machine["requires"]["quick.fix>quick.verify"] = "polish".into();
+    });
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 1);
+    assert!(err.contains("polish"), "{err}");
+}
+
+#[test]
+fn without_git_it_warns_and_passes() {
+    let root = data_root("simplify-no-git");
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "src/lib.rs", "fn x() {}\n");
+    let (code, _, err) = verify(&root);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.starts_with("vibe state: WARN — the tree cannot be read"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_file_name_with_spaces_and_quotes_is_listed() {
+    let root = repo("simplify-names");
+    put(&root, "src/a \"quoted\" 'name'.rs", "fn q() {}\n");
+    let (code, list, err) = run(&root, &["simplify"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        list.starts_with("Changed files:\n  src/a \"quoted\" 'name'.rs\n\n"),
+        "{list}"
+    );
+}

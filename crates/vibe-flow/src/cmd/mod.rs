@@ -3,6 +3,7 @@
 
 pub mod policy;
 pub mod review;
+pub mod simplify;
 pub mod state;
 
 /// One command's result: an exit code and the bytes for each stream.

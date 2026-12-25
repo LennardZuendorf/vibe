@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::cmd::Outcome;
 use crate::cursor::{body, read_cursor, write_locked};
 use crate::ledger;
-use crate::machine::{IDLE, Machine, Refusal, split_target};
+use crate::machine::{IDLE, Machine, Refusal, Requirement, split_target};
 use crate::paths::FlowPaths;
 use crate::payload;
 
@@ -122,6 +122,13 @@ pub fn run_set(
     let (flow, phase) = split_target(target);
     let feature = resolve_feature(paths, &flow, feature_arg);
     let mut stderr = String::new();
+    if !abort {
+        match required(paths, &machine, &current, target, feature.as_str()) {
+            Ok(None) => {}
+            Ok(Some(warning)) => stderr.push_str(&line(&format!("vibe state: WARN — {warning}"))),
+            Err(refusal) => return Outcome::new(1, String::new(), refusal),
+        }
+    }
     if flow == "feature" && feature.is_null() {
         stderr.push_str(&line(&format!(
             "vibe state: WARN: entering '{target}' with no feature set. Pass one: vibe flow state set {target} <feature>"
@@ -206,6 +213,29 @@ pub fn run_set(
         stdout.push_str(&line(&format!("   next: {}", next.join(", "))));
     }
     Outcome::new(0, stdout, stderr + &stderr_tail)
+}
+
+/// The receipt the edge asks for: a warning, or the refusal to print.
+fn required(
+    paths: &FlowPaths,
+    machine: &Machine,
+    current: &str,
+    target: &str,
+    feature: Option<&str>,
+) -> Result<Option<String>, String> {
+    let need = machine
+        .requirement(current, target)
+        .map_err(|err| line(&format!("vibe state: ERROR: {err}")))?;
+    let Some(need) = need else {
+        return Ok(None);
+    };
+    crate::requires::check(paths, need, current, feature).map_err(|why| match need {
+        Requirement::Simplify => {
+            format!("vibe state: ERROR: '{current}' -> '{target}' {why}")
+        }
+        // The Stop gate's own block, which names itself.
+        Requirement::Review => why,
+    })
 }
 
 /// The state the cursor names. A corrupt cursor degrades to `idle`: the gate
