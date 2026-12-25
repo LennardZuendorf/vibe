@@ -2179,3 +2179,67 @@ fn codex_packaged_skill_read_unlocks_guard_without_project_skill() {
         "unrelated executable must not count"
     );
 }
+
+// --- git worktrees ---------------------------------------------------------------------------
+
+/// `CLAUDE_PROJECT_DIR` names the main checkout while the agent works in `worktree`.
+fn hook_from_worktree(event: &str, payload: &[u8], main: &Path, cwd: &Path, home: &Path) -> (i32, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .args(["hook", event, "--host", "claude"])
+        .current_dir(cwd)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("CLAUDE_PROJECT_DIR", main)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    common::write_stdin(child.stdin.take(), payload);
+    let out = child.wait_with_output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().unwrap_or(-1), text)
+}
+
+fn set_cursor(root: &Path, flow: &str, phase: &str) {
+    let dir = root.join(".vibe/run/flow");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("state.json"),
+        format!(r#"{{"flow":"{flow}","phase":"{phase}","feature":"demo"}}"#),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_worktree_with_its_own_cursor_is_judged_by_it() {
+    let (home, main) = project("engine-worktree");
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "base"]);
+    let tree = home.path("wt");
+    git(&main, &["worktree", "add", "-q", tree.to_str().unwrap()]);
+    set_cursor(&main, "idle", "idle");
+    set_cursor(&tree, "feature", "verify");
+    let stop = |cwd: &Path| hook_from_worktree("stop", &stop_payload(cwd, false), &main, cwd, &home.dir);
+    let (code, text) = stop(&tree);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("feature.verify"), "{text}");
+    assert_eq!(stop(&main).0, 0, "the main checkout is idle");
+    // A write that targets the main checkout is still judged there.
+    let lessons = main.join("docs/spec/lessons.md");
+    set_cursor(&tree, "feature", "compound");
+    let payload = pre_tool_payload(&tree, &lessons.to_string_lossy());
+    let (code, text) = hook_from_worktree("pre-tool", &payload, &main, &tree, &home.dir);
+    assert_eq!(code, 2, "{text}");
+    // Without a cursor of its own, the worktree uses the main checkout's.
+    fs::remove_dir_all(tree.join(".vibe/run")).unwrap();
+    set_cursor(&main, "feature", "verify");
+    let (code, text) = stop(&tree);
+    assert_eq!(code, 2, "{text}");
+}

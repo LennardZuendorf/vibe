@@ -22,6 +22,7 @@
 //! cannot prove is a block all end as exit 0 with no output (D26).
 mod event;
 mod render;
+mod worktree;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
@@ -324,13 +325,20 @@ fn spec(host: Harness, event: &Event, sub: &str, payload: &[u8], root: Option<&P
 }
 
 fn flow_paths(event: &Event, root: Option<&Path>) -> vibe_flow::paths::FlowPaths {
-    vibe_flow::paths::FlowPaths::resolve(
-        root,
-        None,
-        &absolute(&event.cwd),
-        &vibe_flow::paths::Process,
-    )
-    .with_embedded(crate::payload::flow_embedding())
+    let resolve = |root: Option<&Path>| {
+        vibe_flow::paths::FlowPaths::resolve(
+            root,
+            None,
+            &absolute(&event.cwd),
+            &vibe_flow::paths::Process,
+        )
+        .with_embedded(crate::payload::flow_embedding())
+    };
+    let paths = resolve(root);
+    match root {
+        None => worktree::of(event, paths.root()).map_or(paths, |tree| resolve(Some(&tree))),
+        Some(_) => paths,
+    }
 }
 
 fn flow_owned(out: vibe_flow::cmd::Outcome) -> Owned {
