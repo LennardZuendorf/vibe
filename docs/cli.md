@@ -28,8 +28,13 @@ The flow is a 13-state machine. Every state names the skill it hands to, the del
 /flow feature.design my-feature   # in your agent: start and name a feature
 vibe flow status                  # state, next, delegate, tier, artifact
 vibe flow orders                  # what this state asks for, right now
+vibe flow simplify                # the changed files and a simplify checklist
+vibe flow simplify done --check "<test command>"   # run the check and record the pass
+vibe flow compound --lesson lesson.md             # wrap up (or --no-lesson "<reason>")
 vibe flow state set idle          # abort — always legal
 ```
+
+Three moves need a receipt: entering `feature.verify` or `quick.verify` needs a simplify pass, and leaving `feature.verify` for `feature.compound` needs a current review. `vibe flow compound` then adds the lesson, renders the active rules, removes the design and plan and returns to `idle`; `--no-facts "<reason>"` closes a feature with nothing to record in the spec. See [simplify, review and wrap-up](flow.md#simplify-review-and-wrap-up).
 
 Hooks fire at session start, on every prompt, on guarded tool calls and on stop. Every turn, two byte-stable lines name the state and its transition command; the full orders arrive on the turn after the cursor moves. If a compaction or a missed turn loses them, `vibe flow orders` recovers them. The write guard covers `(Edit/Write/MultiEdit/NotebookEdit/Bash)`; on `Bash` it warns, on file edits it can block.
 

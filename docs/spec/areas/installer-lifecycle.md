@@ -5,7 +5,7 @@ code:
   - "crates/vibe/src/cmd/doctor.rs"
   - "crates/vibe/src/localstate.rs"
   - "crates/vibe/src/legacy.rs"
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Installer lifecycle
@@ -22,6 +22,8 @@ Part of [Installer](installer.md).
   with a recovery hint (remove by hand, delete the record file). A missing host CLI drops
   the record with a Note, exit 0. Codex `--local` uninstall keeps the user plugin; the
   cursor is reported, never removed. A user-owned `vibe.ts` is never overwritten.
+
+- Install and doctor read the host's plugin listing. `--only` leaves unselected plugins and their records alone; a failed listing leaves that host's plugins pending and says so.
 
 ## Migration
 

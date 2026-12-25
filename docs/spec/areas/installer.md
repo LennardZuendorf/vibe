@@ -12,7 +12,6 @@ updated: 2026-12-25
 # Installer
 
 ## Product piece
-
 | Piece | What It Owns | Lives In |
 |---|---|---|
 | bootstrapper | Installs the prebuilt `vibe` binary only | `install.sh` |
@@ -20,12 +19,11 @@ updated: 2026-12-25
 | release | One tag, four tarballs, `SHA256SUMS` | [CI](../tech/rust/rust-distribution-ci.md) |
 
 ## Bootstrapper
-
 `curl -fsSL …/install.sh | sh -s -- [--version V] [--bin-dir D] [--from-source]`.
 POSIX `sh`; macOS and Linux (`x86_64`, `aarch64`; Linux is musl). It fetches
 `vibe-<ver>-<triple>.tar.gz` and `SHA256SUMS`, refuses on a checksum mismatch and
 installs `vibe` into `~/.local/bin`. It never runs the binary or configures an agent.
-Re-running it upgrades the binary. `--from-source` builds with cargo.
+Re-running it upgrades the binary. `--from-source` builds with cargo; `vibe --version` shows the source revision.
 
 ## `vibe install`
 
@@ -34,7 +32,9 @@ Re-running it upgrades the binary. `--from-source` builds with cargo.
 without its CLI is a note, a flagged one an error. On a TTY with no host flag, `--yes` or
 `--claude-cloud`, it asks which detected harnesses to wire and whether to write for this
 machine or this repository: `--yes` is exactly the prompt defaults (a test compares both
-trees), `--scope=user` and `--scope=global` are the one store, `--only` narrows the items.
+trees), `--scope=user` and `--scope=global` are the one store. A CLI-less or disabled host is listed with its reason and cannot be picked; with none eligible it exits before writing. An interactive run previews and asks `Install now? [y/N]`: only `y` or `yes` writes, and end of input cancels. `--only` narrows the items.
+
+Skills publish under their frontmatter names (`tasks/` ships as `task`); OMP's package leaves out a skill the shared hub already shows, so each appears once.
 
 It plans the union of the selected harnesses' tooling and prints one line per manifest
 item (`installed`, `present`, `missing`, `not-needed`, `skipped`); a required item still

@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`vibe status`.** The same screen. Piped, or with `--plain`, it prints the rows once as a table.
 - **Your agent gets vibe's MCP server.** `vibe install` registers a server called `vibe` on all six
   hosts, with two tools: `spec_plan` and `spec_tick`. Run `vibe install` after the upgrade.
+- **`vibe flow simplify`** lists what the branch changes; `simplify done --check "<command>"` runs the
+  check and records the pass.
+- **`vibe flow compound`** wraps up in one command: it checks, adds the lesson, renders the rules,
+  removes the design and plan and returns to `idle`.
+- **`--no-facts "<reason>"`** on `vibe spec promote --done` and `vibe flow compound` closes a feature
+  with nothing to record in the spec.
 - **`spec_tick`** ticks or unticks one plan step. It checks the step's text, so it needs no revision.
 - **`vibe spec mcp --tools agent`** serves only the two plan tools. Without it the server serves all 30.
 
@@ -22,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Bare `vibe` shows your tasks.** It printed the help before, and still does when it knows no
   folder. `vibe --help` is unchanged.
+- **Some moves need a receipt.** Entering `feature.verify` or `quick.verify` needs a simplify pass, and
+  leaving `feature.verify` for `feature.compound` needs a current review and a feature name. `idle` is
+  always open.
+- **Promotion ignores whitespace.** A change of only blank lines no longer lets `promote --done` delete
+  documents.
 - **`spec_plan` over MCP shows the steps.** With a feature it returns each task's steps and the next
   open one; a feature without a plan answers `feature_not_found` or `plan_not_found`. `vibe spec plan`
   is unchanged.

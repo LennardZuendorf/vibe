@@ -6,7 +6,7 @@ applies:
   - "scripts/check-brew-install.sh"
   - "tests/release-homebrew.sh"
   - ".github/workflows/weekly.yml"
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Homebrew Tap
@@ -16,12 +16,12 @@ One stable CLI formula, published into the shared tap `LennardZuendorf/homebrew-
 
 ## Publish
 
-Vibe does not push to the tap. After the GitHub release is public, for stable tags only, the
+Vibe does not push to the tap: every stable release reaches it with no manual step, and the notification is the only trigger (no polling). After the GitHub release is public, for stable tags only, the
 `release` workflow's `notify-tap` job calls the tap's shared
 `LennardZuendorf/homebrew-tap/.github/workflows/notify.yml@main` with `HOMEBREW_TAP_TOKEN`: one
 `repository_dispatch` (`event_type=release`) for this repository, no wait. The tap's reconciler
-runs `packaging/homebrew/render` at the tag, style-checks and validates the output, and merges its
-own PR after `Verify tap`, minutes after publish. A missing token or failed dispatch fails the job;
+runs `packaging/homebrew/render <release-dir> <out-dir>` at the tag (all release assets in, `Formula/vibe-kit.rb` out; no network, no token, non-zero on error) in a job without a secret, style-checks and validates the output, and merges its
+own PR after `Verify tap`, minutes after publish. The token is meant to be a fine-grained one for the tap alone (Contents and Pull requests, read and write). A missing token or failed dispatch fails the job;
 re-run that job alone: a full re-run stops at `publish` and skips it. Published releases are
 immutable: `publish` refuses to upload to one, since rebuilt bytes under v0.6.2 broke every pinned
 `sha256`. `scripts/release/homebrew.sh` stays the engine (`SHA256SUMS` re-verified, version from
