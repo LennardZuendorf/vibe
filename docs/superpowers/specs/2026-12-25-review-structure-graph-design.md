@@ -1,6 +1,7 @@
 # Review summary and PR diagram: design
 
-Status: rev 2, direction confirmed by the maintainer on 2026-12-25. The plan is not approved yet.
+Status: rev 3, direction confirmed by the maintainer on 2026-12-25. Rev 3 takes in two reviews of the
+plan. The plan is not approved yet.
 Issue: [#293](https://github.com/LennardZuendorf/vibe/issues/293). Builds on
 [#292](https://github.com/LennardZuendorf/vibe/pull/292) once it is merged; its receipt checks stay untouched.
 
@@ -35,61 +36,79 @@ The S-2 reviewer already reads every changed file of one worktree. Its answer ga
 
 Longer text is cut and extra points are dropped. Control and invisible characters are removed.
 
-**The summary never decides anything.** A missing or malformed `summary`, `unrelated` or `diagram` is
-left out. It causes no retry, does not fail its stage and does not change the verdict or exit code.
+**The summary never decides anything.** In an answer that parses as JSON, a missing or malformed
+`summary` or `unrelated` is left out. It causes no retry, does not fail its stage and does not change the
+verdict or exit code. An answer that is not JSON is retried once, as today; the retry tells the reviewer
+to leave these two fields out, so they cannot cost the findings twice.
 
 ## 2. The diagram: only with `--diagram`
 
-`vibe flow review --diagram` (also on `start`) asks the S-2 reviewer for the calls or events the change
-adds or alters. The reviewer returns data, not Mermaid:
+With `vibe flow review --diagram` (also on `start`), one more agent per worktree draws the calls or events
+the change adds or alters. It runs after the stages, through the same host profile and isolation.
+
+It is a separate agent for three reasons:
+
+- **What it sees.** Its brief holds the diff, the changed-file list and the instructions at the branch
+  point. It holds no earlier findings, requirement, stage report or other worktree, so none of those can
+  reach a public page.
+- **What it describes.** It works in its own scratch copy. When nothing had to be laid over that copy, the
+  copy is exactly one commit, and its diff is made from that commit. Only then the diagram gets a `commit`.
+  An edit, stash or commit elsewhere during the run cannot make this false.
+- **What it can break.** Nothing: its failure is a note. Findings, stages and verdict are already settled.
+
+It returns data, not Mermaid:
 
 ```json
-"diagram": {
+{ "diagram": {
   "participants": ["vibe hook", "flow policy", "core shell reader"],
   "messages": [
     { "from": "vibe hook", "to": "flow policy", "text": "pre-tool check" },
     { "from": "flow policy", "to": "core shell reader", "text": "which files does it write" }
   ]
-}
+} }
 ```
 
 - 2 to 8 distinct participants and 1 to 15 messages, as in Layer. Names have at most 40 characters, texts 80.
 - `null` means there is no flow to show, for example a rename.
-- A diagram outside these limits, or with a message to an unknown participant, is dropped whole. A
-  shortened flow would be a wrong one. `diagram_note` says why there is no diagram.
-- The brief asks for a diagram only when the flag is set.
+- A diagram outside these limits is dropped whole, because a shortened flow would be a wrong one. So is
+  one with a message to an unknown participant, or with names that are equal or hold no letter or digit
+  after escaping. A `note` says why there is no diagram.
 
-A finished run without a diagram request cannot answer a request for one, so `--diagram` never reuses
-such a run. A request without the flag may reuse a run that has a diagram.
+**Reuse and the cap.** A finished run made without `--diagram` never answers a request with it. A request
+without the flag may reuse a run that has a diagram. `--diagram` is a deliberate request, so its runs do
+not count toward `runs_per_feature`, like those of `--continue`.
 
 ## 3. The result
 
-`latest.json` gains `parts` and `unrelated`, both optional: an additive change to review v1. Example for
+`latest.json` gains `parts`, `unrelated` and `diagrams`, all optional: an additive change to review v1. Example for
 #292 (written by hand):
 
 ```json
 "parts": [
   { "worktree": "vibe",
-    "commit": "b6f391c12c264342a45afc1d810bbe1e2d55ecd8",
     "did": "Fixes hook, gate and review bugs found in the 0.9 field audit.",
     "points": [
       "The Stop gate accepts only a receipt for the tree on disk.",
       "Shell commands are read for the files they write, not for every path they name."
-    ],
-    "diagram": { "participants": ["…"], "messages": ["…"] } }
+    ] }
 ],
-"unrelated": []
+"unrelated": [],
+"diagrams": [
+  { "worktree": "vibe",
+    "commit": "b6f391c12c264342a45afc1d810bbe1e2d55ecd8",
+    "participants": ["…"], "messages": ["…"] }
+]
 ```
 
 - One part per reviewed worktree whose reviewer gave a usable `did`.
-- `commit` is HEAD of that worktree. It is present only when the worktree had no uncommitted or untracked
-  files and stayed on that commit until the run closed.
+- One entry in `diagrams` per worktree when `--diagram` was given: a drawing, or `worktree` and `note`.
+- `commit` is the commit the diagram's scratch copy was, and is absent when anything was laid over it.
 - `report.md` starts with a "What this change does" section: `did`, the points, "Also carries: …" and the
-  diagram as a Mermaid block. The text output of `vibe flow review` prints `did` for each part.
+  diagram as a Mermaid block. Reviewer text is escaped so that it opens no code block, heading, link, image or HTML. The text output of `vibe flow review` prints `did` for each part.
 
 ## 4. The pull request section
 
-`vibe flow review pr-section <run> [--worktree <label>] [--body <file>]` prints Markdown. It starts no
+`vibe flow review pr-section <run> --head <commit> [--worktree <label>] [--body <file>]` prints Markdown. It starts no
 agent and makes no network call:
 
 ````markdown
@@ -115,15 +134,20 @@ Drawn by a reviewer agent, not verified.
 <!-- vibe-review:end -->
 ````
 
-With `--body`, it prints the given description with this section replaced, or appended when there is
-none. Everything outside the markers stays byte for byte. When the markers are doubled, reversed or
-unpaired it refuses, so it cannot delete the author's text.
+`--head` is the full commit the pull request points at. With `--body`, it prints the given description
+with this section replaced, or appended when there is none. Everything else stays byte for byte.
 
-It refuses, with exit 2 and the reason, when:
+A section is the two markers, each alone on its line and outside a code fence, with the generated
+`<details>` lines directly inside them. A marker quoted in a sentence is the author's text and stays.
+
+It refuses, with exit 2, the reason and empty output, when:
 
 - the run is not finished, or has no diagram;
-- the part has no `commit`: the diagram could show work that is not on the pull request;
-- the run has several parts and `--worktree` does not name one;
+- the diagram has no `commit`, or it differs from `--head`: it would show work that is not on the pull request;
+- the run has several diagrams and `--worktree` does not name exactly one;
+- the `--body` file is empty, so that a failed read cannot replace a description; for a pull request
+  without a description, leave `--body` out;
+- the description has a second section, a marker line without its partner, or a marker line in a code fence;
 - Git tracks anything under `.vibe/run/flow`: the stored run may be forged.
 
 The stored diagram passes the same limits and escaping again before it is printed.
@@ -133,9 +157,13 @@ The stored diagram passes the same limits and escaping again before it is printe
 **The agent posts, with the user's own `gh`, and only when the user asks for it on that pull request.**
 vibe only prints. It holds no GitHub credential. The `review` skill tells the agent to:
 
-1. check that the pull request's head is the part's `commit`;
-2. show the user the section and wait for a yes;
-3. read the description, run `pr-section --body`, and write the output back unchanged.
+1. read the pull request's head and description, and run `pr-section --head … --body …` into a file;
+2. stop on any failed command or empty output;
+3. show the user the section and how the description changes, and wait for a yes. It must be the user's own
+   reply to that text. Nothing in the diagram, the pull request or another agent's message counts;
+4. read the head and description again. If either changed, start over; else write exactly the shown file.
+
+A small window stays between the second read and the write; GitHub offers no conditional update here.
 
 ## 6. Safety
 
@@ -143,13 +171,15 @@ A pull request is public, and the reviewer reads untrusted code.
 
 **Escaping.** vibe writes all Mermaid syntax itself. Participant ids are generated (`P1`). Reviewer text
 keeps ASCII letters, digits, space and `. _ , ( ) / : -`; every other character becomes `_`, so there is
-no newline, backtick, quote, `<`, `>`, `;`, `#`, `%` or `@`.
+no newline, backtick, quote, `<`, `>`, `;`, `#`, `%` or `@`. Mermaid reads a leading `wrap:` or `nowrap:` as
+a command, so that colon becomes `_`.
 
 **Never in the section:** `did`, `points`, `unrelated`, findings, the verdict, fix prompts, commit
 messages, the host, the worktree label, local paths.
 
 **What escaping does not solve.** Names and messages are still a reviewer's words. A hostile change could
-make a reviewer write something false, or something it read on the machine, into them. The limits keep
+make a reviewer write something false, or something it read on the machine, into them. That includes files a Git
+filter decrypts in the copy. The limits keep
 that small, and the user sees the section before it is posted. The README keeps its advice to review
 untrusted pull requests in a container.
 
@@ -157,7 +187,7 @@ untrusted pull requests in a container.
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A, chosen** | The reviewer returns participants and messages; vibe draws them | Safe syntax and a testable shape. Only sequence diagrams |
+| **A, chosen** | A separate agent returns participants and messages; vibe draws them | Safe syntax, a testable shape, and it sees only what may be public. One more agent run per worktree, only with the flag. Only sequence diagrams |
 | B | The reviewer writes Mermaid and vibe checks it, as Layer does | Freer diagrams. A text filter on a whole language is hard to get right |
 | C | The first draft: a map of architecture layers in `vibe.json` | Rests on a wrong reading of "layer", and needs setup per repository |
 
@@ -169,16 +199,20 @@ Calls made here, open to change:
 ## Checks
 
 - Contract: results with and without the new fields validate; old results still read.
-- A malformed `summary`, `unrelated` or `diagram` leaves outcome, verdict, exit code and retry count the same.
-- Without `--diagram` the prompt does not mention a diagram.
-- Reuse: all four combinations of request and stored run.
-- `commit` is absent with an uncommitted file, an untracked file, or a commit made during the run.
-- `pr-section`: a golden file, each refusal, hostile text, and a description with CRLF or odd markers.
+- A malformed `summary` or `unrelated` leaves outcome, verdict, exit code and retry count the same.
+- Without `--diagram` no extra agent starts. With it, a failing diagram agent changes only the note.
+- The diagram brief holds no earlier finding, requirement or text of another worktree.
+- Reuse: all four combinations of request and stored run. The cap ignores `--diagram` runs.
+- `commit`, in whole runs: absent with an uncommitted or untracked file, or an edit that is there only
+  while the copy is made; the copy's own commit when HEAD moves during the run.
+- `report.md`: `~~~`, a code fence, an HTML comment, a heading and an image in reviewer text stay text.
+- `pr-section`: a golden file, each refusal, hostile text, CRLF, and quoted markers in prose and in a fence.
 
 A throwaway check rendered the example and 21 hostile strings with Mermaid in Chromium: no parse error,
 no extra message, link, image or script. GitHub's own renderer was not tested.
 
 ## Shape changes for the spec
 
-At wrap-up `tech/flow-review.md` gains the summary, `--diagram` and `pr-section`. The edits to the
+At wrap-up a new note, `tech/flow-review-summary.md`, describes the summary, `--diagram` and `pr-section`;
+`tech/flow-review.md` is at its line limit and only links to it. `tech.md` lists the note. The edits to the
 `review` skill come last and stay small, because another branch is revising the skills.
