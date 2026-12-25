@@ -1131,7 +1131,8 @@ First public release of vibe — a self-hosting bash/Markdown/JSON workflow harn
 - **Install tooling** — `install.sh` with `--only`, `--dry-run`, and
   `--uninstall`, a `doctor.sh` health check, and a `deps.json` manifest.
 
-[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.1
 [0.9.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.0
 [0.8.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.8.0
 [0.7.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.7.1
