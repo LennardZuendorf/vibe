@@ -556,7 +556,7 @@ $ ["hook", "pre-tool-use-guard"]
 <{"tool_name":"Write","tool_input":{"file_path":"docs/spec/lessons.md"}}\
 exit 2
 !vibe-guard: BLOCKED — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)
-!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
+!vibe-guard: this write is allowed in feature.compound, setup.apply, strategy.spec, quick.verify; move there with vibe flow state set <state>.
 + .vibe/run/inject/flow.json
 |{
 |  "v": 1,
@@ -577,7 +577,7 @@ $ ["hook", "pre-tool-use-guard"]
 <{"tool_name":"Write","tool_input":{"file_path":"docs/spec/tech.md"}}\
 exit 2
 !vibe-guard: BLOCKED — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)
-!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
+!vibe-guard: this write is allowed in strategy.spec, setup.apply; move there with vibe flow state set <state>.
 + .vibe/run/inject/flow.json
 |{
 |  "v": 1,
@@ -615,7 +615,7 @@ $ ["hook", "pre-tool-use-guard"]
 <{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"docs/spec/plan.md"}}\
 exit 2
 !vibe-guard: BLOCKED — root docs/spec specs are writable only during strategy.spec or setup.apply; feature.compound warns (current: idle)
-!vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.
+!vibe-guard: this write is allowed in strategy.spec, setup.apply; move there with vibe flow state set <state>.
 + .vibe/run/inject/flow.json
 |{
 |  "v": 1,

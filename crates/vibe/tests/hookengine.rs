@@ -2299,3 +2299,24 @@ fn a_shell_write_to_lessons_warns_once() {
     assert_eq!(said("impl").matches("lessons.md").count(), 1, "{}", said("impl"));
     assert_eq!(said("compound"), "");
 }
+
+/// A repository on the embedded flow data: `state set idle` leaves it as free as never having
+/// started a flow.
+#[test]
+fn an_idle_cursor_guards_no_more_than_no_cursor() {
+    let home = Home::new("engine-idle-embedded");
+    let proj = home.path("repo");
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    fs::create_dir_all(proj.join(".vibe")).unwrap();
+    let write = |file: &str| {
+        let payload = pre_tool_payload(&proj, &proj.join(file).to_string_lossy());
+        run(Harness::Claude, Kind::PreTool, &payload)
+    };
+    let files = ["docs/spec/lessons.md", "docs/spec/product.md", ".planning/x.md"];
+    let without: Vec<_> = files.iter().map(|f| write(f)).collect();
+    set_cursor(&proj, "idle", "idle");
+    let idle: Vec<_> = files.iter().map(|f| write(f)).collect();
+    assert_eq!(idle, without);
+    set_cursor(&proj, "feature", "impl");
+    assert_eq!(write("docs/spec/lessons.md").0, 2, "a running flow still guards");
+}

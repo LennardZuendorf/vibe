@@ -239,6 +239,14 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
     };
     let stripped = strip_leading_root(&raw, paths.root());
     let relative = stripped.strip_prefix("./").unwrap_or(&stripped).to_string();
+    if dormant(paths)
+        && decide_as(&load_policy_paths(paths).policy, &relative, "idle", actor)
+            .rule_id
+            .as_deref()
+            != Some(CURSOR_RULE)
+    {
+        return pass();
+    }
     let verdict = in_process_verdict(paths, &relative, actor)
         .unwrap_or_else(|| spawned_verdict(paths, &relative));
     if let Some(reason) = verdict.strip_prefix("block:") {
@@ -246,10 +254,7 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
         return Outcome::new(
             2,
             String::new(),
-            line(&format!("vibe-guard: BLOCKED — {reason}"))
-                + &line(
-                    "vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.",
-                ),
+            line(&format!("vibe-guard: BLOCKED — {reason}")) + &line(&way_out(paths, &relative)),
         );
     }
     if let Some(reason) = verdict.strip_prefix("warn:") {
@@ -262,6 +267,34 @@ pub fn guard_as(paths: &FlowPaths, stdin: &[u8], actor: Option<Actor>) -> Outcom
         );
     }
     pass()
+}
+
+/// The rule that protects the cursor file itself; it holds in every state.
+const CURSOR_RULE: &str = "cursor";
+
+/// A repository on the embedded data whose cursor says `idle` has no flow running: like one
+/// with no cursor, no state rule applies to it. The cursor file stays protected.
+fn dormant(paths: &FlowPaths) -> bool {
+    paths.uses_embedded()
+        && !paths.detect_script().exists()
+        && read_cursor(paths).is_ok_and(|cursor| cursor.state == "idle")
+}
+
+/// The second line of a block: where the write is allowed, when the rule names a state.
+fn way_out(paths: &FlowPaths, relative: &str) -> String {
+    let loaded = load_policy_paths(paths);
+    let state = read_cursor(paths).map_or_else(|_| "idle".to_string(), |cursor| cursor.state);
+    let allowed = decide_as(&loaded.policy, relative, &state, None)
+        .rule_id
+        .map(|id| loaded.policy.allowing_states(&id).join(", "))
+        .filter(|states| !states.is_empty());
+    match allowed {
+        Some(states) => format!(
+            "vibe-guard: this write is allowed in {states}; move there with vibe flow state set <state>."
+        ),
+        None => "vibe-guard: transition with vibe flow state set, or edit within the current state's write rules."
+            .to_string(),
+    }
 }
 
 /// `tool_input.file_path`, else `tool_input.notebook_path`; both must be a
@@ -398,6 +431,9 @@ fn sniff_bash(paths: &FlowPaths, command: &str, state: &str) -> Option<String> {
             .find_map(|target| find_guarded(target, needles).map(|at| needles[at]))
     };
     let allowed = |path: &str| {
+        if dormant(paths) {
+            return true;
+        }
         let loaded = load_policy_paths(paths);
         loaded.errors.is_empty()
             && decide_as(&loaded.policy, path, state, None).verdict == Verdict::Allow
@@ -1351,7 +1387,7 @@ mod tests {
         assert_eq!(
             out.stderr,
             "vibe-guard: BLOCKED — docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy.spec, or quick.verify (current: idle)\n\
-             vibe-guard: transition with vibe flow state set, or edit within the current state's write rules.\n"
+             vibe-guard: this write is allowed in feature.compound, setup.apply, strategy.spec, quick.verify; move there with vibe flow state set <state>.\n"
         );
     }
 
@@ -1636,6 +1672,28 @@ mod tests {
         set_cursor(&root, "feature.compound", Some("x"));
         assert_eq!(run(python), "");
         assert_eq!(run("echo x >> docs/spec/lessons.md"), "");
+    }
+
+    #[test]
+    fn a_block_names_the_states_that_allow_the_write() {
+        let (root, paths) = root_with_policy("guard-names-state");
+        set_cursor(&root, "idle", None);
+        for (file, allowed) in [
+            (
+                "docs/spec/lessons.md",
+                "feature.compound, setup.apply, strategy.spec, quick.verify",
+            ),
+            ("docs/spec/product.md", "strategy.spec, setup.apply"),
+        ] {
+            let body = serde_json::json!({ "file_path": file }).to_string();
+            let out = guard(&paths, &payload("Write", &body));
+            assert_eq!(out.code, 2, "{file}");
+            assert!(
+                out.stderr.contains(&format!("this write is allowed in {allowed}; move there with vibe flow state set <state>.")),
+                "{file}: {}",
+                out.stderr
+            );
+        }
     }
 
     #[test]
