@@ -343,7 +343,7 @@ fn skipped_wrap_up(paths: &FlowPaths) -> Option<String> {
         .and_then(|event| event["feature"].as_str().map(diagnostic_value))
         .unwrap_or_else(|| "a feature".to_string());
     Some(format!(
-        "unfinished: the wrap-up of {feature} was skipped\n"
+        "unfinished: {feature} left feature.compound without `vibe flow compound`; nothing is open if it was wrapped up by hand\n"
     ))
 }
 

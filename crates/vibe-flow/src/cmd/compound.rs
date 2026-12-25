@@ -29,6 +29,8 @@ const READ_DEADLINE: Duration = Duration::from_secs(15);
 const WRITE_DEADLINE: Duration = Duration::from_secs(120);
 /// The reason given for a design that declares `none`: its approval covers it.
 const DECLARED_NONE: &str = "the design declares no shape changes";
+/// The fallback layer's documents, as `vibe-spec` names them.
+const FALLBACK_DOCS: [&str; 5] = ["product", "tech", "design", "plan", "research"];
 /// How `vibe-spec` refuses a close that has nothing to promote and no reason.
 const NEEDS_REASON: &str = "promote the durable facts, or pass --no-facts";
 /// What the loser of two runs at once is told.
@@ -292,14 +294,14 @@ fn finish_feature(
         .map(|lesson| target(spec_root.join("lessons.md"), lesson))
         .transpose()?;
 
-    let status = tool.status(feature)?;
+    let status = tool.status(&spec_root, feature)?;
     let mut promote = false;
     let mut designs = Vec::new();
     match &status {
         None => {
             if !documents_removed(paths, &spec_root, feature, args.base.as_deref()) {
                 return Err(format!(
-                    "no documents of '{feature}' exist, and Git shows no design or plan of it removed on this branch; features with documents: {}",
+                    "no documents of '{feature}' exist, and Git shows no document of it removed on this branch; features with documents: {}",
                     tool.features()?
                 ));
             }
@@ -430,7 +432,7 @@ fn unknown_no_facts(stderr: &str) -> bool {
 
 /// `vibe-spec` at the project root, under this process's environment.
 struct Tool<'a> {
-    root: &'a Path,
+    paths: &'a FlowPaths,
     vars: Vec<(String, String)>,
 }
 
@@ -439,14 +441,11 @@ impl<'a> Tool<'a> {
         let vars = std::env::vars_os()
             .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
             .collect();
-        Tool {
-            root: paths.root(),
-            vars,
-        }
+        Tool { paths, vars }
     }
 
     fn call(&self, args: &[&str], deadline: Duration) -> Result<Answer, String> {
-        spec_tool::call(self.root, args, &self.vars, deadline)
+        spec_tool::call(self.paths.root(), args, &self.vars, deadline)
             .map_err(|why| format!("{}: {why}", named(args)))
     }
 
@@ -501,11 +500,15 @@ impl<'a> Tool<'a> {
     }
 
     /// `feature status`; `None` when no document of the feature is left.
-    fn status(&self, feature: &str) -> Result<Option<Value>, String> {
+    fn status(&self, spec_root: &Path, feature: &str) -> Result<Option<Value>, String> {
         let args = ["feature", "status", feature, "--json"];
         let answer = self.call(&args, READ_DEADLINE)?;
         if !answer.success() {
-            return if answer.stderr.starts_with("feature_not_found:") {
+            // A forced layer answers `layer_empty` for its own documents only.
+            let gone = answer.stderr.starts_with("feature_not_found:")
+                || answer.stderr.starts_with("layer_empty:")
+                    && !holds_documents(self.paths, spec_root, feature);
+            return if gone {
                 Ok(None)
             } else {
                 Err(refusal(&args, &answer))
@@ -554,8 +557,48 @@ fn check_steps(status: &Value, feature: &str, args: &Args) -> Result<(), String>
     ))
 }
 
-/// Whether Git holds a design or plan of `feature`, on this branch or at its base, that the
-/// tree no longer does.
+/// The folder of the fallback layer's documents of `feature`, from the project root.
+fn fallback_dir(paths: &FlowPaths, spec_root: &Path, feature: &str) -> String {
+    paths.posix_relative(&spec_root.join("features").join(feature))
+}
+
+/// Whether `name`, a path from the project root, is a document of `feature`: a dated design or
+/// plan, or one of the documents in `layered`.
+fn is_document(name: &str, feature: &str, layered: &str) -> bool {
+    let dated = |dir: &str, tail: String| {
+        name.strip_prefix(dir)
+            .and_then(|file| file.strip_suffix(&tail))
+            .is_some_and(|date| {
+                date.len() == 10 && date.chars().all(|c| c.is_ascii_digit() || c == '-')
+            })
+    };
+    dated("docs/superpowers/specs/", format!("-{feature}-design.md"))
+        || dated("docs/superpowers/plans/", format!("-{feature}.md"))
+        || name
+            .strip_prefix(layered)
+            .and_then(|file| file.strip_prefix('/')?.strip_suffix(".md"))
+            .is_some_and(|kind| FALLBACK_DOCS.contains(&kind))
+}
+
+/// Whether either layer has a document of `feature` on disk. A folder that cannot be read
+/// counts as holding one.
+fn holds_documents(paths: &FlowPaths, spec_root: &Path, feature: &str) -> bool {
+    let layered = fallback_dir(paths, spec_root, feature);
+    ["docs/superpowers/specs", "docs/superpowers/plans", &layered]
+        .iter()
+        .any(|dir| match std::fs::read_dir(paths.root().join(dir)) {
+            Ok(entries) => entries.into_iter().any(|entry| {
+                entry.map_or(true, |entry| {
+                    let name = format!("{dir}/{}", entry.file_name().to_string_lossy());
+                    is_document(&name, feature, &layered)
+                })
+            }),
+            Err(err) => err.kind() != std::io::ErrorKind::NotFound,
+        })
+}
+
+/// Whether Git holds a document of `feature`, on this branch or at its base, that the tree no
+/// longer does.
 fn documents_removed(
     paths: &FlowPaths,
     spec_root: &Path,
@@ -566,7 +609,7 @@ fn documents_removed(
     let Ok(base) = base_point(root, base) else {
         return false;
     };
-    let layered = paths.posix_relative(&spec_root.join("features").join(feature));
+    let layered = fallback_dir(paths, spec_root, feature);
     let dirs = ["docs/superpowers", layered.as_str()];
     let range = format!("{base}..HEAD");
     let listings: [&[&str]; 4] = [
@@ -583,25 +626,12 @@ fn documents_removed(
             "--",
         ],
     ];
-    let dated = |name: &str, dir: &str, tail: String| {
-        name.strip_prefix(dir)
-            .and_then(|file| file.strip_suffix(&tail))
-            .is_some_and(|date| {
-                date.len() == 10 && date.chars().all(|c| c.is_ascii_digit() || c == '-')
-            })
-    };
     listings.iter().any(|listing| {
         let args = [listing, &dirs[..]].concat();
         git(root, &args).is_ok_and(|names| {
-            names.lines().any(|name| {
-                let design = format!("-{feature}-design.md");
-                let ours = dated(name, "docs/superpowers/specs/", design)
-                    || dated(name, "docs/superpowers/plans/", format!("-{feature}.md"))
-                    || name
-                        .strip_prefix(&layered)
-                        .is_some_and(|file| matches!(file, "/design.md" | "/plan.md"));
-                ours && !root.join(name).exists()
-            })
+            names
+                .lines()
+                .any(|name| is_document(name, feature, &layered) && !root.join(name).exists())
         })
     })
 }
