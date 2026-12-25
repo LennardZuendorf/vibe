@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # The vibe binary
@@ -17,7 +17,7 @@ concern vocabulary stays out of `vibe-core`. This is the direction of
 
 `vibe config` exposes four store operations: `init`, `import-mcp`, `status`, `sync`;
 see [Global store and projection](cli-store.md). Top-level commands are `config`,
-`install`, `uninstall`, `doctor`, `hook`, `spec`, `flow`, `task`, `review` and
+`install`, `uninstall`, `doctor`, `hook`, `status`, `spec`, `flow`, `task`, `review` and
 generated `help`; `config store` and `config hook` do not exist. The installer release
 keeps `install`, `uninstall` and `doctor` at the top level (D48 amended); `config
 install|uninstall|doctor`, `store` and bare `sync` do not exist and exit 2 before effects.
@@ -35,6 +35,11 @@ does not change release/installer distribution.
 or local scope, and the hooks run through `vibe hook <event> --host <id>`
 ([installer](../../areas/installer.md), D48 amended). One plugin carries all
 hooks ([adapter contract](../../platform/adapter-contract.md)).
+
+## Status screen
+
+`vibe status` and bare `vibe` show every task on this machine, read-only ([D64](../../decisions/d64-one-status-screen.md)). The screen needs stdin and stdout terminals and `TERM` not `dumb`; `--plain` and pipes get a table. With no known folder, bare `vibe` prints the help and exits 2.
+Files are read every 2 s and Git every 10 s, off the key loop. Keys come from stdin, not `crossterm::event`, which loops for ever on a closed terminal. The terminal is given back on return, error and panic. A hung file read (dead mount) stops the updates; `q` still quits.
 
 ## Known guard gaps
 

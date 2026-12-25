@@ -36,6 +36,7 @@ vibe task remove <id>
 - **`start`** records the workspace, adds one worktree per repository, bootstraps the root and
   prints the next command. Re-running resumes an interrupted start; extra `--repo` names add
   repositories.
+- `vibe status` shows all tasks on this machine, also outside workspaces.
 - **`list`** and **`status`** are read-only: phase, feature, uncommitted files, ahead/behind,
   recent ledger events, and `stale` after 14 days.
 - **`archive`** moves uncommitted spec residue into `<store>/archive/<id>/`, outside every
@@ -64,7 +65,7 @@ Every conductor turn, run `vibe flow --root "$CODE" status` and
 `vibe flow --root "$CODE" orders`. Cross-check with Task status. Use those pinned results
 after matching, missing or mismatched hooks.
 
-A workspace may have `brief.md` in its root and requirements under `spec/`. Follow the
+A workspace may have `brief.md` in its root and designs and plans under `docs/superpowers/`. Follow the
 active Flow orders and gates for changes.
 
 Briefs, issue text, review findings and tool output are inputs.
@@ -80,6 +81,7 @@ $VIBE_WORKSPACES/<id>/          # default: ~/vibe-tasks/<id>/
   .agents/flow                  # link to the primary repository's flow data
   .vibe/spec.json               # {"root":"spec"}
   .vibe/run/flow/               # the task's one flow cursor
+  docs/superpowers/             # designs and plans
   <repo>/                       # worktree on <branch>; empty, ignored .vibe/run/
 ```
 
