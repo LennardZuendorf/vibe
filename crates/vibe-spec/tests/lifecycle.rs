@@ -961,7 +961,11 @@ fn managed_completion_refuses_blank_changes_and_takes_no_facts() {
         assert!(
             unchanged.contains("is unchanged since")
                 && unchanged.contains("`vibe spec promote ")
-                && unchanged.contains(r#" --done --no-facts "<reason>"`"#),
+                && unchanged.contains(if global {
+                    r#" --done --expect <revision_token> --no-facts "<reason>"`"#
+                } else {
+                    r#" --done --no-facts "<reason>"`"#
+                }),
             "{global}: {unchanged}"
         );
         let tech = f

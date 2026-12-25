@@ -380,10 +380,16 @@ fn unpromoted(
     root: &str,
     since: &str,
     no_facts: Option<&str>,
+    global: bool,
 ) -> Option<String> {
     if no_facts.is_some() {
         return None;
     }
+    let expect = if global {
+        " --expect <revision_token>"
+    } else {
+        ""
+    };
     let short = since.get(..7).unwrap_or(since);
     let state = match change {
         git::SpecChange::Content => return None,
@@ -391,7 +397,7 @@ fn unpromoted(
         git::SpecChange::Unchanged => "is unchanged",
     };
     Some(format!(
-        "{root}/ {state} since {short}; promote the durable facts, or pass --no-facts: `vibe spec promote {feature} --done --no-facts \"<reason>\"`"
+        "{root}/ {state} since {short}; promote the durable facts, or pass --no-facts: `vibe spec promote {feature} --done{expect} --no-facts \"<reason>\"`"
     ))
 }
 
@@ -476,6 +482,7 @@ fn done(
         &shown_root,
         &base,
         a.no_facts.as_deref(),
+        false,
     ) {
         return refuse(cx, &why);
     }
@@ -801,6 +808,7 @@ fn managed_plan(
             root,
             since,
             no_facts,
+            context.mode == crate::StorageMode::GlobalFirst,
         ) {
             Some(why) => Err(crate::SpecError::new("promotion_required", why)),
             None => Ok(()),

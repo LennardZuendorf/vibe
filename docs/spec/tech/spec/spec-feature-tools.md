@@ -42,7 +42,7 @@ Every op, and the legacy `spec_read` and `spec_write`, resolves one store: expli
 - `status` lists each dated superpowers plan name and each `spec/features/<f>/` folder that holds a fallback doc (`product`, `tech`, `design`, `plan` or `research`), so a fallback feature without a plan is listed with 0/0. A name that refuses appears as `{feature, error}`. A name held only by `openspec/changes/<f>` is not listed and refuses by name with `openspec_unreadable`.
 - A named `status` carries rows with `done/total`, per-file `source[{path, revision}]` and a feature `digest` over the sorted path and revision pairs, so any change shows.
 - `task` flips one `- [ ]` or `- [x]` box under `### Task <n>:` or `### <f>/<n>`. A table is read-only (`task_form_unsupported`). CRLF is kept and fenced boxes are ignored. Refusals: `task_not_found`, `task_ambiguous`, `step_required`, `step_not_found`, `already_set`, `revision_changed`.
-- `write` and `task` check the file's own revision (a content hash) inside the transaction lock. `write` and `task` compare only the target file's revision under the lock, so an unrelated concurrent write does not refuse them.
+- `write` and `task` check only the target file's own revision (a content hash) inside the transaction lock, so an unrelated concurrent write does not refuse them.
 
 ## Paths and separation
 
