@@ -822,6 +822,16 @@ pub fn s3_task() -> String {
     skill::section("vibe:review:stage-s3")
 }
 
+/// What S-2 is also asked: to describe its worktree's change.
+pub fn summary_task() -> String {
+    skill::section("vibe:review:summary")
+}
+
+/// What S-1 is also asked: what the change carries beyond the requirement.
+pub fn unrelated_task() -> String {
+    skill::section("vibe:review:unrelated")
+}
+
 pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
     let found = match req {
         Requirements::Found(found) => found,
@@ -859,7 +869,7 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
         idxs: all(sh),
         tag: "s1",
         requirement: Some(&found.text),
-        task: s1_task(),
+        task: format!("{}\n{}", s1_task(), unrelated_task()),
         reports: Vec::new(),
         prefix: None,
     };
@@ -914,7 +924,7 @@ pub fn s2(sh: &Shared) -> StageResult {
             idxs: vec![i],
             tag: "s2",
             requirement: None,
-            task: s2_task(),
+            task: format!("{}\n{}", s2_task(), summary_task()),
             reports: Vec::new(),
             prefix: (sh.wts.len() > 1).then(|| wt.label.clone()),
         };

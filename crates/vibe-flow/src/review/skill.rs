@@ -57,6 +57,14 @@ const _: () = {
     assert!(has(TEXT, "<!-- /vibe:review:task-verifier -->"));
     assert!(has(TEXT, "<!-- vibe:review:reraised -->"));
     assert!(has(TEXT, "<!-- /vibe:review:reraised -->"));
+    assert!(has(TEXT, "<!-- vibe:review:summary -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:summary -->"));
+    assert!(has(TEXT, "<!-- vibe:review:unrelated -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:unrelated -->"));
+    assert!(has(TEXT, "<!-- vibe:review:diagram-role -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:diagram-role -->"));
+    assert!(has(TEXT, "<!-- vibe:review:diagram -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:diagram -->"));
 };
 
 /// The body of `<!-- <id> -->` … `<!-- /<id> -->`, marker lines excluded.

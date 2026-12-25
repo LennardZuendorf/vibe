@@ -12,7 +12,7 @@ use serde_json::json;
 use vibe_flow::review::brief::{
     Brief, BriefContext, ChangeDiff, DIFF_LINE_CAP, Instructions, RequirementDoc, Role,
     change_diff, changed_files, cited_rules, collect_instructions, commit_diff, fence,
-    fence_verbatim, for_role, sensitive_changes,
+    fence_verbatim, for_diagram, for_role, sensitive_changes,
 };
 use vibe_flow::review::finding::{StageId, parse_finding, rubric};
 use vibe_flow::review::settings::Settings;
@@ -417,7 +417,7 @@ fn brief_includes_rubric_and_answer_contracts() {
 fn review_skill_sections_are_non_empty_and_reach_an_agent() {
     use vibe_flow::review::{skill, stage, verify};
 
-    const EXPECTED: [&str; 11] = [
+    const EXPECTED: [&str; 15] = [
         "vibe:review:invariant",
         "vibe:review:role",
         "vibe:review:verifier",
@@ -429,6 +429,10 @@ fn review_skill_sections_are_non_empty_and_reach_an_agent() {
         "vibe:review:contract-verifier",
         "vibe:review:task-verifier",
         "vibe:review:reraised",
+        "vibe:review:summary",
+        "vibe:review:unrelated",
+        "vibe:review:diagram-role",
+        "vibe:review:diagram",
     ];
     let mut ids = Vec::new();
     for line in skill::TEXT.lines() {
@@ -471,6 +475,9 @@ fn review_skill_sections_are_non_empty_and_reach_an_agent() {
         stage::s3_task(),
         verify::task(),
         verify::reraised(),
+        stage::summary_task(),
+        stage::unrelated_task(),
+        for_diagram(&instructions, &[], &[], &ChangeDiff::default()),
     ];
     for id in EXPECTED {
         let body = skill::section(id).replace("{stage}", "S-1").replace(
@@ -490,6 +497,51 @@ fn review_skill_sections_are_non_empty_and_reach_an_agent() {
             "{id} reaches no agent prompt"
         );
     }
+}
+
+/// The diagram agent sees the change and the project's rules, and nothing a
+/// reviewer is told beyond that: the text is pinned whole.
+#[test]
+fn diagram_brief_is_its_role_the_change_and_its_task() {
+    use vibe_flow::review::skill;
+
+    let dir = sandbox("brief-diagram");
+    write(&dir, "AGENTS.md", "PROJECT RULES\n");
+    write(&dir, "a.rs", "x\n");
+    commit(&dir, "base");
+    let bp = head(&dir);
+    write(&dir, "a.rs", "y\n");
+    let mut settings = Settings::defaults();
+    settings.rubric_checks = vec!["an extra check".into()];
+    let changed = changed_files(&dir, &bp).unwrap();
+    let instructions = collect_instructions(&dir, &bp, &changed, &settings).unwrap();
+    let diff = change_diff(&dir, &bp, "").unwrap();
+    let ctx = BriefContext {
+        settings: &settings,
+        instructions: &instructions,
+        changed_files: &changed,
+        sensitive_changes: &changed,
+        diff: &diff,
+        prior: &[],
+        dismissed: &[],
+        requirement: None,
+        under_verification: None,
+        untrusted: &[],
+    };
+    let reviewer = for_role(Role::Reviewer(StageId::S2), &ctx);
+    let text = reviewer.text();
+    let start = text.find("\n## Project instructions").unwrap();
+    let end = text.find("\n## Answer contract").unwrap();
+    let change = &text[start..end];
+    assert!(change.contains("PROJECT RULES") && change.contains("## Sensitive-path changes"));
+    assert_eq!(
+        for_diagram(&instructions, &changed, &changed, &diff),
+        format!(
+            "{}\n{change}\n## Your task\n{}\n",
+            skill::section("vibe:review:diagram-role"),
+            skill::section("vibe:review:diagram")
+        )
+    );
 }
 
 #[test]

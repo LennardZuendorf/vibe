@@ -2563,6 +2563,13 @@ fn unrelated_comes_from_s1_only() {
     fx.script("s2", &with_unrelated(json!(["From S-2."])));
     let r = run_login(&fx);
     assert_eq!(r.result["unrelated"], json!(["A rename."]), "{}", r.result);
+    let report = fx
+        .paths
+        .reviews_dir()
+        .join(&r.run_id)
+        .join("stages/S-1.json");
+    let report = fs::read_to_string(report).unwrap();
+    assert!(!report.contains("A rename."), "{report}");
 
     // S-1 saying nothing is not filled in by another stage.
     let fx = Fx::new("unrelated-none");
@@ -2577,6 +2584,21 @@ fn unrelated_comes_from_s1_only() {
     assert_eq!(verdict_of(&r), "passed", "{}", r.result);
     assert_eq!(fx.calls("s1"), 1);
     assert!(r.result.get("unrelated").is_none(), "{}", r.result);
+}
+
+#[test]
+fn prompts_carry_their_own_fence() {
+    let fx = Fx::new("own-fence");
+    run_login(&fx);
+    let body = |id: &str| vibe_flow::review::skill::section(&format!("vibe:review:{id}"));
+    let (s1, s2) = (fx.prompt("s1", 1), fx.prompt("s2", 1));
+    assert!(s2.contains(&body("summary")), "{s2}");
+    assert!(!s2.contains(&body("unrelated")), "{s2}");
+    assert!(s1.contains(&body("unrelated")), "{s1}");
+    assert!(!s1.contains(&body("summary")), "{s1}");
+    for prompt in [&s1, &s2] {
+        assert!(!prompt.contains(&body("diagram")), "{prompt}");
+    }
 }
 
 #[test]
