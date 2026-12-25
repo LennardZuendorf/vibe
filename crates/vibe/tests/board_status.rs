@@ -494,6 +494,35 @@ fn a_plan_is_not_ready_while_a_submodule_has_changes_inside() {
 }
 
 #[test]
+fn a_new_commit_inside_a_submodule_is_a_change_until_it_is_old() {
+    let fx = Fx::new("board-submodule-commit");
+    let lib = fx.base.join("code/lib");
+    init_repo(&lib);
+    let api = settled_plan(&fx, |api| {
+        let url = lib.to_str().unwrap();
+        let allow = ["-c", "protocol.file.allow=always"];
+        git(
+            api,
+            &[&allow[..], &["submodule", "add", "-q", url, "sub"]].concat(),
+        );
+    });
+    put(&api.join("sub/README.md"), "changed");
+    commit_all_at(&api.join("sub"), "2001-01-01T00:00:00Z");
+    let settle = || {
+        let folder = fs::File::open(api.join("sub")).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3_000_000);
+        folder.set_modified(old).unwrap();
+    };
+    settle();
+    let row = cells(&status(&fx), "login");
+    assert!(row[4].starts_with("~ Planning - "), "{row:?}");
+    for file in ["logs/HEAD", "HEAD"] {
+        touch(&api.join(".git/modules/sub").join(file), 3_000_000);
+    }
+    assert_eq!(cells(&status(&fx), "login")[4], "! Approve plan");
+}
+
+#[test]
 fn a_fresh_deletion_holds_back_quiet_and_approval_and_an_old_one_does_not() {
     let fx = Fx::new("board-deletion");
     let api = settled_plan(&fx, |api| put(&api.join("src/gone.rs"), "a"));

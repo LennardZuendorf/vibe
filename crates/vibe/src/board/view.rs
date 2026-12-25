@@ -386,14 +386,21 @@ impl Pen<'_> {
 
     /// `text` in at most `width` cells; the end stays.
     fn cut_start(&self, text: &str, width: usize) -> String {
+        self.cut_start_with(self.pick("\u{2026}", "~"), text, width)
+    }
+
+    fn cut_start_with(&self, mark: &str, text: &str, width: usize) -> String {
         if cells(text) <= width {
             return text.to_string();
         }
         if width == 0 {
             return String::new();
         }
+        if width < cells(mark) {
+            return mark[..width].to_string();
+        }
         let parts = graphemes(text);
-        let mut left = width - 1;
+        let mut left = width - cells(mark);
         let mut from = parts.len();
         for (index, part) in parts.iter().enumerate().rev() {
             let Some(rest) = left.checked_sub(cells(part)) else {
@@ -402,14 +409,16 @@ impl Pen<'_> {
             left = rest;
             from = index;
         }
-        self.pick("\u{2026}", "~").to_string() + &parts[from..].concat()
+        mark.to_string() + &parts[from..].concat()
     }
 
     /// `path` in at most `width` cells, from the start of a folder name if one is left.
+    /// In ASCII the mark is not `~`, which would read as the home folder.
     fn cut_path(&self, path: &str, width: usize) -> String {
-        let text = self.cut_start(path, width);
+        let mark = self.pending();
+        let text = self.cut_start_with(mark, path, width);
         match text.find('/') {
-            Some(at) if text != path => self.pick("\u{2026}", "~").to_string() + &text[at..],
+            Some(at) if text != path => mark.to_string() + &text[at..],
             _ => text,
         }
     }
@@ -553,7 +562,9 @@ impl Pen<'_> {
             Some((path, message)) if cells(&first) > room && path.contains('/') => {
                 let message = format!(": {message}");
                 match room.checked_sub(cells(&message)) {
-                    Some(left) if left > 1 => self.cut_path(path, left) + &message,
+                    Some(left) if left > cells(self.pending()) => {
+                        self.cut_path(path, left) + &message
+                    }
                     _ => self.cut(&message[2..], room),
                 }
             }
@@ -916,7 +927,8 @@ impl Pen<'_> {
     /// The path, then the branch and the unsaved files as far as they fit.
     fn folder(&self, row: &Row) -> Line<'static> {
         let path = self.short_path(&row.facts.place.path);
-        let git = row.facts.git.as_ref();
+        // Without any repository an old answer is no answer, not a folder outside Git.
+        let git = (row.facts.git.as_ref()).filter(|git| !(git.old && git.repos.is_empty()));
         let repos = git.map_or(&[][..], |git| &git.repos);
         let old = repos.iter().map(old).find(|note| !note.is_empty());
         let branch = match (git, repos) {
@@ -1794,6 +1806,25 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_path_cut_in_ascii_does_not_look_like_the_home_folder() {
+        let mut facts = task("api", "login", "feature.impl", 60);
+        facts.place.path = PathBuf::from("/srv/very/long/way/down/to/the/code/api");
+        let text = frame(&mut shown(Style::PLAIN, vec![facts]), 48, 18);
+        assert!(text.contains("Folder  .../the/code/api    no"), "{text}");
+
+        let problem = "/srv/very/long/way/down/to/the/store/workspaces.json: not valid";
+        let mut view = View::new(Style::PLAIN, PathBuf::from("/home/me"));
+        view.update(board(invented(), vec![problem.to_string()], NOW, false));
+        let text = frame(&mut view, 48, 18);
+        let line = text
+            .lines()
+            .find(|line| line.contains("not valid"))
+            .unwrap();
+        assert!(line.contains(" .../"), "{text}");
+        assert!(!line.contains('~'), "{text}");
+    }
+
+    #[test]
     fn details_list_every_plan_task_and_scroll() {
         let mut view = shown(MONO, invented());
         press(&mut view, &[Key::Down, Key::Down, Key::Open]);
@@ -1927,8 +1958,22 @@ pub(super) mod tests {
         let ascii = frame(&mut shown(Style::PLAIN, vec![facts.clone()]), 80, 24);
         assert!(ascii.contains("branch ...    ... unsaved files"), "{ascii}");
         facts.git = Some(GitFacts::default());
-        let text = frame(&mut shown(MONO, vec![facts]), 80, 24);
+        let text = frame(&mut shown(MONO, vec![facts.clone()]), 80, 24);
         assert!(text.contains("Folder  ~/code/api-login\n"), "{text}");
+        facts.git = Some(GitFacts {
+            old: true,
+            times_missing: true,
+            ..GitFacts::default()
+        });
+        let mut view = shown(MONO, vec![facts]);
+        for keys in [&[][..], &[Key::Open]] {
+            press(&mut view, keys);
+            let text = frame(&mut view, 80, 24);
+            assert!(
+                text.contains("api-login    branch \u{2026}    \u{2026} unsaved files\n"),
+                "Git never answered: {text}"
+            );
+        }
     }
 
     #[test]

@@ -524,6 +524,8 @@ struct Change {
     folder: bool,
     /// Whether the file can be absent.
     deleted: bool,
+    /// Whether this is a submodule with another commit checked out.
+    commit: bool,
     /// Whether this is a submodule with changed files inside, which Git does not name.
     hides_changes: bool,
     /// The old name of a renamed or copied file, relative like `path`.
@@ -563,6 +565,7 @@ fn parse_status(answer: &[u8]) -> Status {
                 folder: !tracked && path.ends_with(b"/"),
                 deleted: tracked && rest.iter().take(2).any(|code| *code == b'D'),
                 // `XY S<commit><modified><untracked> …`
+                commit: tracked && matches!(rest.get(3..5), Some(b"SC")),
                 hides_changes: tracked
                     && matches!(rest.get(3..7), Some([b'S', _, m, u]) if *m == b'M' || *u == b'U'),
                 from: from.map(git::path_from_git),
@@ -610,6 +613,13 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
             Ok(time) => newest = newest.max(Some(epoch(time))),
             Err(_) => complete = false,
         }
+        // A commit inside a submodule leaves the time of its folder.
+        if change.commit {
+            match head_moved(&change.path) {
+                Some(time) => newest = newest.max(Some(time)),
+                None => complete = false,
+            }
+        }
         if change.folder && meta.is_dir() {
             let Ok(entries) = fs::read_dir(&change.path) else {
                 complete = false;
@@ -622,6 +632,7 @@ fn newest(top: &Path, changed: &[Change]) -> (Option<u64>, bool) {
                         path: entry.path(),
                         folder: true,
                         deleted: false,
+                        commit: false,
                         hides_changes: false,
                         from: None,
                     }),
@@ -657,6 +668,20 @@ fn left(top: &Path, path: &Path) -> Option<u64> {
         Err(e) if absent(&e) => modified(&folder),
         Err(_) => None,
     }
+}
+
+/// When `HEAD` of the submodule at `path` last moved, as far as its Git folder says.
+fn head_moved(path: &Path) -> Option<u64> {
+    let mut dir = path.join(".git");
+    if dir.is_file() {
+        let link = fs::read_to_string(&dir).ok()?;
+        dir = path.join(
+            link.strip_prefix("gitdir: ")?
+                .trim_end_matches(['\r', '\n']),
+        );
+    }
+    let times = ["logs/HEAD", "HEAD"].map(|name| modified(&dir.join(name)));
+    times.into_iter().flatten().max()
 }
 
 fn is_worktree(path: &Path) -> bool {
@@ -710,6 +735,7 @@ mod tests {
             path: PathBuf::from(path),
             folder,
             deleted,
+            commit: false,
             hides_changes: false,
             from: None,
         };
@@ -718,7 +744,8 @@ mod tests {
             path: PathBuf::from(path),
             ..change
         };
-        let submodule = |path: &str, hides_changes| Change {
+        let submodule = |path: &str, commit, hides_changes| Change {
+            commit,
             hides_changes,
             ..change(path, false, false)
         };
@@ -732,9 +759,9 @@ mod tests {
                     renamed("new name.rs", "old name.rs", change("", false, false)),
                     change("both.rs", false, false),
                     change("gone.rs", false, true),
-                    submodule("edited", true),
-                    renamed("with new file", "old sub", submodule("", true)),
-                    submodule("moved on", false),
+                    submodule("edited", false, true),
+                    renamed("with new file", "old sub", submodule("", true, true)),
+                    submodule("moved on", true, false),
                     change("fresh/", true, false),
                 ],
             }
@@ -787,6 +814,7 @@ mod tests {
                 path: PathBuf::from(name),
                 folder,
                 deleted: false,
+                commit: false,
                 hides_changes: false,
                 from: None,
             };
@@ -813,6 +841,7 @@ mod tests {
                 path: PathBuf::from(path),
                 folder: false,
                 deleted,
+                commit: false,
                 hides_changes: false,
                 from: None,
             }
@@ -855,6 +884,28 @@ mod tests {
             assert_eq!(newest(&owner, &[change(&long, true)]), (None, false));
             let missing = owner.join("missing");
             assert_eq!(newest(&missing, &[change("gone.rs", true)]), (None, false));
+        }
+
+        #[test]
+        fn a_commit_in_a_submodule_has_the_time_of_its_head() {
+            let owner = scratch("vibe", "facts-gitlink");
+            let top = owner.canonicalize().unwrap();
+            let moved = || {
+                let commit = Change {
+                    commit: true,
+                    ..change("sub", false)
+                };
+                newest(&top, &[commit])
+            };
+            fs::create_dir_all(top.join("sub/.git/logs")).unwrap();
+            age_file(&top.join("sub"), 50);
+            assert_eq!(moved(), (Some(50), false), "no head to read");
+            for (name, time) in [("HEAD", 2_000), ("logs/HEAD", 3_000)] {
+                let head = top.join("sub/.git").join(name);
+                fs::write(&head, "").unwrap();
+                age_file(&head, time);
+                assert_eq!(moved(), (Some(time), true));
+            }
         }
 
         #[test]
