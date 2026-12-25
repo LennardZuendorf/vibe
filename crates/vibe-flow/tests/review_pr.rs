@@ -435,7 +435,13 @@ fn splice_does_not_append_after_an_unclosed_unindented_fence() {
     for body in ["- a\n  ```\n```\n", "  ~~~\n~~~\n"] {
         assert_eq!(pr::splice(body, NEW), Err(FENCED.to_string()), "{body:?}");
     }
-    assert!(pr::splice("```\n  x\n```\n  ```\n  ```\n", NEW).is_ok());
+    for body in [
+        "```\n  x\n```\n  ```\n  ```\n",
+        "```sh\nls\n  ```\n",
+        "~~~\nls\n   ~~~\n",
+    ] {
+        assert!(pr::splice(body, NEW).is_ok(), "{body:?}");
+    }
 }
 
 #[test]

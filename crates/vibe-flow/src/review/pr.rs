@@ -118,12 +118,14 @@ fn walk(body: &str) -> (Vec<Line<'_>>, bool) {
     (lines, open.is_some())
 }
 
-/// Whether a fence stays open when indented lines are not counted: one of them
-/// may sit in a list, and so close nothing.
+/// Whether a fence stays open when indented lines open none: one of them may
+/// sit in a list, where it opens nothing at the top level.
 fn open_without_indented(lines: &[Line]) -> bool {
     let mut open = None;
-    for line in lines.iter().filter(|l| !l.text.starts_with([' ', '\t'])) {
-        fenced(&mut open, line.text);
+    for line in lines {
+        if open.is_some() || !line.text.starts_with([' ', '\t']) {
+            fenced(&mut open, line.text);
+        }
     }
     open.is_some()
 }
