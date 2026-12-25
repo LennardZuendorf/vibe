@@ -15,6 +15,7 @@ use super::instructions;
 use super::layout::Layout;
 use super::lessons;
 use super::registry::{Entry, Repo};
+use super::residue;
 use crate::flow::run_flow;
 use crate::links;
 use crate::paths::Paths;
@@ -25,8 +26,8 @@ const WORKSPACE_FRAGMENT: &str = "05-workspace.md";
 /// The marker owner and fragment of the merged lessons.
 const LESSONS_OWNER: &str = "lessons";
 const LESSONS_FRAGMENT: &str = "07-lessons.md";
-/// The folder under the task spec that holds design docs.
-const DESIGN_DIR: &str = "docs/superpowers/specs";
+/// The folders under the artifact folder: designs and plans.
+const ARTIFACT_DIRS: [&str; 2] = ["specs", "plans"];
 /// The exclude line that keeps a worktree's run directory out of git.
 const EXCLUDE_LINE: &str = "/.vibe/run/";
 
@@ -52,8 +53,9 @@ pub fn run(
     };
     let mut advice = Vec::new();
 
-    // Decide the brief before any write, so a refusal changes nothing.
+    // Decide the brief and the move before any write, so a refusal changes nothing.
     let brief_text = resolve_brief(&layout, brief)?;
+    let moves = plan_artifacts(&layout, &entry.repos)?;
     let brief_given = brief.is_some_and(|b| !b.trim_end().is_empty());
 
     ensure_dir(&layout.root)?;
@@ -62,10 +64,15 @@ pub fn run(
         &layout.root.join(".vibe/spec.json"),
         b"{\"root\":\"spec\"}\n",
     )?;
-    for dir in ["specs", "plans"] {
-        let rel = format!("spec/docs/superpowers/{dir}");
-        ensure_dirs(&layout.root, &rel)?;
-        write_if_absent(&layout.root.join(&rel).join(".gitkeep"), b"")?;
+    ensure_dir(&layout.spec_dir())?;
+    let home = layout.artifact_home(&entry.repos);
+    if home != layout.old_artifacts() {
+        move_artifacts(&layout, &moves)?;
+    }
+    for dir in ARTIFACT_DIRS {
+        let dir = home.join(dir);
+        ensure_dirs(&layout.root, below(&layout.root, &dir)?)?;
+        write_if_absent(&dir.join(".gitkeep"), b"")?;
     }
     if let Some(text) = &brief_text {
         write_if_absent(&layout.brief(), text.as_bytes())?;
@@ -144,6 +151,86 @@ pub(super) fn resolve_brief(
         (Some(given), None) => Ok(Some(format!("{given}\n"))),
         (None, existing) => Ok(existing),
     }
+}
+
+/// One file of the old artifact folder and its place in the current one.
+pub(super) struct ArtifactMove {
+    from: PathBuf,
+    to: PathBuf,
+}
+
+/// Lists the files that still lie in the old artifact folder. It writes nothing and makes every
+/// refusal: a file that exists in both places, or a link or file where a folder belongs.
+pub(super) fn plan_artifacts(layout: &Layout, repos: &[Repo]) -> Result<Vec<ArtifactMove>, String> {
+    let home = layout.artifact_home(repos);
+    let old = layout.old_artifacts();
+    check_dirs(&layout.root, &old)?;
+    for dir in ARTIFACT_DIRS {
+        check_dirs(&layout.root, &home.join(dir))?;
+    }
+    if home == old {
+        return Ok(Vec::new());
+    }
+    let mut moves = Vec::new();
+    for from in residue::workspace_files(&old)? {
+        let to = home.join(below(&old, &from)?);
+        if let Some(parent) = to.parent() {
+            check_dirs(&layout.root, parent)?;
+        }
+        refuse_existing(&from, &to)?;
+        moves.push(ArtifactMove { from, to });
+    }
+    Ok(moves)
+}
+
+/// Moves the planned files one rename at a time, then removes the emptied old folders. A run
+/// that stops half way leaves each file in exactly one place, and the next run moves the rest.
+fn move_artifacts(layout: &Layout, moves: &[ArtifactMove]) -> Result<(), String> {
+    for ArtifactMove { from, to } in moves {
+        if let Some(parent) = to.parent() {
+            ensure_dirs(&layout.root, below(&layout.root, parent)?)?;
+        }
+        refuse_existing(from, to)?;
+        fs::rename(from, to).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
+    }
+    let old = layout.old_artifacts();
+    if lstat(&old)?.is_some() {
+        remove_emptied(&old)?;
+    }
+    let docs = layout.spec_dir().join("docs");
+    match fs::remove_dir(&docs) {
+        Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => {
+            Err(format!("{}: {e}", docs.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn refuse_existing(from: &Path, to: &Path) -> Result<(), String> {
+    if lstat(to)?.is_none() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} already exists, so {} was not moved — keep one of them, then run start again",
+        to.display(),
+        from.display()
+    ))
+}
+
+/// Removes a folder tree that holds only empty `.gitkeep` files. Any other file stays, and so
+/// does its folder, which is an error.
+fn remove_emptied(dir: &Path) -> Result<(), String> {
+    let at = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+    for item in fs::read_dir(dir).map_err(|e| at(dir, e))? {
+        let path = item.map_err(|e| at(dir, e))?.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| at(&path, e))?;
+        if meta.is_dir() {
+            remove_emptied(&path)?;
+        } else if residue::is_seed(&path, &meta) {
+            fs::remove_file(&path).map_err(|e| at(&path, e))?;
+        }
+    }
+    fs::remove_dir(dir).map_err(|e| at(dir, e))
 }
 
 /// Creates the repo's run directory and keeps it out of git without touching a tracked file.
@@ -245,7 +332,7 @@ fn render_instructions(
     advice.append(&mut lesson_advice);
     let lessons_body = format!("## Lessons\n\n{lessons_body}");
 
-    let spec_entry = newest_design(&layout.spec_dir().join(DESIGN_DIR))?;
+    let spec_entry = newest_design(&layout.artifact_home(&entry.repos))?;
     let workspace_body = instructions::workspace_block(entry, &global_spec, brief, spec_entry);
 
     let agents_path = layout.agents_md();
@@ -300,8 +387,9 @@ fn read_global(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
-/// The newest `*-design.md` in the task spec, as `(path relative to the spec, text)`.
-fn newest_design(dir: &Path) -> Result<Option<(String, String)>, String> {
+/// The newest `*-design.md` in the artifact folder, as `(path relative to that folder, text)`.
+fn newest_design(artifacts: &Path) -> Result<Option<(String, String)>, String> {
+    let dir = &artifacts.join("specs");
     let items = match fs::read_dir(dir) {
         Ok(items) => items,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -336,7 +424,7 @@ fn newest_design(dir: &Path) -> Result<Option<(String, String)>, String> {
         Some((_, name)) => {
             let path = dir.join(&name);
             let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            Ok(Some((format!("{DESIGN_DIR}/{name}"), text)))
+            Ok(Some((format!("specs/{name}"), text)))
         }
     }
 }
@@ -369,10 +457,7 @@ fn read_regular(path: &Path) -> Result<Option<String>, String> {
 fn ensure_dir(dir: &Path) -> Result<(), String> {
     match lstat(dir)? {
         Some(meta) if meta.is_dir() => Ok(()),
-        Some(_) => Err(format!(
-            "{} is not a directory — refusing to use it",
-            dir.display()
-        )),
+        Some(_) => Err(not_a_directory(dir)),
         None => fs::create_dir(dir)
             .or_else(|e| match e.kind() {
                 ErrorKind::NotFound => fs::create_dir_all(dir),
@@ -382,10 +467,34 @@ fn ensure_dir(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// Refuses `dir` when any level of it below `base` exists and is not a real folder.
+fn check_dirs(base: &Path, dir: &Path) -> Result<(), String> {
+    let mut level = base.to_path_buf();
+    for part in below(base, dir)?.components() {
+        level.push(part);
+        match lstat(&level)? {
+            None => return Ok(()),
+            Some(meta) if meta.is_dir() => {}
+            Some(_) => return Err(not_a_directory(&level)),
+        }
+    }
+    Ok(())
+}
+
+/// `path` relative to `base`.
+fn below<'a>(base: &Path, path: &'a Path) -> Result<&'a Path, String> {
+    path.strip_prefix(base)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn not_a_directory(path: &Path) -> String {
+    format!("{} is not a directory — refusing to use it", path.display())
+}
+
 /// Creates each folder of `rel` under `base`, checking every level.
-fn ensure_dirs(base: &Path, rel: &str) -> Result<(), String> {
+fn ensure_dirs(base: &Path, rel: impl AsRef<Path>) -> Result<(), String> {
     let mut dir = base.to_path_buf();
-    for part in rel.split('/') {
+    for part in rel.as_ref().components() {
         dir.push(part);
         ensure_dir(&dir)?;
     }

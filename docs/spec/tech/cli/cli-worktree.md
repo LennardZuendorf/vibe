@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Task workspaces (`vibe task`)
@@ -14,24 +14,31 @@ updated: 2026-12-22
 <root>/<id>/             # root = flow root; <root> is $VIBE_WORKSPACES, else ~/vibe-tasks
   AGENTS.md  CLAUDE.md   # generated blocks; CLAUDE.md is a relative symlink
   .vibe/                 # spec.json {"root":"spec"}, providers/, run/ (the one cursor)
-  spec/docs/superpowers/{specs,plans}/   # task spec, outside every repo
+  spec/                  # the task's spec root, outside every repo
+  docs/superpowers/{specs,plans}/   # designs and plans, where vibe-spec and vibe-flow read them
   brief.md               # only when a brief was given
   <repo>/                # worktree on <branch>; own empty, ignored .vibe/run/
 ```
 
 `<id>` matches `^[a-z0-9][a-z0-9-]{0,62}$`; the branch is `task/<id>` unless `--branch`. Repositories must be registered vibe-spec projects.
 
+A repository named `docs` (in any case) takes `<root>/<id>/docs` as its worktree. Such a workspace keeps designs and plans in `spec/docs/superpowers/`, where every workspace had them before.
+
 ## Verbs
 
-- `start <id> [--repo <name>]... [--from <base>] [--branch <b>] [--brief <text>|--brief-file <path>]` — records `creating` in the registry, adds each worktree, bootstraps, marks `ready`, prints `next: cd <ws> && claude`. A re-run resumes an interrupted start; extra `--repo` names add repositories. A detached `HEAD` without `--from` exits 2.
+- `start <id> [--repo <name>]... [--from <base>] [--branch <b>] [--brief <text>|--brief-file <path>]` — records `creating` in the registry, adds each worktree, bootstraps, marks `ready`, prints `next: cd <ws> && claude`. A re-run resumes an interrupted start; extra `--repo` names add repositories, except one named `docs` once `docs/superpowers/` holds the task's plans. A detached `HEAD` without `--from` exits 2.
 - `list [--json]` and `status [<id>] [--json]` — read-only: phase, feature, uncommitted files, ahead/behind, last ledger events, `stale` after 14 days. `creating` shows as `incomplete`. A bad row is a `problem` row; exit 1 when any exists. Contract: `contracts/task-status.schema.json`.
-- `remove <id>` — refuses only mid-flow (root or repo cursor, unreadable cursor included) or an entry or folder `start` did not make. Dirty and ignored files warn first and go with their worktree; the branch stays. Removes repo worktrees, then recognised workspace files, then the registry entry.
-- `archive <id>` — same refusals; moves uncommitted or ignored spec residue to `<store>/archive/<id>/` (worktree files under `repos/<name>/`, task `spec/` under `workspace-spec/`; folders 0700, files 0600), asserts `after == 0`, then removes. It writes and commits nothing in a repository. A destination collision moves nothing. A zero-residue workspace prints `archived 0 files`.
+- `remove <id>` — refuses only mid-flow (root or repo cursor, unreadable cursor included) or an entry or folder `start` did not make. Dirty and ignored files, and every file in the workspace's own `spec/` and `docs/`, are named in a warning first and then go; the branch stays. `docs/` counts as made by `start` only when it is a real folder with nothing but `superpowers/` in it. Removes repo worktrees, then recognised workspace files, then the registry entry.
+- `archive <id>` — same refusals; moves uncommitted or ignored spec residue to `<store>/archive/<id>/` (worktree files under `repos/<name>/`, task `spec/` under `workspace-spec/`, task `docs/` under `workspace-docs/`; folders 0700, files 0600), asserts `after == 0`, then removes. It writes and commits nothing in a repository. A destination collision moves nothing. A zero-residue workspace prints `archived 0 files`.
 - **Residue is the task's files under the spec root `vibe-spec` discovers** — `docs/spec`, a configured `root`, or the legacy `.spec/` — plus `docs/superpowers/{specs,plans}/`. A `.vibe/spec.json` that cannot be read refuses the archive rather than guess a root: the guess is how residue was lost (issue #167). <!-- literal -->
 
 ## Bootstrap
 
-Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:lessons` (07: global library `<store>/spec/lessons.md` merged with repo lessons, repo wins) and the flow block. Tracked repo files are never rewritten. The flow reads the data embedded in the binary (R31), so a repository needs no flow data of its own and the root carries no link to one; the flow block is policy-derived from that same embedded data. The cursor is seeded (`feature.design <id>`) only with a brief and only when absent. The harness comes from the per-user projection; no `.claude/` tree is written.
+Skip-if-present and byte-stable. The root gets `vibe:workspace` (05), `vibe:lessons` (07: global library `<store>/spec/lessons.md` merged with repo lessons, repo wins) and the flow block. Tracked repo files are never rewritten. The flow reads the data embedded in the binary (R31), so a repository needs no flow data of its own and the root carries no link to one; the flow block is policy-derived from that same embedded data. The cursor is seeded (`feature.design <id>`) only with a brief and only when absent.
+
+A re-run moves the files of an older workspace from `spec/docs/superpowers/` to `docs/superpowers/` and removes the emptied folders. A file that exists in both places, or a symlink where a folder belongs, refuses before anything is written and names the path. An interrupted move resumes on the next run.
+
+The harness comes from the per-user projection; no `.claude/` tree is written.
 
 ## Locks and recovery
 

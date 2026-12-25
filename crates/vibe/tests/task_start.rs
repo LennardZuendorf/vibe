@@ -882,3 +882,129 @@ fn a_leftover_register_row_is_ignored_and_dropped() {
     );
     assert_eq!(out.code, 0, "{}", out.stderr);
 }
+
+#[test]
+fn a_new_workspace_keeps_its_plans_where_the_tools_read_them() {
+    let fx = Fx::new("ts-plans-visible");
+    fx.registered("api", "api", true);
+    let args = ["task", "start", "x", "--repo", "api", "--brief", "b"];
+    let out = fx.vibe(&fx.plain_dir(), &args);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let ws = fx.ws("x");
+    let printed = fs::read_to_string(ws.join("AGENTS.md")).unwrap();
+    for (dir, printed_name, name, text) in [
+        (
+            "specs",
+            "YYYY-MM-DD-<topic>-design.md",
+            "2026-12-25-x-design.md",
+            "# X\n",
+        ),
+        (
+            "plans",
+            "YYYY-MM-DD-<feature>.md",
+            "2026-12-25-x.md",
+            "# X plan\n\n**Spec:** docs/superpowers/specs/2026-12-25-x-design.md\n\n### Task 1: a\n\n- [x] **Step 1: b**\n",
+        ),
+    ] {
+        let folder = ws.join("docs/superpowers").join(dir);
+        let path = format!("`{}/{printed_name}`", folder.display());
+        assert!(printed.contains(&path), "{path}: {printed}");
+        fs::write(folder.join(name), text).unwrap();
+    }
+
+    let out = fx.vibe(&ws, &["spec", "feature", "status", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let row = doc["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["feature"] == "x")
+        .unwrap_or_else(|| panic!("no feature x: {doc}"));
+    assert_eq!(row["done"], 1, "{doc}");
+    let out = fx.vibe(&ws, &["flow", "status"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().contains("artifact: present"), "{}", out.text());
+}
+
+#[test]
+fn a_name_clash_stops_the_move_before_the_first_file() {
+    let fx = Fx::new("ts-move-clash");
+    fx.registered("api", "api", true);
+    fx.registered("web", "web", false);
+    let start = ["task", "start", ID, "--repo", "api"];
+    assert_eq!(fx.vibe(&fx.plain_dir(), &start).code, 0);
+    let ws = fx.ws(ID);
+    let old = ws.join("spec/docs/superpowers/plans");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("a.md"), "old a\n").unwrap();
+    fs::write(old.join("b.md"), "old b\n").unwrap();
+    fs::write(ws.join("docs/superpowers/plans/a.md"), "new a\n").unwrap();
+    let before = (snapshot(&ws), fx.registry_bytes());
+
+    // Also when the same call would add a repository: the refusal comes before the registry.
+    for extra in [&[][..], &["--repo", "web"][..]] {
+        let args = [&start[..], extra].concat();
+        let out = fx.vibe(&fx.plain_dir(), &args);
+        assert_eq!(out.code, 1, "{}", out.stderr);
+        assert_eq!(out.stderr.trim_end().lines().count(), 1, "{}", out.stderr);
+        assert!(
+            out.stderr
+                .contains(ws.join("docs/superpowers/plans/a.md").to_str().unwrap()),
+            "{}",
+            out.stderr
+        );
+        assert_eq!((snapshot(&ws), fx.registry_bytes()), before);
+    }
+}
+
+#[test]
+fn a_docs_repository_cannot_join_a_workspace_that_keeps_plans_there() {
+    let fx = Fx::new("ts-docs-joins");
+    fx.registered("api", "api", true);
+    fx.registered("handbook", "docs", false);
+    let start = ["task", "start", ID, "--repo", "api"];
+    assert_eq!(fx.vibe(&fx.plain_dir(), &start).code, 0);
+    let ws = fx.ws(ID);
+    let before = (snapshot(&ws), fx.registry_bytes());
+
+    let join = ["task", "start", ID, "--repo", "docs"];
+    let out = fx.vibe(&fx.plain_dir(), &join);
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.stderr,
+        "vibe: docs holds this task's plans; a repository named docs cannot be added\n"
+    );
+    assert_eq!((snapshot(&ws), fx.registry_bytes()), before);
+}
+
+#[test]
+fn a_docs_repository_can_join_a_workspace_that_keeps_plans_in_the_old_place() {
+    let fx = Fx::new("ts-docs-joins-old");
+    fx.registered("api", "api", true);
+    let docs = fx.registered("handbook", "docs", false);
+    fs::create_dir_all(docs.join("superpowers")).unwrap();
+    fs::write(docs.join("superpowers/own.md"), "own\n").unwrap();
+    commit_all(&docs, "own plans");
+    let start = ["task", "start", ID, "--repo", "api"];
+    assert_eq!(fx.vibe(&fx.plain_dir(), &start).code, 0);
+    let ws = fx.ws(ID);
+    let plan = ws.join("spec/docs/superpowers/plans/a.md");
+    fs::create_dir_all(ws.join("spec/docs")).unwrap();
+    fs::rename(
+        ws.join("docs/superpowers"),
+        ws.join("spec/docs/superpowers"),
+    )
+    .unwrap();
+    fs::remove_dir(ws.join("docs")).unwrap();
+    fs::write(&plan, "a\n").unwrap();
+
+    // The re-run finds the repository's own `superpowers` folder and is not refused by it.
+    for _ in 0..2 {
+        let join = ["task", "start", ID, "--repo", "docs"];
+        let out = fx.vibe(&fx.plain_dir(), &join);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(fs::read_to_string(&plan).unwrap(), "a\n");
+        assert_eq!(git(&ws.join("docs"), &["status", "--porcelain"]), "");
+    }
+}

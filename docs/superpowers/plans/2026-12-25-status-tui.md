@@ -53,7 +53,7 @@ Rules:
 - `remove` recognises `docs` as its own only when it is not a repository folder and holds nothing except `superpowers/`. Any other content is a stray, as today. The warning about lost files names files in both places and points to `archive`.
 - Symlinks are never followed: a symlinked `docs` is a stray.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   - `a_new_workspace_keeps_its_plans_where_the_tools_read_them`: after `task start x --brief b`, write `docs/superpowers/plans/2026-12-25-x.md` with `### Task 1: a` and one ticked box and the matching `-design.md` at the printed paths. `vibe-spec feature status --json` in the workspace lists `x` with `done: 1`, and `vibe flow status` prints `artifact: present`.
   - `starting_an_old_workspace_again_moves_its_plans`: files at the old place are at the new place with equal bytes, the old folder is gone, and a second run changes nothing.
   - `a_name_clash_stops_the_move_before_the_first_file`: both places hold `plans/a.md`, the old one also `plans/b.md`. Exit is not 0, stderr names `a.md`, and all three files are unchanged.
@@ -61,10 +61,10 @@ Rules:
   - `a_docs_repository_cannot_join_a_workspace_that_keeps_plans_there`.
   - `archive_rescues_plans_from_both_places` and `remove_warns_about_plans_in_both_places`.
   - `remove_keeps_a_docs_folder_it_did_not_make`: with `docs/notes.txt` it refuses and names `docs`.
-- [ ] **Step 2: Run them.** `cargo test -p vibe --test task_bootstrap --test task_archive --test task_remove --test task_start --test e2e_task`. Expected: the new tests fail.
-- [ ] **Step 3: Implement.** Archive, remove and bootstrap change in one commit.
-- [ ] **Step 4: Run the same command plus `--test task_locks --test task_isolation --test task_parity`.** Expected: all pass.
-- [ ] **Step 5: Commit** `fix(task): keep plans where vibe reads them`
+- [x] **Step 2: Run them.** `cargo test -p vibe --test task_bootstrap --test task_archive --test task_remove --test task_start --test e2e_task`. Expected: the new tests fail.
+- [x] **Step 3: Implement.** Archive, remove and bootstrap change in one commit.
+- [x] **Step 4: Run the same command plus `--test task_locks --test task_isolation --test task_parity`.** Expected: all pass.
+- [x] **Step 5: Commit** `fix(task): keep plans where vibe reads them`
 
 ### Task 2: Read plan progress and projects without Git
 

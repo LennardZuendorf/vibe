@@ -392,9 +392,23 @@ fn classify(entry: &Entry, name: &str, path: &Path) -> Kind {
     match name {
         ".vibe" | "spec" => Kind::Owned,
         "AGENTS.md" | "CLAUDE.md" | "brief.md" if !is_dir => Kind::Owned,
+        "docs" if owns_docs(entry, path) => Kind::Owned,
         ".agents" if is_dir => Kind::Shared,
         _ => Kind::Stray,
     }
+}
+
+/// Whether `docs` at `path` is the workspace's own: a real folder, not a repository's, that
+/// holds nothing except a real `superpowers` folder. A folder that cannot be read is not.
+fn owns_docs(entry: &Entry, path: &Path) -> bool {
+    let plain = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    !entry.repos.iter().any(layout::takes_docs)
+        && plain(path)
+        && entries(path).is_ok_and(|inner| {
+            inner
+                .iter()
+                .all(|(name, inner_path)| name == "superpowers" && plain(inner_path))
+        })
 }
 
 /// Top-level names (and `.agents/<x>`) that the workspace did not create, sorted.
@@ -478,15 +492,14 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
     let layout = Layout {
         root: entry.root.clone(),
     };
-    let spec_files = residue::workspace_files(&layout.spec_dir())?;
-    if !spec_files.is_empty() {
-        let _ = writeln!(
-            err,
-            "warn: workspace spec holds {} files:",
-            spec_files.len()
-        );
-        for file in &spec_files {
-            let rel = file.strip_prefix(layout.spec_dir()).unwrap_or(file);
+    for (name, folder) in residue::workspace_folders(&layout, &entry.repos) {
+        let files = residue::workspace_files(&folder)?;
+        if files.is_empty() {
+            continue;
+        }
+        let _ = writeln!(err, "warn: workspace {name} holds {} files:", files.len());
+        for file in &files {
+            let rel = file.strip_prefix(&entry.root).unwrap_or(file);
             let _ = writeln!(err, "  spec  {}", rel.display());
         }
         spec_at_risk = true;

@@ -169,7 +169,7 @@ fn two_repo_task_runs_to_ship_gate() {
         fs::read_to_string(ws.join("brief.md"))
             .unwrap()
             .contains("shared widget")
-            && ws.join("spec/docs/superpowers").is_dir()
+            && ws.join("docs/superpowers").is_dir()
             && ws.join("AGENTS.md").is_file(),
         || "root files".into(),
     );
