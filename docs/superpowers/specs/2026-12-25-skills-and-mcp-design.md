@@ -1,6 +1,6 @@
 # Skills, plan tools and wrap-up — design
 
-Status: proposed, waiting for the maintainer. Nothing is built.
+Status: proposed, waiting for the maintainer. Nothing is built. Plan for parts 1 and 2: [skills-and-mcp](../plans/2026-12-25-skills-and-mcp.md).
 
 ## Context
 
@@ -12,97 +12,62 @@ Status: proposed, waiting for the maintainer. Nothing is built.
 
 ## What was measured
 
-Run on `main` at `1d203df` on 2026-12-25, unless marked "read".
+Run on `main` at `1d203df` on 2026-12-25. Three read-only audits did most of it; the rows marked * were repeated by hand.
 
 | Finding | Evidence |
 |---|---|
-| The MCP server is too large to register as it is | 29 tools, 224,060 bytes on the wire. Names, descriptions and input schemas alone are 48,592 bytes |
-| Its descriptions do not help an agent choose | All 29 start with the same paragraph about launch selectors |
-| Ticking works, but is hard to get right | One tick needs a status call, the right file's revision and `expected_revision`. A wrong field name gives "arguments do not match the tool schema" and names no field |
-| `status` gives counts only | An agent must read the whole plan to see step text |
-| `spec_feature` can also delete a feature's documents | `close` runs `promote --done`; the caller sets `confirm` itself |
-| Claude Code takes a server from a plugin | A probe plugin with `.mcp.json` was listed as `plugin:vibeprobe:vibe`. The connection was not tested |
-| Wrap-up can be skipped | `feature.verify` to `feature.compound` to `idle` passed with no receipt, lesson or promotion |
-| Finished documents stay on `main` | `check-drift --pre-merge` fails on five files. Four belong to finished work and `do-it-anywhere` is still open, according to the round-two proposal (not rechecked) |
+| The server works on all six hosts but nothing registers it | Each real host CLI connected to it in an isolated home, with no paid call |
+| 29 tools are too many * | 224,060 bytes on the wire; names, descriptions and input schemas are 48,592 bytes |
+| Descriptions do not help an agent choose * | All 29 start with the same paragraph. The server sends no instructions and calls itself `rmcp` |
+| A wrong argument is not named * | Always "arguments do not match the tool schema" |
+| Parallel ticks fail for no reason * | Two agents, two different tasks, 20 ticks: 10 refused with "registration changed" |
+| A tick can hit the wrong box | `step: 4` ticked the box labelled "Step 3b"; the reply does not show the text |
+| Some plans look empty * | A plan without `### Task <n>` headings reports 0/0 and no warning |
+| `spec_validate` disagrees with the CLI | By default it reports 4 broken links on this repository; the CLI reports 0 |
+| Read tools are marked destructive * | Only 2 of 29 tools carry a read-only hint |
+| No skill says how or when to tick | The build order says "freeze docs/superpowers", although the policy allows ticks there |
+| `spec` and `quick` disagree | `spec` sends a small feature to brainstorming first; `quick` and D59 say to finish it |
+| `spec` and `strategy` compete | Both descriptions claim requirements and decisions |
+| Wrap-up can be skipped * | `feature.verify` to `feature.compound` to `idle` passed with no receipt, lesson or promotion |
 | Nothing asks for a simplify pass | No skill, order or code mentions one |
-| `spec` and `quick` disagree | `spec` sends a small feature to brainstorming first; `quick` and D59 say to finish it (read) |
-| `spec` and `strategy` compete | Both descriptions claim requirements and decisions (read) |
-| Wrap-up asks twice | After ship approval, `spec` wants another yes for shape changes the approved design already declared (read) |
-| The `AGENTS.md` block says to use vibe, but not which skill fits which request | read: it names only `vibe` |
-| Without the skill, an agent gets no help choosing | The block points to `vibe flow orders`. At idle that prints four state names to pick from, with no meaning |
-| One instruction template is not used | `flow/reference/templates/agents-global.md` is read by tests only. It still says that vibe has two skills |
-| The reviewer fallback rule is written out in three skills | `flow`, `quick`, `review` (read) |
 
 ## 1. Plan tools over MCP
 
-`vibe spec mcp --stdio` stays as it is. `vibe spec mcp --stdio --agent` serves two tools from the same server code:
+Agents get two tools. `vibe spec mcp --stdio --tools agent` serves them; without the flag the server keeps all 29 tools plus the new one.
 
 | Tool | Does |
 |---|---|
-| `plan_show` | Without a feature: the features and their counts. With one: file paths, each task with its step text, and the next open step |
-| `plan_tick` | Ticks or unticks one step, or a whole task. Takes the step's text as a check, reads the revision itself, and returns the next open step. Ticking twice is not an error |
+| `spec_plan` (exists, extended) | Without a feature: every feature with a plan, and its progress. With one: file paths, each task with its step numbers and texts, and the next open step |
+| `spec_tick` (new) | Ticks or unticks one step. It takes the step's text as a check, needs no revision, and returns the next open step. Ticking twice is not an error |
 
-- Neither tool approves a gate, moves the cursor, writes other text or closes a feature.
-- Both take an optional `checkout`, because a host starts the server once and an agent may move to a worktree.
-- A refusal names the wrong field and the allowed values.
-- Target: the tool list is under 6 KB.
+- Neither tool approves a gate, moves the cursor, changes other text or closes a feature.
+- Both take `checkout`, because a host starts the server once and an agent may work in a worktree.
+- Lessons, validation, drift and promotion stay on the CLI. It is faster there, lists valid tags, and works in a read-only checkout.
+- `spec_feature` is not in the agent set. It mixes reading, writing and deleting, and its schema form is one that some model APIs refuse.
+- All tools get a description that starts with when to use them, correct hints, and errors that name the wrong field.
 
-**Alternatives.** Registering all 29 tools costs every host without deferred tools about 48 KB per session. Registering only `spec_feature` costs about 7 KB, but keeps the revision step and `close`.
+**Registration.** The server is called `vibe`. It ships inside the plugin for Claude Code, Codex, Droid and OMP, through the shim for OpenCode, and in vibe's config block for Hermes. No user config file is touched on the plugin hosts.
 
-**Registration.** `vibe install` registers the server under the name `vibe`.
-
-| Host | Way in | State of proof |
-|---|---|---|
-| Claude Code | `.mcp.json` in the plugin | listed by the real CLI |
-| Codex, Droid | in the plugin if the host reads it, else the config block vibe already writes | to check against the real CLI first |
-| OpenCode, OMP | OpenCode: the shim's MCP hook. OMP: owned key in `mcp.json` | code path exists for store servers |
-| Hermes | marked block in `config.yaml` | code path exists for store servers |
-
-- An existing `vibe` server that vibe did not write is kept and reported.
-- `vibe install --no-mcp` leaves it out, and the choice is remembered. `doctor` reports it, `uninstall` removes it.
-- If a host cannot be checked here, the report says so.
+- **No opt-out flag.** Every host can switch a server off. Limit: on Codex the plugin-level switch is lost at a vibe upgrade.
+- **A server of your own called `vibe`** wins on Codex, Droid, OpenCode and Hermes. Claude Code shows both, unless the command is identical. OMP was not tested with a different command.
+- **OMP** shows the server as a shell command, not as single tools.
 
 ## 2. Skills
 
-The eight skills stay. Each gets one clear entry sentence and loses what another skill owns.
+The eight skills stay.
 
-| Skill | Change |
-|---|---|
-| `vibe` | The only routing table. Adds the pairs agents confuse: `quick` or `flow`, `strategy` or `spec`, `flow` or `task`, each with one deciding question |
-| `spec` | Description covers design and plan documents, notes, validation and health. Requirements and decisions go to `strategy`. The rows for bugs and small features point to `quick` |
-| `strategy` | Keeps requirements, decisions, direction and milestones |
-| `flow` | The feature paragraph becomes numbered steps. Orders stay in place (D12) |
-| `quick` | Gains the simplify step. The fallback rule becomes a link to `review` |
-| `review` | Only home of the fallback rule |
-| `task`, `config` | Shorter; no change in meaning |
-
-**Deciding questions:** Did they ask for the change itself, or for a plan first? Does it change a rule, or a document that follows the rules? Does the work need its own folder?
-
-**When to use vibe, outside the skills.** The instructions `vibe install` writes get the same answer, so an agent has it before it loads anything:
-
-- *The `AGENTS.md` block* gains four short lines: do it now is `quick`; plan first, or continue, is `flow`; change a rule is `strategy`; check finished work is `review`. It stays short, and one test keeps it in step with the table in `vibe`.
-- *`vibe flow orders` at idle* says what each choice is for, so the block's fallback works without the skill.
-- *The house rules* stay as they are. They have 293 of 300 allowed words (D58) and already send agents to `vibe`.
-- *`agents-global.md`* is removed, and its tests move to the texts that ship.
-- `vibe install` needs no new command. An existing repository gets the new block when `vibe install --local` runs again.
-
-**Tests first** stays the default for task work, in one wording used by `flow` and `quick`: write the test, see it fail for the expected reason, write the least code that passes, run it again. Docs, config and generated files need a check instead. If a test cannot come first, the report says why.
-
-**Ticking:** the session that saw a step's check pass ticks it with `plan_tick`. Without MCP it uses `vibe spec feature task`. Workers do not tick.
-
-**Bundled skills.** Orders name a job; the agent uses the host's skill when it has one.
-
-| Job | Skill | Without it |
-|---|---|---|
-| Simplify, always | `simplify` | short checklist printed by vibe |
-| Try the change in the real app, when it has a visible surface | `run` | run the command by hand |
-| Security pass, when it touches sign-in, secrets, permissions or untrusted input | `security-review` | the review rubric's security line |
-
-`code-review` is not called: `vibe review` already does that job independently, and a second review costs money.
+- **One reference.** `vibe/reference/tools.md` lists each job with its MCP tool and its command, how to tick, and what to do in a worktree. The root skill has a short section that points to it. Other skills link to it and repeat nothing.
+- **Ticking.** The session that saw a step's check pass ticks it at once. Workers do not tick. The build order says so.
+- **No fixed tool prefix,** because each host adds its own. Every job also works without MCP.
+- **Boundaries.** Requirements and decisions belong to `strategy`; `spec` covers documents that follow the rules. The bug, small-feature and typo rows in `spec` point to `quick`.
+- **Which skill when.** The root skill gets one deciding question for each pair that agents confuse. `vibe flow orders` at idle says what each choice is for.
+- **The `AGENTS.md` block stays as it is.** It has 198 of 200 allowed words, and the house rules have 293 of 300.
+- **One spelling:** `vibe flow` and `vibe spec`.
+- **Unused text goes:** `agents-global.md` is read by tests only.
 
 ## 3. Simplify and wrap-up in the flow
 
-Build this after `claude/round2-s1-fixes` merges.
+This part gets its own plan once [#292](https://github.com/LennardZuendorf/vibe/pull/292) is merged, because it changes the same gate code.
 
 **Simplify.** Order: tests pass, simplify, tests again, review.
 
@@ -129,27 +94,13 @@ Build this after `claude/round2-s1-fixes` merges.
 
 | Decision | Change |
 |---|---|
-| D55 | A small agent profile with two plan tools stands beside the 29 tools |
-| D48 | The installer registers vibe's own MCP server, with an opt-out |
-| D46, D56 | Wrap-up runs as one command after ship approval; declared shape changes need no second yes |
+| D55 | A two-tool agent set stands beside the full set. `spec_plan` grows. A tick may name the step's text instead of a revision |
+| D48 | `vibe install` also registers vibe's own MCP server |
+| D46, D56 | Part 3 only: wrap-up runs as one command after ship approval |
 
-`tech/spec/spec-projects-mcp.md` says harness MCP configuration is not included. That line changes too.
+## Known limits
 
-## Order and overlap
-
-| Step | Needs |
-|---|---|
-| A. Plan tools and registration | nothing. Inside a `vibe task` workspace they work once `claude/round2-s4-status` fixes the plan location |
-| B. Skill text | A, because the text names `plan_tick` |
-| C. Simplify and wrap-up | `claude/round2-s1-fixes` merged |
-
-S4 also plans a plan reader (`crates/vibe-spec/src/progress.rs`). `plan_show` should reuse it, or S4 reuses this one, whichever lands first. This work does not touch `hook.rs`, `hookengine/` or `workspace/`.
-
-**For S1:** this repository loads vibe from the plugin and from its own `.claude/`. The session start text arrived twice and every vibe skill was listed twice.
-
-## Proof
-
-- MCP: tool list size, a tick from a plain repository and from a worktree, a stale step text, two ticks at once.
-- Registration: install, doctor and uninstall per host; a foreign `vibe` server survives.
-- Skills: the existing lint and template tests, plus the eval cases (D63). An eval run costs money, about $4 to $7 by an earlier estimate, and needs its own yes.
-- Flow: the skipped wrap-up above becomes a failing test first; an edit after simplify is refused; a killed wrap-up completes on the second run.
+- Every MCP read takes a lock file, so it fails in a read-only checkout. The CLI commands for lessons and validation work there.
+- Plans inside a `vibe task` workspace are visible only after `claude/round2-s4-status` merges.
+- A rebuild with the same version number does not refresh an installed Codex plugin. A release does.
+- For global-first projects a read can update vibe's private store. The tools still count as read-only, because no project file changes.
