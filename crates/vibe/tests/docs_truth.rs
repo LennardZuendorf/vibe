@@ -260,6 +260,15 @@ fn the_docs_name_only_commands_that_exist() {
         ("review/README.md", 5),
         ("spec/README.md", 5),
         ("tasks/README.md", 5),
+        ("vibe/SKILL.md", 3),
+        ("vibe/reference/tools.md", 20),
+        ("spec/SKILL.md", 8),
+        ("flow/SKILL.md", 5),
+        ("quick/SKILL.md", 4),
+        ("strategy/SKILL.md", 4),
+        ("review/SKILL.md", 3),
+        ("tasks/SKILL.md", 4),
+        ("config/SKILL.md", 5),
     ] {
         let text = read(file);
         let n = commands(&text).len();

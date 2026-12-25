@@ -29,6 +29,7 @@ untrusted text reaches the agent only inside a data fence.
 - `vibe-flow review start` takes the same flags and prints a run id. `vibe-flow review fetch <run> --wait <seconds>` polls it.
 - `vibe-flow review dismiss <finding_id>... [--feature <name>]` stops a finding being raised again.
 
+A review runs only from the CLI; no MCP tool records a verdict.
 `--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
 a fresh run. Pass `--host` when the run asks for it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
 

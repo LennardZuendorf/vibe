@@ -1,7 +1,7 @@
 ---
 name: spec
 description: >-
-  Use when writing or editing a requirement, PRD, design, plan, decision, roadmap or anything in the spec root.
+  Use when writing or editing a design, plan, PRD or other spec document, or to check the spec. Rules and decisions: strategy.
 user-invocable: true
 argument-hint: "[strategy|feature [<feature>]|interview [<feature>]|promote <feature>|diff <feature>|health|research <feature>|lessons-for <tag>|product|tech|design|plan|lessons|setup|validate]"
 compatibility: "Required: vibe-spec. Optional: none."
@@ -38,7 +38,7 @@ When the Codex spec tooth is active, use the dedicated skill read described in
    a design doc, a plan or a roadmap.
 2. Run `vibe-spec lessons-for <area tags>` for the area you touch, and read that
    area's hub. Read the whole `<root>/lessons.md` only at strategy and wrap-up.
-   No root: spec-less: create none unasked. Inspect the diagnostic: a missing configured path or malformed config is an error even at exit 3.
+   No root: work spec-less and do not create one. If the message names a broken config or a missing configured path, fix that first.
 3. Route the work by the table below. Announce the route in one line.
 4. Write only where the route says. Nowhere else.
 5. Finish: bump `updated:` on every spec you edited, then run `vibe-spec validate`.
@@ -50,9 +50,7 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 |---|---|---|
 | Strategy: product direction, architecture, decisions, the Feature Sequence, design language, topic docs | Load [strategy.md](strategy.md). Edit the root spec yourself (dialogue via `superpowers:brainstorming` allowed) | `<root>` root docs only |
 | Feature, new or structural | `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
-| Feature, bounded (one file, no new requirement) | `superpowers:brainstorming`; short in-chat design, no doc | code; root-doc drift goes through the Strategy row |
-| Bug | `superpowers:systematic-debugging`; fix in place | code; root-doc drift goes through the Strategy row |
-| Typo, rename, new flag (no behaviour question) | Edit directly; run `vibe-spec validate` if a spec changed | code |
+| A change asked for outright: bug, typo, flag, small feature | Load `quick` | per `quick` |
 | Implementing an approved plan | Follow the plan; the design doc is frozen. | code and tests |
 | Question (not design: "how should we build X" is a feature) | Answer from the spec and the code | nothing |
 | Feature wrap-up | Follow § Wrap-up | declared shape changes, `lessons.md` |
@@ -136,6 +134,7 @@ use the report; `NEEDS_CONTEXT` → supply it, re-dispatch once; `BLOCKED` or a 
 
 ## Commands
 
+Each job's tool and command: [tools](../vibe/reference/tools.md).
 Run `vibe-spec promote` and `vibe-spec init` from the project root; other
 commands find the spec root from anywhere.
 

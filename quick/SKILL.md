@@ -29,11 +29,12 @@ its own workspace, across repositories or sessions, to `task`.
 ## The order
 
 1. Triage. Run `vibe flow state set quick.triage`. With a spec root, run
-   `vibe-spec lessons-for <area>`; no tag lists the tags.
+   `vibe-spec lessons-for <area>`; an unknown tag lists the real ones.
    Diagnose a defect with `superpowers:systematic-debugging` (opus): find the root cause, not
    the symptom. For anything else, name the change and the check that proves it.
 2. Fix. Run `vibe flow state set quick.fix`, then use `superpowers:test-driven-development`
-   (sonnet). A bug gets one reproducing test first. Then update everything the change makes
+   (sonnet). Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report.
+   A bug gets one reproducing test first. Then update everything the change makes
    untrue or incomplete. With a spec root, a note may go to `docs/spec/quick/<slug>.md`; never
    edit root specs here. On review re-entry, use `superpowers:receiving-code-review`.
 3. Verify. A docs-only change needs no review: check it, then go to `idle`. Otherwise run the
