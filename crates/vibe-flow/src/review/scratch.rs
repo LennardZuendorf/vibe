@@ -98,6 +98,12 @@ fn split(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// Whether the index marks a tracked file as left out of the work tree.
+fn has_skipped_files(root: &Path) -> Result<bool, String> {
+    let listed = split(&git(root, &["ls-files", "-t", "-z"])?);
+    Ok(listed.iter().any(|entry| entry.starts_with("S ")))
+}
+
 fn safe_rel(rel: &str) -> Result<(), String> {
     let p = Path::new(rel);
     if p.is_absolute()
@@ -551,7 +557,9 @@ impl Scratch {
         if snapshot_tracked_untracked(root)? != snapshot_tracked_untracked(&self.path)? {
             return Err("scratch not reproducible: the copy differs from the live tree".into());
         }
-        if !overlaid {
+        // A sparse checkout carries over to the copy, so both miss the same
+        // files and the comparison above cannot tell.
+        if !overlaid && !has_skipped_files(&self.path)? {
             let head = git(&self.path, &["rev-parse", "HEAD"])?;
             self.commit = Some(String::from_utf8_lossy(&head).trim().to_string());
         }

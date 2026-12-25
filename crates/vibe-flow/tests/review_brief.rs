@@ -636,6 +636,34 @@ fn brief_commit_diff_reads_no_working_file() {
 }
 
 #[test]
+fn brief_commit_diff_shows_a_gitlink_change_that_gitmodules_ignores() {
+    let dir = sandbox("commit-gitlink");
+    let link = |id: char| {
+        let info = format!("160000,{},sub", id.to_string().repeat(40));
+        git(&dir, &["update-index", "--add", "--cacheinfo", &info]);
+        git(&dir, &["commit", "-q", "-m", "link"]);
+        head(&dir)
+    };
+    let modules = "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n";
+    let base = link('1');
+    let tip = link('2');
+    let check = |what: &str, tip: &str| {
+        let (files, diff) = commit_diff(&dir, &base, tip).unwrap();
+        assert!(files.iter().any(|f| f == "sub"), "{what}: {files:?}");
+        assert!(
+            diff.text.contains("+Subproject commit 2222"),
+            "{what}: {}",
+            diff.text
+        );
+    };
+    write(&dir, ".gitmodules", modules);
+    check("uncommitted", &tip);
+    git(&dir, &["add", ".gitmodules"]);
+    git(&dir, &["commit", "-q", "-m", "modules"]);
+    check("committed", &head(&dir));
+}
+
+#[test]
 fn diff_leaves_out_untracked_engine_output() {
     let (dir, bp) = diff_sandbox("diff-engine");
     write(

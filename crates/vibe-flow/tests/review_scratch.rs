@@ -358,6 +358,40 @@ fn scratch_names_its_commit_only_without_an_overlay() {
     }
 }
 
+#[test]
+fn scratch_names_no_commit_for_a_sparse_checkout() {
+    let sb = sandbox();
+    fs::create_dir(sb.root.join("left-out")).unwrap();
+    fs::write(sb.root.join("left-out/a.txt"), "a\n").unwrap();
+    git(&sb.root, &["add", "-A"]);
+    git(&sb.root, &["commit", "-q", "-m", "dir"]);
+    git(
+        &sb.root,
+        &["sparse-checkout", "set", "--no-cone", "/*", "!/left-out/"],
+    );
+    assert!(!sb.root.join("left-out").exists());
+    let s = Scratch::create(&sb.root, "run1", "r", &sb.env).unwrap();
+    assert!(!s.path().join("left-out").exists());
+    assert_eq!(s.commit(), None);
+}
+
+/// Such a tree gets no copy at all, so no commit can be vouched for.
+#[test]
+fn scratch_names_no_commit_when_a_repository_replaces_a_tracked_file() {
+    for staged in [true, false] {
+        let sb = sandbox();
+        if staged {
+            git(&sb.root, &["rm", "-q", "--cached", "edit.txt"]);
+        }
+        fs::remove_file(sb.root.join("edit.txt")).unwrap();
+        fs::create_dir(sb.root.join("edit.txt")).unwrap();
+        git(&sb.root.join("edit.txt"), &["init", "-q", "-b", "main"]);
+        fs::write(sb.root.join("edit.txt/inner"), "x\n").unwrap();
+        let err = Scratch::create(&sb.root, "run1", "r", &sb.env).expect_err("must refuse");
+        assert!(err.contains("unsupported entry"), "staged={staged}: {err}");
+    }
+}
+
 #[cfg(unix)]
 mod links {
     use super::*;

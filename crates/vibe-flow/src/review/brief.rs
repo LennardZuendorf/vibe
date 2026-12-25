@@ -368,7 +368,11 @@ fn commit_diff_with(
     commit: &str,
     attributes: Attributes,
 ) -> Result<(Vec<String>, ChangeDiff), String> {
-    let diff = |args: &[&str]| attributes.diff(root, branch_point, Some(commit), args, &[]);
+    // `.gitmodules` is read from the work tree and can hide a gitlink change.
+    let diff = |args: &[&str]| {
+        let args = [&["--ignore-submodules=none"], args].concat();
+        attributes.diff(root, branch_point, Some(commit), &args, &[])
+    };
     let files = diff(&["--name-only", "--no-renames", "-z"])?
         .split('\0')
         .filter(|p| !p.is_empty())
