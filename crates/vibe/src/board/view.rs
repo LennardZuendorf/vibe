@@ -258,9 +258,13 @@ impl View {
         };
         lines.push(pen.key_line(keys, &position));
 
+        // `Line` as a widget places a span by a width that misses halfwidth katakana sound
+        // marks; `set_line` continues where the text ended.
         let width = pen.width as u16;
+        let buffer = frame.buffer_mut();
         for (line, y) in lines.into_iter().zip(area.y..area.bottom()) {
-            frame.render_widget(line, Rect::new(area.x + margin, y, width, 1));
+            buffer.set_style(Rect::new(area.x + margin, y, width, 1), line.style);
+            buffer.set_line(area.x + margin, y, &line, width);
         }
     }
 }
@@ -289,25 +293,22 @@ struct Columns {
     gap: usize,
 }
 
-/// A key with what it does.
-type Hint = (&'static str, String);
-
 /// Makes lines of one width in one style.
-struct Pen<'a> {
-    style: Style,
+pub(super) struct Pen<'a> {
+    pub(super) style: Style,
     home: &'a Path,
-    width: usize,
+    pub(super) width: usize,
     full: bool,
     now: u64,
 }
 
 impl Pen<'_> {
-    fn pick(&self, unicode: &'static str, ascii: &'static str) -> &'static str {
+    pub(super) fn pick(&self, unicode: &'static str, ascii: &'static str) -> &'static str {
         if self.style.unicode { unicode } else { ascii }
     }
 
     /// The mark of a value that Git has not given yet.
-    fn pending(&self) -> &'static str {
+    pub(super) fn pending(&self) -> &'static str {
         self.pick("\u{2026}", "...")
     }
 
@@ -323,7 +324,7 @@ impl Pen<'_> {
         Look::new().fg(self.style.color(tone))
     }
 
-    fn paint(&self, tone: Tone, text: impl Into<String>) -> Span<'static> {
+    pub(super) fn paint(&self, tone: Tone, text: impl Into<String>) -> Span<'static> {
         Span::styled(text.into(), self.tint(tone))
     }
 
@@ -332,12 +333,12 @@ impl Pen<'_> {
     }
 
     /// The indent of everything below a rail.
-    fn mark(&self) -> usize {
+    pub(super) fn mark(&self) -> usize {
         if self.width >= 60 { 3 } else { 2 }
     }
 
     /// `text` in at most `width` cells; the start stays.
-    fn cut(&self, text: &str, width: usize) -> String {
+    pub(super) fn cut(&self, text: &str, width: usize) -> String {
         if cells(text) <= width {
             return text.to_string();
         }
@@ -426,7 +427,7 @@ impl Pen<'_> {
     }
 
     /// `title ───── note`
-    fn rail(&self, title: &str, note: &str) -> Line<'static> {
+    pub(super) fn rail(&self, title: &str, note: &str) -> Line<'static> {
         let bold = Look::new().add_modifier(Modifier::BOLD);
         let note = if cells(note) + 12 > self.width {
             ""
@@ -450,7 +451,11 @@ impl Pen<'_> {
     }
 
     /// The spans on the left and `right` at the right edge, if both fit.
-    fn spread(&self, mut left: Vec<Span<'static>>, right: Span<'static>) -> Line<'static> {
+    pub(super) fn spread(
+        &self,
+        mut left: Vec<Span<'static>>,
+        right: Span<'static>,
+    ) -> Line<'static> {
         let used: usize = left.iter().map(|span| cells(&span.content)).sum();
         let size = cells(&right.content);
         if size > 0 && used + 1 + size <= self.width {
@@ -470,8 +475,16 @@ impl Pen<'_> {
             _ => format!("{tasks} tasks"),
         };
         let tasks = self.paint(SMOKE, tasks);
+        let may_wait = rows().any(|row| {
+            let planned = match &row.facts.plan {
+                Plan::Read(plan) => !plan.tasks.is_empty(),
+                plan => *plan == Plan::InStore,
+            };
+            row.state == "feature.plan" && planned && !row.changed_known
+        });
         let waiting = match (board, waiting) {
             (None, _) => Span::default(),
+            (_, 0) if may_wait => Span::default(),
             (_, 0) => self.paint(SMOKE, "nothing needs you"),
             (_, 1) => self.paint(WARN, "1 needs you"),
             _ => self.paint(WARN, format!("{waiting} need you")),
@@ -865,11 +878,7 @@ impl Pen<'_> {
         let path = self.short_path(&row.facts.place.path);
         let git = row.facts.git.as_ref();
         let repos = git.map_or(&[][..], |git| &git.repos);
-        let old = if git.is_some_and(|git| git.old) {
-            "old"
-        } else {
-            ""
-        };
+        let old = repos.iter().map(old).find(|note| !note.is_empty());
         let branch = match (git, repos) {
             (None, _) => format!("branch {}", self.pending()),
             (_, []) => String::new(),
@@ -883,7 +892,7 @@ impl Pen<'_> {
                 self.unsaved(all.filter(|_| git.is_some()))
             }
         };
-        self.with_notes(&path, &[&branch, &unsaved, old])
+        self.with_notes(&path, &[&branch, &unsaved, old.unwrap_or_default()])
     }
 
     fn branch(&self, repo: &RepoGit) -> String {
@@ -973,11 +982,14 @@ impl Pen<'_> {
     /// One line per repository, or two when the notes do not fit beside the name.
     fn repository(&self, repo: &RepoGit) -> Vec<Line<'static>> {
         let name = format!("{:1$}{2}", "", self.mark(), self.style.clean(&repo.name));
-        let notes = format!(
+        let mut notes = format!(
             "    {}    {}",
             self.branch(repo),
             self.unsaved(repo.unsaved)
         );
+        if !old(repo).is_empty() {
+            notes = notes + "    " + old(repo);
+        }
         if cells(&name) + cells(&notes) <= self.width {
             return vec![vec![Span::raw(name), self.paint(SMOKE, notes)].into()];
         }
@@ -997,9 +1009,20 @@ impl Pen<'_> {
         let widest = |text: &dyn Fn(&PlanTask) -> usize| tasks.iter().map(text).max().unwrap_or(0);
         let id = |task: &PlanTask| self.style.clean(&task.id);
         let title = |task: &PlanTask| self.style.clean(task.title.as_deref().unwrap_or_default());
-        let counts = widest(&|task| cells(&count(task)));
-        let ids = widest(&|task| cells(&id(task))).min(self.width / 3);
-        let taken = 2 * self.mark() + ids + 2 + 2 + counts;
+        // `ok` needs a space after it where the indent is two cells.
+        let marks = self.mark().max(cells(glyphs.ok) + 1);
+        let mut counts = widest(&|task| cells(&count(task)));
+        let mut ids = widest(&|task| cells(&id(task))).min(self.width / 3);
+        let room = (self.width).saturating_sub(self.mark() + marks + 2 + 2 + counts);
+        if ids > room {
+            // A cut count reads as another number: the id gives way first, then the count.
+            if room >= 4 {
+                ids = room;
+            } else {
+                counts = 0;
+            }
+        }
+        let taken = self.mark() + marks + ids + 2 + 2 + counts;
         let titles = widest(&|task| cells(&title(task))).min(self.width.saturating_sub(taken));
         let line = |(index, task): (usize, &PlanTask)| {
             let (tone, mark) = match task.status {
@@ -1009,8 +1032,11 @@ impl Pen<'_> {
                 TaskStatus::Todo => (SMOKE, self.pick("\u{25cb}", "-")),
             };
             let name = format!("{}  ", self.fit(&id(task), ids));
-            let count = format!("  {:>counts$}", count(task));
-            let mark = format!("{:1$}{mark:<1$}", "", self.mark());
+            let count = match counts {
+                0 => String::new(),
+                _ => format!("  {:>counts$}", count(task)),
+            };
+            let mark = format!("{:1$}{mark:<marks$}", "", self.mark());
             Line::from(vec![
                 self.paint(tone, mark),
                 self.paint(SMOKE, name),
@@ -1022,7 +1048,7 @@ impl Pen<'_> {
     }
 
     /// The full text of a problem.
-    fn problem(&self, text: &str) -> Vec<Line<'static>> {
+    pub(super) fn problem(&self, text: &str) -> Vec<Line<'static>> {
         let mark = self.mark();
         let lines = self.wrap(&self.style.clean(text), self.width - 2 * mark);
         let line = |(index, text): (usize, String)| {
@@ -1037,79 +1063,11 @@ impl Pen<'_> {
         lines.into_iter().enumerate().map(line).collect()
     }
 
-    fn paragraph(&self, text: &str) -> Vec<Line<'static>> {
+    pub(super) fn paragraph(&self, text: &str) -> Vec<Line<'static>> {
         let indent = " ".repeat(self.mark());
         (self.wrap(text, self.width - self.mark()).into_iter())
             .map(|line| Line::raw(format!("{indent}{line}")))
             .collect()
-    }
-
-    /// The keys, how a folder gets into the list, and what could not be read.
-    fn help(&self, board: Option<&Board>) -> Vec<Line<'static>> {
-        let glyphs = self.style.glyphs();
-        let mut lines = vec![self.rail("Keys", "")];
-        for (key, does) in [
-            (
-                self.pick("\u{2191} \u{2193}  j k", "Up Down j k"),
-                "Select a task",
-            ),
-            ("Enter", "Show all steps of the task"),
-            ("Esc", "Go back"),
-            ("PgUp PgDn", "Move or scroll a page"),
-            ("Home End", "Go to the first or the last line"),
-            ("a", "Show or hide idle folders"),
-            ("r", "Read everything again now"),
-            ("?", "Show or hide this page"),
-            ("q  Ctrl-C", "Quit"),
-        ] {
-            let key = format!("{:1$}{key:<13}", "", self.mark());
-            let does = self.cut(does, self.width.saturating_sub(cells(&key)));
-            lines.push(vec![Span::raw(key), self.paint(SMOKE, does)].into());
-        }
-        lines.push(Line::default());
-        lines.push(self.rail("Signs", ""));
-        for (sign, tone, means) in [
-            (glyphs.warn, WARN, "waits for you"),
-            (
-                Status::Broken.symbol(&glyphs),
-                Status::Broken.tone(),
-                "broken, waits for you",
-            ),
-            ("~", VOLT, "active, with the time since the last change"),
-            ("=", SMOKE, "no change for a day or more"),
-            (self.pending(), SMOKE, "Git has not answered yet"),
-            (
-                "old",
-                SMOKE,
-                "Git gave no new answer; the value is from before",
-            ),
-        ] {
-            let sign = format!("{:1$}{sign:<5}", "", self.mark());
-            let means = self.cut(means, self.width.saturating_sub(cells(&sign)));
-            lines.push(vec![self.paint(tone, sign), Span::raw(means)].into());
-        }
-        lines.push(Line::default());
-        lines.push(self.rail("Folders", ""));
-        lines.extend(self.how_folders_get_in());
-        let problems = board.map_or(&[][..], |board| &board.problems);
-        if !problems.is_empty() {
-            lines.push(Line::default());
-            lines.push(self.rail("Problems", &problems.len().to_string()));
-            for problem in problems {
-                lines.extend(self.problem(problem));
-            }
-        }
-        lines
-    }
-
-    fn how_folders_get_in(&self) -> Vec<Line<'static>> {
-        let mut lines = self.paragraph(
-            "vibe does not search the disk. It knows the workspaces of `vibe task`, the registered \
-             projects, the folders where a flow moved, the folder where you started vibe, and \
-             their other Git worktrees.",
-        );
-        lines.extend(self.paragraph("A missing folder appears after its next flow move."));
-        lines
     }
 
     /// The list without a row.
@@ -1127,79 +1085,6 @@ impl Pen<'_> {
         lines.extend(self.how_folders_get_in());
         lines
     }
-
-    /// The hints of each page, from the longest to the shortest version.
-    fn list_keys(&self, show_idle: bool, idle: usize) -> Vec<Vec<Hint>> {
-        let arrows = self.pick("\u{2191}\u{2193}", "j k");
-        let enter = self.pick("\u{21b5}", "Enter");
-        let long = if show_idle {
-            "Hide idle".to_string()
-        } else {
-            format!("Show idle ({idle})")
-        };
-        let toggle = |text: String| (idle > 0 || show_idle).then_some(("a", text));
-        let both = |select: &str, open: &str, idle: Option<Hint>| {
-            let mut hints = vec![(arrows, select.to_string()), (enter, open.to_string())];
-            hints.extend(idle);
-            hints.extend(self.always());
-            hints
-        };
-        vec![
-            both("Select", "All steps", toggle(long)),
-            both("Select", "Steps", toggle("Idle".to_string())),
-            both("", "Steps", toggle("Idle".to_string())),
-            self.always().to_vec(),
-        ]
-    }
-
-    fn details_keys(&self) -> Vec<Vec<Hint>> {
-        let back = ("Esc", "Back".to_string());
-        let other = self.pick("\u{2191}\u{2193}", "j k");
-        let mut long = vec![
-            back.clone(),
-            (other, "Other task".to_string()),
-            ("PgUp PgDn", "Scroll".to_string()),
-        ];
-        let mut short = vec![back.clone()];
-        long.extend(self.always());
-        short.extend(self.always());
-        vec![long, short, vec![back, ("q", "Quit".to_string())]]
-    }
-
-    fn help_keys(&self) -> Vec<Vec<Hint>> {
-        let (back, quit) = (("Esc", "Back".to_string()), ("q", "Quit".to_string()));
-        let scroll = ("PgUp PgDn", "Scroll".to_string());
-        vec![vec![back.clone(), scroll, quit.clone()], vec![back, quit]]
-    }
-
-    fn always(&self) -> [Hint; 2] {
-        [("?", "Keys".to_string()), ("q", "Quit".to_string())]
-    }
-
-    /// The first version of the hints that leaves room for `note` at the right edge.
-    fn key_line(&self, versions: Vec<Vec<Hint>>, note: &str) -> Line<'static> {
-        let bold = Look::new().add_modifier(Modifier::BOLD);
-        let line = |hints: &Vec<Hint>| {
-            let mut spans = Vec::new();
-            for (key, does) in hints {
-                let space = if spans.is_empty() { "" } else { "  " };
-                spans.push(Span::styled(format!("{space}{key}"), bold));
-                if !does.is_empty() {
-                    spans.push(self.paint(SMOKE, format!(" {does}")));
-                }
-            }
-            spans
-        };
-        let note_width = if note.is_empty() { 0 } else { cells(note) + 2 };
-        let mut lines: Vec<_> = versions.iter().map(line).collect();
-        let size = |spans: &Vec<Span>| spans.iter().map(|s| cells(&s.content)).sum::<usize>();
-        let fits = lines
-            .iter()
-            .position(|spans| size(spans) + note_width <= self.width);
-        let last = lines.len().saturating_sub(1);
-        let chosen = lines.swap_remove(fits.unwrap_or(last));
-        self.spread(chosen, self.paint(SMOKE, note))
-    }
 }
 
 /// The problems of a row without its name.
@@ -1207,6 +1092,12 @@ fn own_problems(row: &Row) -> Vec<String> {
     let name = format!("{}: ", row.name);
     let own = |text: String| text.strip_prefix(&name).map(str::to_string).unwrap_or(text);
     row.problems().into_iter().map(own).collect()
+}
+
+/// `old` for a repository whose values are from before. Without any there is nothing to mark.
+fn old(repo: &RepoGit) -> &'static str {
+    let kept = repo.branch.is_some() || repo.unsaved.is_some();
+    if repo.old && kept { "old" } else { "" }
 }
 
 /// ` +1` for a workspace with a second repository.
@@ -1230,7 +1121,7 @@ fn graphemes(text: &str) -> Vec<String> {
 }
 
 /// How many terminal cells `text` takes.
-fn cells(text: &str) -> usize {
+pub(super) fn cells(text: &str) -> usize {
     if text.is_ascii() {
         return text.len();
     }
@@ -1240,7 +1131,7 @@ fn cells(text: &str) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use ratatui_core::backend::TestBackend;
     use ratatui_core::buffer::Buffer;
@@ -1253,10 +1144,10 @@ mod tests {
     use crate::board::places::{Kind, Place};
     use crate::board::rows::board;
 
-    const NOW: u64 = 1_800_000_000;
+    pub(in crate::board) const NOW: u64 = 1_800_000_000;
     const MINUTE: u64 = 60;
     const DAY: u64 = 86_400;
-    const MONO: Style = Style {
+    pub(in crate::board) const MONO: Style = Style {
         unicode: true,
         ..Style::PLAIN
     };
@@ -1300,7 +1191,12 @@ mod tests {
             branch: branch.map(str::to_string),
             unsaved,
             touched: None,
+            old: false,
         }
+    }
+
+    fn old(repo: RepoGit) -> RepoGit {
+        RepoGit { old: true, ..repo }
     }
 
     /// A plan of `(title, boxes done, boxes)`.
@@ -1337,7 +1233,7 @@ mod tests {
     ];
 
     /// The five invented tasks of the design, and three idle folders.
-    fn invented() -> Vec<Facts> {
+    pub(in crate::board) fn invented() -> Vec<Facts> {
         let mut login = task("api", "login-fix", "feature.verify", 35 * MINUTE);
         login.place.path = PathBuf::from("/home/me/code/api-login");
         login.plan = plan("login-fix", &[("Step", 1, 1); 5]);
@@ -1366,7 +1262,7 @@ mod tests {
         ]
     }
 
-    fn shown(style: Style, facts: Vec<Facts>) -> View {
+    pub(in crate::board) fn shown(style: Style, facts: Vec<Facts>) -> View {
         let mut view = View::new(style, PathBuf::from("/home/me"));
         view.update(board(facts, Vec::new(), NOW, false));
         view
@@ -1396,7 +1292,7 @@ mod tests {
         out
     }
 
-    fn frame(view: &mut View, width: u16, height: u16) -> String {
+    pub(in crate::board) fn frame(view: &mut View, width: u16, height: u16) -> String {
         text(&picture(view, width, height))
     }
 
@@ -1604,10 +1500,7 @@ mod tests {
         view.update(board(facts.clone(), Vec::new(), NOW, false));
         let text = frame(&mut view, 80, 24);
         assert!(text.contains("\u{203a}  typo"), "{text}");
-        assert!(
-            text.contains("\ntypo ") || text.contains("  typo \u{2500}"),
-            "{text}"
-        );
+        assert!(text.contains("  typo \u{2500}"), "{text}");
         press(&mut view, &[Key::Open]);
         facts.retain(|facts| facts.feature.as_deref() != Some("typo"));
         view.update(board(facts, Vec::new(), NOW, false));
@@ -1681,6 +1574,7 @@ mod tests {
     fn long_and_wide_names_keep_the_columns_aligned() {
         let long = "x".repeat(60);
         let wide = "\u{65e5}\u{672c}\u{8a9e}-\u{30bf}\u{30b9}\u{30af}";
+        let marked = "\u{ff76}\u{ff9e}";
         for (style, cut) in [(MONO, '\u{2026}'), (Style::PLAIN, '~')] {
             for (width, height) in [(48, 18), (80, 24), (100, 30)] {
                 let facts = vec![
@@ -1688,6 +1582,8 @@ mod tests {
                     task("api", wide, "feature.impl", 120),
                     task("api", "short", "feature.impl", 180),
                     task("api", &wide.repeat(6), "feature.impl", 240),
+                    task("api", &marked.repeat(5), "feature.impl", 300),
+                    task("api", &marked.repeat(40), "feature.impl", 360),
                 ];
                 let picture = picture(&mut shown(style, facts), width, height);
                 let at = |y: u16| {
@@ -1702,13 +1598,17 @@ mod tests {
                     })
                     .filter_map(at)
                     .collect();
-                assert_eq!(columns.len(), 4);
+                assert_eq!(columns.len(), 6);
                 assert!(columns.iter().all(|x| *x == columns[0]), "{columns:?}");
                 assert!(
                     text(&picture).contains(&format!("x{cut} ")),
                     "{}",
                     text(&picture)
                 );
+                if style.unicode {
+                    let whole = format!("  {} ", marked.repeat(5));
+                    assert!(text(&picture).contains(&whole), "{}", text(&picture));
+                }
             }
         }
     }
@@ -1784,13 +1684,41 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_ascii_mark_stays_apart_from_the_task() {
+        let mut view = shown(Style::PLAIN, invented());
+        press(&mut view, &[Key::Down, Key::Down, Key::Open]);
+        for width in [40, 59] {
+            let text = frame(&mut view, width, 30);
+            assert!(text.contains(" ok Task 1  "), "{text}");
+            assert!(text.contains(" >  Task 5  "), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_count_is_shown_whole_or_not_at_all() {
+        let mut facts = task("api", "big", "feature.impl", 60);
+        facts.plan = plan("big", &[("Only", 1_234_567, 1_234_567)]);
+        let mut view = shown(MONO, vec![facts]);
+        view.key(Key::Open);
+        for width in 24..=60 {
+            let text = frame(&mut view, width, 30);
+            let line = text.lines().find(|line| line.contains('\u{2713}')).unwrap();
+            assert!(line.contains("Ta"), "{width}: {line}");
+            let whole = line.ends_with(" 1234567/1234567");
+            assert!(whole || !line.contains("123"), "{width}: {line}");
+        }
+        assert!(!frame(&mut view, 24, 30).contains("1234567/"));
+        assert!(frame(&mut view, 27, 30).contains("1234567/1234567"));
+    }
+
+    #[test]
     fn details_show_repositories_older_plans_and_whole_problems() {
         let mut facts = task("api", "big", "feature.impl", 60);
         facts.git = Some(GitFacts {
             repos: vec![
                 repo("api", Some("task/big"), Some(2)),
-                repo("web", None, Some(1)),
-                repo("docs", None, None),
+                old(repo("web", None, Some(1))),
+                old(repo("docs", None, None)),
             ],
             old: true,
             ..GitFacts::default()
@@ -1807,9 +1735,9 @@ mod tests {
             "a long problem end\n",
             "Older   2026-11-01-big.md",
             "3 repositories    \u{2026} unsaved files    old",
-            "api    branch task/big    2 unsaved files",
-            "web    no branch    1 unsaved file\n",
-            "docs    branch \u{2026}    \u{2026} unsaved files",
+            "api    branch task/big    2 unsaved files\n",
+            "web    no branch    1 unsaved file    old\n",
+            "docs    branch \u{2026}    \u{2026} unsaved files\n",
         ] {
             assert!(text.contains(want), "{want}: {text}");
         }
@@ -1838,6 +1766,50 @@ mod tests {
         facts.git = Some(GitFacts::default());
         let text = frame(&mut shown(MONO, vec![facts]), 80, 24);
         assert!(text.contains("Folder  ~/code/api-login\n"), "{text}");
+    }
+
+    #[test]
+    fn values_that_git_gave_before_say_old() {
+        let mut facts = task("api", "login", "feature.impl", 60);
+        let kept = |repo: RepoGit| {
+            Some(GitFacts {
+                repos: vec![old(repo)],
+                old: true,
+                ..GitFacts::default()
+            })
+        };
+        facts.git = kept(repo("api", Some("login"), Some(0)));
+        let text = frame(&mut shown(MONO, vec![facts.clone()]), 80, 24);
+        assert!(
+            text.contains("branch login    no unsaved files    old\n"),
+            "{text}"
+        );
+        facts.git = kept(repo("api", None, None));
+        let text = frame(&mut shown(MONO, vec![facts]), 80, 24);
+        assert!(
+            text.contains("branch \u{2026}    \u{2026} unsaved files\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn nothing_needs_you_waits_for_git() {
+        let header = |plan: Plan, git: bool| {
+            let mut facts = task("api", "billing", "feature.plan", MINUTE);
+            facts.plan = plan;
+            if !git {
+                facts.git = None;
+            }
+            frame(&mut shown(MONO, vec![facts]), 80, 24)
+        };
+        for waiting in [plan("billing", &[("Step", 0, 1)]), Plan::InStore] {
+            let text = header(waiting.clone(), false);
+            assert!(!text.contains("need"), "{text}");
+            let text = header(waiting, true);
+            assert!(text.contains("nothing needs you"), "{text}");
+        }
+        let text = header(Plan::None, false);
+        assert!(text.contains("nothing needs you"), "{text}");
     }
 
     #[test]
@@ -1918,20 +1890,6 @@ mod tests {
         );
         view.key(Key::Back);
         assert!(frame(&mut view, 80, 24).contains("Tasks \u{2500}"));
-    }
-
-    #[test]
-    fn the_help_page_lists_keys_folders_and_problems() {
-        let problems = vec!["registry: broken".to_string(), "seen: broken".to_string()];
-        let mut view = View::new(MONO, PathBuf::new());
-        view.update(board(invented(), problems, NOW, false));
-        let list = frame(&mut view, 80, 24);
-        assert!(list.contains("!  registry: broken  +1, press ?"), "{list}");
-        view.key(Key::Help);
-        let text = frame(&mut view, 80, 44);
-        for want in ["Ctrl-C", "after its next flow move", "!  seen: broken"] {
-            assert!(text.contains(want), "{want}: {text}");
-        }
     }
 
     #[test]

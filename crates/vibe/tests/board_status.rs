@@ -579,7 +579,11 @@ fn a_global_first_member_means_plan_in_store_when_nothing_else_is_found() {
     fx.registered_unique("web", "web", false, "repo-first");
     fx.start("big", &["--repo", "api", "--repo", "web"]);
     let ws = fx.ws("big");
-    write_cursor(&ws, "feature", "impl", "login");
+    write_cursor(&ws, "feature", "plan", "login");
+    put(
+        &ws.join("docs/superpowers/specs/2026-12-20-login-design.md"),
+        "# Design\n",
+    );
     put(&ws.join("api").join(PLAN), HALF_DONE);
     assert_eq!(cells(&status(&fx), "big")[3], "plan in store");
     put(&ws.join("web").join(PLAN), &HALF_DONE.replace("[ ]", "[x]"));

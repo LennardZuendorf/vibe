@@ -425,6 +425,7 @@ mod tests {
                 branch: branch.map(str::to_string),
                 unsaved: Some(0),
                 touched,
+                old: false,
             }],
             ..GitFacts::default()
         })

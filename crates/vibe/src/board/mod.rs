@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 pub mod facts;
+mod keys;
 pub mod places;
 pub mod plain;
 pub mod rows;

@@ -53,6 +53,8 @@ pub struct RepoGit {
     pub unsaved: Option<usize>,
     /// The newest of the last commit and the changed files.
     pub touched: Option<u64>,
+    /// Whether Git gave no answer this time, so that the values are from before, or absent.
+    pub old: bool,
 }
 
 /// What Git says about a folder.
@@ -328,10 +330,8 @@ impl Plans<'_> {
                 let (name, why) = unreadable.remove(0);
                 (Plan::Unreadable(format!("{name}: {why}")), own.or(design))
             }
-            None => match own.or(design) {
-                None if !stored.is_empty() => (Plan::InStore, None),
-                design => (Plan::None, design),
-            },
+            None if !stored.is_empty() => (Plan::InStore, own.or(design)),
+            None => (Plan::None, own.or(design)),
         };
         let lines = unreadable.iter();
         problems.extend(lines.map(|(name, why)| format!("{name}: plan: {why}")));
@@ -402,11 +402,13 @@ fn read_git_within(place: &Place, previous: Option<&GitFacts>, limit: Duration) 
                 branch: None,
                 unsaved: None,
                 touched: None,
+                old: false,
             });
         let answer = match top.filter(|top| place.kind == Kind::Checkout || *top == path) {
             Some(top) => ask(&mut repo, top, limit).map_err(Some),
             None => Err(None), // a missing worktree of a workspace; `read` names it
         };
+        repo.old = answer.is_err();
         match answer {
             Ok(complete) => facts.times_missing |= !complete,
             Err(problem) => {
@@ -775,6 +777,11 @@ mod tests {
             assert!(git.old);
             let unsaved: Vec<_> = git.repos.iter().map(|r| (&*r.name, r.unsaved)).collect();
             assert_eq!(unsaved, [("api", Some(0)), ("web", None)]);
+            let old: Vec<_> = git.repos.iter().map(|r| r.old).collect();
+            assert_eq!(old, [false, true]);
+            let mut before = git.clone();
+            before.repos[0].old = true;
+            assert!(!read_git(&place, Some(&before)).repos[0].old);
             assert_eq!(read(&place).problems, ["web: the worktree is missing"]);
         }
 
@@ -820,9 +827,13 @@ mod tests {
             let unknown = read_git_within(&checkout(&repo), None, limit);
             assert!(start.elapsed() < Duration::from_secs(3));
             assert!(after.old && after.times_missing);
-            assert_eq!(after.repos, before.repos);
+            let kept = RepoGit {
+                old: true,
+                ..before.repos[0].clone()
+            };
+            assert_eq!(after.repos, [kept]);
             assert!(after.problems[0].contains("no answer"), "{after:?}");
-            assert!(unknown.old);
+            assert!(unknown.old && unknown.repos[0].old);
             assert_eq!(unknown.repos[0].unsaved, None);
             assert_eq!(unknown.repos[0].branch, None);
             assert_eq!(unknown.repos[0].touched, None);
