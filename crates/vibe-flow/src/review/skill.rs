@@ -34,6 +34,8 @@ const fn has(hay: &str, needle: &str) -> bool {
     false
 }
 
+/// The skill is long enough that these scans pass rustc's step limit; they end.
+#[allow(long_running_const_eval)]
 const _: () = {
     assert!(has(TEXT, "<!-- vibe:review:invariant -->"));
     assert!(has(TEXT, "<!-- /vibe:review:invariant -->"));

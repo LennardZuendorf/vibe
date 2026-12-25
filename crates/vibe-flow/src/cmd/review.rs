@@ -1,5 +1,6 @@
-//! `vibe-flow review [start|fetch|dismiss]`: run an independent review, start
-//! one in the background, fetch a run's status, or dismiss findings.
+//! `vibe-flow review [start|fetch|dismiss|pr-section]`: run an independent
+//! review, start one in the background, fetch a run's status, dismiss findings,
+//! or print a run's diagram as a pull request section.
 //!
 //! The command parses its own arguments. `cli.rs` answers 1 for every clap
 //! usage error because the hook platform reads 2 as BLOCK, but this command's
@@ -19,13 +20,16 @@ use vibe_core::fs::write_atomic;
 use crate::cmd::Outcome;
 use crate::cursor::read_cursor;
 use crate::paths::{Env, FlowPaths};
+use crate::review::brief::shown_path;
 use crate::review::finding::id_ok;
+use crate::review::pr::{self, Refusal};
 use crate::review::report::EvidenceTarget;
 use crate::review::run::{Context, Executed, Options, RunError, execute};
 use crate::review::store::Store;
+use crate::review::summary::{Part, read_parts};
 use crate::review::{EXIT_INCOMPLETE, EXIT_USAGE};
 
-const USAGE: &str = "usage: vibe-flow review [start] [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--json]\n       vibe-flow review fetch <run_id> [--wait <seconds>]\n       vibe-flow review dismiss <finding_id>... [--feature <name>] [--json]\n";
+const USAGE: &str = "usage: vibe-flow review [start] [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram] [--json]\n       vibe-flow review fetch <run_id> [--wait <seconds>]\n       vibe-flow review dismiss <finding_id>... [--feature <name>] [--json]\n       vibe-flow review pr-section <run_id> --head <commit> [--worktree <label>] [--body <file>]\n";
 
 /// How long `start` waits for the background run to create its run.
 const START_WAIT: Duration = Duration::from_secs(120);
@@ -46,6 +50,20 @@ enum Sub {
     Start,
     Fetch,
     Dismiss,
+    PrSection,
+}
+
+impl Sub {
+    /// The word that selects it; a blocking run has none.
+    fn word(self) -> &'static str {
+        match self {
+            Sub::Run => "",
+            Sub::Start => "start",
+            Sub::Fetch => "fetch",
+            Sub::Dismiss => "dismiss",
+            Sub::PrSection => "pr-section",
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -57,6 +75,9 @@ struct Args {
     feature: Option<String>,
     record: bool,
     cont: bool,
+    diagram: bool,
+    head: Option<String>,
+    body: Option<PathBuf>,
     json: bool,
     run_id: Option<String>,
     positional: Vec<String>,
@@ -83,6 +104,41 @@ fn usage(message: &str) -> Outcome {
     )
 }
 
+/// Why the known flag `name` may not follow this subcommand.
+fn misplaced(sub: Sub, name: &str) -> Option<String> {
+    let of_run = matches!(
+        name,
+        "--host" | "--base" | "--record" | "--continue" | "--diagram" | "--internal-handoff"
+    );
+    let refused = match sub {
+        _ if name == "--wait" => {
+            return (sub != Sub::Fetch).then(|| "--wait belongs to `review fetch`".into());
+        }
+        _ if matches!(name, "--head" | "--body") => {
+            return (sub != Sub::PrSection)
+                .then(|| format!("{name} belongs to `review pr-section`"));
+        }
+        Sub::Run | Sub::Start => false,
+        Sub::Fetch => of_run || matches!(name, "--worktree" | "--feature"),
+        Sub::Dismiss => of_run || name == "--worktree",
+        Sub::PrSection => of_run || matches!(name, "--feature" | "--json"),
+    };
+    refused.then(|| format!("{name} does not apply to `review {}`", sub.word()))
+}
+
+/// What the subcommand cannot do without, or takes only once.
+fn complete(a: &Args) -> Result<(), String> {
+    let missing = match a.sub {
+        Sub::Fetch if a.run_id.is_none() => "fetch needs a run id",
+        Sub::Dismiss if a.positional.is_empty() => "dismiss needs at least one finding id",
+        Sub::PrSection if a.run_id.is_none() => "pr-section needs a run id",
+        Sub::PrSection if a.head.is_none() => "pr-section needs --head <commit>",
+        Sub::PrSection if a.worktrees.len() > 1 => "pr-section takes one --worktree",
+        _ => return Ok(()),
+    };
+    Err(missing.into())
+}
+
 fn parse(raw: &[OsString]) -> Result<Parsed, String> {
     let mut a = Args::default();
     let mut i = 0;
@@ -97,6 +153,10 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
         }
         Some("dismiss") => {
             a.sub = Sub::Dismiss;
+            i = 1;
+        }
+        Some("pr-section") => {
+            a.sub = Sub::PrSection;
             i = 1;
         }
         _ => {}
@@ -122,34 +182,20 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
             }
             Ok(v)
         };
+        if let Some(why) = misplaced(a.sub, &name) {
+            return Err(why);
+        }
         match name.as_str() {
             "-h" | "--help" => return Ok(Parsed::Help),
             "--json" => a.json = true,
             "--root" => a.root = Some(PathBuf::from(value("--root")?)),
             "--vibe-dir" => a.vibe_dir = Some(PathBuf::from(value("--vibe-dir")?)),
             "--wait" => {
-                if a.sub != Sub::Fetch {
-                    return Err("--wait belongs to `review fetch`".into());
-                }
                 let v = text(&value("--wait")?);
                 a.wait =
                     Some(v.parse::<u64>().map_err(|_| {
                         format!("--wait needs a whole number of seconds, got {v:?}")
                     })?);
-            }
-            "--host" | "--base" | "--worktree" | "--record" | "--continue"
-            | "--internal-handoff"
-                if matches!(a.sub, Sub::Fetch | Sub::Dismiss) =>
-            {
-                let sub = if a.sub == Sub::Fetch {
-                    "fetch"
-                } else {
-                    "dismiss"
-                };
-                return Err(format!("{name} does not apply to `review {sub}`"));
-            }
-            "--feature" if a.sub == Sub::Fetch => {
-                return Err("--feature does not apply to `review fetch`".into());
             }
             "--host" => a.host = Some(text(&value("--host")?)),
             "--base" => a.base = Some(text(&value("--base")?)),
@@ -157,6 +203,9 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
             "--feature" => a.feature = Some(text(&value("--feature")?)),
             "--record" => a.record = true,
             "--continue" => a.cont = true,
+            "--diagram" => a.diagram = true,
+            "--head" => a.head = Some(text(&value("--head")?)),
+            "--body" => a.body = Some(PathBuf::from(value("--body")?)),
             "--internal-handoff" => {
                 if a.sub != Sub::Run {
                     return Err("--internal-handoff belongs to the background run".into());
@@ -166,20 +215,21 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown flag {other}"));
             }
-            _ if a.sub == Sub::Fetch && a.run_id.is_none() => a.run_id = Some(token),
+            _ if matches!(a.sub, Sub::Fetch | Sub::PrSection) && a.run_id.is_none() => {
+                a.run_id = Some(token);
+            }
             _ if a.sub == Sub::Dismiss => a.positional.push(token),
             _ => return Err(format!("unexpected argument {token:?}")),
         }
-        if inline.is_some() && matches!(name.as_str(), "--json" | "--record" | "--continue") {
+        let switch = matches!(
+            name.as_str(),
+            "--json" | "--record" | "--continue" | "--diagram"
+        );
+        if switch && inline.is_some() {
             return Err(format!("{name} takes no value"));
         }
     }
-    if a.sub == Sub::Fetch && a.run_id.is_none() {
-        return Err("fetch needs a run id".into());
-    }
-    if a.sub == Sub::Dismiss && a.positional.is_empty() {
-        return Err("dismiss needs at least one finding id".into());
-    }
+    complete(&a)?;
     Ok(Parsed::Args(Box::new(a)))
 }
 
@@ -241,6 +291,19 @@ fn record_target(paths: &FlowPaths, feature_flag: Option<&str>) -> Result<Eviden
     }
 }
 
+/// What the reviewers said the change does, one line per worktree that said it.
+fn did(result: &Value) -> String {
+    let parts = read_parts(result);
+    let line = |p: &Part| {
+        if parts.len() > 1 {
+            format!("did ({}): {}\n", shown_path(&p.worktree), p.summary.did)
+        } else {
+            format!("did: {}\n", p.summary.did)
+        }
+    };
+    parts.iter().map(line).collect()
+}
+
 fn summary(e: &Executed) -> String {
     let verdict = e
         .verdict
@@ -279,6 +342,7 @@ fn summary(e: &Executed) -> String {
             n("disputed"),
         ));
     }
+    out.push_str(&did(&e.result));
     if let Some(report) = &e.report {
         out.push_str(&format!("report: {report}\n"));
     }
@@ -359,7 +423,7 @@ fn run_blocking(
             feature: feature.as_deref(),
             record: record.as_ref(),
             explicit: a.cont,
-            diagram: false,
+            diagram: a.diagram,
         },
         &on_run,
     );
@@ -424,6 +488,9 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
     }
     if a.cont {
         argv.push("--continue".into());
+    }
+    if a.diagram {
+        argv.push("--diagram".into());
     }
     argv.push("--internal-handoff".into());
     argv.push(handoff.clone().into());
@@ -542,6 +609,28 @@ fn fetch(paths: &FlowPaths, a: &Args) -> Outcome {
     }
 }
 
+/// `review pr-section`: what may go on the pull request, or why nothing may.
+/// The reason comes without the usage text, which would bury it.
+fn pr_section(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
+    let (Some(id), Some(head)) = (a.run_id.as_deref(), a.head.as_deref()) else {
+        return usage("pr-section needs a run id and --head <commit>");
+    };
+    let body = a.body.as_ref().map(|file| {
+        let file = cwd.join(file);
+        std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))
+    });
+    let body = match body.transpose() {
+        Ok(body) => body,
+        Err(e) => return stderr_error(EXIT_USAGE, &e),
+    };
+    let label = a.worktrees.first().map(|w| w.to_string_lossy());
+    match pr::render(paths, id, head, label.as_deref(), body.as_deref()) {
+        Ok(out) => Outcome::new(0, out, String::new()),
+        Err(Refusal::Refused(why)) => stderr_error(EXIT_USAGE, &why),
+        Err(Refusal::Broken(why)) => stderr_error(EXIT_INCOMPLETE, &format!("ERROR: {why}")),
+    }
+}
+
 /// `review dismiss`: record finding ids as dismissed for a feature. Every
 /// positional is a finding id; the feature is `--feature`, else the cursor's.
 /// A positional is never read as the feature, so ids cannot be misfiled.
@@ -593,6 +682,7 @@ pub fn run(cwd: &Path, globals: &Globals, raw: &[OsString], env: &dyn Env) -> Ou
     let json = args.json || globals.json;
     match args.sub {
         Sub::Fetch => fetch(&paths, &args),
+        Sub::PrSection => pr_section(&paths, cwd, &args),
         Sub::Start => start(&paths, cwd, &args),
         Sub::Dismiss => {
             let cursor_feature = cursor_view(&paths).ok().and_then(|(_, f)| f);

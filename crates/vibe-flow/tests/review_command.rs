@@ -900,3 +900,239 @@ fn command_record_replaces_a_passed_run_the_gate_cannot_compare() {
     assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
     assert_eq!(runs().len(), 2, "a fresh run");
 }
+
+// ----------------------------------------------- summary, diagram, pr-section
+
+fn flow_drawing() -> Value {
+    json!({"diagram": {
+        "participants": ["caller", "library"],
+        "messages": [{"from": "caller", "to": "library", "text": "calls one"}]
+    }})
+}
+
+fn head_of(root: &Path) -> String {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+#[test]
+fn command_prints_what_the_change_does() {
+    let fx = Fx::new("did");
+    let o = fx.review(&[]);
+    assert!(!out(&o).contains("did"), "nothing was said: {}", out(&o));
+    fx.script(
+        "s2",
+        &json!({"findings": [], "summary": {"did": "Comments the function.", "points": []}}),
+    );
+    fx.touch_source(1);
+    let o = fx.review(&[]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(
+        text.contains("0 rejected)\ndid: Comments the function.\nreport: "),
+        "{text}"
+    );
+
+    let other = make_repo(&fx.base.join("elsewhere"));
+    let consumer = fx.base.join("consumer");
+    fs::rename(other, &consumer).unwrap();
+    let o = fx.review(&[
+        "--worktree",
+        &fx.repo.display().to_string(),
+        "--worktree",
+        &consumer.display().to_string(),
+    ]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(
+        text.contains(
+            "0 rejected)\ndid (repo): Comments the function.\ndid (consumer): Comments the function.\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn command_start_forwards_diagram() {
+    let fx = Fx::new("start-diagram");
+    fx.script("diagram", &flow_drawing());
+    let o = fx.review_start(&["--diagram"]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    let id = json_of(&o)["run_id"].as_str().unwrap().to_string();
+    let done = json_of(&fx.flow(&["review", "fetch", &id, "--wait", "60"]));
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["diagram"], true, "{done}");
+    let o = fx.flow(&["review", "pr-section", &id, "--head", &head_of(&fx.repo)]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+}
+
+#[test]
+fn command_refuses_flags_where_they_do_not_apply() {
+    let fx = Fx::new("apply");
+    let id = "rev-0123456789ab-1";
+    let section = |extra: &[&'static str]| {
+        let mut args = vec!["review", "pr-section", id, "--head", "abc"];
+        args.extend_from_slice(extra);
+        args
+    };
+    let mut cases: Vec<(Vec<&str>, String)> = vec![
+        (
+            vec!["review", "fetch", id, "--diagram"],
+            "--diagram does not apply to `review fetch`".into(),
+        ),
+        (
+            vec!["review", "dismiss", "f-1", "--diagram"],
+            "--diagram does not apply to `review dismiss`".into(),
+        ),
+        (
+            vec!["review", "--diagram=yes"],
+            "--diagram takes no value".into(),
+        ),
+        (
+            vec!["review", "--head", "abc"],
+            "--head belongs to `review pr-section`".into(),
+        ),
+        (
+            vec!["review", "start", "--body", "b.md"],
+            "--body belongs to `review pr-section`".into(),
+        ),
+        (
+            vec!["review", "fetch", id, "--head", "abc"],
+            "--head belongs to `review pr-section`".into(),
+        ),
+        (
+            vec!["review", "dismiss", "f-1", "--body", "b.md"],
+            "--body belongs to `review pr-section`".into(),
+        ),
+        (
+            section(&["--wait", "1"]),
+            "--wait belongs to `review fetch`".into(),
+        ),
+        (
+            section(&["--worktree", "a", "--worktree", "b"]),
+            "pr-section takes one --worktree".into(),
+        ),
+        (section(&["other"]), "unexpected argument \"other\"".into()),
+        (
+            vec!["review", "pr-section", "--head", "abc"],
+            "pr-section needs a run id".into(),
+        ),
+        (
+            vec!["review", "pr-section", id],
+            "pr-section needs --head <commit>".into(),
+        ),
+    ];
+    for flag in [
+        "--host",
+        "--base",
+        "--feature",
+        "--record",
+        "--continue",
+        "--diagram",
+        "--json",
+        "--internal-handoff",
+    ] {
+        cases.push((
+            section(&[flag]),
+            format!("{flag} does not apply to `review pr-section`"),
+        ));
+    }
+    for (args, why) in cases {
+        let o = fx.flow(&args);
+        assert_eq!(code(&o), 2, "{args:?}: {} {}", out(&o), err(&o));
+        assert_eq!(out(&o), "", "{args:?}");
+        assert!(
+            err(&o).starts_with(&format!("vibe-flow review: {why}\nusage: ")),
+            "{args:?}: {}",
+            err(&o)
+        );
+    }
+    assert_eq!(fx.starts(), 0, "a usage error starts no agent");
+}
+
+#[test]
+fn command_pr_section_prints_and_splices_without_an_agent() {
+    let fx = Fx::new("pr-section");
+    fx.script("diagram", &flow_drawing());
+    let o = fx.review(&["--diagram", "--json"]);
+    assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+    let id = json_of(&o)["run_id"].as_str().unwrap().to_string();
+    let head = head_of(&fx.repo);
+    let starts = fx.starts();
+    let section = |args: &[&str]| {
+        let mut all = vec!["review", "pr-section", id.as_str()];
+        all.extend_from_slice(args);
+        fx.flow(&all)
+    };
+    let printed = |o: &Output| {
+        assert_eq!(code(o), 0, "{} {}", out(o), err(o));
+        assert_eq!(err(o), "");
+        out(o)
+    };
+    let alone = printed(&section(&["--head", &head]));
+    assert!(alone.starts_with("<!-- vibe-review:start -->\n"), "{alone}");
+    assert!(alone.ends_with("<!-- vibe-review:end -->\n"), "{alone}");
+    assert!(alone.contains("P1->>P2: calls one"), "{alone}");
+    // `--root` after `pr-section`, from outside the repository; a global `--json` changes nothing.
+    let o = fx
+        .cmd()
+        .current_dir(&*fx.base)
+        .args(["--json", "review", "pr-section", &id, "--head", &head])
+        .arg("--root")
+        .arg(&fx.repo)
+        .args(["--worktree", "repo"])
+        .output()
+        .unwrap();
+    assert_eq!(printed(&o), alone);
+    // `--body` resolves against the current directory and keeps its bytes.
+    fs::write(fx.repo.join("src/body.md"), "Title\r\n\r\nkept  \r\n").unwrap();
+    let o = fx
+        .cmd()
+        .current_dir(fx.repo.join("src"))
+        .args(["review", "pr-section", &id, "--head", &head])
+        .args(["--body", "body.md"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        printed(&o),
+        format!("Title\r\n\r\nkept  \r\n\r\n{}", alone.replace('\n', "\r\n"))
+    );
+    // Refusals: the reason alone, without the usage text.
+    fs::write(fx.base.join("empty.md"), "\n\n").unwrap();
+    fs::write(fx.base.join("latin1.md"), b"caf\xe9\n").unwrap();
+    let body = |name: &str| fx.base.join(name).display().to_string();
+    let other = "0123456789abcdef0123456789abcdef01234567";
+    for (args, why) in [
+        (vec!["--head", other], "not --head 0123456"),
+        (vec!["--head", "abc"], "full commit id"),
+        (vec!["--head", &head, "--worktree", "nope"], "\"nope\""),
+        (
+            vec!["--head", &head, "--body", &body("empty.md")],
+            "the --body file is empty",
+        ),
+        (
+            vec!["--head", &head, "--body", &body("latin1.md")],
+            "latin1.md",
+        ),
+        (
+            vec!["--head", &head, "--body", &body("missing.md")],
+            "missing.md",
+        ),
+    ] {
+        let o = section(&args);
+        assert_eq!(code(&o), 2, "{args:?}: {}", err(&o));
+        assert_eq!(out(&o), "", "{args:?}");
+        assert!(err(&o).contains(why), "{args:?}: {}", err(&o));
+        assert!(!err(&o).contains("usage:"), "{args:?}: {}", err(&o));
+    }
+    fs::write(fx.reviews().join(&id).join("latest.json"), "{not json").unwrap();
+    let o = section(&["--head", &head]);
+    assert_eq!(code(&o), 3, "{} {}", out(&o), err(&o));
+    assert_eq!(out(&o), "");
+    assert_eq!(fx.starts(), starts, "pr-section starts no agent");
+}

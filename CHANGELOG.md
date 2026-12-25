@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A review says what the change does.** The report summarizes it, `vibe review --diagram` also draws
+  how it flows, and `vibe review pr-section` prints that drawing for a pull request description. vibe
+  never posts it (#293).
+
 ## [0.9.1] — 2026-12-25
 
 Fixes hooks, the Stop gate and review, adds Codex and OpenCode reviewers, and **removes commands**:
