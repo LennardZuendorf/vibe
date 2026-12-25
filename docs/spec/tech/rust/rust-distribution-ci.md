@@ -5,7 +5,8 @@ applies:
   - "scripts/package-release.sh"
   - "scripts/release/homebrew.sh"
   - "packaging/homebrew/**"
-  - ".github/**"
+  - ".github/workflows/release.yml"
+  - ".github/workflows/clean-install.yml"
 updated: 2026-12-24
 ---
 
@@ -46,15 +47,4 @@ what it recorded ([installer](../../areas/installer.md)).
 The publish job notifies the tap, which renders `packaging/homebrew/render` at the tag. A missing
 `HOMEBREW_TAP_TOKEN` or failed dispatch fails the step ([homebrew tap](rust-homebrew-tap.md)).
 
-## CI
-
-`ci.yml` jobs run `scripts/check.sh <name>`, picked by `scripts/changes.sh`; `ci` is required.
-
-| Job | Runs |
-|---|---|
-| `spec` | strict validation and drift, with the validator built from this source |
-| `lint` | fmt, clippy `-D warnings`, `cargo-deny` on the pinned 1.88 toolchain, shellcheck, actionlint |
-| `test` | the workspace tests on stable Linux, plus the installer and release script suites |
-| `test (macos)` | the same, only when OS-facing code or the build changed |
-| `e2e` | `eval/probe` |
-`weekly.yml`: OpenSpec validator, Homebrew install check, advisory audit.
+Pull request checks are in [CI and tests](../ci.md).

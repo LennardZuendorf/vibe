@@ -52,10 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   digest. Committing a staged deletion no longer makes a passed review stale. The first review after the
   upgrade may run again, because digests can differ.
 
-- **Readable CI job names.** Every job now has a fixed name (`Script tests`, `Rust tests (macOS)`), so a
-  skipped leg no longer reports as raw YAML. One job runs the script suites where two shards did, and the
-  Rust matrix is two named jobs (#280).
-
 - **Shorter READMEs.** The root README and the guides for spec, flow, review and tasks now say what each
   part does and how to start. The reference text moved to `docs/cli.md`, `docs/flow.md` and
   `docs/spec-storage.md`, and claims that no longer held were corrected.
