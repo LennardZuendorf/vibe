@@ -524,7 +524,7 @@ struct Change {
     folder: bool,
     /// Whether the file can be absent.
     deleted: bool,
-    /// Whether this is a submodule with another commit checked out.
+    /// Whether this is a submodule with another commit checked out, or with a staged change.
     commit: bool,
     /// Whether this is a submodule with changed files inside, which Git does not name.
     hides_changes: bool,
@@ -564,8 +564,9 @@ fn parse_status(answer: &[u8]) -> Status {
                 path: git::path_from_git(path),
                 folder: !tracked && path.ends_with(b"/"),
                 deleted: tracked && rest.iter().take(2).any(|code| *code == b'D'),
-                // `XY S<commit><modified><untracked> …`
-                commit: tracked && matches!(rest.get(3..5), Some(b"SC")),
+                // `XY S<commit><modified><untracked> …`. A staged commit has no `C`.
+                commit: tracked
+                    && matches!(rest.get(..5), Some([x, _, _, b'S', c]) if *x != b'.' || *c == b'C'),
                 hides_changes: tracked
                     && matches!(rest.get(3..7), Some([b'S', _, m, u]) if *m == b'M' || *u == b'U'),
                 from: from.map(git::path_from_git),
@@ -727,6 +728,7 @@ mod tests {
             "2 R. SC.U 160000 160000 160000 aaaa bbbb R100 with new file",
             "old sub",
             "1 .M SC.. 160000 160000 160000 aaaa bbbb moved on",
+            "1 M. S... 160000 160000 160000 aaaa bbbb staged",
             "? fresh/",
             "",
         ]
@@ -762,6 +764,7 @@ mod tests {
                     submodule("edited", false, true),
                     renamed("with new file", "old sub", submodule("", true, true)),
                     submodule("moved on", true, false),
+                    submodule("staged", true, false),
                     change("fresh/", true, false),
                 ],
             }

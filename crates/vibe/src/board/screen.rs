@@ -396,7 +396,7 @@ fn ask_git(
         let listed = source.known().with_found(&earlier);
         let all = listed.places.iter().collect();
         ask(&listed, all, idle_too, &mut before, &asks, sender);
-        let known = places::with_worktrees(source.known());
+        let known = places::with_worktrees_after(source.known(), &earlier);
         {
             let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
             if *found != known {

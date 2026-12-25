@@ -463,6 +463,87 @@ fn a_repository_git_cannot_read_is_a_problem_and_hides_nothing_else() {
     assert_eq!(folders(&all), sorted(vec![good, broken, side]));
 }
 
+/// A hand-made worktree of a remembered repository, as one good round finds it.
+fn found_side(name: &str) -> (Fx, PathBuf, PathBuf, Known) {
+    let fx = Fx::new(name);
+    let web = repo(&fx, "web");
+    let side = fx.base.join("side");
+    worktree(&web, &side, "side");
+    places::note(&paths(&fx), &web);
+    let found = round(&fx, &Known::default());
+    assert_eq!(folders(&found), sorted(vec![web.clone(), side.clone()]));
+    (fx, web, side, found)
+}
+
+/// One round of the status screen's look for worktrees.
+fn round(fx: &Fx, earlier: &Known) -> Known {
+    places::with_worktrees_after(known(fx, &fx.plain_dir()), earlier)
+}
+
+/// Makes every `git worktree list` of `repo` fail; gives what repairs it.
+fn break_git(repo: &Path) -> impl Fn() + use<> {
+    let config = repo.join(".git/config");
+    let good = fs::read(&config).unwrap();
+    fs::write(&config, "[core\n").unwrap();
+    move || fs::write(&config, &good).unwrap()
+}
+
+#[test]
+fn a_git_that_fails_keeps_the_worktrees_until_it_answers() {
+    let (fx, web, side, found) = found_side("places-git-fails");
+    let repair = break_git(&web);
+    let failed = round(&fx, &found);
+    assert_eq!(failed.places, found.places);
+    assert_eq!(failed.problems.len(), 1, "{:?}", failed.problems);
+    assert!(failed.problems[0].contains(web.to_str().unwrap()));
+    assert_eq!(round(&fx, &failed), failed, "no line or row twice");
+    repair();
+    assert_eq!(round(&fx, &failed), found, "no stale problem");
+
+    let repair = break_git(&web);
+    fs::remove_dir_all(&side).unwrap();
+    assert_eq!(folders(&round(&fx, &found)), [web]);
+    repair();
+}
+
+#[test]
+fn a_removed_worktree_goes_after_the_next_good_answer() {
+    let (fx, web, side, found) = found_side("places-removed");
+    let repair = break_git(&web);
+    let failed = round(&fx, &found);
+    assert_eq!(folders(&failed), sorted(vec![web.clone(), side.clone()]));
+    repair();
+    git(&web, &["worktree", "remove", side.to_str().unwrap()]);
+    let after = round(&fx, &failed);
+    assert_eq!(folders(&after), [web]);
+    assert_eq!(after.problems, Vec::<String>::new());
+}
+
+#[test]
+fn a_silent_main_checkout_keeps_the_worktrees() {
+    let (fx, web, side, found) = found_side("places-silent-main");
+    let commondir = web.join(".git/commondir");
+    let made = Command::new("mkfifo").arg(&commondir).status().unwrap();
+    assert!(made.success());
+    let silent = round(&fx, &found);
+    assert!(silent.is_silent(&web));
+    assert_eq!(folders(&silent), sorted(vec![web, side]));
+    assert_eq!(silent.problems, Vec::<String>::new());
+}
+
+#[test]
+fn the_worktrees_of_a_repository_that_left_every_list_go_too() {
+    let (fx, web, _, found) = found_side("places-forgotten");
+    let repair = break_git(&web);
+    fs::remove_dir_all(paths(&fx).seen_dir()).unwrap();
+    assert_eq!(folders(&round(&fx, &found)), Vec::<PathBuf>::new());
+    repair();
+
+    places::note(&paths(&fx), &web);
+    fs::remove_dir_all(&web).unwrap();
+    assert_eq!(folders(&round(&fx, &found)), Vec::<PathBuf>::new());
+}
+
 /// The test runs itself again with the shim first on `PATH`: a process cannot change its own
 /// `PATH` without `unsafe`. The shim's `sleep` outlives it and keeps the pipes open.
 #[test]
