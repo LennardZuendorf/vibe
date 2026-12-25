@@ -888,7 +888,7 @@ pub fn sensitive_changes(changed: &[String], settings: &Settings) -> Vec<String>
         .collect()
 }
 
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     matches!(c,
         '\u{200B}'..='\u{200F}'
         | '\u{202A}'..='\u{202E}'

@@ -19,6 +19,7 @@ pub mod skill;
 pub mod spawn;
 pub mod stage;
 pub mod store;
+pub mod summary;
 pub mod verify;
 
 /// Exit status: the review is current, complete and clean.

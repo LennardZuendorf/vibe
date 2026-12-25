@@ -1,0 +1,294 @@
+//! What a reviewer says a change does, and the sequence diagram it draws.
+//!
+//! Both are a reviewer's words about untrusted code, and may reach a public
+//! page: they are limited and cleaned on the way in and again when read back.
+use serde_json::{Value, json};
+
+use super::brief::invisible;
+
+const DID: usize = 300;
+const ENTRIES: usize = 4;
+const ENTRY: usize = 200;
+const PARTICIPANTS: std::ops::RangeInclusive<usize> = 2..=8;
+const MESSAGES: std::ops::RangeInclusive<usize> = 1..=15;
+const NAME: usize = 40;
+const TEXT: usize = 80;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub did: String,
+    pub points: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub from: String,
+    pub to: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagram {
+    pub participants: Vec<String>,
+    pub messages: Vec<Message>,
+}
+
+/// The summary of one worktree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub worktree: String,
+    pub summary: Summary,
+}
+
+/// The diagram of one worktree, or the note that says why there is none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiagramEntry {
+    pub worktree: String,
+    pub commit: Option<String>,
+    pub drawing: Result<Diagram, String>,
+}
+
+/// One line without controls or characters a reader cannot see.
+pub fn clean(text: &str) -> String {
+    let visible: String = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|&c| {
+            !(c.is_control() || invisible(c) || matches!(c, '\u{180E}' | '\u{E0000}'..='\u{E007F}'))
+        })
+        .collect();
+    visible.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Trimmed after the cut, so that reading a stored value leaves it as it is.
+fn cut(text: &str, limit: usize) -> String {
+    let short: String = text.chars().take(limit).collect();
+    short.trim_end().to_string()
+}
+
+fn entries(list: &[Value]) -> Option<Vec<String>> {
+    let texts: Vec<&str> = list.iter().map(Value::as_str).collect::<Option<_>>()?;
+    Some(
+        texts
+            .into_iter()
+            .map(|t| cut(&clean(t), ENTRY))
+            .filter(|t| !t.is_empty())
+            .take(ENTRIES)
+            .collect(),
+    )
+}
+
+pub fn parse_summary(object: &Value) -> Option<Summary> {
+    let did = cut(&clean(object.get("did")?.as_str()?), DID);
+    let points = match object.get("points") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => entries(value.as_array()?)?,
+    };
+    (!did.is_empty()).then_some(Summary { did, points })
+}
+
+/// `Some` and empty says nothing unasked for was found; `None` says nothing.
+pub fn parse_unrelated(value: Option<&Value>) -> Option<Vec<String>> {
+    entries(value?.as_array()?)
+}
+
+fn within(value: Option<&Value>, limit: usize) -> Option<String> {
+    let text = clean(value?.as_str()?);
+    (1..=limit).contains(&text.chars().count()).then_some(text)
+}
+
+/// A diagram outside its limits is dropped whole: a shortened flow would be a
+/// wrong one.
+pub fn parse_diagram(value: &Value) -> Result<Diagram, &'static str> {
+    let list = |key| value.get(key).and_then(Value::as_array);
+    let (Some(named), Some(sent)) = (list("participants"), list("messages")) else {
+        return Err("not an object with participants and messages");
+    };
+    let participants = parse_participants(named)?;
+    if !MESSAGES.contains(&sent.len()) {
+        return Err("needs 1 to 15 messages");
+    }
+    let messages = sent
+        .iter()
+        .map(|m| parse_message(m, &participants))
+        .collect::<Result<_, _>>()?;
+    Ok(Diagram {
+        participants,
+        messages,
+    })
+}
+
+fn parse_participants(named: &[Value]) -> Result<Vec<String>, &'static str> {
+    const COUNT: &str = "needs 2 to 8 distinct participants";
+    if !PARTICIPANTS.contains(&named.len()) {
+        return Err(COUNT);
+    }
+    let names: Vec<String> = named
+        .iter()
+        .map(|n| within(Some(n), NAME).ok_or("a name has 1 to 40 characters"))
+        .collect::<Result<_, _>>()?;
+    if repeats(&names) {
+        return Err(COUNT);
+    }
+    let shown: Vec<String> = names.iter().map(|n| drawn(n)).collect();
+    let blank = |n: &String| !n.chars().any(|c| c.is_ascii_alphanumeric());
+    if repeats(&shown) || shown.iter().any(blank) {
+        return Err("names are equal or hold no letter or digit");
+    }
+    Ok(names)
+}
+
+fn repeats(names: &[String]) -> bool {
+    names
+        .iter()
+        .enumerate()
+        .any(|(i, n)| names[..i].contains(n))
+}
+
+fn parse_message(value: &Value, participants: &[String]) -> Result<Message, &'static str> {
+    let end = |key| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .map(clean)
+            .filter(|name| participants.contains(name))
+            .ok_or("a message names an unknown participant")
+    };
+    Ok(Message {
+        from: end("from")?,
+        to: end("to")?,
+        text: within(value.get("text"), TEXT).ok_or("a message text has 1 to 80 characters")?,
+    })
+}
+
+/// The reviewer's diagram, or a note. No reviewer text enters the note.
+pub fn answer_diagram(answer: &Value) -> Result<Diagram, String> {
+    match answer.get("diagram") {
+        None => Err("the reviewer gave no diagram".into()),
+        Some(Value::Null) => Err("the reviewer found no flow to show".into()),
+        Some(value) => parse_diagram(value).map_err(dropped),
+    }
+}
+
+fn dropped(why: &str) -> String {
+    format!("the reviewer's diagram was dropped: {why}")
+}
+
+/// Reviewer text as Mermaid may hold it. A leading `wrap:` or `nowrap:` is a
+/// command to Mermaid, so its colon goes too.
+fn drawn(text: &str) -> String {
+    let mut shown: String = clean(text)
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || " ._,()/:-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let from = usize::from(shown.starts_with(':'));
+    let lower = shown.to_ascii_lowercase();
+    for word in ["wrap:", "nowrap:"] {
+        if lower[from..].starts_with(word) {
+            let colon = from + word.len() - 1;
+            shown.replace_range(colon..=colon, "_");
+        }
+    }
+    shown
+}
+
+/// The Mermaid source, without a code fence. All syntax is written here and
+/// participant ids are generated.
+pub fn mermaid(diagram: &Diagram) -> String {
+    let id = |name: &str| {
+        let at = diagram.participants.iter().position(|p| p == name);
+        at.map(|i| format!("P{}", i + 1))
+    };
+    let mut out = String::from("sequenceDiagram\n");
+    for (i, name) in diagram.participants.iter().enumerate() {
+        out.push_str(&format!("  participant P{} as {}\n", i + 1, drawn(name)));
+    }
+    for message in &diagram.messages {
+        let (Some(from), Some(to)) = (id(&message.from), id(&message.to)) else {
+            continue;
+        };
+        out.push_str(&format!("  {from}->>{to}: {}\n", drawn(&message.text)));
+    }
+    out
+}
+
+impl Part {
+    pub fn to_value(&self) -> Value {
+        json!({
+            "worktree": self.worktree,
+            "did": self.summary.did,
+            "points": self.summary.points,
+        })
+    }
+}
+
+impl DiagramEntry {
+    pub fn to_value(&self) -> Value {
+        let diagram = match &self.drawing {
+            Ok(diagram) => diagram,
+            Err(note) => return json!({"worktree": self.worktree, "note": note}),
+        };
+        let messages: Vec<Value> = diagram
+            .messages
+            .iter()
+            .map(|m| json!({"from": m.from, "to": m.to, "text": m.text}))
+            .collect();
+        let mut entry = json!({
+            "worktree": self.worktree,
+            "participants": diagram.participants,
+            "messages": messages,
+        });
+        if let Some(commit) = &self.commit {
+            entry["commit"] = json!(commit);
+        }
+        entry
+    }
+}
+
+fn worktree(item: &Value) -> Option<String> {
+    item.get("worktree")?.as_str().map(str::to_string)
+}
+
+pub fn read_parts(result: &Value) -> Vec<Part> {
+    let items = result.get("parts").and_then(Value::as_array);
+    items
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(Part {
+                worktree: worktree(item)?,
+                summary: parse_summary(item)?,
+            })
+        })
+        .collect()
+}
+
+/// `None` when the run was not asked for a diagram.
+pub fn read_diagrams(result: &Value) -> Option<Vec<DiagramEntry>> {
+    let items = result.get("diagrams")?.as_array();
+    Some(items.into_iter().flatten().filter_map(read_entry).collect())
+}
+
+fn read_entry(item: &Value) -> Option<DiagramEntry> {
+    let commit = item
+        .get("commit")
+        .and_then(Value::as_str)
+        .filter(|c| matches!(c.len(), 40 | 64))
+        .filter(|c| c.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .map(str::to_string);
+    let drawing = match item.get("note").and_then(Value::as_str) {
+        Some(note) => Err(cut(&clean(note), ENTRY)),
+        None => parse_diagram(item).map_err(dropped),
+    };
+    Some(DiagramEntry {
+        worktree: worktree(item)?,
+        commit,
+        drawing,
+    })
+}
