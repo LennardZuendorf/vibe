@@ -150,7 +150,15 @@ fn every_gated_edge_needs_confirm_and_names_its_requirement() {
         );
         let requirement = machine.gate_text(current, target).expect("gate text");
 
-        write_cursor(&root, &cursor_for(current));
+        // Shipping asks for the review receipt of a feature, with Git or without.
+        let ships = current == "feature.verify";
+        if ships {
+            let dir = root.join(".vibe/run/flow/evidence");
+            fs::create_dir_all(&dir).expect("evidence");
+            fs::write(dir.join("feature-auth.md"), "ran the tests\n").expect("receipt");
+        }
+        let feature = if ships { "\"auth\"" } else { "null" };
+        write_cursor(&root, &cursor_for(current).replace("null", feature));
         let before = fs::read(root.join(".vibe/run/flow/state.json")).expect("cursor");
         let ledger_before = ledger(&root);
 
@@ -177,7 +185,7 @@ fn every_gated_edge_needs_confirm_and_names_its_requirement() {
         let last = text.lines().last().expect("a line");
         assert!(
             last.contains(&format!(
-                "\"from\":\"{current}\",\"to\":\"{target}\",\"feature\":null,\"confirm\":true"
+                "\"from\":\"{current}\",\"to\":\"{target}\",\"feature\":{feature},\"confirm\":true"
             )),
             "{key}: {last}"
         );

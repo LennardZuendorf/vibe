@@ -79,6 +79,10 @@ fn simplified(paths: &FlowPaths) -> Result<Option<String>, String> {
     if !code {
         return if unread.is_empty() {
             Ok(None)
+        } else if project.is_none() {
+            Ok(unreadable(&unread.join("; "))?.map(|warning| {
+                format!("{warning} To record a pass: vibe flow simplify --worktree <repo>")
+            }))
         } else {
             unreadable(&unread.join("; "))
         };
@@ -109,7 +113,9 @@ fn reviewed(
     feature: Option<&str>,
 ) -> Result<Option<String>, String> {
     let tree = hook::git_porcelain(paths.root());
-    if !tree.determined {
+    // Without Git the Stop gate still asks that the review receipt exists, so
+    // shipping does too.
+    if !(tree.determined || tree.no_git && state == "feature.verify") {
         return unreadable("git does not answer");
     }
     // Only quick work reads the other receipt; every other edge ships a feature.

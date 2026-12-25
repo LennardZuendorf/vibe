@@ -123,6 +123,38 @@ pub(crate) fn roots(paths: &FlowPaths, worktrees: &[PathBuf]) -> Result<Vec<Path
     Ok(roots)
 }
 
+/// Refuses a root that is no Git work tree. A task workspace is one: its
+/// repositories are member folders, so the message lists them.
+pub(crate) fn repositories(paths: &FlowPaths, roots: &[PathBuf]) -> Result<(), String> {
+    let Some(plain) = roots
+        .iter()
+        .find(|root| git(root, &["rev-parse", "--is-inside-work-tree"]).is_err())
+    else {
+        return Ok(());
+    };
+    let mut members: Vec<PathBuf> = std::fs::read_dir(paths.root())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.join(".git").exists())
+        .filter_map(|path| canonical(&path).ok())
+        .collect();
+    members.sort();
+    let listed: String = members
+        .iter()
+        .map(|m| format!("\n  --worktree {}", shell_word(&m.display().to_string())))
+        .collect();
+    let under = if listed.is_empty() {
+        ""
+    } else {
+        "\nGit worktrees here:"
+    };
+    Err(format!(
+        "{} is no Git repository; pass --worktree <repo> for each repository of the change.{under}{listed}",
+        diagnostic_value(&plain.display().to_string())
+    ))
+}
+
 /// `path` as one word of a shell command.
 fn shell_word(path: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./=:@+,".contains(c);
@@ -299,8 +331,14 @@ pub fn record(
     base: Option<&str>,
     check: &str,
 ) -> Result<(), String> {
+    if check.trim().is_empty() {
+        return Err("--check needs a command".to_string());
+    }
     untracked(paths)?;
     remove_emptied(paths, roots)?;
+    // Roots that can hold no receipt end no earlier pass.
+    repositories(paths, roots)?;
+    candidate::tree_of(roots)?;
     let had = void(paths)?;
     pass(paths, roots, base, check).map_err(|why| {
         if had {

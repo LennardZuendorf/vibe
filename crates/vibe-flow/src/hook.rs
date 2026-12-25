@@ -661,7 +661,7 @@ pub(crate) struct Tree {
     /// `git status` answered; `text` is the truth, `""` meaning clean.
     pub(crate) determined: bool,
     /// There is no work tree here at all — the documented existence-only pass.
-    no_git: bool,
+    pub(crate) no_git: bool,
     /// Decoded project-relative porcelain for the warn-only TDD predicate.
     text: String,
     entries: Vec<(String, String, Option<String>)>,

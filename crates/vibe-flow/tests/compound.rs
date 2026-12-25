@@ -25,6 +25,7 @@ d="$VIBE_STUB"
 echo "$*" >> "$d/calls"
 fail() { cat "$1" >&2; exit 1; }
 case "$1 $2" in
+  "context ") cat "$d/context.json" 2>/dev/null || exit 9 ;;
   "feature status")
     [ "$3" = --json ] && { cat "$d/list.json"; exit 0; }
     [ -f "$d/status.err" ] && fail "$d/status.err"; cat "$d/status.json" ;;
@@ -35,10 +36,12 @@ case "$1 $2" in
     exit 0 ;;
   "promote demo")
     case "$*" in
-      *--dry-run*) [ -f "$d/preview.fail" ] && fail "$d/preview.fail"
+      *--dry-run*) [ -f "$d/race.preview" ] && cp "$d/race.preview" .vibe/run/flow/state.json
+        [ -f "$d/preview.fail" ] && fail "$d/preview.fail"
         case "$*" in *--no-facts*) ;; *) [ -f "$d/unchanged" ] && fail "$d/unchanged" ;; esac
         echo "WOULD DELETE docs/superpowers/specs/2026-01-01-demo-design.md" ;;
-      *) rm -f docs/superpowers/specs/2026-01-01-demo-design.md
+      *) [ -f "$d/race.done" ] && cp "$d/race.done" .vibe/run/flow/state.json
+        rm -f docs/superpowers/specs/2026-01-01-demo-design.md
         echo "DELETED docs/superpowers/specs/2026-01-01-demo-design.md" ;;
     esac ;;
   *) exit 9 ;;
@@ -468,7 +471,72 @@ fn a_global_spec_store_is_refused() {
         "status.json",
         r#"{"store":"global","docs":[],"features":[]}"#,
     );
+    let steps = "vibe spec context` prints the current revision_token\n  2. vibe spec promote demo --done --expect <revision_token>";
     fx.refused(&["--lesson", "-"], LESSON, "global spec store");
+    fx.refused(&["--lesson", "-"], LESSON, steps);
+    fx.refused(&["--lesson", "-"], LESSON, "3. vibe flow state set idle");
+}
+
+/// A global-first project has no spec root in the repository.
+#[test]
+fn a_global_store_is_named_without_a_spec_root_in_the_repository() {
+    let fx = Fx::bare("compound-global-no-root");
+    fx.cursor("feature", "compound", Some("demo"));
+    put(&fx.stub, "context.json", r#"{"mode":"global-first"}"#);
+    fx.refused(&["--lesson", "-"], LESSON, "global spec store");
+
+    put(&fx.stub, "context.json", r#"{"mode":"repo-first"}"#);
+    fx.refused(&["--lesson", "-"], LESSON, "no spec root found");
+}
+
+#[test]
+fn a_root_without_git_is_refused_with_the_manual_steps() {
+    let fx = Fx::new("compound-no-git");
+    fs::remove_dir_all(fx.root.join(".git")).expect("no git");
+    for args in [&["--lesson", "-"][..], &["--lesson", "-", "--dry-run"]] {
+        fx.refused(args, LESSON, "is no Git repository");
+        fx.refused(args, LESSON, "vibe flow state set idle");
+        fx.refused(args, LESSON, "vibe task archive <id>");
+    }
+}
+
+#[test]
+fn an_older_vibe_spec_is_named_when_it_does_not_know_no_facts() {
+    let fx = Fx::new("compound-old-tool");
+    put(&fx.stub, "preview.fail", "Unknown option: --no-facts\n");
+    fx.refused(
+        &["--no-lesson", "x", "--no-facts", "y"],
+        "",
+        "vibe-spec is older than vibe-flow",
+    );
+}
+
+const OTHER_RUN: &str = r#"{"flow":"idle","phase":"idle","feature":null,"updated":"later"}"#;
+const MOVED_ON: &str =
+    "the state changed while this ran; another run may have finished it: run vibe flow status";
+
+#[test]
+fn the_loser_of_two_runs_hears_that_the_state_changed() {
+    let fx = Fx::new("compound-race");
+    put(&fx.stub, "race.preview", OTHER_RUN);
+    put(&fx.stub, "preview.fail", "promote: ERROR: no artifacts\n");
+    let (code, out, err) = fx.lesson();
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("no artifacts"), "{err}");
+    assert!(err.contains(MOVED_ON), "{err}");
+}
+
+#[test]
+fn a_cursor_that_moved_during_the_run_is_left_alone() {
+    let fx = Fx::new("compound-moved");
+    let moved = r#"{"flow":"quick","phase":"fix","feature":null,"updated":"later"}"#;
+    put(&fx.stub, "race.done", moved);
+    let (code, out, err) = fx.lesson();
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains(MOVED_ON), "{err}");
+    assert!(!out.contains("-> idle"), "{out}");
+    assert_eq!(read(&fx.root, ".vibe/run/flow/state.json"), moved);
+    assert_eq!(read(&fx.root, ".vibe/run/flow/ledger.jsonl"), "");
 }
 
 #[test]

@@ -10,7 +10,8 @@
 use serde_json::Value;
 
 use crate::cmd::Outcome;
-use crate::cursor::{body, read_cursor, write_locked};
+use crate::cmd::compound::MOVED_ON;
+use crate::cursor::{Cursor, body, read_cursor, write_locked};
 use crate::ledger;
 use crate::machine::{IDLE, Machine, Refusal, Requirement, split_target};
 use crate::paths::FlowPaths;
@@ -86,8 +87,9 @@ pub fn run_set(
 }
 
 /// The abort to `idle` that ends a wrap-up: its record goes on the ledger event.
-pub(crate) fn finish(paths: &FlowPaths, compound: &Value) -> Outcome {
-    set(paths, Some(IDLE), None, false, Some(compound))
+/// A cursor that is no longer `start` belongs to other work and stays.
+pub(crate) fn finish(paths: &FlowPaths, start: &Cursor, compound: &Value) -> Outcome {
+    set(paths, Some(IDLE), None, false, Some((start, compound)))
 }
 
 fn set(
@@ -95,7 +97,7 @@ fn set(
     target: Option<&str>,
     feature_arg: Option<&str>,
     confirm: bool,
-    compound: Option<&Value>,
+    wrap_up: Option<(&Cursor, &Value)>,
 ) -> Outcome {
     let target = target.filter(|text| !text.is_empty()).unwrap_or("");
     if target.is_empty() {
@@ -128,6 +130,15 @@ fn set(
         Ok(machine) => machine,
         Err(out) => return out,
     };
+    if wrap_up.is_some_and(|(start, _)| read_cursor(paths).as_ref() != Ok(start)) {
+        return Outcome::new(
+            1,
+            String::new(),
+            line(&format!(
+                "vibe state: ERROR: the cursor is left as it is: {MOVED_ON}"
+            )),
+        );
+    }
     // The gate is asked before anything is written: a refusal must leave the
     // cursor and the ledger exactly as they were.
     let current = current_state(paths);
@@ -205,6 +216,7 @@ fn set(
             line(&format!("vibe state: ERROR: failed to write cursor: {err}")),
         );
     }
+    let compound = wrap_up.map(|(_, compound)| compound);
     if let Err(err) = ledger::append_wrap_up(paths, &current, target, &feature, gated, compound) {
         return Outcome::new(
             1,
