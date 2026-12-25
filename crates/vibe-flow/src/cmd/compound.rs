@@ -368,7 +368,13 @@ fn finish_feature(
                         .to_string(),
                 );
             }
-            return Err(refusal(&[asked.as_str()], &answer));
+            let mut why = refusal(&[asked.as_str()], &answer);
+            if answer.stderr.contains(NEEDS_REASON) {
+                why.push_str(
+                    "Here, write the facts, or add the reason to this command: vibe flow compound --no-facts \"<reason>\"",
+                );
+            }
+            return Err(why);
         }
         preview = answer.stdout;
     }

@@ -152,6 +152,10 @@ fn the_lesson_of_this_run_does_not_count_as_a_promotion() {
     fx.put(DESIGN, "# Demo design\n");
     fx.commit();
     fx.refused(&[], "promote the durable facts, or pass --no-facts");
+    fx.refused(
+        &[],
+        "add the reason to this command: vibe flow compound --no-facts \"<reason>\"",
+    );
     fx.refused(&["--dry-run"], "--no-facts");
 }
 
