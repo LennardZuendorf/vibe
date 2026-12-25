@@ -37,15 +37,20 @@ its own workspace, across repositories or sessions, to `task`.
    A bug gets one reproducing test first. Then update everything the change makes
    untrue or incomplete. With a spec root, a note may go to `docs/spec/quick/<slug>.md`; never
    edit root specs here. On review re-entry, use `superpowers:receiving-code-review`.
-3. Verify. A docs-only change needs no review: check it, then go to `idle`. Otherwise run the
+3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
+   `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code
+   change. [Other skills that help](../flow/SKILL.md#other-skills-that-help) lists more.
+4. Verify. A docs-only change needs no review: check it, then go to `idle`. Otherwise run the
    real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 (in quick there is no gate: state it in the reported verdict)
 
-4. Record a durable lesson, if one surfaced: tagged in `lessons.md` with a spec root, in the
-   receipt without one.
+5. Wrap up. Run `vibe flow compound --lesson <file>` if a durable lesson surfaced, else
+   `vibe flow compound --no-lesson "<why>"`. The lesson is a `### ` block with `**Rule:**` and
+   `**Tags:**` lines. It goes to `lessons.md` with a spec root, to the receipt without one. The
+   command returns to `idle`.
 
 ## Exit verdict
 
@@ -53,7 +58,7 @@ Done means the new test failed before the change and passes now, or the named ch
 nothing the change touched is left untrue; and the receipt records `passed`, from the review or
 from the fallback above (docs-only: no receipt).
 
-Report the verdict. When done, run `vibe flow state set idle`. `gaps_found` routes back to
+Report the verdict. `gaps_found` routes back to
 `quick.fix` with the finding named, and so does `human_needed` unless the fallback applies; never
 leave the cursor in `quick.verify` without a verdict.
 

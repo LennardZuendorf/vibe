@@ -223,6 +223,26 @@ fn the_build_order_says_who_ticks() {
     );
 }
 
+#[test]
+fn the_orders_name_simplify_and_compound() {
+    let m = machine();
+    let skill = read("flow/SKILL.md");
+    for state in ["feature.impl", "quick.fix"] {
+        let orders = orders(&m, &skill, state);
+        assert!(
+            orders.contains("simplify: vibe flow simplify · done →"),
+            "{state}: {orders}"
+        );
+    }
+    for state in ["feature.compound", "quick.verify"] {
+        let orders = orders(&m, &skill, state);
+        assert!(
+            orders.contains("vibe flow compound --lesson <file> | --no-lesson <why>"),
+            "{state}: {orders}"
+        );
+    }
+}
+
 /// Orders and doctrine are injected into the model's context, so their size is a cost.
 #[test]
 fn injected_text_stays_within_its_budget() {

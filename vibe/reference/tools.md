@@ -33,9 +33,11 @@ Read and edit spec notes as normal files.
 | Move the cursor | `vibe flow state set <state> [<feature>]`; add `--confirm` only after the user approved that gate |
 | Get the prompt for a worker | `vibe flow dispatch` |
 | Ask if a file may be written now | `vibe flow policy decide <path>` |
+| Simplify before verify | `vibe flow simplify`, then `vibe flow simplify done --check "<test command>"` |
 | Review and record the receipt | `vibe flow review --record`; the `review` skill has the rest |
 | Refresh the active rules | `vibe flow render active-rules --write` |
-| Preview or finish a promotion | `vibe spec promote <feature> --dry-run`, `vibe spec promote <feature> --done` |
+| Wrap up a feature or quick work | `vibe flow compound --lesson <file>` or `--no-lesson "<why>"`; `--dry-run` previews |
+| Promote by hand, only where `compound` does not apply ([spec](../../spec/SKILL.md#wrap-up)) | `vibe spec promote <feature> --dry-run`, `vibe spec promote <feature> --done` |
 | Task workspaces | `vibe task list --json`, `vibe task status <id> --json` |
 | Setup, drift and health | `vibe config status`, `vibe config sync`, `vibe doctor` |
 

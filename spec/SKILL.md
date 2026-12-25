@@ -63,7 +63,8 @@ Fallback only when: superpowers is not installed, your human partner says *self*
 `.vibe/spec.json` sets `"featureLayer": "vibe"`, or OpenSpec interchange is
 required.
 
-One buildable unit → feature. Spans every feature → strategy. Two rows fit → the heavier.
+A planned feature → feature. Spans every feature → strategy. A change asked for outright is
+`quick`, whatever its size. Otherwise, two rows fit → the heavier.
 
 A wrapped-up feature has no folder: route to its live surface, never restore it.
 
@@ -73,7 +74,7 @@ A wrapped-up feature has no folder: route to its live surface, never restore it.
 |---|---|
 | `interview [<feature>]` | Fallback only: run [feature.md](feature.md) steps 1–2 yourself |
 | `research <feature>` | Fallback only: open `<root>/features/<feature>/research.md` |
-| `promote <feature>` | Run § Wrap-up step 1 |
+| `promote <feature>` | Run § Wrap-up |
 | `diff <feature>` · `lessons-for <tag>` · `validate` | Run `vibe spec scan-merges <feature>` · `vibe spec lessons-for <tag>` · `vibe spec validate` |
 | `health` | Run the spec-health agent (`vibe spec validate` + `vibe spec check-drift`) |
 | `product` · `tech` · `design` · `plan` · `lessons` | Load that root doc and follow its links |
@@ -107,7 +108,14 @@ only what the task needs.
 
 ## Wrap-up
 
-Todo each step; mark done once its check passes.
+Todo each step; mark done once its check passes. In the default (superpowers) layer:
+1. Write the shape changes that the design declared in `## Shape changes`. Ship approval
+   covers them; no second approval. Never rules (D56).
+2. Settle each `questions/tension-*` note: resolve it in strategy or move it to the PR body; delete it.
+3. Run `vibe flow compound`; [flow](../flow/SKILL.md#compound) has its options.
+4. Last: invoke `superpowers:finishing-a-development-branch` for the git close-out only.
+
+The fallback layer, and a global spec store (where `vibe flow compound` refuses), keep these steps:
 1. Preview: `vibe spec promote <feature> --dry-run`; promote only declared shape
    changes, never rules (D56). Get a yes; apply via spec-promoter.
 2. Lesson: append one tagged entry to `<root>/lessons.md` only when a durable rule
@@ -124,13 +132,13 @@ Todo each step; mark done once its check passes.
 
 ## Roles and dispatch
 
-- spec-promoter ([agents/spec-promoter.md](agents/spec-promoter.md), model sonnet): Wrap-up step 1.
+- spec-promoter ([agents/spec-promoter.md](agents/spec-promoter.md), model sonnet): preview and apply, step 1 of the fallback steps.
 - spec-health ([agents/spec-health.md](agents/spec-health.md), model haiku): `/spec health`.
 
 Dispatch it with the feature name; show the dry run; after a yes, dispatch again
 with "apply: yes". `DONE` or `DONE_WITH_CONCERNS` →
 use the report; `NEEDS_CONTEXT` → supply it, re-dispatch once; `BLOCKED` or a second
-`NEEDS_CONTEXT` → do the step yourself. You run `--done` (step 4).
+`NEEDS_CONTEXT` → do the step yourself. You run `--done` (fallback step 4).
 
 ## Commands
 
