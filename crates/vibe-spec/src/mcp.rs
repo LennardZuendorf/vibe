@@ -1,4 +1,5 @@
 //! Local stdio adapter. The SDK owns framing, lifecycle and cancellation delivery.
+mod explain;
 mod schema;
 use crate::*;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, model::*, service::RequestContext};
@@ -23,6 +24,21 @@ fn failed(e: SpecError) -> CallToolResult {
     CallToolResult::structured_error(
         json!({"error":{"code":e.code,"message":e.message,"details":e.details}}),
     )
+}
+/// A refusal only an MCP caller can act on by passing `checkout`.
+fn hinted(mut e: SpecError, selector: &ContextSelector) -> SpecError {
+    match (e.code.as_str(), &selector.checkout) {
+        ("no_spec_root", _) => {
+            e.message.push_str(
+                ". Pass `checkout` with the absolute path of the repository or worktree you work in.",
+            );
+        }
+        ("checkout_unavailable", Some(checkout)) => {
+            e.message = format!("{}: {}", e.message, checkout.display());
+        }
+        _ => {}
+    }
+    e
 }
 fn response(value: SpecResponse) -> Value {
     json!({"context":value.context.as_ref().map(crate::storage::context_value),"data":value.data})
@@ -127,7 +143,7 @@ impl Server {
         }
         let key = match key {
             Ok(key) => key,
-            Err(e) => return failed(e),
+            Err(e) => return failed(hinted(e, &selector)),
         };
         let serial = {
             let mut projects = self.projects.lock().await;
@@ -173,7 +189,7 @@ impl Server {
                 Some(r) => api.execute(r).map(response),
                 None => api.refresh(&selector).map(|r|json!({"context":r.context.as_ref().map(crate::storage::context_value),"data":r.value()})),
             });
-            let result = match output.and_then(|v|{schema::validate_output(&operation_name,&v)?;Ok(v)}) { Ok(v) => CallToolResult::structured(v), Err(e) => failed(e) };
+            let result = match output.and_then(|v|{schema::validate_output(&operation_name,&v)?;Ok(v)}) { Ok(v) => CallToolResult::structured(v), Err(e) => failed(hinted(e, &selector)) };
             bounded(&result,&id).map_or_else(failed,|()|result)
         }).await;
         match work {

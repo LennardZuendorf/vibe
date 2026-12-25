@@ -6,13 +6,14 @@
 //! `docs/superpowers/plans/YYYY-MM-DD-<f>.md` and
 //! `docs/superpowers/specs/YYYY-MM-DD-<f>-design.md` under the project.
 //! Without them, the fallback folder `<root>/features/<f>/` answers.
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use vibe_core::exit;
 
 use crate::root::{FeatureLayer, Miss, Root};
-use crate::superpowers::PLANS;
+use crate::superpowers::{PLANS, SPECS};
 use crate::text::{Fences, is_date, lines, lossy, trim_space, trim_start_space};
 
 /// Fallback feature docs, in report order (`doc.kind`).
@@ -172,6 +173,8 @@ pub(crate) struct Lookup<'a> {
     pub fallback: Option<String>,
     /// `openspec/changes/<f>`, displayed, when that directory exists.
     pub openspec: Option<String>,
+    /// The feature names that do exist, listed when `name` is not one of them.
+    pub known: BTreeSet<String>,
 }
 
 /// Why a lookup must refuse before any artifact is read.
@@ -231,6 +234,15 @@ impl Lookup<'_> {
     /// The lookup miss: the feature and both candidate roots, the same way for
     /// both selectors and both entry points.
     pub fn miss(&self) -> String {
+        let mut message = self.searched();
+        if !self.known.is_empty() && !self.known.contains(self.name) {
+            let known: Vec<String> = self.known.iter().cloned().collect();
+            message.push_str(&format!("; known features: {}", listed(&known)));
+        }
+        message
+    }
+
+    fn searched(&self) -> String {
         let name = self.name;
         let sp = &self.roots.superpowers;
         let spec = &self.roots.spec;
@@ -247,6 +259,35 @@ impl Lookup<'_> {
             ),
         }
     }
+}
+
+/// At most 20 names, then how many were left out.
+pub(crate) fn listed(names: &[String]) -> String {
+    let shown = names.get(..20).unwrap_or(names).join(", ");
+    match names.len().checked_sub(20) {
+        Some(more) if more > 0 => format!("{shown} and {more} more"),
+        _ => shown,
+    }
+}
+
+/// The feature names the CLI's on-disk layers hold.
+fn disk_features(project: &Path, root: &Root) -> BTreeSet<String> {
+    let entries = |dir: PathBuf| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+    };
+    let mut files = crate::documents::Files::new();
+    for (dir, logical) in [(SPECS, "superpowers/specs"), (PLANS, "superpowers/plans")] {
+        for name in entries(project.join(dir)) {
+            files.insert(format!("{logical}/{name}"), Vec::new());
+        }
+    }
+    for name in entries(root.dir.join("features")) {
+        files.insert(format!("spec/features/{name}/"), Vec::new());
+    }
+    crate::transaction::features(&files)
 }
 
 /// `openspec/changes/<f>` when the project holds that active change.
@@ -288,6 +329,7 @@ pub fn plan(
         superpowers: superpowers.iter().map(|p| rel(&root.project, p)).collect(),
         fallback: fallback.is_file().then(|| rel(&root.project, &fallback)),
         openspec: openspec_change(&root.project, feature).map(|p| rel(&root.project, &p)),
+        known: disk_features(&root.project, root),
     };
     if let Some(refusal) = lookup.refusal() {
         diag!(cx, "vibe-spec plan: {}", lookup.refusal_message(refusal));
@@ -648,6 +690,7 @@ pub(crate) fn feature_data(
             .any(|kind| files.contains_key(&format!("{fallback}/{kind}.md")))
             .then(|| fallback.clone()),
         openspec: openspec_change_of(project, name),
+        known: crate::transaction::features(files),
     };
     if let Some(refusal) = lookup.refusal() {
         return Err(crate::SpecError::new(
@@ -727,6 +770,7 @@ pub(crate) fn plan_data(
         superpowers: superpowers.iter().cloned().collect(),
         fallback: files.contains_key(&fallback).then(|| fallback.clone()),
         openspec: openspec_change_of(project, name),
+        known: crate::transaction::features(files),
     };
     if let Some(refusal) = lookup.refusal() {
         return Err(crate::SpecError::new(

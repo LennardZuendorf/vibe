@@ -2134,12 +2134,10 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
     }
 }
 
-const SCHEMA_REFUSAL: &str = "arguments do not match the tool schema";
-
 fn assert_schema_refusal(r: &Value) {
     let error = failure(r);
     assert_eq!(error["code"], "invalid_arguments", "{r}");
-    assert_eq!(error["message"], SCHEMA_REFUSAL, "{r}");
+    assert!(error["details"]["field"].is_string(), "{r}");
 }
 
 #[test]
@@ -2465,5 +2463,131 @@ fn a_write_over_the_8_mib_document_bound_is_refused_and_the_file_is_unchanged() 
         "# Product\n"
     );
     assert_eq!(plan_revision(&mut c), revision);
+    c.close();
+}
+
+fn refusal(c: &mut Client, args: Value) -> Value {
+    failure(&c.call("spec_feature", args)).clone()
+}
+
+#[test]
+fn a_wrong_argument_is_named() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let task = json!({"op":"task","feature":"x","id":"Task 1","step":1,"done":true});
+    let with = |extra: Value| {
+        let mut args = task.clone();
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    };
+    let long = "t".repeat(61);
+    let cut = format!(
+        "`op` must be one of status, read, write, task, check, close. You sent \"{}…\".",
+        "t".repeat(60)
+    );
+    for (args, field, problem, message) in [
+        (
+            json!({"op":"tick"}),
+            "op",
+            "wrong_value",
+            "`op` must be one of status, read, write, task, check, close. You sent \"tick\".",
+        ),
+        (
+            task.clone(),
+            "expected_revision",
+            "missing",
+            "Missing field `expected_revision` for op `task`. Required: feature, id, done, expected_revision.",
+        ),
+        (
+            with(json!({"expected_revision":"r","task":"Task 1"})),
+            "task",
+            "unknown",
+            "Unknown field `task` for op `task`. Allowed: feature, id, step, done, expected_revision, project, checkout, branch.",
+        ),
+        (
+            with(json!({"expected_revision":"r","step":"1"})),
+            "step",
+            "wrong_type",
+            "`step` must be a whole number, 1 or higher. You sent the string \"1\".",
+        ),
+        (
+            json!({"op":"status","checkout":"/a","branch":"b"}),
+            "checkout",
+            "conflict",
+            "Pass `checkout` or `branch`, not both.",
+        ),
+        (
+            json!({}),
+            "op",
+            "missing",
+            "Missing field `op`. It must be one of status, read, write, task, check, close.",
+        ),
+        (json!({"op":long}), "op", "wrong_value", cut.as_str()),
+    ] {
+        let error = refusal(&mut c, args);
+        assert_eq!(error["code"], "invalid_arguments", "{error}");
+        assert_eq!(error["message"], message, "{error}");
+        assert_eq!(error["details"], json!({"field":field,"problem":problem}));
+    }
+    c.close();
+}
+
+#[test]
+fn a_refusal_says_what_would_work() {
+    let (_s, bare, store) = fixture();
+    git(&bare, &["init", "-b", "main"]);
+    let mut c = Client::new(&bare, &store, false, &[]);
+    let error = refusal(&mut c, json!({"op":"status"}));
+    assert_eq!(error["code"], "no_spec_root", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.ends_with(
+            "Pass `checkout` with the absolute path of the repository or worktree you work in."
+        ),
+        "{message}"
+    );
+    c.close();
+
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::new(&code, &store, false, &[]);
+    let error = refusal(&mut c, json!({"op":"status","checkout":"../wt"}));
+    assert_eq!(error["code"], "invalid_arguments", "{error}");
+    assert_eq!(
+        error["message"],
+        "`checkout` must be an absolute path. You sent \"../wt\"."
+    );
+    let gone = code.join("gone");
+    let error = refusal(&mut c, json!({"op":"status","checkout":gone}));
+    assert_eq!(error["code"], "checkout_unavailable", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains(gone.to_str().unwrap()),
+        "{error}"
+    );
+    let revision = plan_revision(&mut c);
+    let error = refusal(
+        &mut c,
+        json!({"op":"task","feature":"alpha","id":"Task 9","step":1,"done":true,"expected_revision":revision}),
+    );
+    assert_eq!(error["code"], "task_not_found", "{error}");
+    assert_eq!(
+        error["message"],
+        "no task `Task 9` in the plan of alpha; its tasks are Task 1"
+    );
+    let error = refusal(&mut c, json!({"op":"status","feature":"nope"}));
+    assert_eq!(error["code"], "feature_not_found", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.ends_with("; known features: alpha"), "{message}");
+    for n in 0..22 {
+        let plan = code.join(format!("docs/superpowers/plans/2026-02-01-f{n:02}.md"));
+        std::fs::write(plan, "### Task 1\n- [ ] a\n").unwrap();
+    }
+    let error = refusal(&mut c, json!({"op":"status","feature":"nope"}));
+    let message = error["message"].as_str().unwrap();
+    assert!(message.ends_with(", f18 and 3 more"), "{message}");
     c.close();
 }

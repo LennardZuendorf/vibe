@@ -519,7 +519,7 @@ pub(crate) fn expect(actual: &str, expected: &str) -> Result<(), SpecError> {
     } else {
         Err(SpecError::new(
             "revision_changed",
-            "registration changed; read a fresh revision before retrying",
+            "the spec or its registration changed; read a fresh revision before retrying",
         ))
     }
 }

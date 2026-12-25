@@ -601,8 +601,12 @@ impl SpecApi {
                     .into_iter()
                     .find(|t| t.id == call.id)
                     .map_or("todo", |t| t.status);
-                let new = tick(text, form, &call.feature, &call.id, call.step, call.done)
-                    .map_err(|e| tick_error(&e, call))?;
+                let new = tick(text, form, &call.feature, &call.id, call.step, call.done).map_err(
+                    |e| {
+                        let ids = tasks(text, form, &call.feature).into_iter().map(|t| t.id);
+                        tick_error(&e, call, &ids.collect::<Vec<_>>())
+                    },
+                )?;
                 let status = tasks(&new, form, &call.feature)
                     .into_iter()
                     .find(|t| t.id == call.id)
@@ -731,12 +735,20 @@ fn bound_elsewhere(e: SpecError, files: &Files, call: &WriteCall) -> SpecError {
     )
 }
 
-fn tick_error(e: &TickError, call: &TaskCall) -> SpecError {
+fn tick_error(e: &TickError, call: &TaskCall, ids: &[String]) -> SpecError {
     let id = &call.id;
     match e {
         TickError::TaskNotFound => SpecError::new(
             "task_not_found",
-            format!("no task `{id}` in the plan of {}", call.feature),
+            format!(
+                "no task `{id}` in the plan of {}; {}",
+                call.feature,
+                if ids.is_empty() {
+                    "it has no tasks".to_owned()
+                } else {
+                    format!("its tasks are {}", query::listed(ids))
+                }
+            ),
         ),
         TickError::TaskAmbiguous => SpecError::new(
             "task_ambiguous",

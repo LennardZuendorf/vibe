@@ -168,6 +168,28 @@ fn op_shapes(name: &str) -> Vec<OpShape> {
         ),
     ]
 }
+/// Record the listed field order (`properties` is a sorted map) for `explain`:
+/// the own fields, then the context selector. `tools()` strips it.
+fn ordered(mut schema: Value, fields: &[(&str, Value)]) -> Value {
+    let (context, own): (Vec<&str>, Vec<&str>) = fields
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| *k != "op")
+        .partition(|k| matches!(*k, "project" | "checkout" | "branch"));
+    schema["x-order"] = json!([own, context].concat());
+    schema
+}
+fn listed(mut schema: Value) -> Value {
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("x-order");
+    }
+    if let Some(branches) = schema.get_mut("oneOf").and_then(Value::as_array_mut) {
+        for branch in branches {
+            *branch = listed(branch.take());
+        }
+    }
+    schema
+}
 /// `oneOf` per `op` (a `const` discriminator, per-op `required`, no extra
 /// fields). The top-level `properties` is the union of every branch so the
 /// root stays a closed object. `spec_feature` also takes the legacy form: a
@@ -187,7 +209,7 @@ fn op_input(name: &str) -> Value {
         all.extend(fields.iter().cloned());
         let mut needs = vec!["op"];
         needs.extend(required.iter().copied());
-        variants.push(object(&all, &needs));
+        variants.push(ordered(object(&all, &needs), &all));
         for (key, value) in fields {
             push_union(key, value);
         }
@@ -195,7 +217,7 @@ fn op_input(name: &str) -> Value {
     if name == "spec_feature" {
         let mut legacy = selector();
         legacy.push(("feature", s()));
-        variants.push(object(&legacy, &["feature"]));
+        variants.push(ordered(object(&legacy, &["feature"]), &legacy));
     }
     let ops: Vec<&str> = shapes.iter().map(|(op, ..)| *op).collect();
     let mut fields = selector();
@@ -341,7 +363,7 @@ fn input(name: &str) -> Value {
         }
         _ => {}
     }
-    let mut result = object(&fields, &required);
+    let mut result = ordered(object(&fields, &required), &fields);
     if fields.iter().any(|(k, _)| *k == "checkout") && fields.iter().any(|(k, _)| *k == "branch") {
         result["not"] = json!({"required":["checkout","branch"]});
     }
@@ -996,7 +1018,7 @@ fn output(name: &str) -> Value {
 }
 pub(super) fn tools() -> Vec<Tool> {
     NAMES.iter().map(|&name|{
-    let mut tool=Tool::new(name,format!("Typed local spec operation: {name}. Immutable launch selectors are defaults. A per-call project replaces project and inherited checkout/branch; per-call checkout or branch replaces the other anchor. Attach uses its explicit destination project and inherits launch checkout when omitted. Projects lists the global registry. Project show/branch setup select project/checkout metadata, not a stored branch. Saved reconciliation apply uses only its complete captured plan; launch defaults never retarget it. No current project is stored."),input(name).as_object().cloned().unwrap_or_default());
+    let mut tool=Tool::new(name,format!("Typed local spec operation: {name}. Immutable launch selectors are defaults. A per-call project replaces project and inherited checkout/branch; per-call checkout or branch replaces the other anchor. Attach uses its explicit destination project and inherits launch checkout when omitted. Projects lists the global registry. Project show/branch setup select project/checkout metadata, not a stored branch. Saved reconciliation apply uses only its complete captured plan; launch defaults never retarget it. No current project is stored."),listed(input(name)).as_object().cloned().unwrap_or_default());
     tool.output_schema=Some(Arc::new(output(name).as_object().cloned().unwrap_or_default()));
     tool.annotations=Some(ToolAnnotations::new().read_only(matches!(name,"spec_projects"|"spec_project_show")).destructive(!matches!(name,"spec_projects"|"spec_project_show")).idempotent(false).open_world(false));
     tool
@@ -1006,9 +1028,17 @@ pub(super) fn tools() -> Vec<Tool> {
 fn invalid(message: impl Into<String>) -> SpecError {
     error("invalid_arguments", message)
 }
+fn mismatch(schema: &Value, value: &Value) -> SpecError {
+    let Some(found) = super::explain::explain(schema, value) else {
+        return invalid("arguments do not match the tool schema");
+    };
+    let mut refused = invalid(found.message);
+    refused.details = json!({"field":found.field,"problem":found.problem});
+    refused
+}
 /// Validate precisely the JSON Schema subset emitted above; domain constructors
 /// then enforce opaque identities, native paths and semantic cross-field rules.
-fn validate(schema: &Value, value: &Value) -> bool {
+pub(super) fn validate(schema: &Value, value: &Value) -> bool {
     if let Some(negative) = schema.get("not")
         && validate(negative, value)
     {
@@ -1154,8 +1184,9 @@ pub(super) fn request(
     v: &Value,
     defaults: &ContextSelector,
 ) -> Result<(Option<SpecRequest>, ContextSelector, bool), SpecError> {
-    if !validate(&input(name), v) {
-        return Err(invalid("arguments do not match the tool schema"));
+    let schema = input(name);
+    if !validate(&schema, v) {
+        return Err(mismatch(&schema, v));
     }
     fn sizes(v: &Value) -> Result<(), SpecError> {
         match v {
@@ -1177,6 +1208,14 @@ pub(super) fn request(
         }
     }
     if let Some(p) = v.get("checkout") {
+        if let Some(text) = p.as_str()
+            && !std::path::Path::new(text).is_absolute()
+        {
+            return Err(invalid(format!(
+                "`checkout` must be an absolute path. You sent {}.",
+                super::explain::sent(p, false)
+            )));
+        }
         sel.checkout = Some(crate::registry::path(p)?);
         sel.branch = None;
     }
