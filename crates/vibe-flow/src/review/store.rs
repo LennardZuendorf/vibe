@@ -67,7 +67,7 @@ pub struct Store<'a> {
     paths: &'a FlowPaths,
 }
 
-fn run_id_ok(id: &str) -> bool {
+pub(super) fn run_id_ok(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("rev-") else {
         return false;
     };

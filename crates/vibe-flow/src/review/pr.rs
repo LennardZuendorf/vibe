@@ -3,13 +3,14 @@
 //! The output goes to a public page, over text a person wrote: every doubt
 //! about what may be shown, or what may be replaced, is a refusal.
 use std::fs;
+use std::io::ErrorKind;
 use std::ops::Range;
 use std::time::Duration;
 
 use serde_json::Value;
 
 use super::brief::shown_path;
-use super::store::Store;
+use super::store::{Store, run_id_ok};
 use super::summary::{Diagram, DiagramEntry, mermaid, read_diagrams};
 use crate::candidate::tracked_engine_state;
 use crate::paths::FlowPaths;
@@ -292,11 +293,33 @@ fn full_id(head: &str) -> bool {
     matches!(head.len(), 40 | 64) && head.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The diagrams of a finished run.
-fn stored(paths: &FlowPaths, id: &str) -> Result<Vec<DiagramEntry>, Refusal> {
+/// The status of a run. Only a run that is not there is a refusal: one that
+/// is there and cannot be read is broken.
+fn status_of(paths: &FlowPaths, id: &str) -> Result<Value, Refusal> {
+    let absent = || refused(format!("no such run: {id:?}"));
+    // Checked before the id becomes part of a path.
+    if !run_id_ok(id) {
+        return Err(absent());
+    }
+    let dir = paths.reviews_dir().join(id);
+    match fs::symlink_metadata(&dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(absent()),
+        Ok(found) if found.is_file() => return Err(absent()),
+        _ => {}
+    }
     let status = Store::new(paths)
         .fetch(id, Duration::ZERO)
-        .map_err(|e| refused(format!("no such run: {e}")))?;
+        .map_err(Refusal::Broken)?;
+    if !status["state"].is_string() {
+        let path = dir.join("status.json");
+        return Err(Refusal::Broken(format!("{}: no state", path.display())));
+    }
+    Ok(status)
+}
+
+/// The diagrams of a finished run.
+fn stored(paths: &FlowPaths, id: &str) -> Result<Vec<DiagramEntry>, Refusal> {
+    let status = status_of(paths, id)?;
     if status["state"] != "done" {
         let state = shown_path(status["state"].as_str().unwrap_or("unknown"));
         return Err(refused(format!("{id} is not finished (state: {state})")));

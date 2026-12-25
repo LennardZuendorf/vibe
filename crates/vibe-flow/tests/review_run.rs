@@ -2549,6 +2549,43 @@ fn summary_reaches_parts() {
     assert!(!report.contains("Renames the field."), "{report}");
 }
 
+fn report_of(fx: &Fx, r: &Executed) -> String {
+    fs::read_to_string(fx.paths.reviews_dir().join(&r.run_id).join("report.md")).unwrap()
+}
+
+#[test]
+fn summary_names_its_worktree_when_the_other_said_nothing() {
+    let fx = Fx::new("summary-lone");
+    fx.skip_s1();
+    let consumer = make_repo(&fx.base, "consumer", &[]);
+    fx.script("s2.1", &said("Renames the field."));
+    fx.script("s2.2", &json!({"findings": []}));
+    let r = fx
+        .run_with(&Opts {
+            worktrees: vec![fx.repo.clone(), consumer],
+            ..Opts::default()
+        })
+        .unwrap();
+    let report = report_of(&fx, &r);
+    assert!(
+        report.contains("## What this change does\n\n### repo\nRenames the field.\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn summary_of_one_worktree_is_unlabelled() {
+    let fx = Fx::new("summary-alone");
+    fx.skip_s1();
+    fx.script("s2", &said("Renames the field."));
+    let r = fx.run();
+    let report = report_of(&fx, &r);
+    assert!(
+        report.contains("## What this change does\n\nRenames the field.\n"),
+        "{report}"
+    );
+}
+
 #[test]
 fn summary_malformed_changes_nothing() {
     let fx = Fx::new("summary-bad");

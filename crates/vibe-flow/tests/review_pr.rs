@@ -125,6 +125,7 @@ impl Fx {
             parts: &parts,
             unrelated: Some(&unrelated),
             diagrams,
+            several_worktrees: false,
             derived: &derived,
         };
         report::close(&self.run, &self.paths, &outcome, None).unwrap();
@@ -292,6 +293,28 @@ fn pr_section_calls_a_damaged_run_broken() {
         fx.render(HEAD, None, None),
         Err(Refusal::Broken(_))
     ));
+}
+
+#[test]
+fn pr_section_tells_a_damaged_status_from_no_run() {
+    let fx = Fx::closed("pr-status", &[drawn("vibe", Some(HEAD))]);
+    let status = fx.run.dir().join("status.json");
+    let broken = |what: &str| match fx.render(HEAD, None, None) {
+        Err(Refusal::Broken(why)) => assert!(why.contains("status.json"), "{what}: {why}"),
+        other => panic!("{what}: {other:?}"),
+    };
+    for (what, text) in [("damaged", "{"), ("empty", ""), ("no state", "{}")] {
+        fs::write(&status, text).unwrap();
+        broken(what);
+    }
+    fs::remove_file(&status).unwrap();
+    broken("missing");
+    for id in ["rev-000000000000-9", "../x"] {
+        match pr::render(&fx.paths, id, HEAD, None, None) {
+            Err(Refusal::Refused(why)) => assert!(why.starts_with("no such run: "), "{why}"),
+            other => panic!("{id}: {other:?}"),
+        }
+    }
 }
 
 #[test]

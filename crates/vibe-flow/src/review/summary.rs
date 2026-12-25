@@ -340,10 +340,13 @@ fn entry_lines(entry: &DiagramEntry, headed: bool) -> Vec<String> {
 }
 
 /// The report's opening section, or nothing when there is nothing to say.
+/// A run over `several_worktrees` names the worktree even when only one of
+/// them said anything.
 pub fn report_section(
     parts: &[Part],
     unrelated: Option<&[String]>,
     diagrams: Option<&[DiagramEntry]>,
+    several_worktrees: bool,
 ) -> Vec<String> {
     let unrelated = unrelated.unwrap_or_default();
     let diagrams = diagrams.unwrap_or_default();
@@ -352,15 +355,15 @@ pub fn report_section(
     }
     let mut lines = vec!["## What this change does".into(), String::new()];
     for part in parts {
-        lines.extend(part_lines(part, parts.len() > 1));
+        lines.extend(part_lines(part, several_worktrees || parts.len() > 1));
     }
     if !unrelated.is_empty() {
         let carried: Vec<String> = unrelated.iter().map(|u| prose(u)).collect();
         lines.push(format!("Also carries: {}", carried.join("; ")));
         lines.push(String::new());
     }
+    let headed = several_worktrees || parts.len() > 1 || diagrams.len() > 1;
     for entry in diagrams {
-        let headed = parts.len() > 1 || diagrams.len() > 1;
         lines.extend(entry_lines(entry, headed));
     }
     lines

@@ -60,6 +60,7 @@ struct Fx {
     parts: Vec<Part>,
     unrelated: Option<Vec<String>>,
     diagrams: Option<Vec<DiagramEntry>>,
+    several_worktrees: bool,
     derived: Derived,
 }
 
@@ -93,6 +94,7 @@ impl Fx {
             parts: Vec::new(),
             unrelated: None,
             diagrams: None,
+            several_worktrees: false,
             derived,
         }
     }
@@ -112,6 +114,7 @@ impl Fx {
             parts: &self.parts,
             unrelated: self.unrelated.as_deref(),
             diagrams: self.diagrams.as_deref(),
+            several_worktrees: self.several_worktrees,
             derived: &self.derived,
         }
     }
@@ -375,6 +378,20 @@ fn report_md_starts_with_what_the_change_does() {
 fn report_md_names_the_flow_when_several_worktrees_are_summarised() {
     let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
     fx.parts = vec![part("vibe", "First.", &[]), part("web", "Second.", &[])];
+    fx.diagrams = Some(vec![drawn_entry("web")]);
+    let md = report::report_md(&fx.outcome());
+    assert!(md.contains("\n### Flow in web\n```mermaid\n"), "{md}");
+}
+
+#[test]
+fn report_md_names_a_lone_part_and_flow_of_several_worktrees() {
+    let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+    fx.several_worktrees = true;
+    fx.parts = vec![part("vibe", "First.", &[])];
+    let md = report::report_md(&fx.outcome());
+    assert!(md.contains("\n### vibe\nFirst.\n"), "{md}");
+
+    fx.parts = Vec::new();
     fx.diagrams = Some(vec![drawn_entry("web")]);
     let md = report::report_md(&fx.outcome());
     assert!(md.contains("\n### Flow in web\n```mermaid\n"), "{md}");

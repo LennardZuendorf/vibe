@@ -528,6 +528,7 @@ pub fn execute_with_profile(
                 parts: &parts,
                 unrelated: unrelated.as_deref(),
                 diagrams: diagrams.as_deref(),
+                several_worktrees: wts.len() > 1,
                 derived: &derived,
             },
             opts.record,

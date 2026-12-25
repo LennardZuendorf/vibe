@@ -37,6 +37,8 @@ pub struct Outcome<'a> {
     pub unrelated: Option<&'a [String]>,
     /// `None` when the run was not asked for a diagram.
     pub diagrams: Option<&'a [DiagramEntry]>,
+    /// The run covered several worktrees, however many of them said anything.
+    pub several_worktrees: bool,
     pub derived: &'a Derived,
 }
 
@@ -231,7 +233,12 @@ pub fn report_md(o: &Outcome) -> String {
         o.base, o.run_id, o.host
     ));
     out.push(String::new());
-    out.extend(summary::report_section(o.parts, o.unrelated, o.diagrams));
+    out.extend(summary::report_section(
+        o.parts,
+        o.unrelated,
+        o.diagrams,
+        o.several_worktrees,
+    ));
     out.push("## Stages".into());
     out.push(String::new());
     out.extend(o.stages.iter().map(stage_line));
