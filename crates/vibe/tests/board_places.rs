@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use common::Out;
 use common::git::{git, init_repo};
-use common::ws::Fx;
+use common::ws::{Fx, put, snapshot};
 use serde_json::Value;
 use vibe::board::places::{self, Kind, Known, Place};
 use vibe::paths::Paths;
@@ -169,15 +169,63 @@ fn a_flow_move_succeeds_when_the_state_dir_is_read_only() {
     assert_eq!(remembered(&fx), Vec::<PathBuf>::new());
 }
 
+/// A note as an earlier flow move wrote it.
+fn old_note(fx: &Fx, folder: &Path, seen: &str) {
+    let path = folder.to_str().unwrap();
+    let name = format!("{}.json", vibe_core::markers::hash_bytes(path.as_bytes()));
+    put(
+        &paths(fx).seen_dir().join(name),
+        &serde_json::json!({"v": 1, "path": path, "seen": seen}).to_string(),
+    );
+}
+
 #[test]
-fn a_flow_move_forgets_folders_that_are_gone() {
+fn a_flow_move_forgets_old_notes_but_not_missing_folders() {
     let fx = Fx::new("places-forget");
-    let (a, b) = (repo(&fx, "a"), repo(&fx, "b"));
+    let (a, b, old) = (repo(&fx, "a"), repo(&fx, "b"), repo(&fx, "old"));
     places::note(&paths(&fx), &a);
+    old_note(&fx, &old, "2001-01-01T00:00:00Z");
     fs::remove_dir_all(&a).unwrap();
-    assert_eq!(folders(&known(&fx, &fx.plain_dir())), Vec::<PathBuf>::new());
     places::note(&paths(&fx), &b);
-    assert_eq!(remembered(&fx), [b]);
+    assert_eq!(remembered(&fx), [a, b.clone()]);
+    assert_eq!(folders(&known(&fx, &fx.plain_dir())), [b]);
+}
+
+#[test]
+fn a_flow_move_leaves_foreign_files_alone() {
+    let fx = Fx::new("places-foreign");
+    let (a, b) = (repo(&fx, "a"), repo(&fx, "b"));
+    let seen = paths(&fx).seen_dir();
+    let text = r#"{"v":1,"path":"/no/such","seen":"2001-01-01T00:00:00Z"}"#;
+    put(&seen.join("foreign.json"), text);
+    put(&seen.join("photos/a.jpg"), "photo");
+    fs::write(
+        seen.join("stray.json"),
+        serde_json::json!({"v": 1, "path": b, "seen": "2026-12-25T00:00:00Z"}).to_string(),
+    )
+    .unwrap();
+    places::note(&paths(&fx), &a);
+    assert_eq!(fs::read_to_string(seen.join("foreign.json")).unwrap(), text);
+    assert!(seen.join("photos/a.jpg").is_file() && seen.join("stray.json").is_file());
+    let found = known(&fx, &fx.plain_dir());
+    assert_eq!(found.problems, Vec::<String>::new());
+    assert_eq!(folders(&found), [a], "a misnamed file is not a note");
+}
+
+#[test]
+fn a_linked_seen_directory_is_not_used() {
+    let fx = Fx::new("places-linked");
+    let (a, b) = (repo(&fx, "a"), repo(&fx, "b"));
+    old_note(&fx, &a, "2001-01-01T00:00:00Z");
+    let (seen, target) = (paths(&fx).seen_dir(), fx.base.join("target"));
+    fs::rename(&seen, &target).unwrap();
+    symlink(&target, &seen).unwrap();
+    let before = snapshot(&target);
+    places::note(&paths(&fx), &b);
+    assert_eq!(snapshot(&target), before);
+    let found = known(&fx, &fx.plain_dir());
+    assert_eq!(folders(&found), Vec::<PathBuf>::new());
+    assert_eq!(found.problems, Vec::<String>::new());
 }
 
 #[test]

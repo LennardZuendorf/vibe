@@ -191,6 +191,125 @@ fn uninstall_removes_the_remembered_folders() {
     }
 }
 
+/// Both ways to an uninstall that removes the notes: with records, and with nothing installed.
+fn uninstall_with_seen(name: &str, prepare: impl Fn(&Home), check: impl Fn(&Home, &Out, &Out)) {
+    for installed in [true, false] {
+        let home = store_home(&format!("{name}-{installed}"));
+        common::fake_claude(&home);
+        if installed {
+            assert_ok(&install(&home, &toolkit(&home), &[]));
+        }
+        let set = ["flow", "state", "set", "quick.triage"];
+        assert_ok(&home.vibe_in(&repo(&home), &set, &[]));
+        prepare(&home);
+        let before = snapshot(&home);
+        let dry = home.vibe(&["uninstall", "--dry-run"], &[]);
+        assert_ok(&dry);
+        assert_eq!(snapshot(&home), before);
+        let out = home.vibe(&["uninstall"], &[]);
+        assert_ok(&out);
+        assert!(!state_path(&home).exists());
+        check(&home, &dry, &out);
+    }
+}
+
+#[test]
+fn uninstall_keeps_foreign_files_beside_the_remembered_folders() {
+    let seen = ".local/state/vibe/seen";
+    let ours = format!("{seen}/.0123456789abcdef.json.tmp.12.0.345");
+    let foreign = [
+        format!("{seen}/photos/a.jpg"),
+        format!("{seen}/foreign.json"),
+        format!("{seen}/.0123456789abcdef.json.tmp.mine"),
+    ];
+    uninstall_with_seen(
+        "uninstall-foreign",
+        |home| {
+            home.write(&ours, "{");
+            for file in &foreign {
+                home.write(file, "{\"v\":1,\"path\":\"/no/such\",\"seen\":\"\"}");
+            }
+        },
+        |home, dry, out| {
+            let dir = home.path(seen).display().to_string();
+            for (text, verb) in [(dry.text(), "would remove"), (out.text(), "removed")] {
+                assert!(
+                    !text.lines().any(|l| l == format!("{verb} {dir}")),
+                    "{text}"
+                );
+                assert!(text.contains(&format!("kept {dir} ")), "{text}");
+                assert!(
+                    text.contains(&format!("{verb} 2 vibe files in {dir}")),
+                    "{text}"
+                );
+            }
+            for file in &foreign {
+                assert!(home.path(file).is_file(), "{file}");
+            }
+            assert_eq!(fs::read_dir(home.path(seen)).unwrap().count(), 3);
+        },
+    );
+}
+
+#[test]
+fn uninstall_leaves_a_linked_seen_directory_alone() {
+    let seen = ".local/state/vibe/seen";
+    uninstall_with_seen(
+        "uninstall-linked",
+        |home| {
+            fs::rename(home.path(seen), home.path("target")).unwrap();
+            std::os::unix::fs::symlink(home.path("target"), home.path(seen)).unwrap();
+        },
+        |home, dry, out| {
+            let kept = format!("kept {} ", home.path(seen).display());
+            assert!(dry.text().contains(&kept), "{}", dry.text());
+            assert!(out.text().contains(&kept), "{}", out.text());
+            assert!(is_link(home, seen));
+            assert_eq!(fs::read_dir(home.path("target")).unwrap().count(), 1);
+        },
+    );
+}
+
+#[test]
+fn an_uninstall_that_cannot_remove_the_remembered_folders_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    if vibe_core::testpriv::delegated() {
+        return;
+    }
+    let mode = |home: &Home, bits| {
+        let dir = home.path(".local/state/vibe/seen");
+        fs::set_permissions(dir, fs::Permissions::from_mode(bits)).unwrap();
+    };
+    uninstall_with_seen(
+        "uninstall-stuck",
+        |home| mode(home, 0o555),
+        |home, _, out| {
+            mode(home, 0o755);
+            let kept = format!("kept {}", home.path(".local/state/vibe/seen").display());
+            assert!(out.text().contains(&kept), "{}", out.text());
+        },
+    );
+}
+
+#[test]
+fn remembered_folders_stay_while_another_run_holds_the_lock() {
+    let home = store_home("uninstall-seen-lock");
+    let set = ["flow", "state", "set", "quick.triage"];
+    assert_ok(&home.vibe_in(&repo(&home), &set, &[]));
+    let lock = home.path(".local/state/vibe/lock");
+    let held = vibe_core::lock::Lock::acquire(&lock, vibe_core::lock::STALE).unwrap();
+    assert!(matches!(held, vibe_core::lock::Acquired::Got(_)));
+    let out = home.vibe(&["uninstall"], &[]);
+    assert_eq!(out.code, 1, "{}", out.text());
+    assert!(out.text().contains("holds the lock"), "{}", out.text());
+    assert_eq!(
+        fs::read_dir(home.path(".local/state/vibe/seen"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
 #[test]
 fn a_partial_uninstall_keeps_the_remembered_folders() {
     let home = store_home("uninstall-seen-partial");

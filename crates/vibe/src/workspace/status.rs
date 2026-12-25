@@ -296,7 +296,7 @@ fn ledger(path: &Path) -> Ledger {
 }
 
 /// Epoch seconds of `YYYY-MM-DDTHH:MM:SSZ`; `None` for any other shape.
-fn parse_ts(ts: &str) -> Option<u64> {
+pub(crate) fn parse_ts(ts: &str) -> Option<u64> {
     let b = ts.as_bytes();
     if b.len() != 20
         || b[4] != b'-'

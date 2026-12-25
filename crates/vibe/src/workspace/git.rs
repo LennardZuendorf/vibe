@@ -1,9 +1,9 @@
 //! Thin wrappers over the `git` command line. Arguments are passed as an argv, never through a shell.
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -64,21 +64,35 @@ fn failure(out: &Output) -> String {
     }
 }
 
-fn answer(out: &Output) -> Result<String, String> {
+/// Runs `git -C <dir> <args>`; the error is the trimmed stderr.
+pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = output(dir, args)?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(failure(out))
+        Err(failure(&out))
     }
-}
-
-/// Runs `git -C <dir> <args>`; the error is the trimmed stderr.
-pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    answer(&output(dir, args)?)
 }
 
 /// [`run`] that stops Git and fails when there is no complete answer within `limit`.
 pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+    bytes_within(dir, args, limit, &start_thread)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+fn start_thread(job: Job) -> io::Result<()> {
+    thread::Builder::new().spawn(job).map(drop)
+}
+
+/// The stdout of a successful Git call. `start` runs a job on a thread of its own, or fails.
+fn bytes_within(
+    dir: &Path,
+    args: &[&str],
+    limit: Duration,
+    start: &dyn Fn(Job) -> io::Result<()>,
+) -> Result<Vec<u8>, String> {
     let deadline = Instant::now() + limit;
     let mut child = probe(dir, args)
         .stdin(Stdio::null())
@@ -86,64 +100,117 @@ pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, 
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("git: {e}"))?;
-    if let Some(out) = output_before(&mut child, deadline) {
-        return answer(&out);
-    }
-    let _ = child.kill();
-    // A process stuck in the kernel dies late: reaping it here could pass the limit.
-    let _ = thread::Builder::new().spawn(move || child.wait());
-    Err(format!("git gave no answer within {limit:?}"))
+    let error = match output_before(&mut child, deadline, start) {
+        Ok(Some(out)) if out.status.success() => return Ok(out.stdout),
+        Ok(Some(out)) => return Err(failure(&out)),
+        Ok(None) => format!("git gave no answer within {limit:?}"),
+        Err(e) => format!("cannot read the answer of git: {e}"),
+    };
+    stop(child, start);
+    Err(error)
 }
 
-fn output_before(child: &mut Child, deadline: Instant) -> Option<Output> {
+/// `None` when the answer is not complete at the deadline. That includes a child of Git that
+/// still holds a pipe after Git is gone: it could still write.
+fn output_before(
+    child: &mut Child,
+    deadline: Instant,
+    start: &dyn Fn(Job) -> io::Result<()>,
+) -> io::Result<Option<Output>> {
     let left = || deadline.saturating_duration_since(Instant::now());
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    let stdout = stdout.recv_timeout(left()).ok()?;
-    let stderr = stderr.recv_timeout(left()).ok()?;
+    let stdout = drain(child.stdout.take(), start)?;
+    let stderr = drain(child.stderr.take(), start)?;
+    let read = |pipe: Receiver<io::Result<Vec<u8>>>| match pipe.recv_timeout(left()) {
+        Ok(bytes) => bytes.map(Some),
+        Err(RecvTimeoutError::Timeout) => Ok(None),
+        Err(e @ RecvTimeoutError::Disconnected) => Err(io::Error::other(e)),
+    };
+    let (Some(stdout), Some(stderr)) = (read(stdout)?, read(stderr)?) else {
+        return Ok(None);
+    };
     loop {
-        if let Some(status) = child.try_wait().ok()? {
-            return Some(Output {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(Output {
                 status,
                 stdout,
                 stderr,
-            });
+            }));
         }
         if left().is_zero() {
-            return None;
+            return Ok(None);
         }
         thread::sleep(Duration::from_millis(1));
     }
 }
 
-/// Reads `pipe` to its end on a thread of its own. A child of Git can hold the pipe open after
-/// Git is gone, so the caller waits for the message, never for the thread.
-fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+/// Reads `pipe` to its end on a thread of its own, so that the caller can stop waiting.
+fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    start: &dyn Fn(Job) -> io::Result<()>,
+) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
     let (sender, receiver) = mpsc::channel();
-    if let Some(mut pipe) = pipe {
-        let _ = thread::Builder::new().spawn(move || {
-            let mut bytes = Vec::new();
-            if pipe.read_to_end(&mut bytes).is_ok() {
-                let _ = sender.send(bytes);
+    let mut pipe = pipe.ok_or_else(|| io::Error::other("no pipe"))?;
+    start(Box::new(move || {
+        let mut bytes = Vec::new();
+        let _ = sender.send(pipe.read_to_end(&mut bytes).map(|_| bytes));
+    }))?;
+    Ok(receiver)
+}
+
+/// Kills and reaps `child`. A process stuck in the kernel dies late, so a thread waits for it;
+/// without a thread the caller does.
+fn stop(mut child: Child, start: &dyn Fn(Job) -> io::Result<()>) {
+    let _ = child.kill();
+    let (sender, receiver) = mpsc::channel::<Child>();
+    let reaper = start(Box::new(move || {
+        if let Ok(mut child) = receiver.recv() {
+            let _ = child.wait();
+        }
+    }));
+    match reaper {
+        Ok(()) => {
+            if let Err(mpsc::SendError(mut child)) = sender.send(child) {
+                let _ = child.wait();
             }
-        });
+        }
+        Err(_) => {
+            let _ = child.wait();
+        }
     }
-    receiver
 }
 
 /// The checkouts of the repository that holds `dir`, its main one included. A bare repository
 /// and a worktree whose folder is gone have none.
 pub fn worktrees(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let list = run_within(dir, &["worktree", "list", "--porcelain", "-z"], PROBE_LIMIT)?;
-    Ok(list
-        .split("\0\0")
+    worktrees_within(dir, PROBE_LIMIT)
+}
+
+/// [`worktrees`] with a limit of the caller.
+pub(crate) fn worktrees_within(dir: &Path, limit: Duration) -> Result<Vec<PathBuf>, String> {
+    let args = ["worktree", "list", "--porcelain", "-z"];
+    let list = bytes_within(dir, &args, limit, &start_thread)?;
+    let fields: Vec<&[u8]> = list.split(|b| *b == 0).collect();
+    Ok(fields
+        .split(|field| field.is_empty())
         .filter_map(|record| {
-            let mut fields = record.split('\0');
-            let path = fields.next()?.strip_prefix("worktree ")?;
-            let absent = fields.any(|f| f == "bare" || f.split(' ').next() == Some("prunable"));
-            (!absent).then(|| PathBuf::from(path))
+            let (first, rest) = record.split_first()?;
+            let absent = rest
+                .iter()
+                .any(|f| *f == b"bare" || *f == b"prunable" || f.starts_with(b"prunable "));
+            let path = first.strip_prefix(b"worktree ")?;
+            (!absent).then(|| path_from_git(path))
         })
         .collect())
+}
+
+fn path_from_git(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    }
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
 /// Whether `dir` is inside a git work tree.
@@ -562,7 +629,7 @@ pub fn changes(dir: &Path) -> Result<Vec<Change>, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
     use std::fs;
@@ -598,7 +665,7 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
-    fn init_repo(dir: &Path) {
+    pub(crate) fn init_repo(dir: &Path) {
         fs::create_dir_all(dir).unwrap();
         git(dir, &["init", "-q", "-b", "main"]);
         fs::write(dir.join("a.txt"), "one\n").unwrap();
@@ -648,6 +715,63 @@ mod tests {
         git(&repo, &["commit", "-q", "-m", "big"]);
         let text = run_within(&repo, &["show", "HEAD:big.txt"], Duration::from_secs(60)).unwrap();
         assert_eq!(text.len(), 1 << 20);
+    }
+
+    /// Git blocks when its config includes a FIFO that nobody writes to.
+    #[cfg(unix)]
+    pub(crate) fn hang(repo: &Path) {
+        let fifo = repo.join(".git/fifo");
+        let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
+        assert!(made.success());
+        git(repo, &["config", "include.path", fifo.to_str().unwrap()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_call_without_a_thread_is_reaped_and_says_why() {
+        use std::cell::Cell;
+        let s = scratch("vibe", "git-no-thread");
+        let repo = s.join("r");
+        init_repo(&repo);
+        hang(&repo);
+        // The jobs are the reader of stdout, the reader of stderr and the reaper.
+        for (allowed, want) in [(0, "no threads"), (1, "no threads"), (2, "no answer")] {
+            let started = Cell::new(0);
+            let start = |job: Job| {
+                if started.get() == allowed {
+                    return Err(io::Error::other("no threads"));
+                }
+                started.set(started.get() + 1);
+                start_thread(job)
+            };
+            let begin = Instant::now();
+            let limit = Duration::from_millis(200);
+            let err = bytes_within(&repo, &["status"], limit, &start).unwrap_err();
+            assert!(err.contains(want), "{allowed}: {err}");
+            assert!(begin.elapsed() < Duration::from_secs(5), "{allowed}");
+        }
+    }
+
+    /// Only Linux file systems accept such a name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_worktree_path_keeps_its_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let s = scratch("vibe", "git-bytes");
+        let repo = s.join("r");
+        init_repo(&repo);
+        let odd = fs::canonicalize(&*s)
+            .unwrap()
+            .join(std::ffi::OsStr::from_bytes(b"w\xff\nt"));
+        let added = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["worktree", "add", "-q", "-b", "odd"])
+            .arg(&odd)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        assert!(worktrees(&repo).unwrap().contains(&odd));
     }
 
     #[test]
