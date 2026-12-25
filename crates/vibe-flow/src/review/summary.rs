@@ -293,7 +293,8 @@ fn read_entry(item: &Value) -> Option<DiagramEntry> {
     })
 }
 
-/// Reviewer text as Markdown prose that opens no block, link, image or HTML.
+/// Reviewer text as Markdown prose that opens no block or HTML, and no link or
+/// image written as Markdown. A bare URL still links itself.
 fn prose(text: &str) -> String {
     let line = clean(text);
     let mut shown = String::with_capacity(line.len());
@@ -359,7 +360,8 @@ pub fn report_section(
         lines.push(String::new());
     }
     for entry in diagrams {
-        lines.extend(entry_lines(entry, diagrams.len() > 1));
+        let headed = parts.len() > 1 || diagrams.len() > 1;
+        lines.extend(entry_lines(entry, headed));
     }
     lines
 }

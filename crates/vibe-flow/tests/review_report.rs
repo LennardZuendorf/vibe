@@ -371,6 +371,15 @@ fn report_md_starts_with_what_the_change_does() {
 }
 
 #[test]
+fn report_md_names_the_flow_when_several_worktrees_are_summarised() {
+    let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
+    fx.parts = vec![part("vibe", "First.", &[]), part("web", "Second.", &[])];
+    fx.diagrams = Some(vec![drawn_entry("web")]);
+    let md = report::report_md(&fx.outcome());
+    assert!(md.contains("\n### Flow in web\n```mermaid\n"), "{md}");
+}
+
+#[test]
 fn report_md_without_a_summary_is_unchanged() {
     let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
     let want = format!(
@@ -415,6 +424,8 @@ fn report_md_reviewer_text_stays_text() {
         assert!(md.lines().any(|l| l == "## Stages"), "{md}");
     }
     for (text, shown) in [
+        ("~~~", "\\~\\~\\~"),
+        ("```", "\\`\\`\\`"),
         ("- item", "\\- item"),
         ("+ item", "\\+ item"),
         ("===", "\\==="),
@@ -425,8 +436,9 @@ fn report_md_reviewer_text_stays_text() {
     ] {
         let mut fx = Fx::new("rev-0123456789ab-1", Vec::new(), Vec::new());
         fx.parts = vec![part("vibe", text, &[text])];
+        fx.unrelated = Some(vec![text.into()]);
         let md = report::report_md(&fx.outcome());
-        let want = format!("\n{shown}\n- {shown}\n");
+        let want = format!("\n{shown}\n- {shown}\n\nAlso carries: {shown}\n");
         assert!(md.contains(&want), "{want:?} missing\n{md}");
     }
 }
