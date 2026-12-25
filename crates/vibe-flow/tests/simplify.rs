@@ -190,7 +190,7 @@ fn docs_and_lock_files_need_no_pass() {
     assert_eq!(set(&root, &["quick.fix"]).0, 0);
     for path in [
         "README.md",
-        "notes.txt",
+        "docs/notes.txt",
         "guide.rst",
         "docs/example.rs",
         "Cargo.lock",
@@ -215,6 +215,50 @@ fn no_change_needs_no_pass() {
     assert_eq!(set(&root, &["quick.triage"]).0, 0);
     assert_eq!(set(&root, &["quick.fix"]).0, 0);
     assert_eq!(verify(&root).0, 0);
+}
+
+#[test]
+fn requirements_txt_needs_a_pass() {
+    for name in ["requirements.txt", "CMakeLists.txt"] {
+        let root = repo(&format!("simplify-{name}"));
+        assert_eq!(set(&root, &["quick.triage"]).0, 0);
+        assert_eq!(set(&root, &["quick.fix"]).0, 0);
+        put(&root, name, "x\n");
+        assert_eq!(verify(&root).2, REFUSAL, "{name}");
+    }
+}
+
+fn recorded_roots(root: &Path) -> Vec<PathBuf> {
+    let body: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(receipt(root)).expect("receipt")).expect("json");
+    serde_json::from_value(body["roots"].clone()).expect("roots")
+}
+
+#[test]
+fn a_receipt_for_another_tree_does_not_count() {
+    let root = fixing("simplify-mine");
+    let other = repo("simplify-other");
+    let at = other.to_string_lossy().into_owned();
+    let elsewhere = ["simplify", "done", "--check", "true", "--worktree", &at];
+
+    // A receipt that covers only another tree, however it got here.
+    assert_eq!(done(&other).0, 0);
+    fs::copy(receipt(&other), receipt(&root)).expect("copy");
+    assert_eq!(verify(&root).2, REFUSAL);
+
+    // A named worktree is added to the project, not put in its place.
+    let (code, _, err) = run(&root, &elsewhere);
+    assert_eq!(code, 0, "{err}");
+    let both = [&*root, &*other].map(|r| fs::canonicalize(r).expect("path"));
+    assert_eq!(recorded_roots(&root), both);
+    put(&root, "src/lib.rs", "fn later() {}\n");
+    assert_eq!(verify(&root).0, 1);
+
+    // A project that is no work tree, as a task workspace, has nothing to add.
+    let workspace = data_root("simplify-workspace");
+    let (code, _, err) = run(&workspace, &elsewhere);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(recorded_roots(&workspace), both[1..]);
 }
 
 #[test]

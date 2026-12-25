@@ -52,7 +52,7 @@ fn is_code(path: &str) -> bool {
     let document = path.starts_with("docs")
         || path
             .extension()
-            .is_some_and(|e| ["md", "txt", "rst"].iter().any(|d| e == *d));
+            .is_some_and(|e| ["md", "rst"].iter().any(|d| e == *d));
     !document && !LOCKS.contains(&name)
 }
 
@@ -90,15 +90,34 @@ pub fn changed(root: &Path, base: Option<&str>) -> Result<Vec<Changed>, String> 
         .collect())
 }
 
-/// The roots a pass covers: the named worktrees, else the project root.
+fn canonical(path: &Path) -> Result<PathBuf, String> {
+    std::fs::canonicalize(path).map_err(|e| format!("worktree {}: {e}", path.display()))
+}
+
+/// The project root, canonical, when it is itself a Git work tree. A task
+/// workspace is not one.
+fn project_tree(paths: &FlowPaths) -> Option<PathBuf> {
+    let root = paths.root();
+    std::fs::symlink_metadata(root.join(".git")).ok()?;
+    canonical(root).ok()
+}
+
+/// The roots a pass covers: the project's tree and the named worktrees. A
+/// project root that is no work tree stands only when nothing is named.
 pub(crate) fn roots(paths: &FlowPaths, worktrees: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     if worktrees.is_empty() {
         return Ok(vec![paths.root().to_path_buf()]);
     }
-    worktrees
+    let mut roots = worktrees
         .iter()
-        .map(|w| std::fs::canonicalize(w).map_err(|e| format!("worktree {}: {e}", w.display())))
-        .collect()
+        .map(|w| canonical(w))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(project) = project_tree(paths)
+        && !roots.contains(&project)
+    {
+        roots.insert(0, project);
+    }
+    Ok(roots)
 }
 
 /// A file's name in the receipt: its path, below its root when there are several.
@@ -150,7 +169,8 @@ pub(crate) fn to_review(
     Ok(all.into_iter().collect())
 }
 
-/// The receipt on disk. One that Git tracks may have come with the change.
+/// The receipt on disk. One that Git tracks may have come with the change, and
+/// one that leaves out the project's tree speaks for other work.
 pub(crate) fn receipt(paths: &FlowPaths) -> Option<Receipt> {
     let file = paths.simplify_path();
     let bytes = std::fs::read(&file).ok()?;
@@ -166,6 +186,13 @@ pub(crate) fn receipt(paths: &FlowPaths) -> Option<Receipt> {
         .iter()
         .filter_map(|v| v.as_str().map(PathBuf::from))
         .collect();
+    if let Some(project) = project_tree(paths)
+        && !roots
+            .iter()
+            .any(|r| canonical(r).is_ok_and(|r| r == project))
+    {
+        return None;
+    }
     Some(Receipt {
         roots,
         tree: doc["tree"].as_str()?.to_string(),
