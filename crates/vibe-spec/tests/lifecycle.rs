@@ -315,6 +315,20 @@ fn complete_feature_journey_uses_selected_anchors_in_both_modes() {
             .execute(SpecRequest::Promote(request.clone()))
             .unwrap();
         request.done = true;
+        // Repo-first `--done` deletes only what a commit holds.
+        if !global {
+            for args in [&["add", "-A"][..], &["commit", "-q", "-m", "feature"]] {
+                let ran = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&f.code)
+                    .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                    .args(["-c", "commit.gpgsign=false"])
+                    .args(args)
+                    .status()
+                    .unwrap();
+                assert!(ran.success(), "git {args:?}");
+            }
+        }
         request.expected_revision = f.api.resolve_context(&f.selector()).unwrap().revision_token;
         f.api.execute(SpecRequest::Promote(request)).unwrap();
         assert!(

@@ -427,13 +427,48 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
     argv.push("--internal-handoff".into());
     argv.push(handoff.clone().into());
     let mut command = Command::new(exe);
+    // The child is the same binary. `current_exe` resolves an installed `vibe-flow` link to
+    // `vibe`, which picks its tool from argv[0].
+    std::os::unix::process::CommandExt::arg0(&mut command, "vibe-flow");
+    command.args(&argv).current_dir(cwd);
+    await_handoff(command, &handoff)
+}
+
+/// The last bytes of what the child wrote to stderr, for a child that died without a handoff.
+fn stderr_tail(path: &Path) -> String {
+    const MAX: usize = 4096;
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let tail = bytes
+        .get(bytes.len().saturating_sub(MAX)..)
+        .unwrap_or_default();
+    String::from_utf8_lossy(tail).trim().to_string()
+}
+
+/// Starts `command` in its own process group and waits until it writes `handoff`. Its stderr
+/// goes to a file beside the handoff: a pipe would break once this process exits.
+fn await_handoff(mut command: Command, handoff: &Path) -> Outcome {
+    let errors = handoff.with_extension("stderr");
+    let sink = match std::fs::File::create(&errors) {
+        Ok(f) => f,
+        Err(e) => {
+            return stderr_error(
+                EXIT_INCOMPLETE,
+                &format!("ERROR: {}: {e}", errors.display()),
+            );
+        }
+    };
     command
-        .args(&argv)
-        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(sink);
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let out = wait_for_handoff(&mut command, handoff, &errors);
+    // A child that is still running keeps writing to the unlinked file.
+    let _ = std::fs::remove_file(&errors);
+    out
+}
+
+fn wait_for_handoff(command: &mut Command, handoff: &Path, errors: &Path) -> Outcome {
     let mut child = match command.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -445,8 +480,8 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
     };
     let began = Instant::now();
     loop {
-        if let Ok(text) = std::fs::read_to_string(&handoff) {
-            let _ = std::fs::remove_file(&handoff);
+        if let Ok(text) = std::fs::read_to_string(handoff) {
+            let _ = std::fs::remove_file(handoff);
             let Ok(doc) = serde_json::from_str::<Value>(&text) else {
                 return stderr_error(EXIT_INCOMPLETE, "ERROR: the review handoff was unreadable");
             };
@@ -467,9 +502,17 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
         if let Ok(Some(status)) = child.try_wait() {
             // The child may have written its handoff just before exiting.
             if !handoff.exists() {
+                let said = stderr_tail(errors);
+                let detail = if said.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{said}")
+                };
                 return stderr_error(
                     EXIT_INCOMPLETE,
-                    &format!("ERROR: the review process ended ({status}) before creating a run"),
+                    &format!(
+                        "ERROR: the review process ended ({status}) before creating a run{detail}"
+                    ),
                 );
             }
             continue;
@@ -558,5 +601,26 @@ pub fn run(cwd: &Path, globals: &Globals, raw: &[OsString], env: &dyn Env) -> Ou
             let cursor_feature = cursor_view(&paths).ok().and_then(|(_, f)| f);
             run_blocking(&paths, cwd, env, &args, json, cursor_feature)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn a_child_that_dies_before_its_run_shows_what_it_said() {
+        let dir = vibe_core::testscratch::scratch("vibe-flow", "review-child-stderr");
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo boom-from-child >&2; exit 2"]);
+        let out = await_handoff(command, &dir.join("handoff-1.json"));
+        assert!(
+            out.stderr.contains("before creating a run"),
+            "{}",
+            out.stderr
+        );
+        assert!(out.stderr.contains("boom-from-child"), "{}", out.stderr);
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 0, "no file left");
     }
 }

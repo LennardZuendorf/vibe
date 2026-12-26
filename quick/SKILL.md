@@ -40,7 +40,7 @@ its own workspace, across repositories or sessions, to `task`.
    real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
 
-Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, and state independent: false at the gate. Any other failure is not a verdict.
+Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 (in quick there is no gate: state it in the reported verdict)
 
 4. Record a durable lesson, if one surfaced: tagged in `lessons.md` with a spec root, in the

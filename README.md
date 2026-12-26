@@ -60,8 +60,6 @@ cargo install --locked --force --path crates/vibe
 
 cargo puts it in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs, and `vibe --version` shows its revision. `install.sh --from-source` is only a fallback for platforms without a release binary.
 
-> **Release 0.9.0:** its skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, and its review runs on Claude Code only. All three are fixed on `main`. Until the next release, use a dev build.
-
 ### 2. Wire your agents
 
 ```bash

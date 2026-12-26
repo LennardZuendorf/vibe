@@ -130,7 +130,7 @@ fn every_state_has_orders_that_follow_the_machine() {
             "{state}: only idle keeps its orders in the machine"
         );
         for (_, after) in orders
-            .match_indices("vibe-flow state set ")
+            .match_indices("vibe flow state set ")
             .map(|(at, hit)| (at, &orders[at + hit.len()..]))
         {
             let to: String = after
