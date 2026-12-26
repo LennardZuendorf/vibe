@@ -238,12 +238,13 @@ A web session starts in a fresh container, so the environment's setup script ins
 Work moves through the flow one step at a time. The thick arrows are the gates.
 
 ```mermaid
+%%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#18181B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"#27272A","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"}}}%%
 flowchart LR
-  D[design] --> P[plan]
-  P ==>|you approve| I[impl]
-  I --> V[verify]
-  V -->|fix| I
-  V ==>|you approve| C[compound]
+    design("design") --> plan("plan")
+    plan ==>|"you approve"| impl("impl")
+    impl --> verify("verify")
+    verify -->|"fix"| impl
+    verify ==>|"you approve"| compound("compound")
 ```
 
 Some moves also need a receipt: entering verify needs a simplify pass, and leaving a feature's verify step needs a current review.

@@ -30,31 +30,34 @@ vibe flow doctor     # health of the flow in this repository
 ### The tracks
 
 ```mermaid
+%%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#18181B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"#27272A","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"}}}%%
 flowchart LR
-    I((idle))
+    idle(("idle"))
     subgraph feature
-        D[design] --> P[plan] ==>|you approve| IM[impl] --> V[verify]
-        V ==>|you approve| C[compound]
-        V -->|fix| IM
-        V -->|rethink| P
-        P -->|revise| D
+        design("design") --> plan("plan") ==>|"you approve"| impl("impl") --> verify("verify")
+        verify ==>|"you approve"| compound("compound")
+        verify -->|"fix"| impl
+        verify -->|"rethink"| plan
+        plan -->|"revise"| design
     end
     subgraph quick
-        T[triage] --> F[fix] --> QV[verify]
-        QV -->|findings| F
+        triage("triage") --> fix("fix") --> check("verify")
+        check -->|"findings"| fix
     end
     subgraph strategy
-        SB[brainstorm] ==>|you approve| SS[spec]
-        SS -->|iterate| SB
+        brainstorm("brainstorm") ==>|"you approve"| spec("spec")
+        spec -->|"iterate"| brainstorm
     end
     subgraph setup
-        SD[detect] --> SA[apply]
+        detect("detect") --> apply("apply")
     end
-    I --> D
-    I --> T
-    I --> SB
-    I --> SD
-    T -->|needs a plan| D
+    idle --> design
+    idle --> triage
+    idle --> brainstorm
+    idle --> detect
+    triage -->|"needs a plan"| design
+    classDef key fill:#FAFAFA,color:#09090B,stroke:#71717A,stroke-width:2px
+    class idle key
 ```
 
 | Track | Use it for |
