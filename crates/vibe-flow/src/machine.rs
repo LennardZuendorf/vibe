@@ -1,9 +1,9 @@
 //! The state machine: a pure loader, queries, and the one transition check
 //! (the loader half).
 //!
-//! `check_transition` is the single enforcement point D27 names: the CLI, the
-//! hooks and (later) the TUI all ask it, so no two callers can disagree about
-//! what is legal. It reads the document and writes nothing.
+//! `check_transition` is the single enforcement point D27 names: the CLI and the
+//! hooks both ask it, so no two callers can disagree about what is legal. It
+//! reads the document and writes nothing.
 
 use std::path::Path;
 
@@ -188,7 +188,7 @@ impl Machine {
 }
 
 /// Why [`Machine::check_transition`] refused a move. The wording lives with
-/// the refusal so the CLI, the hooks and the TUI print one story.
+/// the refusal so the CLI and the hooks print one story.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
     /// The target names no state in the machine.

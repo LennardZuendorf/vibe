@@ -397,3 +397,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
 **Tags:** review, hosts, guards
 **Date:** 2026-12-24
+
+### Unknown is not unchanged
+**Pattern:** The status screen read "Git did not answer", "too many files to check" and "the folder went silent" as "nothing changed", and asked for approval of work that was still moving. Reviews found it four times, in four places.
+**Rule:** Give a value that can be missing its own state, and carry it to the last line that prints it. Never fall back to zero, clean, still or the last good answer without saying so. Test each source with a failure, a timeout and a limit.
+**Tags:** cli, review, tests, feature.verify
+**Date:** 2026-12-25

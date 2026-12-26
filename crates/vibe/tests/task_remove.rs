@@ -75,7 +75,7 @@ fn midflow_refused_and_nothing_deleted() {
         ".vibe/spec.json",
         ".vibe/run/flow/state.json",
         "brief.md",
-        "spec/docs/superpowers/specs/.gitkeep",
+        "docs/superpowers/specs/.gitkeep",
     ] {
         assert!(
             fs::symlink_metadata(ws.join(path)).is_ok(),
@@ -599,4 +599,113 @@ fn ignored_build_folders_are_one_line_each_but_spec_files_stay_per_file() {
         out.stderr
     );
     assert!(!ws.exists());
+}
+
+#[test]
+fn remove_warns_about_plans_in_both_places() {
+    let (fx, _main) = idle_workspace("tr-both-places");
+    let ws = fx.ws(ID);
+    put(&ws.join("spec/docs/superpowers/plans/old.md"), "old\n");
+    put(&ws.join("docs/superpowers/plans/new.md"), "new\n");
+
+    let out = fx.vibe(&fx.plain_dir(), &["task", "remove", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    for line in [
+        "warn: workspace spec holds 1 files:\n  spec  spec/docs/superpowers/plans/old.md\n",
+        "warn: workspace docs holds 1 files:\n  spec  docs/superpowers/plans/new.md\n",
+    ] {
+        assert!(out.stderr.contains(line), "{line}: {}", out.stderr);
+    }
+    assert!(
+        out.stderr.contains(&format!("vibe task archive {ID}")),
+        "{}",
+        out.stderr
+    );
+    assert!(!ws.exists());
+}
+
+/// The names a refusal lists as not made by the workspace.
+fn strays(stderr: &str) -> Vec<&str> {
+    stderr
+        .split_once("did not create: ")
+        .and_then(|(_, rest)| rest.split_once(" — kept"))
+        .map(|(names, _)| names.split(", ").collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn remove_keeps_a_docs_folder_it_did_not_make() {
+    let (fx, main) = idle_workspace("tr-docs-stray");
+    let ws = fx.ws(ID);
+    put(&ws.join("docs/notes.txt"), "mine\n");
+    put(&ws.join("docs/guide/intro.md"), "mine\n");
+    put(&ws.join("docs/superpowers/plans/a.md"), "a\n");
+    let before = snapshot(&ws);
+
+    for verb in ["remove", "archive"] {
+        let out = fx.vibe(&fx.plain_dir(), &["task", verb, ID]);
+        assert_eq!(out.code, 1, "{verb}: {}", out.stderr);
+        // The advice is to delete what is listed, so the plans must not be in it.
+        assert_eq!(
+            strays(&out.stderr),
+            ["docs/guide", "docs/notes.txt"],
+            "{verb}: {}",
+            out.stderr
+        );
+        assert_eq!(snapshot(&ws), before, "{verb}");
+        assert!(fx.has_entry(ID), "{verb}");
+        assert_eq!(worktrees(&main).len(), 2, "{verb}");
+    }
+
+    // Following the advice keeps the plan, and the retry rescues it.
+    fs::remove_file(ws.join("docs/notes.txt")).unwrap();
+    fs::remove_dir_all(ws.join("docs/guide")).unwrap();
+    let out = fx.vibe(&fx.plain_dir(), &["task", "archive", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let kept = fx
+        .store()
+        .join("archive")
+        .join(ID)
+        .join("workspace-docs/superpowers/plans/a.md");
+    assert_eq!(fs::read_to_string(kept).unwrap(), "a\n");
+    assert!(!ws.exists());
+}
+
+#[test]
+fn a_linked_docs_folder_is_a_stray() {
+    for (name, linked) in [("top", "docs"), ("inner", "docs/superpowers")] {
+        let (fx, _main) = idle_workspace(&format!("tr-docs-link-{name}"));
+        let ws = fx.ws(ID);
+        let outside = fx.base.join("outside");
+        fs::rename(ws.join(linked), &outside).unwrap();
+        put(&outside.join("precious.md"), "keep\n");
+        std::os::unix::fs::symlink(&outside, ws.join(linked)).unwrap();
+        let before = (snapshot(&ws), snapshot(&outside));
+
+        for verb in ["remove", "archive"] {
+            let out = fx.vibe(&fx.plain_dir(), &["task", verb, ID]);
+            assert_eq!(out.code, 1, "{name} {verb}: {}", out.stderr);
+            assert_eq!(strays(&out.stderr), [linked], "{verb}: {}", out.stderr);
+            assert_eq!((snapshot(&ws), snapshot(&outside)), before, "{name} {verb}");
+        }
+    }
+}
+
+#[test]
+fn finder_files_do_not_stop_a_removal() {
+    let (fx, _main) = idle_workspace("tr-finder");
+    let ws = fx.ws(ID);
+    for folder in [
+        "",
+        "docs",
+        "docs/superpowers",
+        "docs/superpowers/plans",
+        "spec",
+    ] {
+        put(&ws.join(folder).join(".DS_Store"), "finder");
+    }
+    let out = fx.vibe(&fx.plain_dir(), &["task", "remove", ID]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stderr, "", "Finder files are not worth a warning");
+    assert!(!ws.exists() && !fx.has_entry(ID));
 }

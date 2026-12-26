@@ -2,6 +2,7 @@
 //! `write` today, the other ops as their tasks land. Every op resolves one feature name through
 //! `query::feature_data` (`Lookup` refusals and miss), so the CLI, MCP and
 //! typed callers cannot disagree on routing.
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -881,11 +882,11 @@ fn resolve(
         .as_deref()
         .and_then(|p| files.get(p).map(|t| (p, t)))
     {
-        Some((path, text)) => plan_rows(path, text, name),
+        Some((path, text)) => plan_rows(path.starts_with("superpowers/"), text, name),
         None => Vec::new(),
     };
-    let done: usize = rows.iter().map(|r| r.1).sum();
-    let total: usize = rows.iter().map(|r| r.2).sum();
+    let done: usize = rows.iter().map(|r| r.done).sum();
+    let total: usize = rows.iter().map(|r| r.total).sum();
     Ok(Resolved {
         entry: json!({
             "feature": name,
@@ -896,18 +897,28 @@ fn resolve(
             "total": total,
             "digest": digest(&located.source),
         }),
-        rows: rows.into_iter().map(|r| r.0).collect(),
+        rows: rows.iter().map(row).collect(),
         layer: located.layer,
         docs: located.docs,
     })
 }
 
-/// Task rows of a plan as `(json, done, total)`. A superpowers plan reads
-/// `### Task <n>` headings; a fallback plan reads the `| Unit | Status |`
-/// table (no boxes: a `done` cell counts 1/1, any other 0/1) or, without a
-/// table, `### <f>/<n>` headings. Counts are `- [x]`/`- [ ]` boxes.
-fn plan_rows(path: &str, text: &[u8], name: &str) -> Vec<(Value, usize, usize)> {
-    let table = if path.starts_with("superpowers/") {
+/// One row of a plan, as `feature status` and `plan_progress` report it.
+pub(crate) struct PlanRow {
+    pub id: String,
+    pub title: Option<String>,
+    /// A table plan's status cell verbatim, else the status derived from the boxes.
+    pub status: Cow<'static, str>,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Task rows of a plan. A superpowers plan reads `### Task <n>` headings; a
+/// fallback plan reads the `| Unit | Status |` table (no boxes: a `done` cell
+/// counts 1/1, any other 0/1) or, without a table, `### <f>/<n>` headings.
+/// Counts are `- [x]`/`- [ ]` boxes.
+pub(crate) fn plan_rows(superpowers: bool, text: &[u8], name: &str) -> Vec<PlanRow> {
+    let table = if superpowers {
         Vec::new()
     } else {
         query::table_rows(text)
@@ -917,30 +928,32 @@ fn plan_rows(path: &str, text: &[u8], name: &str) -> Vec<(Value, usize, usize)> 
             .into_iter()
             .map(|r| {
                 let done = usize::from(r.status == "done");
-                (row(&r.id, &r.status, r.title.as_deref(), done, 1), done, 1)
+                PlanRow {
+                    id: r.id,
+                    title: r.title,
+                    status: r.status.into(),
+                    done,
+                    total: 1,
+                }
             })
             .collect();
     }
-    let form = if path.starts_with("superpowers/") {
-        Form::Task
-    } else {
-        Form::Unit
-    };
+    let form = if superpowers { Form::Task } else { Form::Unit };
     tasks(text, form, name)
         .into_iter()
-        .map(|t| {
-            (
-                row(&t.id, t.status, t.title.as_deref(), t.done, t.total),
-                t.done,
-                t.total,
-            )
+        .map(|t| PlanRow {
+            id: t.id,
+            title: t.title,
+            status: t.status.into(),
+            done: t.done,
+            total: t.total,
         })
         .collect()
 }
 
-fn row(id: &str, status: &str, title: Option<&str>, done: usize, total: usize) -> Value {
-    let mut v = json!({"id": id, "status": status, "done": done, "total": total});
-    if let Some(title) = title {
+fn row(r: &PlanRow) -> Value {
+    let mut v = json!({"id": r.id, "status": r.status, "done": r.done, "total": r.total});
+    if let Some(title) = &r.title {
         v["title"] = json!(title);
     }
     v

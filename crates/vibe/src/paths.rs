@@ -233,6 +233,11 @@ impl Paths {
         self.data_dir.join("plugins")
     }
 
+    /// The folders whose flow cursor moved, one small file each. Deleting it loses only hints.
+    pub fn seen_dir(&self) -> PathBuf {
+        self.state_dir.join("seen")
+    }
+
     /// The projection lock file.
     pub fn lock_file(&self) -> PathBuf {
         self.state_dir.join("lock")
@@ -310,6 +315,7 @@ mod tests {
             p.state_file(),
             PathBuf::from("/h/.local/state/vibe/state.json")
         );
+        assert_eq!(p.seen_dir(), PathBuf::from("/h/.local/state/vibe/seen"));
         assert_eq!(p.lock_file(), PathBuf::from("/h/.local/state/vibe/lock"));
     }
 

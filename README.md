@@ -11,7 +11,7 @@
 [![license](https://img.shields.io/badge/license-MIT-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](LICENSE)
 [![built with](https://img.shields.io/badge/built%20with-rust-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](#install)
 
-[Install](#install) · [Quickstart](#quickstart) · [What you get](#what-you-get) · [Agents](#agents) · [CLI reference](docs/cli.md)
+[Install](#install) · [Quickstart](#quickstart) · [Status](#see-every-task) · [What you get](#what-you-get) · [Agents](#agents) · [CLI reference](docs/cli.md)
 
 </div>
 
@@ -109,6 +109,35 @@ ERROR: 'feature.plan' -> 'feature.impl' is a human gate: human approves plan uni
 ```
 
 Not everything needs a plan. Ask for a fix or a small change directly, and the request is the approval.
+
+## See every task
+
+Run `vibe` in a terminal. One screen lists each checkout, worktree and task workspace on this
+machine that has a flow running, with its plan progress. What waits for you is at the top.
+It only reads. A project that keeps its specs in the vibe store shows `plan in store`.
+
+```text
+  ██      ██   vibe                                                    4 tasks
+   ██    ██    1 needs you
+
+  Tasks ──────────────────────────────────────────────────────────────── 1 / 4
+     Task           Flow                Plan               Status
+   shop
+  ›  checkout       feature.plan        ░░░░░░░░  0/5      !  Approve plan
+     search         feature.impl        █████░░░  4/6      ~  Building · 2m
+   api
+     rate-limit     feature.verify      ████████  5/5      ~  Reviewing · 6m
+   website
+     typo           quick.fix           —                  =  Quiet 3d
+```
+
+`↑` `↓` select, `Enter` shows every plan step, `a` shows idle folders, `r` reads again, `?` lists
+the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
+
+The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
+that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
+this version on. An older folder appears after its next flow move, unless it is a task workspace, a
+registered project, the folder you are in or another worktree of a repository that vibe knows.
 
 ## What you get
 
