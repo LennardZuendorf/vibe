@@ -1,14 +1,11 @@
-# Flow
+# flow
 
-**One step at a time, with your approval where it counts.**
-
-The flow is a state machine for agent work. It tells the agent which step it is on, what that step
-asks for and where it may go next. It does not enter the coding step until the plan is confirmed.
-
-Part of [Vibe Kit](../README.md). It hands writing to the [spec](../spec/README.md) and checking to
+A state machine for agent work, with your approval where it counts. It tells the agent which step it
+is on, what that step asks for and where it may go next, and it does not enter the coding step until
+the plan is confirmed. It hands writing to the [spec](../spec/README.md) and checking to
 [review](../review/README.md).
 
-## Quickstart
+## Use
 
 ```bash
 vibe install --local     # wire this repository
@@ -30,7 +27,7 @@ vibe flow orders     # what the current step asks for
 vibe flow doctor     # health of the flow in this repository
 ```
 
-## The tracks
+### The tracks
 
 ```mermaid
 flowchart LR
@@ -70,7 +67,7 @@ flowchart LR
 Each track ends at `idle`. Thick arrows are gates: `vibe flow state set` refuses to cross one
 without `--confirm`. The flow cannot tell who typed the confirm, so the agent is told to wait for you.
 
-## What the agent sees
+### What the agent sees
 
 - **Every turn:** two short lines with the state and the command that leaves it, plus a short style rule.
 - **After a move:** the full orders, once, on the turn after the cursor moves. If a compaction loses
@@ -88,7 +85,7 @@ Hooks carry this. A missing piece degrades to a warning, not to a blocked sessio
 Not every agent has every hook; `vibe doctor` names the gaps. The guard is a guard rail, not a
 sandbox: a shell command can still write a protected path.
 
-## Make it yours
+### Make it yours
 
 Put a `vibe.json` in the repository root to add your own rules or silence shipped ones. An install
 never rewrites it. The [flow reference](../docs/flow.md) covers channels, blocks and the write policy.
@@ -101,7 +98,7 @@ vibe flow render agents-md --check             # is the AGENTS.md block current?
 The steps lean on [superpowers](https://github.com/obra/superpowers) and, on Claude Code, the
 `feature-dev` agents. If either is missing, the agent does that step itself.
 
-## Files
+## Layout
 
 | Path | What it is |
 |---|---|
@@ -111,3 +108,5 @@ The steps lean on [superpowers](https://github.com/obra/superpowers) and, on Cla
 | [content/](content/) | Shipped text blocks and channel defaults |
 | [reference/](reference/) | Dependencies and the `AGENTS.md` template |
 | `.vibe/run/` | Runtime state in your repository; ignored by Git |
+
+Part of [Vibe Kit](../README.md).

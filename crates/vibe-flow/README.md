@@ -1,8 +1,15 @@
 # vibe-flow
 
-`vibe-flow` is the flow half's core library and the `vibe-flow` compatibility binary: the cursor, the write policy and the 13-state machine.
+The flow half's core library and the `vibe-flow` compatibility binary: the cursor, the write policy and the 13-state machine.
 
-## What it owns
+## Develop
+
+```bash
+cargo test -p vibe-flow   # this crate's tests
+task check   # from the repository root, what a pull request runs
+```
+
+## Layout
 
 - The cursor and the `.vibe/run/flow/` layout (`cursor.rs`, `runtime.rs`, `paths.rs`).
 - The state machine (`machine.rs`) and the per-turn orders resolved from the flow skill (`orders.rs`).
@@ -11,6 +18,8 @@
 - Headless review with gate-bound evidence: `vibe-flow review` (`review/`, `cmd/review.rs`).
 - Rendered flow content: the managed `AGENTS.md` block, doctrine and payload (`agents_md.rs`, `blocks.rs`, `doctrine.rs`).
 
-## Siblings
+## Notes
 
 It depends on `vibe-core` only. `vibe` embeds it behind `vibe flow`; the standalone `vibe-flow` binary is the same library behind an argv adapter.
+
+Part of [Vibe Kit](../../README.md); architecture is in the [tech spec](../../docs/spec/tech.md).

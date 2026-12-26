@@ -1,6 +1,11 @@
 # eval
 
-Two questions, two tools. Python 3.10+, standard library only.
+Two questions, two tools, for anyone changing what vibe installs or tells the agent. Python 3.10+,
+standard library only.
+
+## Use
+
+Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` never runs there.
 
 | When | Command | Cost |
 |---|---|---|
@@ -10,9 +15,7 @@ Two questions, two tools. Python 3.10+, standard library only.
 | Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
 
-Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` never runs there.
-
-## probe: does it arrive?
+### probe: does it arrive?
 
 It installs vibe into a clean HOME, starts the real Claude Code against a local stub and
 reads the request. Every shipped skill must be listed **with its own description**, in an
@@ -27,19 +30,11 @@ must be listed and must load with its new body, and the house rules must be the 
 **`--crowded`:** Claude Code gives the skill list a share of the context window and drops the
 descriptions that do not fit. Two cases check that vibe keeps its own. The 200k window passes
 since the descriptions were cut to about 110 characters; 100 other skills still drops them.
-Before that cut, on Claude Code 2.1.358 with a local stub and `main` at b4c2aa3:
-
-| Model | Other skills | vibe skills with a description |
-|---|---|---|
-| `claude-haiku-4-5`, `claude-sonnet-4-5` | 0 | 6 of 8 (`strategy` and `vibe` are lost) |
-| `claude-haiku-4-5`, `claude-sonnet-4-5` | 10 | 0 of 8 |
-| `sonnet` | 70 | 8 of 8 |
-| `sonnet` | 80 | 0 of 8 (all 80 others keep theirs) |
 
 The other skills are fake ones with descriptions of about 300 characters. CI runs `eval/probe`
 without `--crowded`; add it there once vibe passes.
 
-## run: does it help?
+### run: does it help?
 
 Each run gets a fresh repo and HOME under `~/.cache/vibe-eval` (delete it whenever you
 like). Hidden checks then test the result. The default comparison is with the newest file
@@ -58,7 +53,7 @@ in `results/`; `--plain` runs without vibe.
 Read flips, not percentages. Run 3; if one fails, run 10. Three passes in a row still
 happen half the time at a true rate of 80%.
 
-## Cases
+### Cases
 
 `eval/run --list` prints them. Without a case name all ten run, 34 runs in total, and the
 default `--budget` can stop that before the end.
@@ -78,7 +73,7 @@ default `--budget` can stop that before the end.
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
 
-## Did it use vibe?
+### Did it use vibe?
 
 Each record also counts, per case, the runs that did each thing. None of them decides a pass
 (D63 scores finished work).
@@ -92,7 +87,7 @@ A run's `vibe` field in the run's `ledger.jsonl` holds the skills, states and re
 request. `cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
 (files written over the fixture).
 
-## Login
+### Login
 
 With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set, a run uses a clean HOME, as a
 new user has. Without one, Claude keeps your HOME for its login only: your own settings,
@@ -102,7 +97,9 @@ label on the global `CLAUDE.md` and one extra working directory (measured with t
 The record's `setup` field says which was used. Credentials
 are never copied or read; Claude still updates its own bookkeeping in your HOME.
 
-## Add a case
+## Develop
+
+### Add a case
 
 `cases/<id>/case.json`, a fixture in `repos/`, optional files in `cases/<id>/overlay/`:
 
@@ -117,10 +114,12 @@ are never copied or read; Claude still updates its own bookkeeping in your HOME.
 
 A changed case or scorer makes its old results `STALE`.
 
-## Limits
+## Notes
 
 Claude Code only. superpowers is not installed (`--no-plugins`). Organisation-managed
 settings still load. Tools are limited to the list in `harness.py`, so some commands are
 denied (`denied` in the record). This is not a
 sandbox: the agent runs as you, in accept-edits mode. `activation/` is an older, separate
 check for OpenCode.
+
+The rules behind these checks are in the [evals spec](../docs/spec/tech/evals.md).
