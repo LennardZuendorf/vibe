@@ -1,14 +1,11 @@
-# Flow
+# flow
 
-**One step at a time, with your approval where it counts.**
-
-The flow is a state machine for agent work. It tells the agent which step it is on, what that step
-asks for and where it may go next. It does not enter the coding step until the plan is confirmed.
-
-Part of [Vibe Kit](../README.md). It hands writing to the [spec](../spec/README.md) and checking to
+A state machine for agent work, with your approval where it counts. It tells the agent which step it
+is on, what that step asks for and where it may go next, and it does not enter the coding step until
+the plan is confirmed. It hands writing to the [spec](../spec/README.md) and checking to
 [review](../review/README.md).
 
-## Quickstart
+## Use
 
 ```bash
 vibe install --local     # wire this repository
@@ -30,34 +27,37 @@ vibe flow orders     # what the current step asks for
 vibe flow doctor     # health of the flow in this repository
 ```
 
-## The tracks
+### The tracks
 
 ```mermaid
+%%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#52525B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"transparent","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"},"themeCSS":".node rect{rx:14px;ry:14px}.cluster rect{rx:18px;ry:18px}.edgeLabel,.edgeLabel p,.edgeLabel span{color:#8B8B93;background:transparent}.edgeLabel rect,.labelBkg{background:transparent;fill:transparent}.edgeLabel foreignObject{translate:0 -11px}"}}%%
 flowchart LR
-    I((idle))
+    idle(("idle"))
     subgraph feature
-        D[design] --> P[plan] ==>|you approve| IM[impl] --> V[verify]
-        V ==>|you approve| C[compound]
-        V -->|fix| IM
-        V -->|rethink| P
-        P -->|revise| D
+        design("design") --> plan("plan") ==>|"you approve"| impl("impl") --> verify("verify")
+        verify ==>|"you approve"| compound("compound")
+        verify -->|"fix"| impl
+        verify -->|"rethink"| plan
+        plan -->|"revise"| design
     end
     subgraph quick
-        T[triage] --> F[fix] --> QV[verify]
-        QV -->|findings| F
+        triage("triage") --> fix("fix") --> check("verify")
+        check -->|"findings"| fix
     end
     subgraph strategy
-        SB[brainstorm] ==>|you approve| SS[spec]
-        SS -->|iterate| SB
+        brainstorm("brainstorm") ==>|"you approve"| spec("spec")
+        spec -->|"iterate"| brainstorm
     end
     subgraph setup
-        SD[detect] --> SA[apply]
+        detect("detect") --> apply("apply")
     end
-    I --> D
-    I --> T
-    I --> SB
-    I --> SD
-    T -->|needs a plan| D
+    idle --> design
+    idle --> triage
+    idle --> brainstorm
+    idle --> detect
+    triage -->|"needs a plan"| design
+    classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
+    class idle key
 ```
 
 | Track | Use it for |
@@ -70,7 +70,18 @@ flowchart LR
 Each track ends at `idle`. Thick arrows are gates: `vibe flow state set` refuses to cross one
 without `--confirm`. The flow cannot tell who typed the confirm, so the agent is told to wait for you.
 
-## What the agent sees
+Some moves also need a receipt: entering a verify step needs a simplify pass, and leaving
+`feature.verify` for `feature.compound` needs a current review. `idle` is always open.
+
+```bash
+vibe flow simplify                                  # changed files and a checklist
+vibe flow simplify done --check "<test command>"    # run the check and record the pass
+vibe flow compound --lesson lesson.md               # wrap up in one step
+```
+
+Details: [simplify, review and wrap-up](../docs/flow.md#simplify-review-and-wrap-up).
+
+### What the agent sees
 
 - **Every turn:** two short lines with the state and the command that leaves it, plus a short style rule.
 - **After a move:** the full orders, once, on the turn after the cursor moves. If a compaction loses
@@ -88,7 +99,7 @@ Hooks carry this. A missing piece degrades to a warning, not to a blocked sessio
 Not every agent has every hook; `vibe doctor` names the gaps. The guard is a guard rail, not a
 sandbox: a shell command can still write a protected path.
 
-## Make it yours
+### Make it yours
 
 Put a `vibe.json` in the repository root to add your own rules or silence shipped ones. An install
 never rewrites it. The [flow reference](../docs/flow.md) covers channels, blocks and the write policy.
@@ -101,7 +112,7 @@ vibe flow render agents-md --check             # is the AGENTS.md block current?
 The steps lean on [superpowers](https://github.com/obra/superpowers) and, on Claude Code, the
 `feature-dev` agents. If either is missing, the agent does that step itself.
 
-## Files
+## Layout
 
 | Path | What it is |
 |---|---|
@@ -111,3 +122,5 @@ The steps lean on [superpowers](https://github.com/obra/superpowers) and, on Cla
 | [content/](content/) | Shipped text blocks and channel defaults |
 | [reference/](reference/) | Dependencies and the `AGENTS.md` template |
 | `.vibe/run/` | Runtime state in your repository; ignored by Git |
+
+Part of [Vibe Kit](../README.md).

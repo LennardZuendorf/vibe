@@ -17,7 +17,7 @@ The release run does not write the Homebrew tap, and the Homebrew install check 
 ## 0. Set the values used below
 
 ```bash
-NEW=0.7.1                 # new version, no leading v
+NEW=X.Y.Z                 # new version, no leading v
 TAG="v$NEW"
 gh auth status            # the release itself authenticates with GITHUB_TOKEN
 ```
@@ -31,11 +31,11 @@ still succeeds and `notify-tap` fails: the release is public and the tap never h
 |---|---|
 | `Cargo.toml` | `[workspace.package] version = "<NEW>"` |
 | `Cargo.lock` | the four workspace crates (`vibe`, `vibe-core`, `vibe-spec`, `vibe-flow`) |
-| `contracts/spec-mcp-dependencies.json` | 9 occurrences today: four package `version` fields and five `vibe-core@…`, `vibe-flow@…`, `vibe-spec@…` dependency strings |
+| `contracts/spec-mcp-dependencies.json` | 9 occurrences: four package `version` fields and five `vibe-core@…`, `vibe-flow@…`, `vibe-spec@…` dependency strings |
 | `CHANGELOG.md` | a new `## [<NEW>] — YYYY-MM-DD` section directly under `## [Unreleased]` |
 
 ```bash
-OLD=$(sh scripts/package-release.sh --cargo-version)   # e.g. 0.7.0
+OLD=$(sh scripts/package-release.sh --cargo-version)   # the current version
 git switch -c "release/$TAG"
 
 # Edit the one `version =` line under [workspace.package] in Cargo.toml, then:
@@ -83,7 +83,7 @@ git push origin "$TAG"
 ```
 
 Tag the merge commit that is on `main`, not the release branch. The tag push is what starts the
-release. The tag must be `v<Cargo workspace version>`; a suffix (`v0.8.0-rc`) makes a GitHub
+release. The tag must be `v<Cargo workspace version>`; a suffix (`vX.Y.Z-rc`) makes a GitHub
 prerelease, and prereleases never notify the tap.
 
 ## 5. Watch the release run
@@ -168,8 +168,7 @@ An earlier `vibe` on `PATH` shadows the Homebrew one: usually `~/.cargo/bin/vibe
   `packaging/homebrew/render <release-dir> <out-dir>` from the source at the release tag, opens
   its own auto-merge PR, and merges once `Verify tap` passes.
 - **The Homebrew check is not a release job.** It lives in `weekly.yml`, a schedule plus dispatch against
-  `releases/latest`, because the tap trails `publish` by tens of minutes (v0.6.3 was published at
-  11:22Z; its formula reached tap main at 11:58Z).
+  `releases/latest`, because the tap trails `publish` by tens of minutes.
 - **The renderer refuses a formula line over 118 characters** (`url` lines exempt) because
   `brew style` rejects it. The guard lives in `scripts/release/homebrew.sh`; the tap renders from
   the tag, so a bad line cannot be fixed after the tag exists — only cut again.

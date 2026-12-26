@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![cfg(unix)]
 //! What the docs name exists: every path in this repository's own part of `AGENTS.md`, and
-//! every `vibe` command and flag in `AGENTS.md` and the README files.
+//! every `vibe` command and flag in `AGENTS.md`, `docs/` and the README files.
 mod common;
 
 use std::collections::BTreeSet;
@@ -253,6 +253,7 @@ fn the_docs_name_only_commands_that_exist() {
     for (file, floor) in [
         ("AGENTS.md", 10),
         ("README.md", 5),
+        ("docs/claude-code-web.md", 2),
         ("docs/cli.md", 30),
         ("docs/flow.md", 5),
         ("docs/spec-storage.md", 15),

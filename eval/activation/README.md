@@ -1,45 +1,11 @@
-# Activation eval
+# activation
 
-Does an agent actually load the skill a request needs?
+Does an agent actually load the skill a request needs? The skills' descriptions are already checked
+for shape (length, a trigger-first opener, no first person), but that does not say an agent will
+*choose* the skill when a real request arrives. This harness measures that choice: it is a
+measurement, not a pass/fail unit test, and one case costs one agent run.
 
-The skills' descriptions are already checked for shape: length, a trigger-first
-opener, no first person. None of that says an agent will *choose* the skill when
-a real request arrives. This harness measures that choice.
-
-It is a measurement, not a pass/fail unit test. One case costs one agent run.
-
-## What it measures
-
-For each case, in a throwaway repository wired the way `vibe install` wires a
-real one:
-
-1. the agent receives the prompt,
-2. the harness reads the transcript,
-3. the case passes when the agent called the `skill` tool for every skill in
-   `expect` (or read that skill's `SKILL.md`).
-
-So the number is: **for this prompt, on this model, in this installed repo, did
-the agent load the expected skill(s)?**
-
-## What it does not measure
-
-- **Whether the agent followed the skill.** Loading `flow` is not doing flow.
-  The harness stops at the load.
-- **Quality of the answer or the change.** A wrong implementation with the right
-  skills loaded passes.
-- **That the description alone caused the load.** The repository is installed by
-  `vibe install --local`, which also writes `AGENTS.md`, the flow cursor and the
-  OpenCode plugin. That is deliberate: the root skill's own description is
-  scoped to "a repo managed by vibe", and a repo with only the skill files copied
-  in is not that condition. The cost is that this is end-to-end activation, not
-  an isolated A/B of the description text.
-- **Repeatability.** One run per case, one sample. Models vary; a PASS is
-  evidence, not a guarantee. Rerun a case before treating a single result as a
-  property of the description.
-- **Other hosts.** It drives OpenCode, because that is the agent CLI this box
-  has. Claude Code, Codex and the rest are not exercised.
-
-## Run it
+## Use
 
 Prerequisites: `bash`, `jq`, `git`, `timeout` (GNU coreutils; on macOS
 `brew install coreutils` gives `gtimeout`), and `opencode` with a configured
@@ -70,7 +36,7 @@ VIBE_BIN=/path/to/vibe eval/activation/run.sh --limit 3
 Choose a model explicitly with `VIBE_EVAL_MODEL=provider/model`. The default is
 the model in `~/.config/opencode/opencode.json`.
 
-### Flags
+#### Flags
 
 | Flag | Meaning |
 |---|---|
@@ -80,7 +46,7 @@ the model in `~/.config/opencode/opencode.json`.
 | `--keep` | Keep the scratch tree (transcripts, repos, install logs) and print its path. |
 | `--list` | Print case ids and expectations, then exit 0. |
 
-### Exit codes
+#### Exit codes
 
 | Code | Meaning |
 |---|---|
@@ -93,7 +59,7 @@ print a green result. The same rule applies per case: a run with no transcript,
 a timeout, a malformed transcript or an agent error is printed as `UNMEASURED`
 and makes the run exit non-zero. It is never counted as a pass.
 
-## Cost
+### Cost
 
 Measured on this box with `ollama-cloud/deepseek-v4.1-flash`:
 
@@ -105,7 +71,7 @@ Cost is dominated by the prompt and the agent's own tool loop, not the
 harness. Use `--limit` for a smoke run and `--case` to retry one decision. The
 runner prints the observed tokens, cost and wall time after every run.
 
-## Reading the output
+### Reading the output
 
 A passing run of four cases:
 
@@ -123,17 +89,16 @@ A failing or unobservable case:
 
 ```
 FAIL typo-fix: expected [vibe,flow] saw []
-UNMEASURED codex-config: expected [vibe,config] saw [] (not installed: config)
+UNMEASURED codex-config: expected [vibe,config] saw [] (timed out after 300s)
 ```
 
 - `saw` lists skills in the order the agent loaded them; extra skills are
   allowed for a positive case (a review that also loads `flow` is not a
   failure). A negative case (`expect: []`) fails if any skill is loaded.
-- `UNMEASURED` is not a pass. It names why the case could not be observed.
-- The `config` case is currently `UNMEASURED` because `config/SKILL.md` does not
-  ship yet. It turns into a real case when the skill lands.
+- `UNMEASURED` is not a pass. It names why the case could not be observed,
+  for example an expected skill the install did not produce.
 
-### Diagnosing a FAIL
+#### Diagnosing a FAIL
 
 Run the case with `--keep` and read
 `<scratch>/runs/<id>/transcript.jsonl`. The `skill` tool calls show what the
@@ -151,7 +116,9 @@ python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]).read().split("---"
 
 The harness measures the choice; it does not repair the description.
 
-## How a case is set up
+## Develop
+
+### How a case is set up
 
 1. Copy `fixtures/<fixture>/` to the scratch tree and `git init`.
 2. Run the local binary:
@@ -167,17 +134,17 @@ The harness measures the choice; it does not repair the description.
    the repo as cwd and the throwaway `$HOME`.
 5. Read the JSON event stream. A skill counts as loaded when the `skill` tool is
    called with that skill's id, when a `read` tool opens its `SKILL.md`, or when
-   a tool result carries `<skill_content name="...">`. Skill directory names and
-   displayed names differ (`vibe-root` shows as `vibe`, `vibe` shows as `flow`),
-   so both are mapped through the `name:` frontmatter before comparison.
+   a tool result carries `<skill_content name="...">`. A skill's directory name
+   can differ from its displayed name, so ids are mapped through the `name:`
+   frontmatter before comparison.
 
 Why not just copy `.agents/skills/*`? Because the root skill describes itself as
-the entry point "in a repo managed by vibe". A repo with the files copied in but
+the entry point "in a vibe repository". A repo with the files copied in but
 no install is not that repo, and a failure there would measure the setup, not
 the description. `vibe install` is the cheap honest setup and is what a user
 gets.
 
-## Adding a case
+### Adding a case
 
 Add an entry to `cases.json`:
 
@@ -204,9 +171,44 @@ A fixture is a small, plausible repository, not a test suite: the agent should
 have enough context to act without asking a question. Keep it small; every file
 is context the model pays for.
 
-## Why it is not in CI
+## Notes
+
+### What it measures
+
+For each case, in a throwaway repository wired the way `vibe install` wires a
+real one:
+
+1. the agent receives the prompt,
+2. the harness reads the transcript,
+3. the case passes when the agent called the `skill` tool for every skill in
+   `expect` (or read that skill's `SKILL.md`).
+
+So the number is: **for this prompt, on this model, in this installed repo, did
+the agent load the expected skill(s)?**
+
+### What it does not measure
+
+- **Whether the agent followed the skill.** Loading `flow` is not doing flow.
+  The harness stops at the load.
+- **Quality of the answer or the change.** A wrong implementation with the right
+  skills loaded passes.
+- **That the description alone caused the load.** The repository is installed by
+  `vibe install --local`, which also writes `AGENTS.md`, the flow cursor and the
+  OpenCode plugin. That is deliberate: the root skill's own description is
+  scoped to "a vibe repository", and a repo with only the skill files copied
+  in is not that condition. The cost is that this is end-to-end activation, not
+  an isolated A/B of the description text.
+- **Repeatability.** One run per case, one sample. Models vary; a PASS is
+  evidence, not a guarantee. Rerun a case before treating a single result as a
+  property of the description.
+- **Other hosts.** It drives OpenCode, because that is the agent CLI this box
+  has. Claude Code, Codex and the rest are not exercised.
+
+### Why it is not in CI
 
 Each case is a paid agent run and depends on a configured model, so it cannot be
 a required check. It is run on demand, when a skill description changes or
 before a release. The runner is a tracked `.sh`, so `shellcheck` covers it in
 the normal lint leg; nothing invokes it there.
+
+The other checks are described in [eval](../README.md).

@@ -1,4 +1,4 @@
-# Fonts
+# fonts
 
 `SpaceGrotesk-Variable.ttf` — Space Grotesk, SIL Open Font License 1.1
 (https://github.com/floriankarsten/space-grotesk). Used only by `scripts/brand/render.py`
@@ -9,3 +9,5 @@ JetBrains Mono and Inter are not stored here. `scripts/brand/render.py` reads
 `/usr/share/fonts/opentype/inter/Inter-Regular.otf`. All three JetBrains Mono weights are
 required. If the fonts live elsewhere, the script fails with the missing path; edit the `JB`
 and `INTER` constants near the top of `render.py`.
+
+The assets these draw are indexed in [docs/brand](../../../docs/brand/README.md).

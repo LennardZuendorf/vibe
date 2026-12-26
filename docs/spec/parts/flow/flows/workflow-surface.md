@@ -33,17 +33,28 @@ Three edges also need a receipt (`requires` in the machine); `idle` needs none a
 Order: tests pass, simplify, tests again, review. **Wrap-up** (`vibe flow compound`, in `feature.compound` or `quick.verify`) checks everything it can before the first write, so a refusal changes nothing: open plan steps, the declared shape changes, tension notes, the `promote --done` preview and strict validation. With a global spec store, or without Git (a task workspace) where a design or plan would be removed, it refuses and lists the steps to wrap up by hand. Then it adds the lesson, renders the active rules, validates, runs `promote --done` and moves to `idle`. It writes no spec facts: that is the work before it, and `promote --done` only checks that the spec changed and deletes the documents. Run again after a stop, a feature wrap-up finishes the work. Leaving `feature.compound` for `idle` another way shows as `unfinished` in `vibe flow status`; after a wrap-up by hand nothing is open. It never pushes, merges or opens a pull request.
 
 ```mermaid
+%%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#52525B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"transparent","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"},"themeCSS":".node rect{rx:14px;ry:14px}.cluster rect{rx:18px;ry:18px}.edgeLabel,.edgeLabel p,.edgeLabel span{color:#8B8B93;background:transparent}.edgeLabel rect,.labelBkg{background:transparent;fill:transparent}.edgeLabel foreignObject{translate:0 -11px}"}}%%
 flowchart LR
-    I((idle)) --> SD[setup.detect] --> SA[setup.apply] --> I
-    I --> SB[strategy.brainstorm] -. human gate .-> SS[strategy.spec] --> I
-    I --> FD[feature.design] --> FP[feature.plan]
-    FP -. human gate .-> FI[feature.impl] --> FV[feature.verify]
-    FV -. human gate .-> FC[feature.compound] --> I
-    FV -->|fix| FI
-    FV -->|drift| FP
-    I --> QT[quick.triage] --> QF[quick.fix] --> QV[quick.verify] --> I
-    QV -->|findings| QF
-    QT -->|scope balloons| FD
+    subgraph setup
+        detect("detect") --> apply("apply")
+    end
+    subgraph strategy
+        brainstorm("brainstorm") -.->|"human gate"| spec("spec")
+    end
+    subgraph quick
+        triage("triage") --> fix("fix") --> check("verify")
+        check -->|"findings"| fix
+    end
+    subgraph feature
+        design("design") --> plan("plan") -.->|"human gate"| impl("impl") --> verify("verify")
+        verify -.->|"human gate"| compound("compound")
+        verify -->|"fix"| impl
+        verify -->|"drift"| plan
+    end
+    idle(("idle")):::key --> detect & brainstorm & triage & design
+    triage -->|"scope balloons"| design
+    apply & spec & check & compound --> done(("idle"))
+    classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
 ```
 
 Each state has an orders block in `flow/SKILL.md`. `vibe flow orders` prints the block for the current state.

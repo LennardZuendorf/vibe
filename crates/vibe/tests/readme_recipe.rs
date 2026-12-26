@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![cfg(unix)]
-//! The README "Claude Code on the web" recipe and the Install wording
+//! The "Claude Code on the web" recipe in `docs/` and the README Install wording
 //! (cloud-install/12, cloud-install/16).
 //!
 //! The recipe is deliberately three commands: fetch `install.sh`, run it, then
@@ -14,28 +14,29 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// The README is main's product-page layout, which headings its sections at h3.
-const HEADING: &str = "### Claude Code on the web";
+const RECIPE: &str = "docs/claude-code-web.md";
 
-fn readme() -> String {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
-    fs::read_to_string(p).expect("README.md readable")
+fn read(name: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(name);
+    fs::read_to_string(p).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-// The two scripts of that section, each under its own label.
+fn readme() -> String {
+    read("README.md")
+}
+
+// The two scripts of that page, each under its own label.
 const RELEASE: &str = "**Latest release only.**";
 const MAIN: &str = "**Suggested: built from `main`, release as fallback.**";
 
-/// The script under `label` in the cloud section.
+/// The script under `label` on the recipe page.
 fn script(label: &str) -> String {
-    let text = readme();
-    let at = text
-        .find(HEADING)
-        .unwrap_or_else(|| panic!("README has no `{HEADING}` heading"));
-    let rest = &text[at..];
-    let rest = &rest[rest
+    let text = read(RECIPE);
+    let rest = &text[text
         .find(label)
-        .unwrap_or_else(|| panic!("README cloud section has no {label:?}"))..];
+        .unwrap_or_else(|| panic!("{RECIPE} has no {label:?}"))..];
     let start = rest
         .find("```bash\n")
         .expect("recipe fence under the label")
@@ -294,20 +295,22 @@ fn readme_does_not_claim_no_release() {
     );
 }
 
+// `vibe doctor` and the shipped flow skill send people to the README for the recipe.
 #[test]
-fn readme_lists_the_github_hosts() {
-    let text = readme();
-    let section = &text[text.find(HEADING).expect("recipe heading")..];
-    let section = &section[..section
-        .find("\n**Hosts and scope.**")
-        .unwrap_or(section.len())];
+fn readme_links_the_recipe() {
+    assert!(readme().contains(&format!("]({RECIPE})")));
+}
+
+#[test]
+fn recipe_lists_the_github_hosts() {
+    let text = read(RECIPE);
     for h in [
         "github.com",
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
         "raw.githubusercontent.com",
     ] {
-        assert!(section.contains(h), "recipe section lacks {h:?}");
+        assert!(text.contains(h), "{RECIPE} lacks {h:?}");
     }
 }
 
@@ -351,18 +354,19 @@ fn release_recipe_installs_the_newest_release_without_a_pin() {
         !command.contains("--version"),
         "the primary install command must not pin a version — it installs the newest release:\n{command}"
     );
-    assert!(
-        !text.contains("releases/download/v"),
-        "README must not hardcode a release tag; it installs the newest release"
-    );
-
     // The escape hatch may be documented, but only as a placeholder: a literal tag is the
     // stale-pin defect this test replaced.
-    for line in text.lines().filter(|l| l.contains("--version ")) {
+    for (name, text) in [("README.md", text), (RECIPE, read(RECIPE))] {
         assert!(
-            !line.contains("--version v") && !line.contains("--version 0."),
-            "README documents a literal `--version` pin; use X.Y.Z as the placeholder:\n{line}"
+            !text.contains("releases/download/v"),
+            "{name} must not hardcode a release tag; it installs the newest release"
         );
+        for line in text.lines().filter(|l| l.contains("--version ")) {
+            assert!(
+                !line.contains("--version v") && !line.contains("--version 0."),
+                "{name} documents a literal `--version` pin; use X.Y.Z as the placeholder:\n{line}"
+            );
+        }
     }
 }
 
