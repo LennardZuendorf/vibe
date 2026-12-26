@@ -48,7 +48,10 @@ grep -o "$NEW" contracts/spec-mcp-dependencies.json | wc -l   # 11
 ```
 
 Write the changelog section by hand in the existing style (`### Added`, `### Changed`,
-`### Fixed`), and leave `## [Unreleased]` in place above it.
+`### Fixed`), and leave `## [Unreleased]` in place above it. The heading is a gate, not a
+convention: `cargo test -p vibe --test changelog` (part of the `docs` suite a `CHANGELOG.md` edit
+runs) refuses a file whose first section is not `## [Unreleased]`, whose `[Unreleased]:` ref does
+not compare the newest release to HEAD, or whose version sections lack their link definitions.
 
 ## 2. Verify before opening the PR
 
