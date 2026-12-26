@@ -1,32 +1,10 @@
-# Review
-
-**A second opinion from an agent that did not write the code.**
+# review
 
 `vibe review` starts fresh, headless reviewers on your change. They work in a scratch copy, a
 separate agent checks every finding, and you get one verdict. It never edits your source and never
 moves the flow.
 
-Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md).
-
-**Requires Claude Code, Codex or OpenCode 1.19.6.** Codex uses your `codex login`, or `CODEX_API_KEY` when
-set (a login kept in the system keyring is not read). Its sandbox is probed on Linux, not on macOS; before any model call the
-review checks that the sandbox blocks reading outside the copy, writing and the network, and
-otherwise does not run.
-
-OpenCode runs on Linux only, and only version 1.19.6. It uses the login stored by
-`opencode auth login` and its own default model; no provider key from your environment, and no
-setting from your OpenCode config, reaches the reviewer. Before any model call the review checks
-what OpenCode resolved (only `read`, `glob` and `grep`, no plugin, MCP server or outside
-instructions) and that its `read` tool opens a file inside the copy and not one outside. It does
-not run when there is a config in `/etc/opencode` or a `.well-known` login. Review sessions are
-stored in your own OpenCode database (`opencode.db` in its data directory), and OpenCode writes
-its project id to `.git/opencode` in your repository.
-
-Droid has a profile, but its headless mode is not verified yet, so a review there does not run and
-ends as `human_needed`. Hermes and OMP have no profile ([OMP is tracked in
-#286](https://github.com/LennardZuendorf/vibe/issues/286)).
-
-## Quickstart
+## Use
 
 ```bash
 vibe review                          # review the current change
@@ -48,7 +26,7 @@ needs a feature, from `--feature` or the flow.
 
 To review several worktrees together, pass `--worktree <path>` once for each.
 
-## What the change does
+### What the change does
 
 The report also says in a sentence and a few points what each worktree's change does. With
 `--diagram` it adds a sequence diagram, drawn by one more agent per worktree. `pr-section` prints a
@@ -60,7 +38,7 @@ A reviewer's words are not verified. They can be wrong, or repeat something the 
 including files a Git filter decrypts in the copy. Read the section before it goes on a pull request,
 and review untrusted changes in a container (see [Settings and results](#settings-and-results)).
 
-## What it checks
+### What it checks
 
 | Stage | Question | Skipped when |
 |---|---|---|
@@ -71,7 +49,7 @@ and review untrusted changes in a container (see [Settings and results](#setting
 Each finding is then confirmed, disputed or rejected. Rejected findings leave the report. A stage
 that could not run is reported as such, never as "nothing found".
 
-## The verdict
+### The verdict
 
 | Exit | Verdict | Meaning |
 |---|---|---|
@@ -82,7 +60,7 @@ that could not run is reported as such, never as "nothing found".
 
 If the code changes during a run, the result is stale and cannot pass.
 
-## Settings and results
+### Settings and results
 
 Set defaults in the `review` object of `~/.config/vibe/store.json`. A `review` key in a
 repository's `vibe.json` can make them stricter, never looser. It is read at the branch point, so
@@ -94,6 +72,25 @@ Reports are in `.vibe/run/flow/reviews/<run>/`; open `report.md` first.
 verdict, so the review does not run and the flow's Stop check refuses the receipt. Remove it with
 `git rm -r .vibe/run/flow`, commit, and delete `.vibe/run/flow/reviews`. If the base branch tracks
 the path too, it has to drop it first.
+
+## Notes
+
+**Requires Claude Code, Codex or OpenCode 1.19.6.** Codex uses your `codex login`, or `CODEX_API_KEY` when
+set (a login kept in the system keyring is not read). Its sandbox is probed on Linux, not on macOS; before any model call the
+review checks that the sandbox blocks reading outside the copy, writing and the network, and
+otherwise does not run.
+
+OpenCode runs on Linux only, and only version 1.19.6. It uses the login stored by
+`opencode auth login` and its own default model; no provider key from your environment, and no
+setting from your OpenCode config, reaches the reviewer. Before any model call the review checks
+what OpenCode resolved (only `read`, `glob` and `grep`, no plugin, MCP server or outside
+instructions) and that its `read` tool opens a file inside the copy and not one outside. It does
+not run when there is a config in `/etc/opencode` or a `.well-known` login. Review sessions are
+stored in your own OpenCode database (`opencode.db` in its data directory), and OpenCode writes
+its project id to `.git/opencode` in your repository.
+
+Droid has a profile, but its headless mode is not verified, so a review there does not run and
+ends as `human_needed`. Hermes and OMP have no profile.
 
 On Claude Code, reviewers get read-only tools and a scratch copy. That is not an operating-system
 sandbox. On Codex, their shell runs in the Codex sandbox, which can read only the copy, the platform
@@ -111,4 +108,4 @@ inside the scratch copy, and in the copy `.vibe-data` is added to the names of `
 `.gitignore`, `AGENTS.md`, `CLAUDE.md` and `CONTEXT.md`. That list is what was found by probing
 1.19.6; it is not proof that nothing else is loaded.
 
-Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).
+Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Reviewers follow [SKILL.md](SKILL.md). Design: [independent review](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/flow-review.md).

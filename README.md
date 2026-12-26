@@ -1,92 +1,68 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/banner-still.png">
-  <img src="docs/img/banner.gif" alt="Vibe Kit: vibe coding with structure." width="100%">
-</picture>
+<img src="docs/img/header.png" alt="Vibe Kit: vibe coding with structure." width="100%">
 
-### Vibe coding with structure.
+### Memory, approval gates and independent review for the coding agent you already use
 
-[![release](https://img.shields.io/github/v/release/LennardZuendorf/vibe?style=flat&label=release&labelColor=0A0A0C&color=D4FF00)](CHANGELOG.md)
-[![license](https://img.shields.io/badge/license-MIT-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](LICENSE)
-[![built with](https://img.shields.io/badge/built%20with-rust-D4FF00?style=flat&labelColor=0A0A0C&color=D4FF00)](#install)
+[![release](https://img.shields.io/github/v/release/LennardZuendorf/vibe?sort=semver&label=release&labelColor=2A2A30&color=D4FF00)](https://github.com/LennardZuendorf/vibe/releases/latest)
+[![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/vibe/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/vibe/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
 
-[Install](#install) · [Quickstart](#quickstart) · [Status](#see-every-task) · [What you get](#what-you-get) · [Agents](#agents) · [CLI reference](docs/cli.md)
+[Install](#install) · [Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Status](#see-every-task) · [Agents](#connect-an-agent) · [CLI reference](docs/cli.md)
 
 </div>
 
----
-
 Coding agents are good at doing work. They are poor at remembering it, at waiting for a decision, and at checking themselves.
 
-Vibe Kit adds those three things to the agent you already use. Your project's decisions live in the repository, planned features stop for your approval, and a fresh agent reviews the result. It is one Rust binary that wires itself into Claude Code, Codex, OpenCode, Factory Droid, Hermes and OMP. There is no account and no service to run.
+Vibe Kit adds those three things to the agent you have. Your project's decisions live in the repository, planned features stop for your approval, and a fresh agent reviews the result. It is one Rust binary for macOS and Linux that wires itself into Claude Code, Codex, OpenCode, Factory Droid, Hermes and OMP.
+
+## Why Vibe Kit
 
 - **Memory that outlasts the session.** Requirements, architecture and lessons are Markdown in `docs/spec/`, checked by a validator and reviewed like code.
 - **Gates you control.** The flow does not move from plan to code, or from review to done, without an explicit confirm. The agent is told to wait for yours.
-- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block. Runs on Claude Code, Codex and OpenCode 1.19.6 (Linux); a Codex reviewer can read your platform files, so do not run it as root.
-- **One folder per task.** A worktree for every repository involved, all on one branch, ready to resume.
+- **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block.
 - **One config for every agent.** Keep instructions, MCP servers and skills in one store and sync them out.
+- **Nothing to sign up for.** There is no account and no service to run. Your data is files on your machine and in your repository.
 
 ## Install
 
-Three steps: get the `vibe` binary, wire your agents, set up each repository.
+Vibe Kit runs on macOS and Linux, on x86_64 and arm64. Get the `vibe` binary with one of these methods.
 
-### 1. Get vibe
-
-**Latest release only:** use Homebrew or the install script. Neither installs unreleased code.
-
-Homebrew is the main way, on macOS and Linux:
+**Homebrew** (recommended)
 
 ```bash
 brew install LennardZuendorf/tap/vibe-kit   # update: brew upgrade vibe-kit
 ```
 
-Without Homebrew, the install script downloads the newest release (x86_64 and arm64), checks it against `SHA256SUMS` and puts `vibe` in `~/.local/bin`. Add that folder to your `PATH` if it is not there. The script does not touch your agents.
+**Install script.** It downloads the newest release, checks it against `SHA256SUMS` and puts `vibe` in `~/.local/bin`. It does not touch your agents.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh | sh
 ```
 
-For a **dev build** of what is on `main` and not yet released, build with cargo (Rust 1.88, a minute or two):
+**cargo**, to build `main` yourself (Rust 1.88 or newer):
 
 ```bash
-# straight from GitHub
 cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe
-
-# or from a checkout, to try your own changes
-git clone https://github.com/LennardZuendorf/vibe && cd vibe
-cargo install --locked --force --path crates/vibe
 ```
 
-cargo puts it in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs, and `vibe --version` shows its revision. `install.sh --from-source` is only a fallback for platforms without a release binary.
+Packaged installs give you the latest release; this page describes `main`, and the [changelog](CHANGELOG.md#unreleased) lists what is not released yet. If `vibe --version` shows 0.9.0, read [what that release lacks](docs/cli.md#release-090).
 
-### 2. Wire your agents
+The script's `--from-source` flag builds with cargo only when no release binary fits your platform.
+
+### Wire your agents
 
 ```bash
 vibe install
 ```
 
-It finds the agents on your machine, shows what it will add and, in a terminal, asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave them out. In Codex, open `/hooks` once and trust the vibe hooks; they do not run before that.
+It finds the agents on your machine, shows what it will add and, in a terminal, asks before it writes. That includes two plugins the workflow builds on: [superpowers](https://github.com/obra/superpowers) and, on Claude Code, `feature-dev`. Use `--dry-run` to see the plan only, or `--no-plugins` to leave the plugins out.
 
 Run `vibe install` again after every update of the binary.
 
-### 3. Set up a repository
+## Quick start
 
-```bash
-cd your-repo
-vibe install --local
-```
-
-Commit what it writes. Agents in a clone or a cloud session then get the same rules. `vibe doctor --local` checks the result.
-
-<details>
-<summary>Uninstall</summary>
-
-Run `vibe uninstall --local` in each repository you set up, then `vibe uninstall`. Your store in `~/.config/vibe`, your `docs/spec/` and the `vibe` binary stay.
-
-</details>
-
-## Quickstart
+Set up a repository:
 
 ```bash
 cd your-repo
@@ -95,22 +71,83 @@ vibe spec init           # seed docs/spec/
 vibe doctor --local      # check the wiring
 ```
 
-Then, in your agent:
+Commit what this writes. Agents in a clone or a cloud session then get the same rules.
+
+Now start a feature in your agent. This is the Claude Code form; [other agents](#connect-an-agent) differ slightly.
 
 ```text
 /flow feature.design csv-export
 ```
 
-The agent designs, then plans, then stops. If it tries to move on without a confirm, the command refuses:
+The agent designs, then plans, then stops. See where it is from any shell:
+
+```console
+$ vibe flow status
+state: feature.plan
+feature: csv-export
+next: feature.impl,feature.design,idle
+...
+```
+
+If it tries to start coding without a confirm, the command refuses:
 
 ```console
 $ vibe flow state set feature.impl
 ERROR: 'feature.plan' -> 'feature.impl' is a human gate: human approves plan units + picks impl mode.
 ```
 
+Read the plan, then approve it:
+
+```text
+/flow feature.impl confirm
+```
+
 Not everything needs a plan. Ask for a fix or a small change directly, and the request is the approval.
 
-## See every task
+## What you can do
+
+The parts share a binary, not a requirement. Use the spec without the flow, or only the config store.
+
+### Keep decisions in the repository
+
+The spec is your project's memory: four short hubs for product, tech, design and plan, with linked notes and tagged lessons. Agents read it before they write code, and a validator keeps its structure and links honest.
+
+```bash
+vibe spec validate --strict   # check structure, links and frontmatter
+vibe spec lessons-for auth    # print the lessons tagged for one area
+vibe spec mcp --stdio         # serve the spec to a local MCP client
+```
+
+Guide: [spec](spec/README.md)
+
+### Move features through gates
+
+The flow is a small state machine with tracks for features, quick requests, strategy and setup. The agent gets the orders for its current step only, so it is not handed the whole process at once.
+
+```bash
+vibe flow orders           # what the current step asks for
+vibe flow state set idle   # stop; always allowed
+```
+
+Before verify, `vibe flow simplify` records a cleanup pass that ends with your tests. After your approval, `vibe flow compound` wraps the feature up in one command.
+
+Guide: [flow](flow/README.md)
+
+### Get a second opinion on a change
+
+Fresh reviewers check your change against its requirement and for defects, then give one verdict. The report also says what the change does. They never edit your source. Reviews run on Claude Code, Codex, and OpenCode 1.19.6 on Linux.
+
+```bash
+vibe review --base main              # review the change since main
+vibe review --feature csv-export     # also check it against the feature's requirement
+vibe review --diagram                # also draw how the change flows
+```
+
+From a plain shell, name the reviewer with `--host claude`, `--host codex` or `--host opencode`.
+
+Guide: [review](review/README.md)
+
+### See every task
 
 Run `vibe` in a terminal. One screen lists each checkout, worktree and task workspace on this
 machine that has a flow running, with its plan progress. What waits for you is at the top.
@@ -139,19 +176,66 @@ that something changed 2 minutes ago. vibe remembers a folder when its flow move
 this version on. An older folder appears after its next flow move, unless it is a task workspace, a
 registered project, the folder you are in or another worktree of a repository that vibe knows.
 
-## What you get
+### Work on several repositories at once
 
-| | What it does | Guide |
-|---|---|---|
-| **Spec** | Project memory in four short hubs, tagged lessons and linked notes. Strict validation and a local MCP server. | [spec/](spec/README.md) |
-| **Flow** | A small state machine with tracks for strategy, features and quick requests. The agent gets the orders for the current step only. | [flow/](flow/README.md) |
-| **Review** | Checks a change against its requirement and for defects, then gives one verdict. Runs on Claude Code, Codex and OpenCode 1.19.6 (Linux). | [review/](review/README.md) |
-| **Tasks** | Isolated workspaces across one or more repositories, each with its own branch and state. | [tasks/](tasks/README.md) |
-| **Config** | One store for instructions, MCP servers and skills. Secrets it detects on import become `${PLACEHOLDERS}`. | [CLI reference](docs/cli.md) |
+A task is one folder with a Git worktree for each repository, all on one branch. Your main checkouts stay as they are, and an interrupted task resumes where it stopped.
 
-The parts share a binary, not a requirement. Use the spec without the flow, or only the config store.
+Register each repository once, from its checkout, with `vibe spec project init --mode repo-first`. Then:
 
-### How a feature moves
+```console
+$ vibe task start login-fix --repo api --repo web --brief "Fix the login redirect"
+$ vibe task list
+ID         STATE  FLOW            FEATURE    REPOS  UNCOMMITTED  AGE
+login-fix  ready  feature.design  login-fix  2      0            0d
+```
+
+Guide: [tasks](tasks/README.md)
+
+### Configure every agent in one place
+
+One store in `~/.config/vibe` holds your instructions, MCP servers and skills, and vibe writes them into each agent's own format. Secrets it detects on import become `${PLACEHOLDERS}`.
+
+```bash
+vibe config import-mcp servers.json   # add MCP servers to the store
+vibe config sync                      # write the store into every agent
+vibe config status                    # show what has drifted
+```
+
+Guide: [CLI reference](docs/cli.md#config--vibe-install-and-vibe-config-sync)
+
+## Connect an agent
+
+`vibe install` wires every agent it finds. To wire only one, name it:
+
+```bash
+vibe install --claude           # this machine
+vibe install --claude --local   # this repository
+```
+
+Start a new Claude Code session and type `/flow`, or just ask for a change. For the other agents:
+
+| Agent | Flag | How it connects | Start with |
+|---|---|---|---|
+| Claude Code | `--claude` | plugin with skills and hooks | `/flow` |
+| Codex | `--codex` | plugin with skills and hooks; trust the hooks once in `/hooks`, they do not run before that | `$vibe` |
+| OpenCode | `--opencode` | hook plugin, with your store's instructions and MCP servers | `vibe flow state set feature.design <name>` |
+| Factory Droid | `--droid` | plugin with skills and hooks | `/flow` |
+| Hermes | `--hermes` | hooks and MCP servers in its `config.yaml`; approve the hooks once | `vibe flow state set feature.design <name>` |
+| OMP | `--omp` | hook plugin and skills | the `vibe` skill |
+
+`vibe install` also registers a small MCP server, `vibe`, so an agent can read and tick plan steps ([how, and how to switch it off](docs/spec/areas/installer-mcp.md)).
+
+OpenCode and Hermes do not get vibe's skills from an install, so start the flow with the command, from a shell or through the agent. The hooks then deliver the orders. Any other agent that reads `AGENTS.md` gets the rules as text.
+
+Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`. So `vibe install --local` keeps a marked block in `CLAUDE.md` that imports `AGENTS.md`, and creates the file if there is none. Commit both.
+
+### Claude Code on the web
+
+A web session starts in a fresh container, so the environment's setup script installs vibe. Copy one of the two scripts from [Claude Code on the web](docs/claude-code-web.md). Other cloud agents are not supported.
+
+## How it works
+
+Work moves through the flow one step at a time. The thick arrows are the gates.
 
 ```mermaid
 flowchart LR
@@ -162,89 +246,34 @@ flowchart LR
   V ==>|you approve| C[compound]
 ```
 
+Some moves also need a receipt: entering verify needs a simplify pass, and leaving a feature's verify step needs a current review.
+
 `compound` is where the work pays back: lasting decisions and lessons move into the spec, and the temporary feature documents are deleted.
 
-## Agents
+Hooks connect the flow to your agent. They tell it the current step on every prompt, guard protected files and hold back the end of a verify step that has no fresh evidence.
 
-| Agent | How it connects | Start with |
-|---|---|---|
-| Claude Code | plugin with skills and hooks | `/flow` |
-| Codex | plugin with skills and hooks; trust the hooks once in `/hooks` | `$vibe` |
-| OpenCode | hook plugin, with your store's instructions and MCP servers | `vibe flow state set feature.design <name>` |
-| Factory Droid | plugin with skills and hooks | `/flow` |
-| Hermes | hooks and MCP servers in its `config.yaml`; approve the hooks once | `vibe flow state set feature.design <name>` |
-| OMP | hook plugin and skills | the `vibe` skill |
+## Good to know
 
-`vibe install` also registers a small MCP server, `vibe`, in each of them, so an agent can read and tick plan steps ([how, and how to switch it off](docs/spec/areas/installer-mcp.md)).
+- **Hooks are guard rails, not a sandbox.** File edits to protected paths can be blocked, while shell commands only get a warning. Hooks differ per agent, and `vibe doctor` names what yours cannot do.
+- **The flow cannot tell who typed a confirm.** The agent is told to wait for yours.
+- **Reviewers are not fully sandboxed.** A Codex reviewer can read your platform files, so do not run vibe as root. Review untrusted pull requests in a container or as a separate user; see [review](review/README.md#notes).
+- **Reviews use your agent's login.** Each one starts headless agent runs, which count against your plan or API bill.
+- **`vibe task remove` deletes unsaved files.** It lists uncommitted files, ignored files and the files in `docs/` and `spec/`, then deletes them without asking. Use `vibe task archive` to keep designs, plans and specs, and commit any code you want to keep.
+- **House rules apply everywhere.** `vibe install` gives Claude Code, Codex and OpenCode one page of working rules for every repository on the machine. Add your own in `~/.config/vibe/AGENTS.md`.
+- **Commands and file formats can change between releases.** The [changelog](CHANGELOG.md) lists each change.
+- **Windows is not supported.**
 
-OpenCode and Hermes do not get vibe's skills from an install yet, so start the flow with the command, from a shell or through the agent. The hooks then deliver the orders.
+To remove vibe, run `vibe uninstall --local` in each repository you set up, then `vibe uninstall`. Your store in `~/.config/vibe`, your `docs/spec/` and the `vibe` binary stay.
 
-Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`. So `vibe install --local` keeps a marked block in `CLAUDE.md` that imports `AGENTS.md`, and creates the file if there is none. Commit both.
+## Documentation
 
-Hooks differ per agent, and `vibe doctor` names what yours cannot do. They are guard rails, not a sandbox: file edits to protected paths can be blocked, while shell commands only get a warning. Any other agent that reads `AGENTS.md` gets the rules as text.
-
-### Claude Code on the web
-
-Commit the repository's `AGENTS.md` and `CLAUDE.md` blocks from a local checkout first (`vibe install --claude --local`). Then paste one of these scripts into the environment's setup script. Both write nothing into the repository and never block a session. Other cloud agents are not supported yet.
-
-**Suggested: built from `main`, release as fallback.** You get fixes before they are released. The build takes a minute or two. If it fails, the newest release is installed, and if that fails too, Claude is told.
-
-<details>
-<summary>Setup script, from main</summary>
-
-```bash
-#!/bin/bash
-# vibe built from main, or the latest release if the build fails. Never blocks the session.
-log=/tmp/vibe-setup.log
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/node22/bin:$PATH"
-build_main() {
-  cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe --root "$HOME/.local"
-}
-release() {
-  curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh -o "$HOME/.vibe-install.sh" \
-    && sh "$HOME/.vibe-install.sh"
-}
-if ! {
-  { build_main || release; } \
-    && vibe install --claude-cloud \
-    && vibe --version
-} >"$log" 2>&1; then
-  mkdir -p "$HOME/.claude"
-  echo "vibe failed to install in this container. Tell the user before starting work; details are in $log." >>"$HOME/.claude/CLAUDE.md"
-fi
-exit 0
-```
-
-</details>
-
-**Latest release only.** Installs the newest release and nothing newer, in seconds.
-
-<details>
-<summary>Setup script, latest release</summary>
-
-```bash
-#!/bin/bash
-# vibe for Claude Code on the web. Never blocks the session.
-if curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.sh -o "$HOME/.vibe-install.sh" \
-  && sh "$HOME/.vibe-install.sh"; then
-  if "$HOME/.local/bin/vibe" install --help 2>&1 | grep -q -- '--claude-cloud'; then
-    "$HOME/.local/bin/vibe" install --claude-cloud || echo "vibe: plugin step failed" >&2
-  else
-    echo "vibe: installed version predates --claude-cloud; plugin skipped" >&2
-  fi
-else
-  echo "vibe: install failed; session continues without vibe" >&2
-fi
-exit 0
-```
-
-</details>
-
-The environment may keep the built container, so a new commit or release can take a while to reach your sessions; saving the script again rebuilds it. Allow `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com` in the environment's network settings; the build also needs `crates.io` and `static.crates.io`, which package registry access covers. To pin a release, pass `--version X.Y.Z` to `install.sh`.
-
-## Status
-
-Vibe Kit is pre-1.0, so commands and formats can still change. Windows is not supported. The [milestones](docs/spec/concepts/product-milestones.md) lead to 1.0: brief one task, leave, and return to a checked result or one clear question. See the [changelog](CHANGELOG.md) for what each release changed.
+| Page | What it covers |
+|---|---|
+| [CLI reference](docs/cli.md) | Install options, hosts and scopes, every concern's commands |
+| [Flow reference](docs/flow.md) | Injected text, `vibe.json` and the write policy |
+| [Spec storage](docs/spec-storage.md) | Specs outside the repository, branches and MCP limits |
+| [Claude Code on the web](docs/claude-code-web.md) | Setup scripts for cloud sessions |
+| [Design spec](docs/spec/README.md) | How Vibe Kit itself is designed |
 
 ## Contributing
 
@@ -253,7 +282,7 @@ cargo build -p vibe
 task check              # or: bash scripts/check.sh check
 ```
 
-[AGENTS.md](AGENTS.md) is the engineering guide, for people and agents. The design lives in [docs/spec/](docs/spec/README.md); this repository is built with its own tools.
+[AGENTS.md](AGENTS.md) is the engineering guide, for people and agents. This repository is built with its own tools. Report bugs in the [issues](https://github.com/LennardZuendorf/vibe/issues).
 
 ## License
 

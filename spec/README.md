@@ -1,15 +1,11 @@
-# Spec
+# spec
 
-**Project memory your agent reads before it writes code.**
-
-The spec holds what is true about your project now: what you are building, how it is built, and
-what you learned. It is Markdown in your repository, so it shows up in diffs and reviews. A
-validator keeps the structure, links and frontmatter honest.
-
-Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). It also works on its own, without the
+Project memory your agent reads before it writes code: what you are building, how it is built and
+what you learned. It is Markdown in your repository, so it shows up in diffs and reviews, and a
+validator keeps the structure, links and frontmatter honest. It also works on its own, without the
 [flow](https://github.com/LennardZuendorf/vibe/blob/main/flow/README.md).
 
-## Quickstart
+## Use
 
 ```bash
 vibe spec init                # seed docs/spec/, never overwriting a file
@@ -30,9 +26,9 @@ In your agent, the `spec` skill does the writing:
 `vibe-spec` is a link to the same binary, for hooks and older instructions.
 
 `vibe install` also registers a small MCP server for plans. The
-[tools](../vibe/reference/tools.md) page lists the tool and the command for each job.
+[tools](https://github.com/LennardZuendorf/vibe/blob/main/vibe/reference/tools.md) page lists the tool and the command for each job.
 
-## How it is organised
+### How it is organised
 
 The spec is layered. Short hubs link to typed notes, so an agent loads what it needs and nothing else.
 
@@ -52,7 +48,7 @@ docs/spec/
 The [superpowers](https://github.com/obra/superpowers) skills write the feature documents. Without
 them, the `spec` skill does it and uses `<root>/features/<feature>/` instead.
 
-## Beyond one repository
+### Beyond one repository
 
 Specs normally live beside the code. They can also live outside it, shared by every clone and
 worktree of a project:
@@ -67,7 +63,7 @@ Everything stays on your machine; nothing is synced. Storage modes, revision tok
 reconciliation and MCP limits are in the
 [storage reference](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec-storage.md).
 
-## Files
+## Layout
 
 | Path | What it is |
 |---|---|
@@ -77,7 +73,9 @@ reconciliation and MCP limits are in the
 | [reference/](reference/) | Writing guides and templates |
 | [agents/](agents/) | `spec-promoter` and `spec-health` |
 
-## Codex guarded writes
+## Notes
+
+### Codex guarded writes
 
 When the Codex spec tooth is active, read this project's skill in a dedicated
 `functions.exec` call before editing a guarded spec or plan path:
@@ -101,3 +99,5 @@ text(await tools.exec_command({cmd:"'<absolute-hook-binary>' hook print-spec-ski
 
 The binary path must be the one in the active hook, single-quoted with any
 apostrophe escaped as above. The full command output must be returned successfully.
+
+Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md).

@@ -26,7 +26,7 @@ injected on *this* turn. Three classes, and a channel that declares none is
 | Channel | Trigger | Form | Default blocks |
 |---|---|---|---|
 | `user-prompt.level` | `level` | summary, ≤2 lines | `flow.level` — `state=<state> · transition: <command>` |
-| `user-prompt.edge` | `edge` | summary, ≤15 lines | `flow.edge` — `{{orders}}`, delegates, matching lessons |
+| `user-prompt.edge` | `edge` | summary, ≤15 lines | `flow.edge` — `{{orders}}`, delegates, matching lessons; `flow.conduct` — how to accept a delegate's work, on states that dispatch one |
 | `user-prompt.event` | `event` | summary, ≤10 lines | — (empty by default) |
 | `user-prompt` | `level` | summary, ≤6 lines | `style.ste100` — brief technical English (ASD-STE100) |
 | `session-start` | `level` | summary, ≤15 lines | — (no live state: this output replays stale after `--resume`) |
@@ -118,10 +118,12 @@ The shipped rules, in one sentence each:
    flow-end states that carry the conditional lesson step.
 3. **Root specs under `docs/spec/` and the legacy dot-spec root** — blocked outside the
    states that own the root specs.
-4. **Feature specs under `docs/spec/` and the legacy dot-spec root**, plus
+4. **Decisions under `docs/spec/decisions/`** and the legacy dot-spec root — a warning
+   outside `strategy.spec` and `setup.apply`.
+5. **Feature specs under `docs/spec/` and the legacy dot-spec root**, plus
    **`docs/superpowers/specs/*`**, **`CLAUDE.md` / `AGENTS.md`**, and
    **`src/*` + `tests/*`** — warn-only bands.
-5. **`.planning/*`** — GSD's read-only state store; writes block except at idle.
+6. **`.planning/*`** — GSD's read-only state store; writes block except at idle.
 
 The *authoritative* state lists are in the file, and `policy render` prints them;
 this page deliberately does not copy them.
