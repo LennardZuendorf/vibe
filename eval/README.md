@@ -10,7 +10,7 @@ Two questions, two tools. Python 3.10+, standard library only.
 | Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
 
-Build first: `cargo build -p vibe`. `eval/probe` is free and meant for CI (#260). `eval/run` never runs there.
+Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` never runs there.
 
 ## probe: does it arrive?
 

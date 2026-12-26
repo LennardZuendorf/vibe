@@ -30,7 +30,7 @@ the agent load the expected skill(s)?**
 - **That the description alone caused the load.** The repository is installed by
   `vibe install --local`, which also writes `AGENTS.md`, the flow cursor and the
   OpenCode plugin. That is deliberate: the root skill's own description is
-  scoped to "a repo managed by vibe", and a repo with only the skill files copied
+  scoped to "a vibe repository", and a repo with only the skill files copied
   in is not that condition. The cost is that this is end-to-end activation, not
   an isolated A/B of the description text.
 - **Repeatability.** One run per case, one sample. Models vary; a PASS is
@@ -123,15 +123,14 @@ A failing or unobservable case:
 
 ```
 FAIL typo-fix: expected [vibe,flow] saw []
-UNMEASURED codex-config: expected [vibe,config] saw [] (not installed: config)
+UNMEASURED codex-config: expected [vibe,config] saw [] (timed out after 300s)
 ```
 
 - `saw` lists skills in the order the agent loaded them; extra skills are
   allowed for a positive case (a review that also loads `flow` is not a
   failure). A negative case (`expect: []`) fails if any skill is loaded.
-- `UNMEASURED` is not a pass. It names why the case could not be observed.
-- The `config` case is currently `UNMEASURED` because `config/SKILL.md` does not
-  ship yet. It turns into a real case when the skill lands.
+- `UNMEASURED` is not a pass. It names why the case could not be observed,
+  for example an expected skill the install did not produce.
 
 ### Diagnosing a FAIL
 
@@ -167,12 +166,12 @@ The harness measures the choice; it does not repair the description.
    the repo as cwd and the throwaway `$HOME`.
 5. Read the JSON event stream. A skill counts as loaded when the `skill` tool is
    called with that skill's id, when a `read` tool opens its `SKILL.md`, or when
-   a tool result carries `<skill_content name="...">`. Skill directory names and
-   displayed names differ (`vibe-root` shows as `vibe`, `vibe` shows as `flow`),
-   so both are mapped through the `name:` frontmatter before comparison.
+   a tool result carries `<skill_content name="...">`. A skill's directory name
+   can differ from its displayed name, so ids are mapped through the `name:`
+   frontmatter before comparison.
 
 Why not just copy `.agents/skills/*`? Because the root skill describes itself as
-the entry point "in a repo managed by vibe". A repo with the files copied in but
+the entry point "in a vibe repository". A repo with the files copied in but
 no install is not that repo, and a failure there would measure the setup, not
 the description. `vibe install` is the cheap honest setup and is what a user
 gets.

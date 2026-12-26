@@ -22,9 +22,8 @@ not run when there is a config in `/etc/opencode` or a `.well-known` login. Revi
 stored in your own OpenCode database (`opencode.db` in its data directory), and OpenCode writes
 its project id to `.git/opencode` in your repository.
 
-Droid has a profile, but its headless mode is not verified yet, so a review there does not run and
-ends as `human_needed`. Hermes and OMP have no profile ([OMP is tracked in
-#286](https://github.com/LennardZuendorf/vibe/issues/286)).
+Droid has a profile, but its headless mode is not verified, so a review there does not run and
+ends as `human_needed`. Hermes and OMP have no profile.
 
 ## Quickstart
 

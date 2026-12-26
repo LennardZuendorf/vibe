@@ -5,14 +5,14 @@ Index of the Vibe Kit brand assets.
 ## docs/brand/
 
 - `tokens.json` (v8-matrix): the single colour source (palette, pixel ramp, matrix spec, balance rules) for every generated asset.
-- `icon.svg`, `icon-paper.svg`: the solid-tile icon (ink tile for dark UIs, paper tile for light UIs), for small, functional sizes (app icon, favicon, avatars up to 128 px). The lime volt tile (`icon-volt.svg`) is retired: volt is light, not paint.
+- `icon.svg`, `icon-paper.svg`: the solid-tile icon (ink tile for dark UIs, paper tile for light UIs), for small, functional sizes (app icon, favicon, avatars up to 128 px).
 - `icon-16.png`, `icon-32.png`, `icon-64.png`, `icon-180.png`, `icon-512.png`: raster icon sizes.
 - `favicon.ico`: favicon built from the 16 and 32 px frames.
 - `metadata.md`: brand metadata, maintained by hand.
 
 ## docs/img/
 
-- `banner.gif`: animated README hero, the matrix rendering (the same V lit pixel by pixel on a 6 px grid; for banners, heroes and splash from 200 px).
+- `banner.gif`: animated hero, the matrix rendering (the same V lit pixel by pixel on a 6 px grid; for banners, heroes and splash from 200 px).
 - `banner-still.png`: static hero frame, the `prefers-reduced-motion` fallback.
 - `header.png`: static 4:1 README header. Used by the root README.
 - `social-preview.png`: 1280x640 image for GitHub Settings > Social preview.

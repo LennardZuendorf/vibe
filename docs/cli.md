@@ -4,7 +4,7 @@ The full command guide for Vibe Kit. The [README](../README.md) is the short ver
 
 ## Four concerns, one binary
 
-`vibe` is the front door. Each concern has its own command, its own data and a narrow contract to the others, so you can adopt one without adopting all four.
+`vibe` is the front door. Each concern has its own command, its own data and a narrow contract to the others, so you can adopt one without adopting all four. Independent review of a change is a separate command, `vibe review`: see the [review guide](../review/README.md).
 
 ### Memory — `vibe spec`
 
@@ -58,19 +58,14 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
 
-## Shipped and working today
-
-The first release is `v0.4.0`, published 2026-12-02: prebuilt tarballs for macOS and Linux on x86_64 and aarch64, `SHA256SUMS` beside them, and a one-line installer verified end to end.
-
-These ship today:
+## What ships
 
 - `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope where the host has both.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
 - `vibe flow` — the cursor, the state machine, per-turn orders, write policy and hooks.
+- `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
-
-Not in a release yet: the house rules (on `main`, see below). Windows builds do not exist.
 
 ## Instruction delivery
 
@@ -160,7 +155,8 @@ vibe install --local                  # this repository: project config, AGENTS.
 vibe install --scope=repo             # the same as --local, resolved from the git root of cwd
 vibe install --scope=user             # this machine's store (--scope=global is the same store)
 vibe install --only=superpowers       # plan only this tooling-manifest item
-vibe install --yes                    # accept the defaults, ask nothing (the cloud path)
+vibe install --yes                    # accept the defaults, ask nothing
+vibe install --claude-cloud           # Claude Code on the web: user scope, nothing written in the repository
 vibe install --local --opencode       # scope and hosts combine
 vibe install --global --dry-run       # print the plan, write nothing
 ```
@@ -227,7 +223,7 @@ Flow data left in the repo (`.agents/skills/vibe` or `.agents/flow`) overrides t
 
 ### Requirements
 
-macOS or Linux, x86_64 or aarch64; Windows is not supported yet. `git` is needed for repository-scoped work. Building from source needs Rust 1.88.
+macOS or Linux, x86_64 or aarch64; Windows is not supported. `git` is needed for repository-scoped work. Building from source needs Rust 1.88.
 
 ## Development
 
@@ -237,13 +233,14 @@ task check              # what a pull request runs for your changes
 task check -- --all     # everything
 ```
 
-Without [Task](https://taskfile.dev), run `bash scripts/check.sh <name>`. The names are the CI job names:
+Without [Task](https://taskfile.dev), run `bash scripts/check.sh <name>`. The names follow the CI jobs:
 
 | Name | Runs |
 |---|---|
 | `spec` | `vibe-spec validate --strict` and `check-drift`, built from this source |
 | `lint` | `rustfmt`, `clippy`, `cargo-deny`, `shellcheck`, `actionlint` |
 | `test` | `cargo test --workspace`, the installer and release script suites, the eval self-test |
+| `docs` | the tests that read the README files and `docs/`; CI's `test` job runs it when only prose changed |
 | `e2e` | `eval/probe`: the built binary and a real Claude Code against a local stub |
 | `audit` | advisories against the locked dependencies (weekly in CI) |
 
