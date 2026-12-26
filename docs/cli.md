@@ -143,6 +143,8 @@ cargo puts `vibe` in `~/.cargo/bin`. If you also have a release installed, `whic
 
 In release 0.9.0 vibe's skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, and its review runs on Claude Code only. All three are fixed on `main`: build [from source](#from-source) if one of them affects you.
 
+The house rules page is not part of 0.9.0 either.
+
 ### Hosts and scope
 
 `vibe install` takes host flags and a scope:

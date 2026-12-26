@@ -86,6 +86,7 @@ $ vibe flow status
 state: feature.plan
 feature: csv-export
 next: feature.impl,feature.design,idle
+...
 ```
 
 If it tries to start coding without a confirm, the command refuses:
@@ -219,7 +220,7 @@ Hooks connect the flow to your agent. They tell it the current step on every pro
 
 - **Hooks are guard rails, not a sandbox.** File edits to protected paths can be blocked, while shell commands only get a warning. Hooks differ per agent, and `vibe doctor` names what yours cannot do.
 - **The flow cannot tell who typed a confirm.** The agent is told to wait for yours.
-- **Reviewers are not fully sandboxed.** A Codex reviewer can read your platform files, so do not run vibe as root. Review untrusted pull requests in a container or as a separate user; see [review](review/README.md#settings-and-results).
+- **Reviewers are not fully sandboxed.** A Codex reviewer can read your platform files, so do not run vibe as root. Review untrusted pull requests in a container or as a separate user; see [review](review/README.md#notes).
 - **Reviews use your agent's login.** Each one starts headless agent runs, which count against your plan or API bill.
 - **`vibe task remove` deletes unsaved files.** It lists uncommitted and ignored files, then deletes them without asking. Use `vibe task archive` to keep the spec files, and commit any code you want to keep.
 - **House rules apply everywhere.** `vibe install` gives Claude Code, Codex and OpenCode one page of working rules for every repository on the machine. Add your own in `~/.config/vibe/AGENTS.md`.
