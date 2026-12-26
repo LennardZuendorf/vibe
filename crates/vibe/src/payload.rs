@@ -4,11 +4,11 @@
 //!
 //! ```text
 //! .claude-plugin/marketplace.json   .agents/plugins/marketplace.json   .factory-plugin/marketplace.json
-//! claude/  .claude-plugin/plugin.json   skills/ commands/ agents/ hooks/hooks.json
-//! codex/   .codex-plugin/plugin.json    skills/                      (hooks inline in the manifest)
-//! droid/   .factory-plugin/plugin.json  skills/ commands/ hooks/hooks.json
+//! claude/  .claude-plugin/plugin.json   .mcp.json  skills/ commands/ agents/ hooks/hooks.json
+//! codex/   .codex-plugin/plugin.json    .mcp.json  skills/           (hooks inline in the manifest)
+//! droid/   .factory-plugin/plugin.json  mcp.json   skills/ commands/ hooks/hooks.json
 //! .omp-plugin/marketplace.json
-//! omp/     package.json  vibe.ts  skills/                (an OMP extension package)
+//! omp/     package.json  .mcp.json  vibe.ts  skills/     (an OMP extension package)
 //! opencode/vibe.ts
 //! ```
 //!
@@ -225,6 +225,17 @@ fn build(vibe_bin: &Path, version: &str) -> Result<Vec<Out>, String> {
     let manifest_src = "payload/claude-format/.claude-plugin/plugin.json";
     let hooks_src = "payload/claude-format/hooks/hooks.json.tmpl";
     let flow_cmd = asset("payload/claude-format/commands/flow.md")?;
+    let mcp_src = "payload/claude-format/mcp.json.tmpl";
+    let mcp = render(mcp_src, asset_text(mcp_src)?, bin, version, "")?;
+    // Droid reads only `mcp.json`; the others read `.mcp.json` without a manifest field.
+    for rel in [
+        "claude/.mcp.json",
+        "codex/.mcp.json",
+        "droid/mcp.json",
+        "omp/.mcp.json",
+    ] {
+        text(&mut out, rel, mcp.clone());
+    }
 
     for host in [Harness::Claude, Harness::Codex, Harness::Droid] {
         let id = host.id();
@@ -537,7 +548,7 @@ pub fn missing_omp_scopes(state: &crate::state::State) -> Vec<String> {
         .collect()
 }
 
-/// Fingerprint OMP's packaged skills and shim, excluding legacy runtime files.
+/// Fingerprint OMP's packaged skills, shim and MCP file, excluding legacy runtime files.
 pub fn omp_fingerprint(paths: &Paths, version: &str) -> String {
     let base = paths.plugins_dir().join(version).join("omp");
     let mut bytes = Vec::new();
@@ -550,7 +561,7 @@ pub fn omp_fingerprint(paths: &Paths, version: &str) -> String {
             }
         }
     }
-    for rel in ["vibe.ts", "package.json"] {
+    for rel in ["vibe.ts", "package.json", ".mcp.json"] {
         if let Ok(body) = fs::read(base.join(rel)) {
             bytes.extend_from_slice(&body);
         }

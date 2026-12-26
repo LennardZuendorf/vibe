@@ -6,8 +6,8 @@
 //! derived with the readers `plan` uses (`query::{task_heading, unit_heading,
 //! count_box, close}`), so the two cannot diverge. Ticking flips one marker
 //! byte and nothing else, so line endings and every other byte survive.
-use crate::query::{Row, close, count_box, task_heading, unit_heading};
-use crate::text::{Fences, lines, trim_start_space};
+use crate::query::{self, count_box, task_heading, unit_heading};
+use crate::text::{Fences, lines, trim_space, trim_start_space};
 
 /// The heading form a plan uses for its tasks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +29,22 @@ pub(crate) struct TaskInfo {
     pub total: usize,
 }
 
+/// One checkbox of a task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// 1-based, as `tick` counts it.
+    pub step: usize,
+    pub text: String,
+    pub done: bool,
+}
+
+/// A task with its checkboxes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TaskSteps {
+    pub info: TaskInfo,
+    pub steps: Vec<Step>,
+}
+
 /// Why a tick is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TickError {
@@ -43,8 +59,22 @@ pub(crate) enum TickError {
 struct Section {
     id: String,
     title: Option<String>,
-    /// Offset of the byte between `[` and `]`, and whether it is ticked.
-    boxes: Vec<(usize, bool)>,
+    boxes: Vec<Marker>,
+}
+
+struct Marker {
+    /// Offset of the byte between `[` and `]`.
+    at: usize,
+    done: bool,
+    text: String,
+}
+
+/// The checkbox of `line`: the marker's offset in it and whether it is ticked.
+fn marker(line: &[u8]) -> Option<(usize, bool)> {
+    let (mut done, mut todo) = (0, 0);
+    count_box(line, &mut done, &mut todo);
+    let indent = line.len() - trim_start_space(line).len();
+    (done + todo > 0).then_some((indent + 3, done > 0))
 }
 
 fn heading(form: Form, feature: &str, line: &[u8]) -> Option<(String, Option<String>)> {
@@ -82,11 +112,14 @@ fn sections(text: &[u8], form: Form, feature: &str) -> Vec<Section> {
         let Some(section) = out.last_mut().filter(|_| open) else {
             continue;
         };
-        let (mut done, mut todo) = (0, 0);
-        count_box(line, &mut done, &mut todo);
-        if done + todo > 0 {
-            let indent = line.len() - trim_start_space(line).len();
-            section.boxes.push((start + indent + 3, done > 0));
+        if let Some((at, done)) = marker(line) {
+            let rest = line.get(at + 2..).unwrap_or_default();
+            let rest = rest.strip_suffix(b"\r").unwrap_or(rest);
+            section.boxes.push(Marker {
+                at: start + at,
+                done,
+                text: String::from_utf8_lossy(trim_space(rest)).replace("**", ""),
+            });
         }
     }
     out
@@ -94,36 +127,50 @@ fn sections(text: &[u8], form: Form, feature: &str) -> Vec<Section> {
 
 /// The task headings of `text` with box counts and derived status.
 pub(crate) fn tasks(text: &[u8], form: Form, feature: &str) -> Vec<TaskInfo> {
+    task_steps(text, form, feature)
+        .into_iter()
+        .map(|t| t.info)
+        .collect()
+}
+
+/// `tasks` with each task's checkboxes.
+pub(crate) fn task_steps(text: &[u8], form: Form, feature: &str) -> Vec<TaskSteps> {
     sections(text, form, feature)
         .into_iter()
         .map(|s| {
-            let done = s.boxes.iter().filter(|b| b.1).count();
+            let done = s.boxes.iter().filter(|b| b.done).count();
             let total = s.boxes.len();
-            let mut rows = [Row {
-                id: s.id.clone(),
-                status: String::new(),
-                title: None,
-            }];
-            close(&mut rows, &mut Some((done, total - done)));
-            let [row] = rows;
-            TaskInfo {
-                id: s.id,
-                title: s.title,
-                status: status_str(&row.status),
-                done,
-                total,
+            let steps = s
+                .boxes
+                .into_iter()
+                .enumerate()
+                .map(|(i, b)| Step {
+                    step: i + 1,
+                    text: b.text,
+                    done: b.done,
+                })
+                .collect();
+            TaskSteps {
+                info: TaskInfo {
+                    id: s.id,
+                    title: s.title,
+                    status: query::status(done, total - done),
+                    done,
+                    total,
+                },
+                steps,
             }
         })
         .collect()
 }
 
-/// `close` writes one of three literals; map back to the static one.
-fn status_str(s: &str) -> &'static str {
-    match s {
-        "done" => "done",
-        "in-progress" => "in-progress",
-        _ => "todo",
-    }
+/// Checkboxes outside code fences, wherever they stand.
+pub(crate) fn loose_boxes(text: &[u8]) -> usize {
+    let mut fences = Fences::new();
+    lines(text)
+        .into_iter()
+        .filter(|line| !fences.skip(line) && marker(line).is_some())
+        .count()
 }
 
 /// `text` with box `step` (1-based, over every box) of task `id` set to
@@ -147,7 +194,9 @@ pub(crate) fn tick(
         return Err(TickError::StepNotFound);
     }
     let step = step.ok_or(TickError::StepRequired)?;
-    let &(at, ticked) = step
+    let &Marker {
+        at, done: ticked, ..
+    } = step
         .checked_sub(1)
         .and_then(|k| section.boxes.get(k))
         .ok_or(TickError::StepNotFound)?;
@@ -376,5 +425,53 @@ mod tests {
         let have: Vec<_> = got.iter().map(|t| (&t.id, t.status, &t.title)).collect();
         assert_eq!(pairs, have);
         assert_eq!(got.len(), 3);
+    }
+
+    #[test]
+    fn steps_carry_their_text_and_number() {
+        let text = "### Task 1: One\n\n- [ ] **Step 1: Write the test**\n  - [x]   run it   \n\n### Task 2\n";
+        let got = task_steps(text.as_bytes(), Form::Task, "f");
+        assert_eq!(got.len(), 2);
+        let steps: Vec<_> = got[0]
+            .steps
+            .iter()
+            .map(|s| (s.step, s.text.as_str(), s.done))
+            .collect();
+        assert_eq!(
+            steps,
+            [(1, "Step 1: Write the test", false), (2, "run it", true)]
+        );
+        assert!(got[1].steps.is_empty());
+    }
+
+    #[test]
+    fn a_fenced_box_is_no_step() {
+        let text = "### Task 1: One\n```\n- [ ] fake\n```\n- [ ] real\n";
+        let got = task_steps(text.as_bytes(), Form::Task, "f");
+        assert_eq!(got[0].steps.len(), 1);
+        assert_eq!(got[0].steps[0].text, "real");
+        assert_eq!(loose_boxes(text.as_bytes()), 1);
+        assert_eq!(loose_boxes(b"# P\n- [x] a\n## S\n- [ ] b\n"), 2);
+    }
+
+    #[test]
+    fn crlf_is_not_part_of_the_text() {
+        let text = "### Task 1: One\r\n- [ ] **a**\r\n- [x] b\r\n";
+        let got = task_steps(text.as_bytes(), Form::Task, "f");
+        let texts: Vec<_> = got[0].steps.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, ["a", "b"]);
+    }
+
+    #[test]
+    fn steps_and_counts_agree() {
+        let text = "### Task 1: A\n- [x] a\n- [ ] b\n```\n- [ ] no\n```\n#### sub\n- [X] c\n### Task 2\n## End\n- [ ] out\n";
+        let got = task_steps(text.as_bytes(), Form::Task, "f");
+        assert_eq!(got.len(), 2);
+        for task in &got {
+            assert_eq!(task.steps.len(), task.info.total, "{}", task.info.id);
+            assert_eq!(task.steps.iter().filter(|s| s.done).count(), task.info.done);
+        }
+        let infos: Vec<_> = got.into_iter().map(|t| t.info).collect();
+        assert_eq!(infos, tasks(text.as_bytes(), Form::Task, "f"));
     }
 }

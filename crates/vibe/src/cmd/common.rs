@@ -6,7 +6,7 @@ use vibe_core::json::{Object, Value};
 use vibe_core::markers::hash_bytes;
 
 use crate::adapters::{self, Ctx, Mode};
-use crate::exec::Outcome;
+use crate::exec::{self, Outcome};
 use crate::paths::{Harness, Paths};
 use crate::plan::{Note, Projection, Stamp};
 use crate::state::{self, State};
@@ -80,13 +80,36 @@ pub fn mcp_hash(paths: &Paths) -> String {
 }
 
 /// True when the recorded `mcp_hash` no longer matches `mcp.json`. A state that never
-/// synced next to a missing or empty `mcp.json` is up to date.
+/// synced is up to date when Claude holds no server of ours and `mcp.json` has none for it.
 pub fn mcp_out_of_date(paths: &Paths, state: &State) -> bool {
     if state.mcp_hash.is_empty() {
-        let bytes = read_optional(&paths.store_mcp()).ok().flatten();
-        return bytes.is_some_and(|b| !b.is_empty());
+        return !state.owned.mcp_claude.is_empty() || has_claude_server(paths);
     }
     state.mcp_hash != mcp_hash(paths)
+}
+
+/// Whether `mcp.json` holds a server for Claude. A file that cannot be read counts: the
+/// sync it asks for reports why.
+fn has_claude_server(paths: &Paths) -> bool {
+    match store::load(paths) {
+        Ok(store) => store.servers.iter().any(|s| {
+            s.enabled
+                && s.harnesses
+                    .as_ref()
+                    .is_none_or(|h| h.contains(&Harness::Claude))
+        }),
+        Err(_) => true,
+    }
+}
+
+/// Records the `mcp.json` hash after a run limited to some hosts projected Claude's servers.
+/// The store hash stays: the other hosts still wait for their refresh.
+pub fn record_mcp(paths: &Paths, state: State, outcome: &mut Outcome) -> State {
+    let stamp = Stamp {
+        store_hash: state.store_hash.clone(),
+        mcp_hash: mcp_hash(paths),
+    };
+    exec::record_stamp(paths, state, stamp, outcome)
 }
 
 /// Plans the effective harness set (and the skills links) with the store as loaded.

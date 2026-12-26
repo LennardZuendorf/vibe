@@ -87,6 +87,43 @@ pub fn snapshot(root: &Path) -> Result<String, String> {
 pub fn snapshot_tracked_untracked(root: &Path) -> Result<String, String> {
     snapshot_listing(root, NOT_IGNORED)
 }
+/// The file of a review run that names the tree it saw, for the Stop gate.
+const TREE: &str = "tree.json";
+
+/// The tracked and untracked, non-ignored content of every reviewed root, as one identity.
+/// Ignored files are left out: logs and caches change under a review without changing the work.
+pub(crate) fn tree_of(roots: &[PathBuf]) -> Result<String, String> {
+    let first = roots.first().ok_or("no worktree was reviewed")?;
+    let mut bytes = Vec::new();
+    for root in roots {
+        frame(&mut bytes, tree_snapshot(root)?.as_bytes());
+    }
+    digest(first, &bytes)
+}
+
+/// Writes the tree of `roots` into the run directory `run`.
+pub fn record_tree(run: &Path, roots: &[PathBuf]) -> Result<(), String> {
+    let names: Vec<&str> = roots
+        .iter()
+        .map(|r| r.to_str().ok_or("a worktree path is not UTF-8"))
+        .collect::<Result<_, _>>()?;
+    let body = serde_json::json!({ "roots": names, "tree": tree_of(roots)? });
+    fs::write(run.join(TREE), format!("{body}\n")).map_err(|e| e.to_string())
+}
+
+/// Whether the trees the run in `run` reviewed still hold what it saw.
+pub(crate) fn tree_is_current(run: &Path) -> Result<bool, String> {
+    let text = fs::read_to_string(run.join(TREE)).map_err(|e| format!("{TREE}: {e}"))?;
+    let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{TREE}: {e}"))?;
+    let roots: Vec<PathBuf> = doc["roots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(PathBuf::from))
+        .collect();
+    Ok(doc["tree"].as_str() == Some(tree_of(&roots)?.as_str()))
+}
+
 /// Untracked or ignored directories that are Git repositories or worktrees, which the digest skips.
 /// Paths are relative to `root`, without a trailing slash, sorted.
 pub fn nested_repositories(root: &Path) -> Result<Vec<String>, String> {
@@ -355,9 +392,38 @@ pub(crate) fn align_modes(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 fn snapshot_listing(root: &Path, args: &[&str]) -> Result<String, String> {
-    let names = entries(root, args)?;
+    snapshot_of(root, &entries(root, args)?)
+}
+
+/// What the harness itself writes while it gates: never part of the work under review.
+pub(crate) const OWN: [&str; 4] = [
+    ".vibe/run/",
+    ".vibe/last-inject",
+    ".agents/flow/warnings.log",
+    ".agents/skills/vibe/warnings.log",
+];
+
+/// The reviewed content of one root: tracked and untracked, non-ignored files that are on disk,
+/// without the harness's own. A deletion changes the list, and committing it does not.
+fn tree_snapshot(root: &Path) -> Result<String, String> {
+    tree_without(root, &[])
+}
+
+/// The identity of the tree at `root` without the files `skip` names.
+pub(crate) fn tree_without(root: &Path, skip: &[String]) -> Result<String, String> {
+    let mut names = entries(root, NOT_IGNORED)?;
+    names.retain(|name| {
+        let shown = String::from_utf8_lossy(name);
+        let own = OWN.iter().any(|own| shown.starts_with(own))
+            || skip.iter().any(|skipped| shown == skipped.as_str());
+        !own && path(name).is_ok_and(|rel| fs::symlink_metadata(root.join(rel)).is_ok())
+    });
+    snapshot_of(root, &names)
+}
+
+pub(crate) fn snapshot_of(root: &Path, names: &[Vec<u8>]) -> Result<String, String> {
     let mut bytes = b"flow-candidate-v1\0".to_vec();
-    for name in &names {
+    for name in names {
         let rel = path(name)?;
         if rel.is_absolute()
             || rel

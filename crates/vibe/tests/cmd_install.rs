@@ -2951,3 +2951,15 @@ fn tooling_skill_reliability_6_hook_defers_omp_sensitive_hub_changes() {
     assert_ok(&home.vibe(&["config", "sync"], &[]));
     assert!(!home.path(".agents/skills/vibe").exists());
 }
+
+/// An install that names Claude projects its servers, so it records their hash.
+#[test]
+fn install_naming_claude_records_the_mcp_hash() {
+    let home = cmd_support::ready_home("install-named-claude-mcp");
+    let kit = toolkit(&home);
+    let out = install(&home, &kit, &["--harness", "claude"]);
+    assert_ok(&out);
+    let st = cmd_support::state(&home);
+    assert_ne!(st.path(&["mcp_hash"]).unwrap().as_str().unwrap(), "");
+    assert_eq!(st.path(&["store_hash"]).unwrap().as_str().unwrap(), "");
+}

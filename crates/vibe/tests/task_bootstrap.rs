@@ -200,12 +200,17 @@ fn bootstrap_creates_expected_tree() {
     );
     for dir in ["specs", "plans"] {
         assert!(
-            r.join("spec/docs/superpowers")
+            r.join("docs/superpowers")
                 .join(dir)
                 .join(".gitkeep")
                 .is_file()
         );
     }
+    assert!(
+        r.join("spec").is_dir(),
+        "spec.json names it as the spec root"
+    );
+    assert!(!r.join("spec/docs").exists());
     assert!(r.join(".vibe/run").is_dir());
     assert!(r.join(".vibe/providers/flow.json").is_file());
     // The flow runs on the binary's embedded data (R31): nothing links a repository's data in.
@@ -337,10 +342,8 @@ fn task_to_pr_workspace_projection_drops_implicit_grants() {
     let plan = "# Private plan body\n\n- [ ] Plan detail.\n";
     let design_path = fx
         .root
-        .join("spec/docs/superpowers/specs/2026-12-14-login-design.md");
-    let plan_path = fx
-        .root
-        .join("spec/docs/superpowers/plans/2026-12-14-login.md");
+        .join("docs/superpowers/specs/2026-12-14-login-design.md");
+    let plan_path = fx.root.join("docs/superpowers/plans/2026-12-14-login.md");
     fs::create_dir_all(design_path.parent().unwrap()).unwrap();
     fs::create_dir_all(plan_path.parent().unwrap()).unwrap();
     fs::write(&design_path, design).unwrap();
@@ -367,7 +370,7 @@ fn task_to_pr_workspace_projection_drops_implicit_grants() {
         }
         assert!(projection.contains("Start from `brief.md`"));
         assert!(projection.contains(design_path.to_str().unwrap()));
-        assert!(projection.contains("spec/docs/superpowers/plans"));
+        assert!(projection.contains(plan_path.parent().unwrap().to_str().unwrap()));
         assert!(projection.contains("task/login-fix"));
         assert!(projection.contains("| `api/` |") && projection.contains("| `web/` |"));
     }
@@ -592,4 +595,150 @@ fn spec_project_show_resolves_inside_worktree() {
         show.stdout, main_show.stdout,
         "same project from a worktree"
     );
+}
+
+/// Puts the artifact folders where vibe made them before it kept them at the workspace root.
+fn make_old_layout(root: &Path) -> PathBuf {
+    let old = root.join("spec/docs/superpowers");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::rename(root.join("docs/superpowers"), &old).unwrap();
+    fs::remove_dir(root.join("docs")).unwrap();
+    old
+}
+
+#[test]
+fn starting_an_old_workspace_again_moves_its_plans() {
+    let fx = Fixture::new("bs-move");
+    let entry = fx.entry(vec![fx.repo("api", true)]);
+    fx.run(&entry, None).unwrap();
+    let old = make_old_layout(&fx.root);
+    fs::write(old.join("specs/2026-12-14-login-design.md"), "# Design\n").unwrap();
+    fs::write(old.join("plans/2026-12-14-login.md"), "- [x] a\r\n\u{e9}\n").unwrap();
+    fs::create_dir_all(old.join("plans/deep")).unwrap();
+    fs::write(old.join("plans/deep/.gitkeep"), "not empty\n").unwrap();
+    std::os::unix::fs::symlink("2026-12-14-login.md", old.join("plans/latest.md")).unwrap();
+    fs::write(fx.root.join("spec/product.md"), "# Product\n").unwrap();
+
+    let moved = "moved 4 files from spec/docs/superpowers to docs/superpowers";
+    let advice = fx.run(&entry, None).unwrap();
+    assert_eq!(
+        advice.iter().filter(|l| *l == moved).count(),
+        1,
+        "{advice:?}"
+    );
+    let new = fx.root.join("docs/superpowers");
+    for (rel, text) in [
+        ("specs/2026-12-14-login-design.md", "# Design\n"),
+        ("plans/2026-12-14-login.md", "- [x] a\r\n\u{e9}\n"),
+        ("plans/deep/.gitkeep", "not empty\n"),
+    ] {
+        assert_eq!(fs::read_to_string(new.join(rel)).unwrap(), text, "{rel}");
+    }
+    assert_eq!(
+        fs::read_link(new.join("plans/latest.md")).unwrap(),
+        Path::new("2026-12-14-login.md"),
+        "a link moves as a link"
+    );
+    assert!(!fx.root.join("spec/docs").exists());
+    assert_eq!(
+        fs::read_to_string(fx.root.join("spec/product.md")).unwrap(),
+        "# Product\n",
+        "the spec root stays"
+    );
+    let text = agents_md(&fx);
+    let design = new.join("specs/2026-12-14-login-design.md");
+    assert!(
+        text.contains(&format!("Current design: `{}`", design.display())),
+        "{text}"
+    );
+    assert!(!text.contains("spec/docs/superpowers"), "{text}");
+
+    let before = snapshot(&fx.root);
+    let advice = fx.run(&entry, None).unwrap();
+    assert!(!advice.iter().any(|l| l.contains("moved")), "{advice:?}");
+    assert_eq!(snapshot(&fx.root), before, "a second run changes nothing");
+}
+
+#[test]
+fn an_interrupted_move_finishes_on_the_next_run() {
+    let fx = Fixture::new("bs-move-interrupted");
+    let entry = fx.entry(vec![fx.repo("api", true)]);
+    fx.run(&entry, None).unwrap();
+    let old = make_old_layout(&fx.root);
+    fs::write(old.join("plans/b.md"), "b\n").unwrap();
+    let new = fx.root.join("docs/superpowers");
+    fs::create_dir_all(new.join("plans")).unwrap();
+    fs::write(new.join("plans/a.md"), "a\n").unwrap();
+
+    fx.run(&entry, None).unwrap();
+    assert_eq!(fs::read_to_string(new.join("plans/a.md")).unwrap(), "a\n");
+    assert_eq!(fs::read_to_string(new.join("plans/b.md")).unwrap(), "b\n");
+    assert!(!fx.root.join("spec/docs").exists());
+}
+
+#[test]
+fn the_move_keeps_other_files_under_the_old_docs_folder() {
+    let fx = Fixture::new("bs-move-other");
+    let entry = fx.entry(vec![fx.repo("api", true)]);
+    fx.run(&entry, None).unwrap();
+    make_old_layout(&fx.root);
+    fs::write(fx.root.join("spec/docs/notes.md"), "mine\n").unwrap();
+
+    fx.run(&entry, None).unwrap();
+    assert!(!fx.root.join("spec/docs/superpowers").exists());
+    assert_eq!(
+        fs::read_to_string(fx.root.join("spec/docs/notes.md")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[test]
+fn a_linked_docs_folder_refuses_before_anything_is_written() {
+    for (name, linked) in [
+        ("new", "docs"),
+        ("new-inner", "docs/superpowers/plans"),
+        ("old", "spec/docs"),
+        ("old-specs", "spec/docs/superpowers/specs"),
+        ("old-plans", "spec/docs/superpowers/plans"),
+    ] {
+        let fx = Fixture::new(&format!("bs-link-{name}"));
+        let entry = fx.entry(vec![fx.repo("api", true)]);
+        let outside = fx.base.join("outside");
+        fs::create_dir_all(outside.join("superpowers/plans")).unwrap();
+        fs::write(outside.join("superpowers/plans/a.md"), "a\n").unwrap();
+        let link = fx.root.join(linked);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        if linked.starts_with("spec/docs/superpowers") {
+            fs::write(link.with_file_name("loose.md"), "loose\n").unwrap();
+        }
+        let before = (snapshot(&fx.root), snapshot(&outside));
+
+        let err = fx.run(&entry, None).unwrap_err();
+        assert!(err.contains(link.to_str().unwrap()), "{name}: {err}");
+        assert_eq!((snapshot(&fx.root), snapshot(&outside)), before, "{name}");
+    }
+}
+
+#[test]
+fn a_repository_named_docs_keeps_the_old_place() {
+    let fx = Fixture::new("bs-docs-repo");
+    let docs = fx.repo("docs", false);
+    fs::create_dir_all(docs.path.join("superpowers/plans")).unwrap();
+    fs::write(docs.path.join("superpowers/plans/own.md"), "own\n").unwrap();
+    commit_all(&docs.path, "own plans");
+    let entry = fx.entry(vec![fx.repo("api", true), docs.clone()]);
+    for run in ["first", "second"] {
+        fx.run(&entry, None).unwrap();
+        for dir in ["specs", "plans"] {
+            let keep = fx.root.join("spec/docs/superpowers").join(dir);
+            assert!(keep.join(".gitkeep").is_file(), "{run}");
+            assert!(
+                agents_md(&fx).contains(&format!("`{}/YYYY", keep.display())),
+                "{run}"
+            );
+        }
+        assert!(!docs.path.join("superpowers/specs").exists(), "{run}");
+        assert_eq!(git(&docs.path, &["status", "--porcelain"]), "", "{run}");
+    }
 }

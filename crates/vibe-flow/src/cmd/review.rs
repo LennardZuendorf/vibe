@@ -1,5 +1,6 @@
-//! `vibe-flow review [start|fetch|dismiss]`: run an independent review, start
-//! one in the background, fetch a run's status, or dismiss findings.
+//! `vibe-flow review [start|fetch|dismiss|pr-section]`: run an independent
+//! review, start one in the background, fetch a run's status, dismiss findings,
+//! or print a run's diagram as a pull request section.
 //!
 //! The command parses its own arguments. `cli.rs` answers 1 for every clap
 //! usage error because the hook platform reads 2 as BLOCK, but this command's
@@ -19,13 +20,16 @@ use vibe_core::fs::write_atomic;
 use crate::cmd::Outcome;
 use crate::cursor::read_cursor;
 use crate::paths::{Env, FlowPaths};
+use crate::review::brief::shown_path;
 use crate::review::finding::id_ok;
+use crate::review::pr::{self, Refusal};
 use crate::review::report::EvidenceTarget;
 use crate::review::run::{Context, Executed, Options, RunError, execute};
 use crate::review::store::Store;
+use crate::review::summary::{Part, read_parts};
 use crate::review::{EXIT_INCOMPLETE, EXIT_USAGE};
 
-const USAGE: &str = "usage: vibe-flow review [start] [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--json]\n       vibe-flow review fetch <run_id> [--wait <seconds>]\n       vibe-flow review dismiss <finding_id>... [--feature <name>] [--json]\n";
+const USAGE: &str = "usage: vibe-flow review [start] [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram] [--json]\n       vibe-flow review fetch <run_id> [--wait <seconds>]\n       vibe-flow review dismiss <finding_id>... [--feature <name>] [--json]\n       vibe-flow review pr-section <run_id> --head <commit> [--worktree <label>] [--body <file>] [--root <dir>]\n";
 
 /// How long `start` waits for the background run to create its run.
 const START_WAIT: Duration = Duration::from_secs(120);
@@ -46,6 +50,20 @@ enum Sub {
     Start,
     Fetch,
     Dismiss,
+    PrSection,
+}
+
+impl Sub {
+    /// The word that selects it; a blocking run has none.
+    fn word(self) -> &'static str {
+        match self {
+            Sub::Run => "",
+            Sub::Start => "start",
+            Sub::Fetch => "fetch",
+            Sub::Dismiss => "dismiss",
+            Sub::PrSection => "pr-section",
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -57,6 +75,9 @@ struct Args {
     feature: Option<String>,
     record: bool,
     cont: bool,
+    diagram: bool,
+    head: Option<String>,
+    body: Option<PathBuf>,
     json: bool,
     run_id: Option<String>,
     positional: Vec<String>,
@@ -83,6 +104,41 @@ fn usage(message: &str) -> Outcome {
     )
 }
 
+/// Why the known flag `name` may not follow this subcommand.
+fn misplaced(sub: Sub, name: &str) -> Option<String> {
+    let of_run = matches!(
+        name,
+        "--host" | "--base" | "--record" | "--continue" | "--diagram" | "--internal-handoff"
+    );
+    let refused = match sub {
+        _ if name == "--wait" => {
+            return (sub != Sub::Fetch).then(|| "--wait belongs to `review fetch`".into());
+        }
+        _ if matches!(name, "--head" | "--body") => {
+            return (sub != Sub::PrSection)
+                .then(|| format!("{name} belongs to `review pr-section`"));
+        }
+        Sub::Run | Sub::Start => false,
+        Sub::Fetch => of_run || matches!(name, "--worktree" | "--feature"),
+        Sub::Dismiss => of_run || name == "--worktree",
+        Sub::PrSection => of_run || matches!(name, "--feature" | "--json"),
+    };
+    refused.then(|| format!("{name} does not apply to `review {}`", sub.word()))
+}
+
+/// What the subcommand cannot do without, or takes only once.
+fn complete(a: &Args) -> Result<(), String> {
+    let missing = match a.sub {
+        Sub::Fetch if a.run_id.is_none() => "fetch needs a run id",
+        Sub::Dismiss if a.positional.is_empty() => "dismiss needs at least one finding id",
+        Sub::PrSection if a.run_id.is_none() => "pr-section needs a run id",
+        Sub::PrSection if a.head.is_none() => "pr-section needs --head <commit>",
+        Sub::PrSection if a.worktrees.len() > 1 => "pr-section takes one --worktree",
+        _ => return Ok(()),
+    };
+    Err(missing.into())
+}
+
 fn parse(raw: &[OsString]) -> Result<Parsed, String> {
     let mut a = Args::default();
     let mut i = 0;
@@ -97,6 +153,10 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
         }
         Some("dismiss") => {
             a.sub = Sub::Dismiss;
+            i = 1;
+        }
+        Some("pr-section") => {
+            a.sub = Sub::PrSection;
             i = 1;
         }
         _ => {}
@@ -122,34 +182,20 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
             }
             Ok(v)
         };
+        if let Some(why) = misplaced(a.sub, &name) {
+            return Err(why);
+        }
         match name.as_str() {
             "-h" | "--help" => return Ok(Parsed::Help),
             "--json" => a.json = true,
             "--root" => a.root = Some(PathBuf::from(value("--root")?)),
             "--vibe-dir" => a.vibe_dir = Some(PathBuf::from(value("--vibe-dir")?)),
             "--wait" => {
-                if a.sub != Sub::Fetch {
-                    return Err("--wait belongs to `review fetch`".into());
-                }
                 let v = text(&value("--wait")?);
                 a.wait =
                     Some(v.parse::<u64>().map_err(|_| {
                         format!("--wait needs a whole number of seconds, got {v:?}")
                     })?);
-            }
-            "--host" | "--base" | "--worktree" | "--record" | "--continue"
-            | "--internal-handoff"
-                if matches!(a.sub, Sub::Fetch | Sub::Dismiss) =>
-            {
-                let sub = if a.sub == Sub::Fetch {
-                    "fetch"
-                } else {
-                    "dismiss"
-                };
-                return Err(format!("{name} does not apply to `review {sub}`"));
-            }
-            "--feature" if a.sub == Sub::Fetch => {
-                return Err("--feature does not apply to `review fetch`".into());
             }
             "--host" => a.host = Some(text(&value("--host")?)),
             "--base" => a.base = Some(text(&value("--base")?)),
@@ -157,6 +203,9 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
             "--feature" => a.feature = Some(text(&value("--feature")?)),
             "--record" => a.record = true,
             "--continue" => a.cont = true,
+            "--diagram" => a.diagram = true,
+            "--head" => a.head = Some(text(&value("--head")?)),
+            "--body" => a.body = Some(PathBuf::from(value("--body")?)),
             "--internal-handoff" => {
                 if a.sub != Sub::Run {
                     return Err("--internal-handoff belongs to the background run".into());
@@ -166,20 +215,21 @@ fn parse(raw: &[OsString]) -> Result<Parsed, String> {
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown flag {other}"));
             }
-            _ if a.sub == Sub::Fetch && a.run_id.is_none() => a.run_id = Some(token),
+            _ if matches!(a.sub, Sub::Fetch | Sub::PrSection) && a.run_id.is_none() => {
+                a.run_id = Some(token);
+            }
             _ if a.sub == Sub::Dismiss => a.positional.push(token),
             _ => return Err(format!("unexpected argument {token:?}")),
         }
-        if inline.is_some() && matches!(name.as_str(), "--json" | "--record" | "--continue") {
+        let switch = matches!(
+            name.as_str(),
+            "--json" | "--record" | "--continue" | "--diagram"
+        );
+        if switch && inline.is_some() {
             return Err(format!("{name} takes no value"));
         }
     }
-    if a.sub == Sub::Fetch && a.run_id.is_none() {
-        return Err("fetch needs a run id".into());
-    }
-    if a.sub == Sub::Dismiss && a.positional.is_empty() {
-        return Err("dismiss needs at least one finding id".into());
-    }
+    complete(&a)?;
     Ok(Parsed::Args(Box::new(a)))
 }
 
@@ -241,7 +291,21 @@ fn record_target(paths: &FlowPaths, feature_flag: Option<&str>) -> Result<Eviden
     }
 }
 
-fn summary(e: &Executed) -> String {
+/// What the reviewers said the change does, one line per worktree that said it.
+/// `several` names the worktree even when only one of them said anything.
+fn did(result: &Value, several: bool) -> String {
+    let parts = read_parts(result);
+    let line = |p: &Part| {
+        if several || parts.len() > 1 {
+            format!("did ({}): {}\n", shown_path(&p.worktree), p.summary.did)
+        } else {
+            format!("did: {}\n", p.summary.did)
+        }
+    };
+    parts.iter().map(line).collect()
+}
+
+fn summary(e: &Executed, several: bool) -> String {
     let verdict = e
         .verdict
         .map_or_else(|| e.state.clone(), |v| v.as_str().to_string());
@@ -279,6 +343,7 @@ fn summary(e: &Executed) -> String {
             n("disputed"),
         ));
     }
+    out.push_str(&did(&e.result, several));
     if let Some(report) = &e.report {
         out.push_str(&format!("report: {report}\n"));
     }
@@ -359,6 +424,7 @@ fn run_blocking(
             feature: feature.as_deref(),
             record: record.as_ref(),
             explicit: a.cont,
+            diagram: a.diagram,
         },
         &on_run,
     );
@@ -370,7 +436,7 @@ fn run_blocking(
             let out = if json {
                 json_out(&done)
             } else {
-                summary(&done)
+                summary(&done, worktrees.len() > 1)
             };
             Outcome::new(done.exit, out, String::new())
         }
@@ -424,16 +490,54 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
     if a.cont {
         argv.push("--continue".into());
     }
+    if a.diagram {
+        argv.push("--diagram".into());
+    }
     argv.push("--internal-handoff".into());
     argv.push(handoff.clone().into());
     let mut command = Command::new(exe);
+    // The child is the same binary. `current_exe` resolves an installed `vibe-flow` link to
+    // `vibe`, which picks its tool from argv[0].
+    std::os::unix::process::CommandExt::arg0(&mut command, "vibe-flow");
+    command.args(&argv).current_dir(cwd);
+    await_handoff(command, &handoff)
+}
+
+/// The last bytes of what the child wrote to stderr, for a child that died without a handoff.
+fn stderr_tail(path: &Path) -> String {
+    const MAX: usize = 4096;
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let tail = bytes
+        .get(bytes.len().saturating_sub(MAX)..)
+        .unwrap_or_default();
+    String::from_utf8_lossy(tail).trim().to_string()
+}
+
+/// Starts `command` in its own process group and waits until it writes `handoff`. Its stderr
+/// goes to a file beside the handoff: a pipe would break once this process exits.
+fn await_handoff(mut command: Command, handoff: &Path) -> Outcome {
+    let errors = handoff.with_extension("stderr");
+    let sink = match std::fs::File::create(&errors) {
+        Ok(f) => f,
+        Err(e) => {
+            return stderr_error(
+                EXIT_INCOMPLETE,
+                &format!("ERROR: {}: {e}", errors.display()),
+            );
+        }
+    };
     command
-        .args(&argv)
-        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(sink);
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let out = wait_for_handoff(&mut command, handoff, &errors);
+    // A child that is still running keeps writing to the unlinked file.
+    let _ = std::fs::remove_file(&errors);
+    out
+}
+
+fn wait_for_handoff(command: &mut Command, handoff: &Path, errors: &Path) -> Outcome {
     let mut child = match command.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -445,8 +549,8 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
     };
     let began = Instant::now();
     loop {
-        if let Ok(text) = std::fs::read_to_string(&handoff) {
-            let _ = std::fs::remove_file(&handoff);
+        if let Ok(text) = std::fs::read_to_string(handoff) {
+            let _ = std::fs::remove_file(handoff);
             let Ok(doc) = serde_json::from_str::<Value>(&text) else {
                 return stderr_error(EXIT_INCOMPLETE, "ERROR: the review handoff was unreadable");
             };
@@ -467,9 +571,17 @@ fn start(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
         if let Ok(Some(status)) = child.try_wait() {
             // The child may have written its handoff just before exiting.
             if !handoff.exists() {
+                let said = stderr_tail(errors);
+                let detail = if said.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{said}")
+                };
                 return stderr_error(
                     EXIT_INCOMPLETE,
-                    &format!("ERROR: the review process ended ({status}) before creating a run"),
+                    &format!(
+                        "ERROR: the review process ended ({status}) before creating a run{detail}"
+                    ),
                 );
             }
             continue;
@@ -495,6 +607,28 @@ fn fetch(paths: &FlowPaths, a: &Args) -> Outcome {
             Outcome::new(0, format!("{text}\n"), String::new())
         }
         Err(e) => usage(&format!("no such run: {e}")),
+    }
+}
+
+/// `review pr-section`: what may go on the pull request, or why nothing may.
+/// The reason comes without the usage text, which would bury it.
+fn pr_section(paths: &FlowPaths, cwd: &Path, a: &Args) -> Outcome {
+    let (Some(id), Some(head)) = (a.run_id.as_deref(), a.head.as_deref()) else {
+        return usage("pr-section needs a run id and --head <commit>");
+    };
+    let body = a.body.as_ref().map(|file| {
+        let file = cwd.join(file);
+        std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))
+    });
+    let body = match body.transpose() {
+        Ok(body) => body,
+        Err(e) => return stderr_error(EXIT_USAGE, &e),
+    };
+    let label = a.worktrees.first().map(|w| w.to_string_lossy());
+    match pr::render(paths, id, head, label.as_deref(), body.as_deref()) {
+        Ok(out) => Outcome::new(0, out, String::new()),
+        Err(Refusal::Refused(why)) => stderr_error(EXIT_USAGE, &why),
+        Err(Refusal::Broken(why)) => stderr_error(EXIT_INCOMPLETE, &format!("ERROR: {why}")),
     }
 }
 
@@ -549,6 +683,7 @@ pub fn run(cwd: &Path, globals: &Globals, raw: &[OsString], env: &dyn Env) -> Ou
     let json = args.json || globals.json;
     match args.sub {
         Sub::Fetch => fetch(&paths, &args),
+        Sub::PrSection => pr_section(&paths, cwd, &args),
         Sub::Start => start(&paths, cwd, &args),
         Sub::Dismiss => {
             let cursor_feature = cursor_view(&paths).ok().and_then(|(_, f)| f);
@@ -558,5 +693,26 @@ pub fn run(cwd: &Path, globals: &Globals, raw: &[OsString], env: &dyn Env) -> Ou
             let cursor_feature = cursor_view(&paths).ok().and_then(|(_, f)| f);
             run_blocking(&paths, cwd, env, &args, json, cursor_feature)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn a_child_that_dies_before_its_run_shows_what_it_said() {
+        let dir = vibe_core::testscratch::scratch("vibe-flow", "review-child-stderr");
+        let mut command = Command::new("sh");
+        command.args(["-c", "echo boom-from-child >&2; exit 2"]);
+        let out = await_handoff(command, &dir.join("handoff-1.json"));
+        assert!(
+            out.stderr.contains("before creating a run"),
+            "{}",
+            out.stderr
+        );
+        assert!(out.stderr.contains("boom-from-child"), "{}", out.stderr);
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 0, "no file left");
     }
 }

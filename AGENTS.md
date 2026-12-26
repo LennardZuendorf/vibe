@@ -62,7 +62,7 @@ Know what exists before you read or create files.
 | `.vibe/run/flow/state.json` | **Often absent** — gitignored runtime cursor; missing is normal |
 | `.vibe/run/flow/evidence/` (`flow/evidence/`) | **Often absent** — gitignored `*.verify` receipts (`feature-<feature>.md`, `quick.md`); written during verify, missing is normal |
 | `.agents/skills/flow/` | **Present** — workflow skill (SKILL.md router + phase files) |
-| `.claude/{commands,skills,settings.json}` | **Present** — this repo's own Claude Code wiring: links to the shipped skills and `/flow`, and `vibe hook` for the five events. Without `vibe` on `PATH` the hooks do nothing; build it with `cargo install --path crates/vibe` |
+| `.claude/{commands,skills,settings.json}` | **Present** — this repo's own Claude Code wiring: links to the shipped skills and `/flow`, and `vibe hook` for the five events. They stand down when the user-level plugin `vibe@vibe` is enabled, so hooks run once. Without `vibe` on `PATH` they do nothing; build it with `cargo install --path crates/vibe` |
 | `crates/vibe/payload/`, `crates/vibe/build.rs` | **Live** — the plugin payload the `vibe` binary embeds (Claude, Codex, Droid trees, OpenCode/OMP shims) plus the allowlisted `spec/` and `flow/` skill files |
 | `install.sh` | **Live** — POSIX bootstrapper only: fetches and verifies the `vibe` release tarball; then run `vibe install` |
 | **`flow.json`** | **Does not exist** — never expect, read, or create this file |
@@ -191,9 +191,9 @@ Fallback features: `docs/spec/features/<feature>/{product,tech}.md` required;
 
 - 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — When a guard is evaded, do not add a pattern for the evasion. State the invariant as "no module may obtain X by any means unless allowlisted" and enforce a mechanical property that holds for any syntax. Match the whole comment-stripped file, pin exemptions by exact line and count, and list the evasions you tried against your own fix.
 - 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
-- **A reviewer CLI runs the change it reads** — Treat every file, name and config in the copy as executable input. A documented disable flag does not prove isolation: probe each host with hostile fixtures against a mock model, and keep the probe as a test.
-- **Let the receiver publish across repositories** — Senders only notify, and fail when that fails. The receiver rebuilds from the latest releases and handles untrusted input without a token.
-- **Split a CI job by measured time** — Read the step times from the job log before you cut. A shard must reject an unknown suite name and say that it is a subset.
+- **Name the state in which a guarantee is false, then test it** — For a claim that others will trust, list the ways Git or the host can make it untrue (sparse, submodules, filters, replace refs, HEAD moving) and test or document each.
+- **Test a published step by failing each command in it** — Treat a shell block in a skill as code. Run it against stubs that fail one command at a time. Assign a value before you compare it, so that a failure stops the block.
+- **Unknown is not unchanged** — Give a value that can be missing its own state, and carry it to the last line that prints it. Never fall back to zero, clean, still or the last good answer without saying so. Test each source with a failure, a timeout and a limit.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->

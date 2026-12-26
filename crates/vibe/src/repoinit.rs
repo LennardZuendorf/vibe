@@ -604,30 +604,8 @@ mod tests {
         assert_eq!(&repo[a..b], template_block().unwrap());
     }
 
-    /// The user-scope template states the same rules, reflowed for its indented
-    /// list. Flattened whitespace is compared so the wrapping is free to change.
-    #[test]
-    fn the_global_template_carries_the_gate_rules() {
-        let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let global = flat(include_str!(
-            "../../../flow/reference/templates/agents-global.md"
-        ));
-        for rule in [
-            "plan approved: yes|no",
-            "Pass `--confirm` or the literal `confirm` only after such a reply",
-            "vibe flow policy decide <path>",
-            "No spec root (`vibe-spec root` exits 3) is fine: never create one unasked",
-        ] {
-            assert!(
-                global.contains(rule),
-                "global template is missing the gate rule: {rule}"
-            );
-        }
-    }
-
     const QUICK: &str = include_str!("../../../quick/SKILL.md");
     const FLOW: &str = include_str!("../../../flow/SKILL.md");
-    const GLOBAL: &str = include_str!("../../../flow/reference/templates/agents-global.md");
 
     /// The managed block is short (D59, amended), so what counts as an approval is
     /// written in the `flow` skill.
@@ -637,13 +615,16 @@ mod tests {
         for rule in [
             "Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval.",
             "plan approved: yes|no",
+            "cross them only after explicit approval with the `confirm` token or `--confirm` flag",
+            "vibe flow policy decide",
+            "never create a spec root unasked",
         ] {
             assert!(flow.contains(rule), "flow skill is missing: {rule}");
         }
     }
 
     /// D59: what a direct request needs, and when to stop, is written once, in the
-    /// `quick` skill. The global template and the house rules carry those exact bytes, the managed block a short form, the repo's
+    /// `quick` skill. The house rules carry those exact bytes, the managed block a short form, the repo's
     /// AGENTS.md follows its template, and orders and doctrine name the rule.
     #[test]
     fn the_request_rule_has_one_source() {
@@ -667,7 +648,6 @@ mod tests {
         ] {
             assert!(block_text.contains(reason), "{reason}");
         }
-        assert_eq!(rule(GLOBAL), source);
         assert_eq!(rule(crate::store::house::RULES), source);
 
         let block = |opener: &str, closer: &str| {
@@ -702,7 +682,7 @@ mod tests {
             ("vibe", include_str!("../../../vibe/SKILL.md")),
             ("task", include_str!("../../../tasks/SKILL.md")),
             ("template", TEMPLATE),
-            ("global template", GLOBAL),
+            ("house rules", crate::store::house::RULES),
             ("AGENTS.md", include_str!("../../../AGENTS.md")),
             ("README.md", include_str!("../../../README.md")),
             (

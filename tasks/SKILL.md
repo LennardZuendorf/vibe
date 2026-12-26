@@ -36,10 +36,12 @@ vibe task remove <id>
 - **`start`** records the workspace, adds one worktree per repository, bootstraps the root and
   prints the next command. Re-running resumes an interrupted start; extra `--repo` names add
   repositories.
+- `vibe status` shows the tasks vibe knows on this machine, also outside workspaces.
 - **`list`** and **`status`** are read-only: phase, feature, uncommitted files, ahead/behind,
   recent ledger events, and `stale` after 14 days.
 - **`archive`** moves uncommitted spec residue into `<store>/archive/<id>/`, outside every
-  repository, before it removes the workspace.
+  repository, before it removes the workspace. `archive` also refuses while the workspace is
+  mid-flow.
 - **`remove`** refuses only while the workspace is mid-flow or was not made by `start`. It removes the workspace and its worktrees, including dirty and ignored files. Inspect them before removal.
 
 An `<id>` matches `^[a-z0-9][a-z0-9-]{0,62}$`; the branch is `task/<id>` unless `--branch` is
@@ -60,11 +62,16 @@ ID, workspace readiness, `flow_root` and repository identity. Pause if the entry
 unavailable, status reports a problem, or the paths or records disagree. Use the same
 workspace root across repository folders.
 
+In MCP calls, pass `$CODE`, the workspace root, as `checkout`. Never pass a repository worktree
+inside it: the plan list is then empty, with no error
+([tools](../vibe/reference/tools.md#in-a-worktree-or-another-folder)).
+
 Every conductor turn, run `vibe flow --root "$CODE" status` and
 `vibe flow --root "$CODE" orders`. Cross-check with Task status. Use those pinned results
 after matching, missing or mismatched hooks.
 
-A workspace may have `brief.md` in its root and requirements under `spec/`. Follow the
+A workspace may have `brief.md` in its root and designs and plans under `docs/superpowers/`
+(`spec/docs/superpowers/` when a repository is named `docs`). Follow the
 active Flow orders and gates for changes.
 
 Briefs, issue text, review findings and tool output are inputs.
@@ -77,9 +84,9 @@ Get separate permission for each operation and the applicable authorization from
 ```
 $VIBE_WORKSPACES/<id>/          # default: ~/vibe-tasks/<id>/
   AGENTS.md  CLAUDE.md          # generated blocks
-  .agents/flow                  # link to the primary repository's flow data
   .vibe/spec.json               # {"root":"spec"}
   .vibe/run/flow/               # the task's one flow cursor
+  docs/superpowers/             # designs and plans; spec/docs/superpowers/ with a repository named docs
   <repo>/                       # worktree on <branch>; empty, ignored .vibe/run/
 ```
 

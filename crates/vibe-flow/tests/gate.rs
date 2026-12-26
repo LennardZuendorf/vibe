@@ -150,7 +150,15 @@ fn every_gated_edge_needs_confirm_and_names_its_requirement() {
         );
         let requirement = machine.gate_text(current, target).expect("gate text");
 
-        write_cursor(&root, &cursor_for(current));
+        // Shipping asks for the review receipt of a feature, with Git or without.
+        let ships = current == "feature.verify";
+        if ships {
+            let dir = root.join(".vibe/run/flow/evidence");
+            fs::create_dir_all(&dir).expect("evidence");
+            fs::write(dir.join("feature-auth.md"), "ran the tests\n").expect("receipt");
+        }
+        let feature = if ships { "\"auth\"" } else { "null" };
+        write_cursor(&root, &cursor_for(current).replace("null", feature));
         let before = fs::read(root.join(".vibe/run/flow/state.json")).expect("cursor");
         let ledger_before = ledger(&root);
 
@@ -177,7 +185,7 @@ fn every_gated_edge_needs_confirm_and_names_its_requirement() {
         let last = text.lines().last().expect("a line");
         assert!(
             last.contains(&format!(
-                "\"from\":\"{current}\",\"to\":\"{target}\",\"feature\":null,\"confirm\":true"
+                "\"from\":\"{current}\",\"to\":\"{target}\",\"feature\":{feature},\"confirm\":true"
             )),
             "{key}: {last}"
         );
@@ -213,7 +221,7 @@ fn a_corrupt_cursor_still_degrades_to_idle_and_still_accepts_it() {
         "{stderr}"
     );
     assert!(
-        stderr.contains("run `vibe state set idle` to recover"),
+        stderr.contains("run `vibe flow state set idle` to recover"),
         "{stderr}"
     );
     assert_eq!(run(&root, &["state", "set", IDLE]).0, 0);
@@ -234,6 +242,7 @@ mod review_binding {
 
     const RUN_ID: &str = "rev-0123456789ab-1";
     const ABORT: &str = "  not verifying? abort with: vibe flow state set idle\n";
+    const FALLBACK: &str = "---\nverdict: passed\nindependent: false\n---\nx\n";
     const RERUN: &str = "  re-run the review with: vibe-flow review --record\n";
 
     fn cand(lead: char) -> String {
@@ -342,8 +351,9 @@ mod review_binding {
         (out.code, out.stderr, relay(root))
     }
 
+    /// Without a `run:` key in a real frontmatter only the declared fallback passes.
     #[test]
-    fn an_unbound_receipt_keeps_the_receipt_rule_byte_for_byte() {
+    fn a_receipt_with_no_run_key_needs_the_fallback_declaration() {
         for (i, body) in [
             "commands + output\n".to_string(),
             "---\nverdict: gaps_found\ncandidate: x\n---\n".to_string(),
@@ -355,12 +365,14 @@ mod review_binding {
         .enumerate()
         {
             let case = bound(&format!("unbound-{i}"), "feature.verify", body, Store::None);
-            assert_eq!(
-                gate(&case.root, "{}"),
-                (0, String::new(), String::new()),
-                "{body:?}"
-            );
+            init(&case.root);
+            let (code, err, _) = gate(&case.root, "{}");
+            assert_eq!(code, 2, "{body:?}: {err}");
+            assert!(err.contains("not bound to a review run"), "{body:?}: {err}");
         }
+        let case = bound("fallback", "feature.verify", FALLBACK, Store::None);
+        init(&case.root);
+        assert_eq!(gate(&case.root, "{}"), (0, String::new(), String::new()));
     }
 
     #[test]
@@ -633,6 +645,8 @@ mod review_binding {
                 Store::File(record("passed", &c)),
             );
             init(&case.root);
+            let run = case.verdict_file.parent().expect("run");
+            vibe_flow::candidate::record_tree(run, &[case.root.to_path_buf()]).expect("tree");
             assert_eq!(gate(&case.root, "{}").0, 0, "case {i}: untracked passes");
             for path in &add {
                 git(&case.root, &["add", "-f", path]);
@@ -663,7 +677,7 @@ mod review_binding {
     /// The old receipt location, reached through the link an install may use.
     #[test]
     fn review_providers_9_a_tracked_legacy_receipt_never_satisfies_the_gate() {
-        let case = bound("legacy", "quick.verify", "x\n", Store::None);
+        let case = bound("legacy", "quick.verify", FALLBACK, Store::None);
         fs::remove_file(&case.receipt).expect("receipt");
         fs::rename(
             case.root.join(".agents/skills/vibe"),
@@ -673,7 +687,7 @@ mod review_binding {
         std::os::unix::fs::symlink("../../flow", case.root.join(".agents/skills/vibe"))
             .expect("link");
         fs::create_dir_all(case.root.join("flow/evidence")).expect("evidence");
-        fs::write(case.root.join("flow/evidence/quick.md"), "x\n").expect("receipt");
+        fs::write(case.root.join("flow/evidence/quick.md"), FALLBACK).expect("receipt");
         init(&case.root);
         assert_eq!(gate(&case.root, "{}").0, 0);
         git(&case.root, &["add", "-f", "flow/evidence/quick.md"]);
@@ -684,7 +698,7 @@ mod review_binding {
 
     /// A quick.verify case whose only receipt is in the old location.
     fn legacy_receipt(name: &str) -> (Bound, std::path::PathBuf) {
-        let case = bound(name, "quick.verify", "x\n", Store::None);
+        let case = bound(name, "quick.verify", FALLBACK, Store::None);
         fs::remove_file(&case.receipt).expect("receipt");
         let evidence = case.root.join(".agents/skills/vibe/evidence");
         fs::create_dir_all(&evidence).expect("evidence");
@@ -728,7 +742,7 @@ mod review_binding {
         let (case, receipt) = legacy_receipt("below-link");
         fs::remove_dir(receipt.parent().expect("parent")).expect("dir");
         fs::create_dir_all(case.root.join("ev")).expect("ev");
-        fs::write(case.root.join("ev/quick.md"), "x\n").expect("receipt");
+        fs::write(case.root.join("ev/quick.md"), FALLBACK).expect("receipt");
         std::os::unix::fs::symlink(
             "../../../ev",
             case.root.join(".agents/skills/vibe/evidence"),
@@ -742,7 +756,7 @@ mod review_binding {
     #[test]
     fn review_providers_10_a_receipt_in_a_submodule_is_refused() {
         let (case, receipt) = legacy_receipt("submodule");
-        fs::write(&receipt, "x\n").expect("receipt");
+        fs::write(&receipt, FALLBACK).expect("receipt");
         let engine = case.root.join(".agents/skills/vibe");
         init(&engine);
         commit_all(&engine, &["."]);
@@ -774,13 +788,13 @@ mod review_binding {
         ) {
             return;
         }
-        let case = bound("no-binary", "quick.verify", "x\n", Store::None);
+        let case = bound("no-binary", "quick.verify", FALLBACK, Store::None);
         assert_eq!(gate(&case.root, "{}"), (0, String::new(), String::new()));
     }
 
     #[test]
     fn review_providers_10_a_git_that_fails_blocks() {
-        let case = bound("broken-repo", "quick.verify", "x\n", Store::None);
+        let case = bound("broken-repo", "quick.verify", FALLBACK, Store::None);
         fs::write(case.root.join(".git"), "gitdir: /nonexistent\n").expect("git file");
         let (code, err, _) = gate(&case.root, "{}");
         assert_eq!(code, 2, "{err}");
@@ -801,7 +815,7 @@ mod review_binding {
         ) {
             return;
         }
-        let case = bound("dubious", "quick.verify", "x\n", Store::None);
+        let case = bound("dubious", "quick.verify", FALLBACK, Store::None);
         fs::create_dir_all(case.root.join(".git/objects")).expect("objects");
         fs::create_dir_all(case.root.join(".git/refs")).expect("refs");
         fs::write(case.root.join(".git/HEAD"), "ref: refs/heads/main\n").expect("head");
@@ -813,7 +827,7 @@ mod review_binding {
     /// A project's fsmonitor can be a file of the change.
     #[test]
     fn review_providers_9_the_gate_runs_no_program_of_the_change() {
-        let case = bound("monitor", "feature.verify", "x\n", Store::None);
+        let case = bound("monitor", "feature.verify", FALLBACK, Store::None);
         let marker = case.root.join("ran");
         let tool = case.root.join("monitor");
         fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).expect("tool");
@@ -839,5 +853,381 @@ mod review_binding {
             .status()
             .expect("git");
         assert!(status.success(), "git {args:?}");
+    }
+}
+
+/// Every command a refusal prints exists, and a gated edge says who approves and how.
+#[test]
+fn refusals_print_the_real_command_and_how_a_human_approves() {
+    let root = root("gate-commands");
+    for (current, target, approval) in [
+        ("strategy.brainstorm", "strategy.spec", "approve direction"),
+        ("feature.plan", "feature.impl", "approve plan"),
+        ("feature.verify", "feature.compound", "approve ship"),
+    ] {
+        write_cursor(&root, &cursor_for(current));
+        let (_, _, stderr) = run(&root, &["state", "set", target]);
+        assert!(stderr.contains(approval), "{target}: {stderr}");
+        assert!(
+            stderr.contains(&format!("vibe flow state set {target} [feature] --confirm")),
+            "{target}: {stderr}"
+        );
+        assert!(!stderr.contains("vibe state set"), "{stderr}");
+    }
+    write_cursor(&root, &cursor_for("idle"));
+    let (_, _, stderr) = run(&root, &["state", "set"]);
+    assert!(stderr.contains("Usage: vibe flow state set"), "{stderr}");
+}
+
+/// The Stop gate over a real Git tree: what counts as evidence for the work now on disk.
+mod receipt_scope {
+    use super::support::git;
+    use super::{Path, fs, support};
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+    use vibe_flow::paths::FlowPaths;
+
+    const RUN: &str = "rev-0123456789ab-1";
+    const CANDIDATE: &str = "git-object:0123456789abcdef0123456789abcdef01234567";
+
+    /// A repository in `quick.verify` with one uncommitted source file.
+    fn repo(name: &str) -> (vibe_core::testscratch::Scratch, FlowPaths) {
+        let root = vibe_core::testscratch::scratch("vibe-flow", name);
+        let source = support::manifest().join("../..");
+        fs::create_dir_all(root.join(".agents/flow/content")).expect("data");
+        for (from, to) in [
+            ("flow/state-machine.json", ".agents/flow/state-machine.json"),
+            (
+                "flow/content/policy.json",
+                ".agents/flow/content/policy.json",
+            ),
+        ] {
+            fs::copy(source.join(from), root.join(to)).expect("copy");
+        }
+        fs::write(root.join(".gitignore"), ".vibe/\n*.log\n").expect("ignore");
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        fs::write(root.join("work.rs"), "fn work() {}\n").expect("work");
+        fs::create_dir_all(root.join(".vibe/run/flow/evidence")).expect("evidence");
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"quick","phase":"verify","feature":null}"#,
+        )
+        .expect("cursor");
+        let paths = support::paths_for(&root);
+        (root, paths)
+    }
+
+    /// What a passed `review --record` leaves for the tree as it is now.
+    fn reviewed(root: &Path) {
+        let run = root.join(".vibe/run/flow/reviews").join(RUN);
+        fs::create_dir_all(&run).expect("run");
+        fs::write(
+            run.join("verdict.json"),
+            format!("{{\"verdict\":\"passed\",\"candidate\":\"{CANDIDATE}\"}}\n"),
+        )
+        .expect("verdict");
+        vibe_flow::candidate::record_tree(&run, &[root.to_path_buf()]).expect("tree");
+        receipt(
+            root,
+            &format!("---\nverdict: passed\nrun: {RUN}\ncandidate: {CANDIDATE}\n---\n"),
+        );
+    }
+
+    fn receipt(root: &Path, body: &str) {
+        fs::write(root.join(".vibe/run/flow/evidence/quick.md"), body).expect("receipt");
+    }
+
+    fn stop(paths: &FlowPaths) -> (u8, String) {
+        let out = vibe_flow::hook::stop(paths, b"{}");
+        (out.code, out.stderr)
+    }
+
+    fn ledger(root: &Path, from: &str, to: &str, ts: &str) {
+        let line = format!(
+            "{{\"ts\":\"{ts}\",\"kind\":\"transition\",\"from\":\"{from}\",\"to\":\"{to}\",\"feature\":null}}\n"
+        );
+        fs::write(root.join(".vibe/run/flow/ledger.jsonl"), line).expect("ledger");
+    }
+
+    fn age(path: &Path, seconds: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).expect("open");
+        let time = SystemTime::now() - Duration::from_secs(seconds);
+        file.set_times(fs::FileTimes::new().set_modified(time))
+            .expect("mtime");
+    }
+
+    #[test]
+    fn a_passed_review_of_the_tree_on_disk_opens_the_gate() {
+        let (root, paths) = repo("scope-live");
+        ledger(&root, "idle", "quick.triage", "2000-01-01T00:00:00Z");
+        reviewed(&root);
+        assert_eq!(stop(&paths), (0, String::new()));
+        // Committing exactly what was reviewed changes nothing.
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "work"]);
+        assert_eq!(stop(&paths), (0, String::new()));
+    }
+
+    #[test]
+    fn a_change_committed_after_the_review_blocks() {
+        let (root, paths) = repo("scope-committed");
+        reviewed(&root);
+        fs::write(root.join("work.rs"), "fn other() {}\n").expect("edit");
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "sneak"]);
+        let (code, err) = stop(&paths);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("changed since the review"), "{err}");
+    }
+
+    #[test]
+    fn a_receipt_from_an_earlier_cycle_blocks() {
+        let (root, paths) = repo("scope-old");
+        reviewed(&root);
+        age(&root.join("work.rs"), 7200);
+        age(&root.join(".vibe/run/flow/evidence/quick.md"), 3600);
+        ledger(
+            &root,
+            "idle",
+            "quick.triage",
+            &vibe_flow::cursor::now_utc_seconds(),
+        );
+        let (code, err) = stop(&paths);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("earlier cycle"), "{err}");
+    }
+
+    /// The quick repository, moved to `feature.verify` with a receipt for `demo`.
+    fn shipping(name: &str) -> (vibe_core::testscratch::Scratch, PathBuf) {
+        let (root, _) = repo(name);
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"feature","phase":"verify","feature":"demo"}"#,
+        )
+        .expect("cursor");
+        let receipt = root.join(".vibe/run/flow/evidence/feature-demo.md");
+        (root, receipt)
+    }
+
+    /// A review run with `verdict` of the tree as it is now, and its receipt.
+    fn verdict(root: &Path, receipt: &Path, verdict: &str) {
+        let run = root.join(".vibe/run/flow/reviews").join(RUN);
+        fs::create_dir_all(&run).expect("run");
+        fs::write(
+            run.join("verdict.json"),
+            format!("{{\"verdict\":\"{verdict}\",\"candidate\":\"{CANDIDATE}\"}}\n"),
+        )
+        .expect("verdict");
+        vibe_flow::candidate::record_tree(&run, &[root.to_path_buf()]).expect("tree");
+        fs::write(
+            receipt,
+            format!("---\nverdict: {verdict}\nrun: {RUN}\ncandidate: {CANDIDATE}\n---\n"),
+        )
+        .expect("receipt");
+    }
+
+    fn ship(root: &Path) -> (u8, String) {
+        let args = ["state", "set", "feature.compound", "--confirm"];
+        let (code, _, err) = support::run(root, &args);
+        (code, err)
+    }
+
+    #[test]
+    fn shipping_needs_a_passed_review() {
+        let (root, receipt) = shipping("ship-review");
+        let cursor = root.join(".vibe/run/flow/state.json");
+        let before = fs::read(&cursor).expect("cursor");
+        let refused = |what: &str, says: &str| {
+            let (code, err) = ship(&root);
+            assert_eq!(code, 1, "{what}: {err}");
+            assert!(err.contains(says), "{what}: {err}");
+            assert_eq!(fs::read(&cursor).expect("cursor"), before, "{what}");
+            assert!(
+                !root.join(".vibe/run/flow/ledger.jsonl").exists() || what == "old",
+                "{what}"
+            );
+        };
+        refused("missing", "needs an evidence receipt");
+        verdict(&root, &receipt, "gaps_found");
+        refused(
+            "gaps_found",
+            "the review verdict is gaps_found, not passed.",
+        );
+        verdict(&root, &receipt, "passed");
+        fs::write(root.join("work.rs"), "fn other() {}\n").expect("edit");
+        age(&root.join("work.rs"), 60);
+        refused("stale", "changed since the review");
+        fs::write(&receipt, "cargo test: ok\n").expect("receipt");
+        refused("unbound", "not bound to a review run");
+        verdict(&root, &receipt, "passed");
+        age(&root.join("work.rs"), 7200);
+        age(&receipt, 3600);
+        ledger(
+            &root,
+            "idle",
+            "quick.triage",
+            &vibe_flow::cursor::now_utc_seconds(),
+        );
+        refused("old", "earlier cycle");
+        verdict(&root, &receipt, "passed");
+        assert_eq!(ship(&root), (0, String::new()));
+    }
+
+    #[test]
+    fn human_needed_ships_when_the_human_confirms() {
+        let (root, receipt) = shipping("ship-human");
+        verdict(&root, &receipt, "human_needed");
+        assert_eq!(ship(&root), (0, String::new()));
+
+        // Only the verdict is the human's to answer.
+        let (root, receipt) = shipping("ship-human-stale");
+        verdict(&root, &receipt, "human_needed");
+        fs::write(root.join("work.rs"), "fn other() {}\n").expect("edit");
+        age(&root.join("work.rs"), 60);
+        let (code, err) = ship(&root);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("changed since the review"), "{err}");
+    }
+
+    #[test]
+    fn shipping_needs_a_feature_name() {
+        let (root, receipt) = shipping("ship-unnamed");
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"feature","phase":"verify","feature":null}"#,
+        )
+        .expect("cursor");
+        assert_eq!(
+            ship(&root),
+            (
+                1,
+                "vibe state: ERROR: shipping needs a feature name, so that its review can be found. Pass it: vibe flow state set feature.compound <feature> --confirm\n"
+                    .to_string()
+            )
+        );
+        verdict(&root, &receipt, "passed");
+        let args = ["state", "set", "feature.compound", "demo", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    #[test]
+    fn the_shipped_feature_is_the_verified_one() {
+        let (root, receipt) = shipping("ship-other");
+        verdict(&root, &receipt, "passed");
+        // Another feature's passed receipt does not help.
+        fs::copy(&receipt, receipt.with_file_name("feature-other.md")).expect("copy");
+        let args = ["state", "set", "feature.compound", "other", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("'demo' was verified, not 'other'"), "{err}");
+        let args = ["state", "set", "feature.compound", "demo", "--confirm"];
+        let (code, _, err) = support::run(&root, &args);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    #[test]
+    fn confirm_is_asked_first() {
+        let (root, _) = shipping("ship-confirm");
+        let (code, _, err) = support::run(&root, &["state", "set", "feature.compound"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("is a human gate"), "{err}");
+        assert!(!err.contains("evidence receipt"), "{err}");
+    }
+
+    #[test]
+    fn a_receipt_without_a_run_blocks_unless_it_declares_the_fallback() {
+        let (root, paths) = repo("scope-unbound");
+        for body in [
+            "cargo test: ok\n",
+            "---\nverdict: passed\n---\n",
+            "---\nverdict: gaps_found\nindependent: false\n---\n",
+        ] {
+            receipt(&root, body);
+            let (code, err) = stop(&paths);
+            assert_eq!(code, 2, "{body:?}: {err}");
+            assert!(err.contains("not bound to a review run"), "{body:?}: {err}");
+        }
+        receipt(
+            &root,
+            "---\nverdict: passed\nindependent: false\n---\ncommands + output\n",
+        );
+        assert_eq!(stop(&paths), (0, String::new()));
+    }
+}
+
+/// Where no review can ever snapshot the tree, the gate must not ask for one.
+mod unreviewable {
+    use super::support::git;
+    use super::{fs, support};
+    use std::path::Path;
+
+    fn project(root: &Path) {
+        let source = support::manifest().join("../..");
+        fs::create_dir_all(root.join(".agents/flow/content")).expect("data");
+        for (from, to) in [
+            ("flow/state-machine.json", ".agents/flow/state-machine.json"),
+            (
+                "flow/content/policy.json",
+                ".agents/flow/content/policy.json",
+            ),
+        ] {
+            fs::copy(source.join(from), root.join(to)).expect("copy");
+        }
+        fs::create_dir_all(root.join(".vibe/run/flow/evidence")).expect("evidence");
+        fs::write(
+            root.join(".vibe/run/flow/state.json"),
+            r#"{"flow":"quick","phase":"verify","feature":null}"#,
+        )
+        .expect("cursor");
+        fs::write(
+            root.join(".vibe/run/flow/evidence/quick.md"),
+            "cargo test: ok\n",
+        )
+        .expect("receipt");
+    }
+
+    fn assert_passes_with_a_warning(root: &Path) {
+        let out = vibe_flow::hook::stop(&support::paths_for(root), b"{}");
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert!(
+            out.stderr.contains("no review can run here"),
+            "{}",
+            out.stderr
+        );
+    }
+
+    #[test]
+    fn a_project_below_the_git_top_keeps_the_receipt_rules() {
+        let top = vibe_core::testscratch::scratch("vibe-flow", "gate-subfolder");
+        git(&top, &["init", "-q", "-b", "main"]);
+        let root = top.join("service");
+        project(&root);
+        git(&top, &["add", "-A", "--", "service/.agents"]);
+        git(&top, &["commit", "-q", "-m", "base"]);
+        assert_passes_with_a_warning(&root);
+    }
+
+    #[test]
+    fn a_repository_with_a_submodule_keeps_the_receipt_rules() {
+        let home = vibe_core::testscratch::scratch("vibe-flow", "gate-submodule");
+        let (lib, root) = (home.join("lib"), home.join("app"));
+        for dir in [&lib, &root] {
+            fs::create_dir_all(dir).expect("dir");
+            git(dir, &["init", "-q", "-b", "main"]);
+        }
+        fs::write(lib.join("a"), "a\n").expect("file");
+        git(&lib, &["add", "-A"]);
+        git(&lib, &["commit", "-q", "-m", "lib"]);
+        project(&root);
+        git(
+            &root,
+            &["submodule", "add", "-q", lib.to_str().expect("path"), "lib"],
+        );
+        git(&root, &["add", "-A", "--", ".agents"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        assert_passes_with_a_warning(&root);
     }
 }

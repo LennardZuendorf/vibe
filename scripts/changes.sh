@@ -50,6 +50,8 @@ classify() { # classify <status> <path>
       case $path in
         *.rs) lint=true; if platform "$path"; then macos=true; fi ;;
       esac
+      # The status screen drives a terminal, which differs between systems.
+      case $path in crates/vibe/src/board/*|crates/vibe/src/cmd/board.rs) macos=true ;; esac
       case $path in
         crates/*/tests/*) lint=true ;;
         *) e2e=true ;;

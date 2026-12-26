@@ -130,7 +130,7 @@ fn every_state_has_orders_that_follow_the_machine() {
             "{state}: only idle keeps its orders in the machine"
         );
         for (_, after) in orders
-            .match_indices("vibe-flow state set ")
+            .match_indices("vibe flow state set ")
             .map(|(at, hit)| (at, &orders[at + hit.len()..]))
         {
             let to: String = after
@@ -188,6 +188,59 @@ fn the_skill_table_lists_every_edge_and_gate() {
         rows.insert(state);
     }
     assert_eq!(rows, states(&m).into_iter().collect(), "table rows");
+}
+
+#[test]
+fn idle_says_what_each_state_is_for() {
+    let m = machine();
+    let idle = &m["states"]["idle"];
+    let full = idle["inject"].as_str().unwrap();
+    for offer in [
+        "do: quick.triage",
+        "plan: feature.design",
+        "rules: strategy.brainstorm",
+        "setup: setup.detect",
+    ] {
+        assert!(full.contains(offer), "{offer}: {full}");
+    }
+    let less = idle["injectSpecLess"].as_str().unwrap();
+    for offer in [
+        "do: quick.triage",
+        "setup: setup.detect",
+        "plan and rules need: vibe spec init",
+    ] {
+        assert!(less.contains(offer), "{offer}: {less}");
+    }
+    assert!(!less.contains("feature.design"), "{less}");
+}
+
+#[test]
+fn the_build_order_says_who_ticks() {
+    let impl_orders = orders(&machine(), &read("flow/SKILL.md"), "feature.impl");
+    assert!(
+        impl_orders.contains("root ticks passed steps"),
+        "{impl_orders}"
+    );
+}
+
+#[test]
+fn the_orders_name_simplify_and_compound() {
+    let m = machine();
+    let skill = read("flow/SKILL.md");
+    for state in ["feature.impl", "quick.fix"] {
+        let orders = orders(&m, &skill, state);
+        assert!(
+            orders.contains("simplify: vibe flow simplify · done →"),
+            "{state}: {orders}"
+        );
+    }
+    for state in ["feature.compound", "quick.verify"] {
+        let orders = orders(&m, &skill, state);
+        assert!(
+            orders.contains("vibe flow compound --lesson <file> | --no-lesson <why>"),
+            "{state}: {orders}"
+        );
+    }
 }
 
 /// Orders and doctrine are injected into the model's context, so their size is a cost.

@@ -67,6 +67,17 @@ flowchart LR
 Each track ends at `idle`. Thick arrows are gates: `vibe flow state set` refuses to cross one
 without `--confirm`. The flow cannot tell who typed the confirm, so the agent is told to wait for you.
 
+Some moves also need a receipt: entering a verify step needs a simplify pass, and leaving
+`feature.verify` for `feature.compound` needs a current review. `idle` is always open.
+
+```bash
+vibe flow simplify                                  # changed files and a checklist
+vibe flow simplify done --check "<test command>"    # run the check and record the pass
+vibe flow compound --lesson lesson.md               # wrap up in one step
+```
+
+Details: [simplify, review and wrap-up](../docs/flow.md#simplify-review-and-wrap-up).
+
 ### What the agent sees
 
 - **Every turn:** two short lines with the state and the command that leaves it, plus a short style rule.

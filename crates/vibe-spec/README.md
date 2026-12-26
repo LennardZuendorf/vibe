@@ -16,7 +16,7 @@ task check   # from the repository root, what a pull request runs
 - Managed Markdown documents, revisions and transactions (`documents.rs`, `transaction.rs`).
 - Feature and strategy operations, promotion, drift and merge scanning (`feature_ops.rs`, `promote.rs`, `drift.rs`, `scan_merges.rs`).
 - Lessons, plan queries and trace output (`lessons.rs`, `query.rs`, `trace.rs`).
-- The MCP stdio server, project registry and stored contexts (`mcp/`, `mcp.rs`, `registry.rs`, `context.rs`).
+- The MCP stdio server, project registry and stored contexts (`mcp/`, `mcp.rs`, `registry.rs`, `context.rs`); `--tools agent` serves only `spec_plan` and `spec_tick`.
 - Migration, reconciliation and OpenSpec import/export (`migrate.rs`, `reconcile.rs`, `openspec.rs`).
 
 ## Notes

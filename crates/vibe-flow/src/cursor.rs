@@ -248,7 +248,12 @@ fn json_string(text: &str) -> String {
 
 /// `YYYY-MM-DDTHH:MM:SSZ` from the system clock.
 pub fn now_utc_seconds() -> String {
-    let secs = SystemTime::now()
+    utc_seconds(SystemTime::now())
+}
+
+/// `time` as the ledger spells it; two spellings compare in time order.
+pub fn utc_seconds(time: SystemTime) -> String {
+    let secs = time
         .duration_since(UNIX_EPOCH)
         .map_or(0, |delta| delta.as_secs());
     let days = i64::try_from(secs / 86_400).unwrap_or(0);

@@ -34,6 +34,8 @@ const fn has(hay: &str, needle: &str) -> bool {
     false
 }
 
+/// The skill is long enough that these scans pass rustc's step limit; they end.
+#[allow(long_running_const_eval)]
 const _: () = {
     assert!(has(TEXT, "<!-- vibe:review:invariant -->"));
     assert!(has(TEXT, "<!-- /vibe:review:invariant -->"));
@@ -57,6 +59,14 @@ const _: () = {
     assert!(has(TEXT, "<!-- /vibe:review:task-verifier -->"));
     assert!(has(TEXT, "<!-- vibe:review:reraised -->"));
     assert!(has(TEXT, "<!-- /vibe:review:reraised -->"));
+    assert!(has(TEXT, "<!-- vibe:review:summary -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:summary -->"));
+    assert!(has(TEXT, "<!-- vibe:review:unrelated -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:unrelated -->"));
+    assert!(has(TEXT, "<!-- vibe:review:diagram-role -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:diagram-role -->"));
+    assert!(has(TEXT, "<!-- vibe:review:diagram -->"));
+    assert!(has(TEXT, "<!-- /vibe:review:diagram -->"));
 };
 
 /// The body of `<!-- <id> -->` … `<!-- /<id> -->`, marker lines excluded.

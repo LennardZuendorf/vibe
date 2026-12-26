@@ -12,6 +12,8 @@ vibe review --base main              # choose the branch point
 vibe review --feature csv-export     # also check it against the feature's requirement
 vibe review --record                 # in a verify step: save the verdict as evidence
 vibe review --continue               # force a new run; else an unchanged passed or gaps_found run is reused
+vibe review --diagram                # also draw how the change flows
+vibe review pr-section <run_id> --head <commit>   # print that drawing as a pull request section
 ```
 
 Inside a Claude Code, Codex or OpenCode session that is all. From a plain shell, add
@@ -23,6 +25,18 @@ result. `vibe review dismiss <finding_id>` stops a finding from coming back, unl
 needs a feature, from `--feature` or the flow.
 
 To review several worktrees together, pass `--worktree <path>` once for each.
+
+### What the change does
+
+The report also says in a sentence and a few points what each worktree's change does. With
+`--diagram` it adds a sequence diagram, drawn by one more agent per worktree. `pr-section` prints a
+section for the pull request description that holds only the diagram, the short commit and fixed
+text; with `--body <file>` it prints that description with the section in place. vibe never posts
+and holds no GitHub credential: an agent posts it with your `gh`, when you ask.
+
+A reviewer's words are not verified. They can be wrong, or repeat something the reviewer read,
+including files a Git filter decrypts in the copy. Read the section before it goes on a pull request,
+and review untrusted changes in a container (see [Settings and results](#settings-and-results)).
 
 ### What it checks
 

@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "run_id": "rev-0123456789ab-1",
+  "host": "claude",
+  "candidate": { "digest": "git-object:0123456789abcdef0123456789abcdef01234567", "base": "a1b2c3d" },
+  "verdict": "passed",
+  "stages": [
+    { "id": "S-1", "outcome": "ran" },
+    { "id": "S-2", "outcome": "ran" },
+    { "id": "S-3", "outcome": "skipped", "reason": "one worktree" }
+  ],
+  "findings": [],
+  "parts": [
+    {
+      "worktree": "vibe",
+      "did": "Fixes hook, gate and review bugs found in the 0.9 field audit.",
+      "points": [
+        "The Stop gate accepts only a receipt for the tree on disk.",
+        "Shell commands are read for the files they write, not for every path they name."
+      ]
+    }
+  ],
+  "unrelated": [],
+  "diagrams": [
+    {
+      "worktree": "vibe",
+      "commit": "b6f391c12c264342a45afc1d810bbe1e2d55ecd8",
+      "participants": ["vibe hook", "flow policy", "core shell reader"],
+      "messages": [
+        { "from": "vibe hook", "to": "flow policy", "text": "pre-tool check" },
+        { "from": "flow policy", "to": "core shell reader", "text": "which files does it write" }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 ---
 type: hub
 scope: technical
-children: [tech/ci.md, concepts/architecture-overview.md, concepts/cross-tool-contracts.md, concepts/engine-module-boundaries.md, concepts/risks-and-mitigations.md, platform/layers.md, platform/file-layout.md, platform/adapter-contract.md, tech/contracts.md, tech/rust.md, tech/spec.md, tech/cli.md, tech/evals.md, tech/flow-review.md, tech/milestone-spec-feature-contract.md]
-updated: 2026-12-24
+children: [tech/ci.md, concepts/architecture-overview.md, concepts/cross-tool-contracts.md, concepts/engine-module-boundaries.md, concepts/risks-and-mitigations.md, platform/layers.md, platform/file-layout.md, platform/adapter-contract.md, tech/contracts.md, tech/rust.md, tech/spec.md, tech/cli.md, tech/evals.md, tech/flow-review.md, tech/flow-review-summary.md, tech/milestone-spec-feature-contract.md]
+updated: 2026-12-25
 ---
 
 # vibe — Technical Architecture
@@ -58,3 +58,4 @@ order lives in the [product milestones](concepts/product-milestones.md).
 | [ci.md](tech/ci.md) | CI jobs, the change rules and where tests go. |
 | [evals.md](tech/evals.md) | How agent behaviour is measured: tiers, cases, baseline, exit criteria. |
 | [flow-review.md](tech/flow-review.md) | Independent review. |
+| [flow-review-summary.md](tech/flow-review-summary.md) | What a review says and draws about a change. |

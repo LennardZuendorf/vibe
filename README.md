@@ -8,7 +8,7 @@
 [![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/vibe/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/vibe/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
 
-[Install](#install) · [Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Agents](#connect-an-agent) · [CLI reference](docs/cli.md)
+[Install](#install) · [Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Status](#see-every-task) · [Agents](#connect-an-agent) · [CLI reference](docs/cli.md)
 
 </div>
 
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.s
 cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe
 ```
 
-Packaged installs give you the latest release; this page describes `main`. If an agent does not load vibe's skills or plugin after a packaged install, use the cargo build. The [CLI reference](docs/cli.md#release-090) lists what is affected.
+Packaged installs give you the latest release; this page describes `main`, and the [changelog](CHANGELOG.md#unreleased) lists what is not released yet. If `vibe --version` shows 0.9.0, read [what that release lacks](docs/cli.md#release-090).
 
 The script's `--from-source` flag builds with cargo only when no release binary fits your platform.
 
@@ -129,20 +129,52 @@ vibe flow orders           # what the current step asks for
 vibe flow state set idle   # stop; always allowed
 ```
 
+Before verify, `vibe flow simplify` records a cleanup pass that ends with your tests. After your approval, `vibe flow compound` wraps the feature up in one command.
+
 Guide: [flow](flow/README.md)
 
 ### Get a second opinion on a change
 
-Fresh reviewers check your change against its requirement and for defects, then give one verdict. They never edit your source. Reviews run on Claude Code, Codex, and OpenCode 1.19.6 on Linux.
+Fresh reviewers check your change against its requirement and for defects, then give one verdict. The report also says what the change does. They never edit your source. Reviews run on Claude Code, Codex, and OpenCode 1.19.6 on Linux.
 
 ```bash
 vibe review --base main              # review the change since main
 vibe review --feature csv-export     # also check it against the feature's requirement
+vibe review --diagram                # also draw how the change flows
 ```
 
 From a plain shell, name the reviewer with `--host claude`, `--host codex` or `--host opencode`.
 
 Guide: [review](review/README.md)
+
+### See every task
+
+Run `vibe` in a terminal. One screen lists each checkout, worktree and task workspace on this
+machine that has a flow running, with its plan progress. What waits for you is at the top.
+It only reads. A project that keeps its specs in the vibe store shows `plan in store`.
+
+```text
+  ██      ██   vibe                                                    4 tasks
+   ██    ██    1 needs you
+
+  Tasks ──────────────────────────────────────────────────────────────── 1 / 4
+     Task           Flow                Plan               Status
+   shop
+  ›  checkout       feature.plan        ░░░░░░░░  0/5      !  Approve plan
+     search         feature.impl        █████░░░  4/6      ~  Building · 2m
+   api
+     rate-limit     feature.verify      ████████  5/5      ~  Reviewing · 6m
+   website
+     typo           quick.fix           —                  =  Quiet 3d
+```
+
+`↑` `↓` select, `Enter` shows every plan step, `a` shows idle folders, `r` reads again, `?` lists
+the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
+
+The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
+that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
+this version on. An older folder appears after its next flow move, unless it is a task workspace, a
+registered project, the folder you are in or another worktree of a repository that vibe knows.
 
 ### Work on several repositories at once
 
@@ -191,6 +223,8 @@ Start a new Claude Code session and type `/flow`, or just ask for a change. For 
 | Hermes | `--hermes` | hooks and MCP servers in its `config.yaml`; approve the hooks once | `vibe flow state set feature.design <name>` |
 | OMP | `--omp` | hook plugin and skills | the `vibe` skill |
 
+`vibe install` also registers a small MCP server, `vibe`, so an agent can read and tick plan steps ([how, and how to switch it off](docs/spec/areas/installer-mcp.md)).
+
 OpenCode and Hermes do not get vibe's skills from an install, so start the flow with the command, from a shell or through the agent. The hooks then deliver the orders. Any other agent that reads `AGENTS.md` gets the rules as text.
 
 Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`. So `vibe install --local` keeps a marked block in `CLAUDE.md` that imports `AGENTS.md`, and creates the file if there is none. Commit both.
@@ -212,6 +246,8 @@ flowchart LR
   V ==>|you approve| C[compound]
 ```
 
+Some moves also need a receipt: entering verify needs a simplify pass, and leaving a feature's verify step needs a current review.
+
 `compound` is where the work pays back: lasting decisions and lessons move into the spec, and the temporary feature documents are deleted.
 
 Hooks connect the flow to your agent. They tell it the current step on every prompt, guard protected files and hold back the end of a verify step that has no fresh evidence.
@@ -222,7 +258,7 @@ Hooks connect the flow to your agent. They tell it the current step on every pro
 - **The flow cannot tell who typed a confirm.** The agent is told to wait for yours.
 - **Reviewers are not fully sandboxed.** A Codex reviewer can read your platform files, so do not run vibe as root. Review untrusted pull requests in a container or as a separate user; see [review](review/README.md#notes).
 - **Reviews use your agent's login.** Each one starts headless agent runs, which count against your plan or API bill.
-- **`vibe task remove` deletes unsaved files.** It lists uncommitted and ignored files, then deletes them without asking. Use `vibe task archive` to keep the spec files, and commit any code you want to keep.
+- **`vibe task remove` deletes unsaved files.** It lists uncommitted files, ignored files and the files in `docs/` and `spec/`, then deletes them without asking. Use `vibe task archive` to keep designs, plans and specs, and commit any code you want to keep.
 - **House rules apply everywhere.** `vibe install` gives Claude Code, Codex and OpenCode one page of working rules for every repository on the machine. Add your own in `~/.config/vibe/AGENTS.md`.
 - **Commands and file formats can change between releases.** The [changelog](CHANGELOG.md) lists each change.
 - **Windows is not supported.**

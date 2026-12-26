@@ -14,7 +14,8 @@ The spec is the project's durable brain: `product.md`, `tech.md`, `design.md`, `
 vibe spec project init --mode repo-first   # specs live beside the code
 vibe spec init                             # seed the four hubs and lessons
 vibe spec validate --strict                # fail on structure, links or drift
-vibe spec mcp --stdio                      # serve the spec to any MCP client
+vibe spec mcp --stdio                      # serve the spec to any MCP client, every tool
+vibe spec mcp --stdio --tools agent        # only spec_plan and spec_tick
 ```
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.
@@ -27,8 +28,13 @@ The flow is a 13-state machine. Every state names the skill it hands to, the del
 /flow feature.design my-feature   # in your agent: start and name a feature
 vibe flow status                  # state, next, delegate, tier, artifact
 vibe flow orders                  # what this state asks for, right now
+vibe flow simplify                # the changed files and a simplify checklist
+vibe flow simplify done --check "<test command>"   # run the check and record the pass
+vibe flow compound --lesson lesson.md             # wrap up (or --no-lesson "<reason>")
 vibe flow state set idle          # abort — always legal
 ```
+
+Three moves need a receipt: entering `feature.verify` or `quick.verify` needs a simplify pass, and leaving `feature.verify` for `feature.compound` needs a current review. `vibe flow compound` then adds the lesson, renders the active rules, removes the design and plan and returns to `idle`; `--no-facts "<reason>"` closes a feature with nothing to record in the spec. See [simplify, review and wrap-up](flow.md#simplify-review-and-wrap-up).
 
 Hooks fire at session start, on every prompt, on guarded tool calls and on stop. Every turn, two byte-stable lines name the state and its transition command; the full orders arrive on the turn after the cursor moves. If a compaction or a missed turn loses them, `vibe flow orders` recovers them. The write guard covers `(Edit/Write/MultiEdit/NotebookEdit/Bash)`; on `Bash` it warns, on file edits it can block.
 
@@ -42,6 +48,16 @@ vibe install --local         # this repository only
 vibe config sync             # after editing the store
 vibe config status           # drift, skips and conflicts, per host
 ```
+
+`vibe install` also registers vibe's own MCP server, `vibe`, which lets an agent read and tick plan steps (`vibe spec mcp --stdio --tools agent`). It is not a store entry:
+
+| Host | Registered in |
+|---|---|
+| Claude Code, Codex, Factory Droid, OMP | the vibe plugin |
+| OpenCode | the hook plugin |
+| Hermes | vibe's block in `config.yaml` |
+
+A server you call `vibe` yourself wins on Codex, Droid, OpenCode and Hermes. To switch it off, see [the MCP server per host](spec/areas/installer-mcp.md).
 
 Agents get the same model from the `vibe:config` skill: edit the store, then `vibe config sync`; a host's own config file is never the place to edit, because the next sync overwrites it and `status` then reports drift the user never caused.
 
@@ -58,13 +74,29 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
 
+### Status — `vibe status`
+
+`vibe` alone, or `vibe status`, shows every task on this machine: flow state, plan progress and what
+waits for you. In a terminal it is a screen that stays up to date (`?` lists the keys, `q` quits).
+It reads and never writes.
+
+```bash
+vibe                  # the screen; the help when vibe knows no folder
+vibe status --plain   # the same rows once, as a table; also what a pipe gets
+```
+
+vibe never scans the disk. It knows the task workspaces, the registered projects, the folders where
+a flow moved since you installed this version, the folder you are in, and the other worktrees of those repositories. It cannot know
+whether an agent is running: an age is the time since the last change. From this version on, `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
+
 ## What ships
 
 - `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope where the host has both.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
-- `vibe flow` — the cursor, the state machine, per-turn orders, write policy and hooks.
+- `vibe flow` — the cursor, the state machine, per-turn orders, write policy, hooks, simplify and wrap-up.
 - `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
+- `vibe status` — one screen of the tasks vibe knows on this machine.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
 ## Instruction delivery
@@ -141,9 +173,9 @@ cargo puts `vibe` in `~/.cargo/bin`. If you also have a release installed, `whic
 
 ### Release 0.9.0
 
-In release 0.9.0 vibe's skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, and its review runs on Claude Code only. All three are fixed on `main`: build [from source](#from-source) if one of them affects you.
+In release 0.9.0 vibe's skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, its review runs on Claude Code only, and it has no house rules page. Version 0.9.1 fixes all of this. If the newest release is still 0.9.0, build [from source](#from-source).
 
-The house rules page is not part of 0.9.0 either.
+What `main` has beyond the newest release is under [Unreleased](../CHANGELOG.md#unreleased) in the changelog.
 
 ### Hosts and scope
 

@@ -21,6 +21,7 @@ pub struct Scratch {
     path: PathBuf,
     run_dir: PathBuf,
     ignored: Vec<String>,
+    commit: Option<String>,
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
@@ -95,6 +96,12 @@ fn split(bytes: &[u8]) -> Vec<String> {
         .filter(|p| !p.is_empty())
         .map(|p| String::from_utf8_lossy(p).into_owned())
         .collect()
+}
+
+/// Whether the index marks a tracked file as left out of the work tree.
+fn has_skipped_files(root: &Path) -> Result<bool, String> {
+    let listed = split(&git(root, &["ls-files", "-t", "-z"])?);
+    Ok(listed.iter().any(|entry| entry.starts_with("S ")))
 }
 
 fn safe_rel(rel: &str) -> Result<(), String> {
@@ -418,6 +425,12 @@ impl Scratch {
         &self.ignored
     }
 
+    /// The commit whose content this copy is. `None` when anything uncommitted
+    /// was laid over it, as no commit then describes what was reviewed.
+    pub fn commit(&self) -> Option<&str> {
+        self.commit.as_deref()
+    }
+
     /// Removes the worktree and its directory. Safe to call more than once.
     pub fn remove(&mut self) {
         let path = self.path.display().to_string();
@@ -497,11 +510,13 @@ impl Scratch {
         names.sort_unstable();
         names.dedup();
         let mut writes = Vec::new();
+        let mut overlaid = false;
         for name in &names {
             safe_rel(name)?;
             if is_nested_repository(root, name.as_bytes()) {
                 continue;
             }
+            overlaid = true;
             // A live path behind a symlink is, to Git, a deleted one.
             if through_link(root, name) || fs::symlink_metadata(root.join(name)).is_err() {
                 if !through_link(&self.path, name) {
@@ -541,6 +556,12 @@ impl Scratch {
         crate::candidate::align_modes(root, &self.path)?;
         if snapshot_tracked_untracked(root)? != snapshot_tracked_untracked(&self.path)? {
             return Err("scratch not reproducible: the copy differs from the live tree".into());
+        }
+        // A sparse checkout carries over to the copy, so both miss the same
+        // files and the comparison above cannot tell.
+        if !overlaid && !has_skipped_files(&self.path)? {
+            let head = git(&self.path, &["rev-parse", "HEAD"])?;
+            self.commit = Some(String::from_utf8_lossy(&head).trim().to_string());
         }
         // After the comparison: the copy differs from the live tree on purpose.
         finish_copy(&self.path, reserved)
@@ -606,6 +627,7 @@ fn create_at(
         path: filled_at,
         run_dir,
         ignored: Vec::new(),
+        commit: None,
     };
     scratch.fill(&root, skip, reserved)?;
     if scratch.path != path {

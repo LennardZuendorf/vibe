@@ -17,6 +17,7 @@ task check   # from the repository root, what a pull request runs
 - Order-preserving JSON reading and writing (`json.rs`).
 - The lock files used by the store, the spec and task workspaces (`lock.rs`).
 - The managed-block grammar used to merge into `AGENTS.md` and host config (`markers.rs`).
+- The files a shell command writes, read from its text for warnings (`shell.rs`).
 - Scratch-directory handling for tests (`testscratch.rs`).
 
 ## Notes

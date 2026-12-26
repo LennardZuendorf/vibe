@@ -25,6 +25,9 @@ In your agent, the `spec` skill does the writing:
 
 `vibe-spec` is a link to the same binary, for hooks and older instructions.
 
+`vibe install` also registers a small MCP server for plans. The
+[tools](https://github.com/LennardZuendorf/vibe/blob/main/vibe/reference/tools.md) page lists the tool and the command for each job.
+
 ### How it is organised
 
 The spec is layered. Short hubs link to typed notes, so an agent loads what it needs and nothing else.
