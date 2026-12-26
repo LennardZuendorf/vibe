@@ -9,6 +9,11 @@
     "feature.plan>feature.impl": "human approves plan units + picks impl mode",
     "feature.verify>feature.compound": "human approves ship"
   },
+  "requires": {
+    "feature.impl>feature.verify": "simplify",
+    "quick.fix>quick.verify": "simplify",
+    "feature.verify>feature.compound": "review"
+  },
   "style": "No filler or hedging. Compress receipts and subagent summaries. Security warnings and irreversible-action confirmations always stay in full prose. Compression never reduces reasoning depth; code, paths, commands stay byte-exact.",
   "states": {
     "idle": {
@@ -16,8 +21,8 @@
       "delegates": [],
       "reads": ["docs/spec/lessons.md", "docs/spec/plan.md"],
       "writes": [],
-      "inject": "state=idle · no active flow · pick a flow → vibe flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}",
-      "injectSpecLess": "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init",
+      "inject": "state=idle · do: quick.triage | plan: feature.design | rules: strategy.brainstorm | setup: setup.detect → vibe flow state set <state>",
+      "injectSpecLess": "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init",
       "next": ["setup.detect", "strategy.brainstorm", "feature.design", "quick.triage"],
       "exit": "user has named the work; agent has chosen a flow and run `vibe flow state set`"
     },
@@ -85,7 +90,7 @@
       "writes": ["src/**", "tests/**"],
       "inject": null,
       "next": ["feature.verify", "idle"],
-      "exit": "plan units implemented with tests that cite their unit IDs and pass"
+      "exit": "plan units implemented with tests that cite their unit IDs and pass; simplify pass recorded"
     },
     "feature.verify": {
       "skill": "vibe",
@@ -103,7 +108,7 @@
       "writes": ["docs/spec/lessons.md", "docs/spec/tech.md", "CLAUDE.md#active-rules", "AGENTS.md#active-rules"],
       "inject": null,
       "next": ["idle"],
-      "exit": "lesson recorded; declared shape changes promoted; tension notes resolved or carried; feature artifacts removed; digest regenerated"
+      "exit": "declared shape changes written; tension notes resolved or carried; `vibe flow compound` ran: lesson or reason recorded, active rules refreshed, design and plan removed, cursor idle"
     },
 
     "quick.triage": {
@@ -122,7 +127,7 @@
       "writes": ["src/**", "tests/**", "docs, help text and callers", "docs/spec/quick/<slug>.md"],
       "inject": null,
       "next": ["quick.verify", "idle"],
-      "exit": "change implemented with its tests; docs, help text and callers updated"
+      "exit": "change implemented with its tests; docs, help text and callers updated; simplify pass recorded for a code change"
     },
     "quick.verify": {
       "skill": "vibe",
@@ -131,7 +136,7 @@
       "writes": [".vibe/run/flow/evidence/quick.md", "docs/spec/lessons.md"],
       "inject": null,
       "next": ["quick.fix", "idle"],
-      "exit": "evidence shows fix works and regressions clear; if a durable lesson surfaced, record it before going idle"
+      "exit": "evidence shows fix works and regressions clear; `vibe flow compound` recorded a lesson or why none, and returned to idle"
     }
   }
 }

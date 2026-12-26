@@ -2,10 +2,12 @@
 //! The embedded plugin payloads and the local marketplace `materialize` writes.
 mod common;
 use common::Home;
-use serde_json::Value;
-use std::collections::BTreeMap;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use vibe::hookengine::Kind;
 use vibe::paths::{Harness, Paths};
 use vibe::payload::{embedded_paths, hook_events, materialize};
@@ -283,6 +285,81 @@ fn every_host_manifest_present() {
     assert!(dir.join(".omp-plugin/marketplace.json").is_file());
     assert!(dir.join("claude/commands/flow.md").is_file());
     assert!(dir.join("claude/agents/spec-promoter.md").is_file());
+}
+
+#[test]
+fn every_host_ships_the_tools_reference() {
+    let (_home, dir) = materialized("payload-tools-reference");
+    let source =
+        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibe/reference/tools.md"))
+            .unwrap();
+    for host in ["claude", "codex", "droid", "omp"] {
+        let rel = format!("{host}/skills/vibe/reference/tools.md");
+        assert_eq!(fs::read(dir.join(&rel)).ok(), Some(source.clone()), "{rel}");
+    }
+}
+
+#[test]
+fn the_reference_names_only_agent_tools() {
+    let home = Home::new("payload-agent-tools");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .args(["spec", "mcp", "--stdio", "--tools", "agent"])
+        .current_dir(&home.dir)
+        .env_clear()
+        .env("VIBE_STORE", home.path("store"))
+        .env("PATH", "")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    for message in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"payload","version":"1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+    ] {
+        writeln!(input, "{message}").unwrap();
+    }
+    let mut replies = BufReader::new(child.stdout.take().unwrap()).lines();
+    let listed: Value = serde_json::from_str(&replies.nth(1).unwrap().unwrap()).unwrap();
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    let served: BTreeSet<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+
+    let text = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibe/reference/tools.md"),
+    )
+    .unwrap();
+    let named: BTreeSet<&str> = text
+        .split(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+        .filter(|word| word.starts_with("spec_") && word.len() > "spec_".len())
+        .collect();
+    assert_eq!(named, served);
+}
+
+#[test]
+fn every_plugin_registers_the_vibe_server() {
+    let (_home, dir) = materialized("payload-mcp");
+    let want = serde_json::json!({"mcpServers": {"vibe": {
+        "type": "stdio",
+        "command": BIN,
+        "args": ["spec", "mcp", "--stdio", "--tools", "agent"],
+    }}});
+    for rel in [
+        "claude/.mcp.json",
+        "codex/.mcp.json",
+        "omp/.mcp.json",
+        "droid/mcp.json",
+    ] {
+        assert_eq!(json(&dir.join(rel)), want, "{rel}");
+    }
+    // Droid reads only `mcp.json`.
+    assert!(!dir.join("droid/.mcp.json").exists());
 }
 
 #[test]
@@ -680,6 +757,12 @@ fn tooling_skill_reliability_6_deduplicates_an_owned_identical_link() {
     fs::copy(
         dir.join("omp/skills/vibe/SKILL.md"),
         source.join("SKILL.md"),
+    )
+    .unwrap();
+    fs::create_dir_all(source.join("reference")).unwrap();
+    fs::copy(
+        dir.join("omp/skills/vibe/reference/tools.md"),
+        source.join("reference/tools.md"),
     )
     .unwrap();
     let hub = home.path(".agents/skills/vibe");

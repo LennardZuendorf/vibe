@@ -15,8 +15,8 @@ const IDLE_CURSOR: &str = "{\n  \"flow\": \"idle\",\n  \"phase\": \"idle\",\n  \
 
 // --- spec-less mode ---------------------------------------------------------------------
 
-const IDLE_FULL: &str = "state=idle · no active flow · pick a flow → vibe flow state set {setup.detect | strategy.brainstorm | feature.design | quick.triage}\n";
-const IDLE_SPEC_LESS: &str = "state=idle · no active flow · spec-less (no spec root) · pick a flow → vibe flow state set {setup.detect | quick.triage} · strategy/feature need: vibe spec init\n";
+const IDLE_FULL: &str = "state=idle · do: quick.triage | plan: feature.design | rules: strategy.brainstorm | setup: setup.detect → vibe flow state set <state>\n";
+const IDLE_SPEC_LESS: &str = "state=idle · spec-less (no spec root) · do: quick.triage | setup: setup.detect → vibe flow state set <state> · plan and rules need: vibe spec init\n";
 
 fn record_spec_less(root: &Path) {
     fs::create_dir_all(root.join(".vibe")).expect("config dir");
@@ -288,14 +288,28 @@ fn state_set_walks_every_legal_edge() {
             let cursor = serde_json::json!({"flow": flow, "phase": phase, "feature": "auth"});
             write_cursor(&root, &cursor.to_string());
             let args = ["state", "set", target, "--confirm"];
+            // No Git here, so an edge that asks for a receipt says so and passes.
+            let warning = match (from, target) {
+                ("feature.impl", "feature.verify") | ("quick.fix", "quick.verify") => {
+                    "vibe state: WARN — the tree cannot be read ("
+                }
+                _ => "",
+            };
+            // Without Git a review receipt still has to exist.
+            if (from, target) == ("feature.verify", "feature.compound") {
+                let dir = root.join(".vibe/run/flow/evidence");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("feature-auth.md"), "ran the tests\n").unwrap();
+            }
+            let (code, stdout, stderr) = run(&root, &args);
             assert_eq!(
-                run(&root, &args),
-                (
-                    0,
-                    format!("-> {target}\n   next: {}\n", next(target)),
-                    String::new()
-                ),
-                "{from} -> {target}"
+                (code, stdout),
+                (0, format!("-> {target}\n   next: {}\n", next(target))),
+                "{from} -> {target}: {stderr}"
+            );
+            assert!(
+                stderr.starts_with(warning) && stderr.is_empty() == warning.is_empty(),
+                "{from} -> {target}: {stderr}"
             );
             edges += 1;
         }
@@ -328,6 +342,9 @@ fn state_set_refuses_a_gated_edge_until_confirm_allows_it() {
     // The flag parses as a flag, not a feature: before the target as well as
     // after it.
     assert_eq!(run(&root, &["state", "set", "feature.verify"]).0, 0);
+    let dir = root.join(".vibe/run/flow/evidence");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("feature-auth.md"), "ran the tests\n").unwrap();
     let (code, stdout, _) = run(&root, &["state", "set", "--confirm", "feature.compound"]);
     assert_eq!(code, 0);
     assert_eq!(stdout, "-> feature.compound\n   next: idle\n");

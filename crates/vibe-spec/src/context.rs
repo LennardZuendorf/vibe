@@ -398,7 +398,7 @@ pub(crate) fn registered_identity(
     });
     Ok(select_project(&registry, &cx, selector, checkout.as_deref())?.map(|p| p.mode))
 }
-/// Legacy adapter admission only. This tokenless selection must never authorize a managed read/write.
+/// Legacy adapter admission and lock choice only. This tokenless selection must never authorize a managed read/write.
 pub(crate) fn resolve_for_routing(
     runtime: &Runtime,
     selector: &ContextSelector,

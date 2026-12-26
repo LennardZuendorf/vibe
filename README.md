@@ -175,6 +175,8 @@ flowchart LR
 | Hermes | hooks and MCP servers in its `config.yaml`; approve the hooks once | `vibe flow state set feature.design <name>` |
 | OMP | hook plugin and skills | the `vibe` skill |
 
+`vibe install` also registers a small MCP server, `vibe`, in each of them, so an agent can read and tick plan steps ([how, and how to switch it off](docs/spec/areas/installer-mcp.md)).
+
 OpenCode and Hermes do not get vibe's skills from an install yet, so start the flow with the command, from a shell or through the agent. The hooks then deliver the orders.
 
 Claude Code reads a repository's `CLAUDE.md` instead of its `AGENTS.md`. So `vibe install --local` keeps a marked block in `CLAUDE.md` that imports `AGENTS.md`, and creates the file if there is none. Commit both.

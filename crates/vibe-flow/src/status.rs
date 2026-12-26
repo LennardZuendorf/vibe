@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::cmd::Outcome;
 use crate::cursor::read_cursor;
+use crate::hook::diagnostic_value;
 use crate::machine::Machine;
 use crate::orders::orders_text;
 use crate::paths::FlowPaths;
@@ -325,6 +326,29 @@ pub fn facts(paths: &FlowPaths) -> Result<Facts, String> {
     })
 }
 
+/// The line for a last ledger event that left `feature.compound` without a wrap-up.
+fn skipped_wrap_up(paths: &FlowPaths) -> Option<String> {
+    let live = paths.ledger_path();
+    let text = std::fs::read_to_string(&live).ok()?;
+    let parse = |line: &str| serde_json::from_str::<Value>(line).ok();
+    let mut events = text.lines().rev().filter_map(parse);
+    let last = events.next()?;
+    if last["from"] != "feature.compound" || last["to"] != "idle" || last.get("compound").is_some()
+    {
+        return None;
+    }
+    // The abort clears the feature: the move into the wrap-up still names it.
+    let older = std::fs::read_to_string(crate::ledger::rotated_path(&live)).unwrap_or_default();
+    let feature = events
+        .chain(older.lines().rev().filter_map(parse))
+        .find(|event| event["to"] == "feature.compound")
+        .and_then(|event| event["feature"].as_str().map(diagnostic_value))
+        .unwrap_or_else(|| "a feature".to_string());
+    Some(format!(
+        "unfinished: {feature} left feature.compound without `vibe flow compound`; nothing is open if it was wrapped up by hand\n"
+    ))
+}
+
 /// `status`: always exits 0.
 pub fn run(paths: &FlowPaths) -> Outcome {
     if let Some(note) = crate::cursor::task_member_note(paths) {
@@ -339,13 +363,14 @@ pub fn run(paths: &FlowPaths) -> Outcome {
                 facts.next.join(",")
             };
             format!(
-                "state: {}\nfeature: {}\nnext: {next}\ndelegate: {}\ntier: {}\nartifact: {}\nevidence: {}\n",
+                "state: {}\nfeature: {}\nnext: {next}\ndelegate: {}\ntier: {}\nartifact: {}\nevidence: {}\n{}",
                 facts.state,
                 facts.feature,
                 facts.delegate,
                 facts.tier,
                 facts.artifact,
-                facts.evidence
+                facts.evidence,
+                skipped_wrap_up(paths).unwrap_or_default()
             )
         }
     };

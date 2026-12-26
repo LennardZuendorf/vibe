@@ -45,6 +45,41 @@ fn central_only_binary_streams_mcp_without_node_or_peer() {
     assert!(child.wait().unwrap().success());
 }
 
+#[test]
+fn the_front_door_passes_the_tool_set_through() {
+    let owner = vibe_core::testscratch::scratch("vibe", "mcp-tools");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vibe"));
+    command
+        .args(["spec", "mcp", "--stdio", "--tools", "agent"])
+        .current_dir(&owner)
+        .env_clear()
+        .env("VIBE_STORE", owner.join("store"))
+        .env("PATH", "");
+    let mut client = SmokeClient::new(command);
+    client.rpc(
+        "initialize",
+        json!({
+            "protocolVersion":"2025-11-25", "capabilities":{},
+            "clientInfo":{"name":"tools","version":"1"}
+        }),
+    );
+    writeln!(
+        client.input.as_mut().unwrap(),
+        "{}",
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+    )
+    .unwrap();
+    let listed = client.rpc("tools/list", json!({}));
+    let names: Vec<&str> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names, ["spec_plan", "spec_tick"]);
+    client.close();
+}
+
 fn isolated_smoke_command(
     program: &std::path::Path,
     cwd: &std::path::Path,

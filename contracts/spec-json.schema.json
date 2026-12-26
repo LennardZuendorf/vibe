@@ -95,7 +95,8 @@
         },
         "artifacts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "checklist": { "type": "array", "items": { "$ref": "#/$defs/promote-item" } },
-        "deleted": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        "deleted": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "no_facts": { "type": "string", "minLength": 1 }
       }
     },
     "promote-change": {

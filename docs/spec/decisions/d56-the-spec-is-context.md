@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # D56 — The spec is context; features conform to it
@@ -37,6 +37,8 @@ Seven clauses.
   named in the root plan) contradicts the backlog clause. It retires in a follow-up; until then fallback features keep their row.
   Policy guards the hubs and `decisions/`; rule notes under `concepts/` rely on
   the orders and review until a follow-up guards them.
+
+**Amended 2026-12-25 (wrap-up).** The ship approval also covers the shape changes the approved design declared in its `## Shape changes` section; anything else still needs a yes. After it, wrap-up is one command, `vibe flow compound`, which refuses while a declared file is unchanged since the branch base or a tension note is open. A feature without durable facts closes with `--no-facts "<reason>"` instead of a made-up edit. Why: a wrap-up of separate manual steps was skipped, and the demand for a spec change invited fake ones.
 
 **Why:** a spec that features rewrite drifts towards whatever was built last and
 stops constraining the next change. Keeping rules strategy-owned keeps them a

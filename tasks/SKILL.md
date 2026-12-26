@@ -40,7 +40,8 @@ vibe task remove <id>
 - **`list`** and **`status`** are read-only: phase, feature, uncommitted files, ahead/behind,
   recent ledger events, and `stale` after 14 days.
 - **`archive`** moves uncommitted spec residue into `<store>/archive/<id>/`, outside every
-  repository, before it removes the workspace.
+  repository, before it removes the workspace. `archive` also refuses while the workspace is
+  mid-flow.
 - **`remove`** refuses only while the workspace is mid-flow or was not made by `start`. It removes the workspace and its worktrees, including dirty and ignored files. Inspect them before removal.
 
 An `<id>` matches `^[a-z0-9][a-z0-9-]{0,62}$`; the branch is `task/<id>` unless `--branch` is
@@ -60,6 +61,10 @@ Check any supplied path against the stored root and compare status with the entr
 ID, workspace readiness, `flow_root` and repository identity. Pause if the entry or root is
 unavailable, status reports a problem, or the paths or records disagree. Use the same
 workspace root across repository folders.
+
+In MCP calls, pass `$CODE`, the workspace root, as `checkout`. Never pass a repository worktree
+inside it: the plan list is then empty, with no error
+([tools](../vibe/reference/tools.md#in-a-worktree-or-another-folder)).
 
 Every conductor turn, run `vibe flow --root "$CODE" status` and
 `vibe flow --root "$CODE" orders`. Cross-check with Task status. Use those pinned results

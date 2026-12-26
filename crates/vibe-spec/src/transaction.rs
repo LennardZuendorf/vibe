@@ -21,6 +21,27 @@ fn io(e: impl std::fmt::Display) -> SpecError {
 struct OwnedDirectories(Vec<(PathBuf, fs::Metadata)>);
 impl OwnedDirectories {
     fn create(anchor: &std::path::Path) -> Result<Self, SpecError> {
+        // A releasing holder removes the directories it created, which can take
+        // a parent from under this one.
+        let mut attempts = 100;
+        loop {
+            match Self::attempt(anchor)? {
+                Ok(owned) => return Ok(owned),
+                Err(error) if attempts == 0 => return Err(io(error)),
+                Err(_) => attempts -= 1,
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    /// The inner error is one a vanishing directory causes; try again.
+    fn attempt(anchor: &std::path::Path) -> Result<Result<Self, std::io::Error>, SpecError> {
+        let retry = |error: std::io::Error| {
+            if registry::vanished(error.kind()) {
+                Ok(Err(error))
+            } else {
+                Err(io(error))
+            }
+        };
         let mut missing = Vec::new();
         let mut current = Some(anchor);
         while let Some(path) = current {
@@ -31,26 +52,29 @@ impl OwnedDirectories {
                     missing.push(path.to_owned());
                     current = path.parent();
                 }
-                Err(error) => return Err(io(error)),
+                Err(error) => return retry(error),
             }
         }
         let mut owned = Self(Vec::new());
         for path in missing.into_iter().rev() {
             match fs::create_dir(&path) {
-                Ok(()) => {
-                    let metadata = fs::symlink_metadata(&path).map_err(io)?;
-                    owned.0.push((path, metadata));
-                }
+                Ok(()) => match fs::symlink_metadata(&path) {
+                    Ok(metadata) => owned.0.push((path, metadata)),
+                    Err(error) => return retry(error),
+                },
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let metadata = fs::symlink_metadata(&path).map_err(io)?;
+                    let metadata = match fs::symlink_metadata(&path) {
+                        Ok(metadata) => metadata,
+                        Err(error) => return retry(error),
+                    };
                     if !metadata.is_dir() || metadata.file_type().is_symlink() {
                         return Err(io("runtime directory changed during creation"));
                     }
                 }
-                Err(error) => return Err(io(error)),
+                Err(error) => return retry(error),
             }
         }
-        Ok(owned)
+        Ok(Ok(owned))
     }
 }
 impl Drop for OwnedDirectories {
@@ -291,7 +315,7 @@ pub(crate) fn resolve_controlled(
 ) -> Result<SpecContext, SpecError> {
     api.check_control()?;
     let runtime = &api.runtime;
-    let initial = crate::context::resolve_for_transaction(runtime, selector)?;
+    let initial = lock_selection(api, selector, None)?;
     let locked = Locked::acquire(api, &initial)?;
     let context = crate::context::resolve_locked(runtime, selector)?;
     same_selection(&initial, &context)?;
@@ -348,13 +372,25 @@ fn resolve_selection(
         crate::context::resolve_for_transaction(&api.runtime, selector)
     }
 }
+/// The selection that picks the lock. It reads no documents: the holder may be
+/// half way through writing one, and everything is resolved again under the lock.
+fn lock_selection(
+    api: &SpecApi,
+    selector: &ContextSelector,
+    legacy: Option<&crate::context::LegacyRoots>,
+) -> Result<SpecContext, SpecError> {
+    match legacy {
+        Some(_) => resolve_selection(api, selector, legacy, false),
+        None => crate::context::resolve_for_routing(&api.runtime, selector),
+    }
+}
 fn read_selected<T>(
     api: &SpecApi,
     selector: &ContextSelector,
     legacy: Option<&crate::context::LegacyRoots>,
     f: impl FnOnce(&SpecContext) -> Result<T, SpecError>,
 ) -> Result<(SpecContext, T), SpecError> {
-    let initial = resolve_selection(api, selector, legacy, false)?;
+    let initial = lock_selection(api, selector, legacy)?;
     let locked = Locked::acquire(api, &initial)?;
     let recovery_context = resolve_selection(api, selector, legacy, false)?;
     locked.admit_storage(api, &recovery_context)?;
@@ -544,7 +580,7 @@ fn apply_inner(
     apply_inner_reported(
         api,
         selector,
-        expected,
+        expected.map_or(Expect::Captured, Expect::Token),
         legacy,
         snapshot,
         completed_features,
@@ -589,10 +625,38 @@ pub(crate) fn apply_reported_planned(
     apply_inner_reported(
         api,
         selector,
-        Some(expected),
+        Expect::Token(expected),
         None,
         false,
         completed_features,
+        plan,
+        |_| Ok(()),
+    )
+}
+/// What must still hold once the lock is taken.
+pub(crate) enum Expect<'a> {
+    /// The caller's context token must still hold.
+    Token(&'a str),
+    /// The legacy repo CLI. Refused for global-first, as today.
+    Captured,
+    /// The planner checks the file itself under the lock. Allowed in both modes.
+    Checked,
+}
+/// For writes that compare the file they change inside `plan`: a token read
+/// before the lock would refuse them for any write that landed while they
+/// waited. An empty plan writes and records nothing.
+pub(crate) fn apply_checked_planned(
+    api: &SpecApi,
+    selector: &ContextSelector,
+    plan: impl FnOnce(&SpecContext) -> Result<(Vec<Change>, PlannedResponse), SpecError>,
+) -> Result<SpecResponse, SpecError> {
+    apply_inner_reported(
+        api,
+        selector,
+        Expect::Checked,
+        None,
+        false,
+        &[],
         plan,
         |_| Ok(()),
     )
@@ -601,7 +665,7 @@ pub(crate) fn apply_reported_planned(
 fn apply_inner_reported(
     api: &SpecApi,
     selector: &ContextSelector,
-    expected: Option<&str>,
+    expected: Expect<'_>,
     legacy: Option<&crate::context::LegacyRoots>,
     snapshot: bool,
     completed_features: &[String],
@@ -609,12 +673,18 @@ fn apply_inner_reported(
     checkpoint: impl FnMut(Checkpoint) -> Result<(), SpecError>,
 ) -> Result<SpecResponse, SpecError> {
     // Internal resolution permits reaching the journal; public resolution refuses incomplete reads.
-    let initial = resolve_selection(api, selector, legacy, false)?;
+    let initial = lock_selection(api, selector, legacy)?;
     let locked = Locked::acquire(api, &initial)?;
     let recovery_context = resolve_selection(api, selector, legacy, false)?;
     locked.admit_storage(api, &recovery_context)?;
     recover(api, &recovery_context, &locked)?;
     same_selection(&initial, &recovery_context)?;
+    // A `Token` caller refreshed the store when it read its token; this one has not.
+    if matches!(expected, Expect::Checked) && initial.mode == StorageMode::GlobalFirst {
+        let readable = resolve_selection(api, selector, legacy, true)?;
+        same_selection(&initial, &readable)?;
+        crate::refresh::locked(api, &readable, &locked)?;
+    }
     let context = resolve_selection(api, selector, legacy, true)?;
     // Preserve initial selection even if the user switches checkout while waiting.
     if initial.project_id != context.project_id
@@ -629,13 +699,15 @@ fn apply_inner_reported(
             "selected checkout or spec branch changed while waiting",
         ));
     }
-    if let Some(expected) = expected {
-        registry::expect(&context.revision_token, expected)?;
-    } else if context.mode != StorageMode::RepoFirst {
-        return Err(error(
-            "expected_revision_required",
-            "global mutations require an explicit expected revision",
-        ));
+    match expected {
+        Expect::Token(expected) => registry::expect(&context.revision_token, expected)?,
+        Expect::Captured if context.mode != StorageMode::RepoFirst => {
+            return Err(error(
+                "expected_revision_required",
+                "global mutations require an explicit expected revision",
+            ));
+        }
+        Expect::Captured | Expect::Checked => {}
     }
     apply_locked(
         api,
@@ -646,6 +718,7 @@ fn apply_inner_reported(
         &context,
         &locked,
         None,
+        matches!(expected, Expect::Checked),
         plan,
         checkpoint,
     )
@@ -774,7 +847,7 @@ pub(crate) fn preview_locked<T>(
     selector: &ContextSelector,
     action: impl FnOnce(&SpecContext, &Locked) -> Result<T, SpecError>,
 ) -> Result<T, SpecError> {
-    let initial = resolve_selection(api, selector, None, false)?;
+    let initial = lock_selection(api, selector, None)?;
     let locked = Locked::acquire(api, &initial)?;
     let context = resolve_selection(api, selector, None, true)?;
     same_selection(&initial, &context)?;
@@ -808,6 +881,7 @@ fn apply_locked(
     context: &SpecContext,
     locked: &Locked,
     merge: Option<&MergePublication<'_>>,
+    skip_empty: bool,
     plan: impl FnOnce(&SpecContext) -> Result<(Vec<Change>, PlannedResponse), SpecError>,
     mut checkpoint: impl FnMut(Checkpoint) -> Result<(), SpecError>,
 ) -> Result<SpecResponse, SpecError> {
@@ -844,6 +918,12 @@ fn apply_locked(
     };
     api.check_control()?;
     let (changes, response_shape) = plan(context)?;
+    if skip_empty && changes.is_empty() {
+        return Ok(SpecResponse {
+            data: response_shape.value(json!({"context":storage::context_value(context),"recorded":false,"validated":false})),
+            context: Some(context.clone()),
+        });
+    }
     let mut seen = BTreeSet::new();
     let mut after = before.clone();
     let mut writes = Vec::new();
@@ -1145,6 +1225,7 @@ pub(crate) fn publish_merge(
         context,
         locked,
         Some(merge),
+        false,
         |context| {
             let before = documents::collect(context)?;
             let paths: BTreeSet<_> = before.keys().chain(files.keys()).cloned().collect();
@@ -1626,7 +1707,7 @@ pub(crate) fn feature_baseline(
     api: &SpecApi,
     context: &SpecContext,
     feature: &str,
-) -> Result<String, SpecError> {
+) -> Result<(String, crate::git::SpecChange), SpecError> {
     let registry = registry::load(&api.runtime)?;
     let id = context
         .project_id
@@ -1674,24 +1755,34 @@ pub(crate) fn feature_baseline(
             "selected revision has no durable spec tree",
         )
     })?;
-    let durable = |revision: &str| -> Result<Vec<Vec<u8>>, SpecError> {
+    // Path to (tree entry, object id).
+    type Tree = BTreeMap<Vec<u8>, (Vec<u8>, String)>;
+    let durable = |revision: &str| -> Result<Tree, SpecError> {
         let entries = git(&["ls-tree", "-r", "-z", revision, "--", "spec"])?;
         Ok(entries
             .split(|b| *b == 0)
             .filter(|e| !e.is_empty())
             .filter_map(|entry| {
                 let at = entry.iter().position(|b| *b == b'\t')?;
-                (!entry[at + 1..].starts_with(b"spec/features/")).then(|| entry.to_vec())
+                let (meta, path) = (&entry[..at], &entry[at + 1..]);
+                let id = String::from_utf8_lossy(meta.rsplit(|b| *b == b' ').next()?);
+                (!path.starts_with(b"spec/features/"))
+                    .then(|| (path.to_vec(), (meta.to_vec(), id.into_owned())))
             })
             .collect())
     };
-    if durable(&baseline)? == durable(head)? {
-        return Err(error(
-            "promotion_required",
-            "durable spec is unchanged since feature introduction",
-        ));
+    let (old, new) = (durable(&baseline)?, durable(head)?);
+    let blob = |side: Option<&(Vec<u8>, String)>| match side {
+        Some((_, id)) => git(&["cat-file", "blob", id]),
+        None => Ok(Vec::new()),
+    };
+    let mut change = crate::git::SpecChange::Unchanged;
+    for path in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
+        if old.get(path) != new.get(path) {
+            change = change.with(&blob(old.get(path))?, &blob(new.get(path))?);
+        }
     }
-    Ok(baseline)
+    Ok((baseline, change))
 }
 
 /// Changed managed paths in the selected spec commit; caller owns the project lock.
@@ -2409,6 +2500,75 @@ pub(crate) mod tests {
         assert!(!context.spec_root.join("product.md").exists());
         assert!(Locked::acquire(&api, &context).unwrap().journal.exists());
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_waiting_write_does_not_read_the_documents_of_the_one_it_waits_for() {
+        let (_owner, api, context) = fixture_mode(StorageMode::RepoFirst);
+        let held = Locked::acquire(&api, &context).unwrap();
+        // Stands for a file the holder has half written.
+        let partial = context.spec_root.join("partial.md");
+        std::os::unix::fs::symlink("nowhere", &partial).unwrap();
+        let (entered, waiting) = mpsc::channel();
+        WAITING
+            .lock()
+            .unwrap()
+            .insert(held.lock_path.clone(), entered);
+        let worker_api = api.clone();
+        let worker = std::thread::spawn(move || {
+            apply_checked_planned(&worker_api, &ContextSelector::default(), |_| {
+                Ok((
+                    vec![change("spec/new.md", Some(b"written"))],
+                    PlannedResponse::Receipt,
+                ))
+            })
+        });
+        let waited = waiting.recv_timeout(std::time::Duration::from_secs(10));
+        fs::remove_file(partial).unwrap();
+        drop(held);
+        let result = worker.join().unwrap();
+        assert!(waited.is_ok(), "refused before waiting: {result:?}");
+        result.unwrap();
+    }
+
+    #[test]
+    fn a_task_that_waited_while_its_plan_changed_names_the_plan() {
+        let (_owner, api, context) = fixture_mode(StorageMode::RepoFirst);
+        let plan = context.artifact_root.join("plans/2026-01-15-alpha.md");
+        let text = "### Task 1: First\n- [ ] one\n";
+        fs::create_dir_all(plan.parent().unwrap()).unwrap();
+        fs::write(&plan, text).unwrap();
+        let held = Locked::acquire(&api, &context).unwrap();
+        let (entered, waiting) = mpsc::channel();
+        WAITING
+            .lock()
+            .unwrap()
+            .insert(held.lock_path.clone(), entered);
+        let worker_api = api.clone();
+        let worker = std::thread::spawn(move || {
+            worker_api.execute(SpecRequest::FeatureOp(crate::FeatureOpRequest {
+                selector: ContextSelector::default(),
+                op: crate::FeatureOp::Task {
+                    feature: "alpha".into(),
+                    id: "Task 1".into(),
+                    step: Some(1),
+                    done: true,
+                    expected_revision: vibe_core::markers::hash_bytes(text.as_bytes()),
+                },
+            }))
+        });
+        waiting
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        fs::write(&plan, format!("{text}- [ ] two\n")).unwrap();
+        drop(held);
+        let error = worker.join().unwrap().unwrap_err();
+        assert_eq!(error.code, "revision_changed", "{error}");
+        assert_eq!(
+            error.message,
+            "superpowers/plans/2026-01-15-alpha.md changed since it was read; read a fresh revision before retrying"
+        );
+    }
+
     #[test]
     fn lock_wait_recovery_checks_fresh_checkout_before_restoring() {
         for mutation in [false, true] {

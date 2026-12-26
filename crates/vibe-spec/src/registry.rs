@@ -491,27 +491,44 @@ pub(crate) fn lock_controlled(
     control: Option<&crate::InvocationControl>,
 ) -> Result<vibe_core::lock::Lock, SpecError> {
     confined(root, path)?;
+    let mut broken = None;
     for _ in 0..200 {
         if let Some(control) = control {
             control.check()?;
         }
-        match vibe_core::lock::Lock::acquire(path, vibe_core::lock::STALE)
-            .map_err(|e| invalid(e.to_string()))?
-        {
-            vibe_core::lock::Acquired::Got(lock) => return Ok(lock),
-            vibe_core::lock::Acquired::Busy => {
+        match vibe_core::lock::Lock::acquire(path, vibe_core::lock::STALE) {
+            Ok(vibe_core::lock::Acquired::Got(lock)) => return Ok(lock),
+            Ok(vibe_core::lock::Acquired::Busy) => {
+                broken = None;
                 #[cfg(test)]
                 tests::waiting(path);
                 #[cfg(test)]
                 crate::transaction::tests::waiting(path);
-                std::thread::sleep(std::time::Duration::from_millis(10))
             }
+            // The next attempt creates the folder again. A lock file that
+            // exists is `Busy`, not `AlreadyExists`.
+            Err(error) if matches!(&error, vibe_core::Error::Io { source, .. } if vanished(source.kind())) =>
+            {
+                broken = Some(error);
+            }
+            Err(error) => return Err(invalid(error.to_string())),
         }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    Err(SpecError::new(
-        "locked",
-        "storage is locked; verify the holder before manual recovery",
-    ))
+    Err(match broken {
+        Some(error) => invalid(error.to_string()),
+        None => SpecError::new(
+            "locked",
+            "storage is locked; verify the holder before manual recovery",
+        ),
+    })
+}
+/// The errors of creating something in a folder that a releasing holder is
+/// removing, worth another attempt: `NotFound`, `AlreadyExists` from
+/// `create_dir_all`, and on macOS (APFS) `InvalidInput` (`EINVAL`).
+pub(crate) fn vanished(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::{AlreadyExists, InvalidInput, NotFound};
+    matches!(kind, NotFound | AlreadyExists | InvalidInput)
 }
 pub(crate) fn expect(actual: &str, expected: &str) -> Result<(), SpecError> {
     if actual == expected {
@@ -519,7 +536,7 @@ pub(crate) fn expect(actual: &str, expected: &str) -> Result<(), SpecError> {
     } else {
         Err(SpecError::new(
             "revision_changed",
-            "registration changed; read a fresh revision before retrying",
+            "the spec or its registration changed; read a fresh revision before retrying",
         ))
     }
 }
@@ -537,6 +554,52 @@ mod tests {
         {
             sender.send(()).unwrap();
         }
+    }
+    #[test]
+    fn only_the_errors_of_a_vanishing_folder_are_retried() {
+        use std::io::ErrorKind::{AlreadyExists, InvalidInput, NotFound, PermissionDenied};
+        for kind in [NotFound, AlreadyExists, InvalidInput] {
+            assert!(super::vanished(kind), "{kind:?}");
+        }
+        assert!(!super::vanished(PermissionDenied));
+    }
+    #[test]
+    fn a_lock_folder_that_vanishes_is_retried() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let owner = vibe_core::testscratch::scratch("registry", "lock-folder-churn");
+        let folder = owner.join("run");
+        let lock = folder.join("x.lock");
+        let stop = AtomicBool::new(false);
+        let failed = std::thread::scope(|scope| {
+            // Releasing holders remove the folder once it is empty.
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = std::fs::create_dir(&folder);
+                        let _ = std::fs::remove_dir(&folder);
+                    }
+                });
+            }
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let mut failed = None;
+            while failed.is_none() && std::time::Instant::now() < end {
+                failed = super::lock_controlled(&owner, &lock, None).err();
+            }
+            stop.store(true, Ordering::Relaxed);
+            failed
+        });
+        assert_eq!(failed, None);
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_lock_folder_that_cannot_be_made_is_not_called_locked() {
+        // procfs answers every `mkdir` with `NotFound`.
+        let root = Path::new("/proc");
+        let error = super::lock_controlled(root, &root.join("vibe-no-such/x.lock"), None)
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "invalid_registry", "{error}");
+        assert!(error.message.contains("vibe-no-such"), "{error}");
     }
     #[test]
     fn setup_observes_one_code_state_after_waiting_for_registry_lock() {

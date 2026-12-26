@@ -14,7 +14,8 @@ The spec is the project's durable brain: `product.md`, `tech.md`, `design.md`, `
 vibe spec project init --mode repo-first   # specs live beside the code
 vibe spec init                             # seed the four hubs and lessons
 vibe spec validate --strict                # fail on structure, links or drift
-vibe spec mcp --stdio                      # serve the spec to any MCP client
+vibe spec mcp --stdio                      # serve the spec to any MCP client, every tool
+vibe spec mcp --stdio --tools agent        # only spec_plan and spec_tick
 ```
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.
@@ -27,8 +28,13 @@ The flow is a 13-state machine. Every state names the skill it hands to, the del
 /flow feature.design my-feature   # in your agent: start and name a feature
 vibe flow status                  # state, next, delegate, tier, artifact
 vibe flow orders                  # what this state asks for, right now
+vibe flow simplify                # the changed files and a simplify checklist
+vibe flow simplify done --check "<test command>"   # run the check and record the pass
+vibe flow compound --lesson lesson.md             # wrap up (or --no-lesson "<reason>")
 vibe flow state set idle          # abort — always legal
 ```
+
+Three moves need a receipt: entering `feature.verify` or `quick.verify` needs a simplify pass, and leaving `feature.verify` for `feature.compound` needs a current review. `vibe flow compound` then adds the lesson, renders the active rules, removes the design and plan and returns to `idle`; `--no-facts "<reason>"` closes a feature with nothing to record in the spec. See [simplify, review and wrap-up](flow.md#simplify-review-and-wrap-up).
 
 Hooks fire at session start, on every prompt, on guarded tool calls and on stop. Every turn, two byte-stable lines name the state and its transition command; the full orders arrive on the turn after the cursor moves. If a compaction or a missed turn loses them, `vibe flow orders` recovers them. The write guard covers `(Edit/Write/MultiEdit/NotebookEdit/Bash)`; on `Bash` it warns, on file edits it can block.
 
@@ -42,6 +48,16 @@ vibe install --local         # this repository only
 vibe config sync             # after editing the store
 vibe config status           # drift, skips and conflicts, per host
 ```
+
+`vibe install` also registers vibe's own MCP server, `vibe`, which lets an agent read and tick plan steps (`vibe spec mcp --stdio --tools agent`). It is not a store entry:
+
+| Host | Registered in |
+|---|---|
+| Claude Code, Codex, Factory Droid, OMP | the vibe plugin |
+| OpenCode | the hook plugin |
+| Hermes | vibe's block in `config.yaml` |
+
+A server you call `vibe` yourself wins on Codex, Droid, OpenCode and Hermes. To switch it off, see [the MCP server per host](spec/areas/installer-mcp.md).
 
 Agents get the same model from the `vibe:config` skill: edit the store, then `vibe config sync`; a host's own config file is never the place to edit, because the next sync overwrites it and `status` then reports drift the user never caused.
 
@@ -85,7 +101,8 @@ These ship today:
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
-Not in a release yet: the house rules (on `main`, see below) and the status screen. Windows builds do not exist.
+Not in a release yet: the house rules (on `main`, see below), the status screen, vibe's MCP registration with
+`spec_tick`, and `vibe flow simplify` and `compound`. Windows builds do not exist.
 
 ## Instruction delivery
 

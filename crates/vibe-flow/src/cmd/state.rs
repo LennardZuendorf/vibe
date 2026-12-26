@@ -10,9 +10,10 @@
 use serde_json::Value;
 
 use crate::cmd::Outcome;
-use crate::cursor::{body, read_cursor, write_locked};
+use crate::cmd::compound::MOVED_ON;
+use crate::cursor::{Cursor, body, read_cursor, write_locked};
 use crate::ledger;
-use crate::machine::{IDLE, Machine, Refusal, split_target};
+use crate::machine::{IDLE, Machine, Refusal, Requirement, split_target};
 use crate::paths::FlowPaths;
 use crate::payload;
 
@@ -82,6 +83,22 @@ pub fn run_set(
     feature_arg: Option<&str>,
     confirm: bool,
 ) -> Outcome {
+    set(paths, target, feature_arg, confirm, None)
+}
+
+/// The abort to `idle` that ends a wrap-up: its record goes on the ledger event.
+/// A cursor that is no longer `start` belongs to other work and stays.
+pub(crate) fn finish(paths: &FlowPaths, start: &Cursor, compound: &Value) -> Outcome {
+    set(paths, Some(IDLE), None, false, Some((start, compound)))
+}
+
+fn set(
+    paths: &FlowPaths,
+    target: Option<&str>,
+    feature_arg: Option<&str>,
+    confirm: bool,
+    wrap_up: Option<(&Cursor, &Value)>,
+) -> Outcome {
     let target = target.filter(|text| !text.is_empty()).unwrap_or("");
     if target.is_empty() {
         return Outcome::new(
@@ -113,6 +130,15 @@ pub fn run_set(
         Ok(machine) => machine,
         Err(out) => return out,
     };
+    if wrap_up.is_some_and(|(start, _)| read_cursor(paths).as_ref() != Ok(start)) {
+        return Outcome::new(
+            1,
+            String::new(),
+            line(&format!(
+                "vibe state: ERROR: the cursor is left as it is: {MOVED_ON}"
+            )),
+        );
+    }
     // The gate is asked before anything is written: a refusal must leave the
     // cursor and the ledger exactly as they were.
     let current = current_state(paths);
@@ -122,6 +148,13 @@ pub fn run_set(
     let (flow, phase) = split_target(target);
     let feature = resolve_feature(paths, &flow, feature_arg);
     let mut stderr = String::new();
+    if !abort {
+        match required(paths, &machine, &current, target, feature_arg) {
+            Ok(None) => {}
+            Ok(Some(warning)) => stderr.push_str(&line(&format!("vibe state: WARN — {warning}"))),
+            Err(refusal) => return Outcome::new(1, String::new(), refusal),
+        }
+    }
     if flow == "feature" && feature.is_null() {
         stderr.push_str(&line(&format!(
             "vibe state: WARN: entering '{target}' with no feature set. Pass one: vibe flow state set {target} <feature>"
@@ -183,7 +216,8 @@ pub fn run_set(
             line(&format!("vibe state: ERROR: failed to write cursor: {err}")),
         );
     }
-    if let Err(err) = ledger::append_transition(paths, &current, target, &feature, gated) {
+    let compound = wrap_up.map(|(_, compound)| compound);
+    if let Err(err) = ledger::append_wrap_up(paths, &current, target, &feature, gated, compound) {
         return Outcome::new(
             1,
             String::new(),
@@ -206,6 +240,43 @@ pub fn run_set(
         stdout.push_str(&line(&format!("   next: {}", next.join(", "))));
     }
     Outcome::new(0, stdout, stderr + &stderr_tail)
+}
+
+/// The receipt the edge asks for: a warning, or the refusal to print.
+fn required(
+    paths: &FlowPaths,
+    machine: &Machine,
+    current: &str,
+    target: &str,
+    feature_arg: Option<&str>,
+) -> Result<Option<String>, String> {
+    let need = machine
+        .requirement(current, target)
+        .map_err(|err| line(&format!("vibe state: ERROR: {err}")))?;
+    let Some(need) = need else {
+        return Ok(None);
+    };
+    let carried = resolve_feature(paths, &split_target(target).0, None);
+    let feature = feature_arg
+        .filter(|name| !name.is_empty())
+        .or(carried.as_str());
+    // What ships is what was verified.
+    if need == Requirement::Review
+        && current == "feature.verify"
+        && let (Some(verified), Some(named)) = (carried.as_str(), feature)
+        && verified != named
+    {
+        return Err(line(&format!(
+            "vibe state: ERROR: '{verified}' was verified, not '{named}'; leave the feature out: vibe flow state set {target} --confirm"
+        )));
+    }
+    crate::requires::check(paths, need, current, feature).map_err(|why| match need {
+        Requirement::Simplify => {
+            format!("vibe state: ERROR: '{current}' -> '{target}' {why}")
+        }
+        // The Stop gate's own block, which names itself.
+        Requirement::Review => why,
+    })
 }
 
 /// The state the cursor names. A corrupt cursor degrades to `idle`: the gate

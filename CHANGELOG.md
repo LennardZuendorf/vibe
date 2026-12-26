@@ -16,11 +16,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workspace or a registered project. From now on `vibe flow state set` notes the folder in
   `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
 - **`vibe status`.** The same screen. Piped, or with `--plain`, it prints the rows once as a table.
+- **Your agent gets vibe's MCP server.** `vibe install` registers a server called `vibe` on all six
+  hosts, with two tools: `spec_plan` and `spec_tick`. Run `vibe install` after the upgrade.
+- **`vibe flow simplify`** lists what the branch changes; `simplify done --check "<command>"` runs the
+  check and records the pass.
+- **`vibe flow compound`** wraps up in one command: it checks, adds the lesson, renders the rules,
+  removes the design and plan and returns to `idle`.
+- **`--no-facts "<reason>"`** on `vibe spec promote --done` and `vibe flow compound` closes a feature
+  with nothing to record in the spec.
+- **`spec_tick`** ticks or unticks one plan step. It checks the step's text, so it needs no revision.
+- **`vibe spec mcp --tools agent`** serves only the two plan tools. Without it the server serves all 30.
 
 ### Changed
 
 - **Bare `vibe` shows your tasks.** It printed the help before, and still does when it knows no
   folder. `vibe --help` now lists `status`.
+- **Some moves need a receipt.** Entering `feature.verify` or `quick.verify` needs a simplify pass, and
+  leaving `feature.verify` for `feature.compound` needs a current review and a feature name. `idle` is
+  always open. Where commits cannot be seen, on a base branch with no `origin` counterpart, the
+  simplify check warns and passes.
+- **Promotion ignores whitespace.** A change of only blank lines no longer lets `promote --done` delete
+  documents.
+- **`spec_plan` over MCP shows the steps.** With a feature it returns each task's steps and the next
+  open one; a feature without a plan answers `feature_not_found` or `plan_not_found`. `vibe spec plan`
+  is unchanged.
+- **MCP `spec_validate` and `spec_drift` check with code by default,** as the CLI does.
+- **MCP tools say when to use them** and carry correct read-only and destructive hints. A relative
+  `checkout` is now refused.
 
 ### Fixed
 
@@ -29,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are, unseen by `vibe spec` and `vibe flow`, until you run `vibe task start <id>` again; that moves
   the files, and if a target file exists, nothing moves. A workspace with a repository folder named
   `docs` keeps the old place, so this fix does not apply to it. The status screen reads both.
+- **Parallel ticks no longer fail for no reason.** Two agents ticking different steps with `spec_tick`
+  do not refuse each other. A parallel `spec_feature` tick can still be refused, and the message now
+  names the file, not the registration.
+- **A wrong MCP argument is named.** The refusal said only that the arguments did not match the schema.
+- **`vibe spec lessons-for` with an unknown tag names the real ones in a global spec store too.** It
+  printed nothing there.
 
 ## [0.9.1] — 2026-12-25
 
