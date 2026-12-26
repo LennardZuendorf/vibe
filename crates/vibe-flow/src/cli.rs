@@ -86,10 +86,12 @@ enum Command {
     },
     /// Run an independent review of the candidate: `review [start] [--host <id>]
     /// [--base <ref>] [--worktree <path>]... [--feature <name>] [--record]
-    /// [--continue] [--json]`, `review fetch <run_id> [--wait <s>]`, or `review
-    /// dismiss <finding_id>... [--feature <name>] [--json]`. Exits 0
-    /// clean, 1 blocking, 2 usage, 3 incomplete. It parses its own arguments
-    /// before clap sees them, so this variant only carries the help text.
+    /// [--continue] [--diagram] [--json]`, `review fetch <run_id> [--wait <s>]`,
+    /// `review dismiss <finding_id>... [--feature <name>] [--json]`, or `review
+    /// pr-section <run_id> --head <commit> [--worktree <label>] [--body <file>]`.
+    /// Exits 0 clean, 1 blocking, 2 usage, 3 incomplete. It parses its own
+    /// arguments before clap sees them, so this variant only carries the help
+    /// text.
     Review {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
         args: Vec<OsString>,

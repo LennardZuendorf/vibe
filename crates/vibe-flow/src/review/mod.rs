@@ -11,6 +11,7 @@ pub mod finding;
 pub mod gate;
 pub mod host;
 pub mod opencode;
+pub mod pr;
 pub mod report;
 pub mod run;
 pub mod scratch;
@@ -19,6 +20,7 @@ pub mod skill;
 pub mod spawn;
 pub mod stage;
 pub mod store;
+pub mod summary;
 pub mod verify;
 
 /// Exit status: the review is current, complete and clean.

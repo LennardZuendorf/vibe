@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with nothing to record in the spec.
 - **`spec_tick`** ticks or unticks one plan step. It checks the step's text, so it needs no revision.
 - **`vibe spec mcp --tools agent`** serves only the two plan tools. Without it the server serves all 30.
+- **A review says what the change does.** The report summarizes it, `vibe review --diagram` also draws
+  how it flows, and `vibe review pr-section` prints that drawing for a pull request description. vibe
+  never posts it (#293).
 
 ### Changed
 
