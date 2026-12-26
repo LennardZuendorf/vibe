@@ -62,15 +62,14 @@ fn the_first_section_is_unreleased() {
 #[test]
 fn the_unreleased_ref_compares_the_newest_release_to_head() {
     let text = changelog();
-    let newest = headings(&text)
-        .iter()
-        .find_map(|title| version(title))
-        .expect("a released section, e.g. `## [0.9.0] — YYYY-MM-DD`")
-        .to_string();
-    let url = refs(&text)
-        .get("Unreleased")
-        .cloned()
-        .expect("a `[Unreleased]:` link definition at the foot of CHANGELOG.md");
+    let newest = match headings(&text).iter().find_map(|title| version(title)) {
+        Some(v) => v.to_string(),
+        None => panic!("a released section, e.g. `## [0.9.0] — YYYY-MM-DD`"),
+    };
+    let url = match refs(&text).get("Unreleased").cloned() {
+        Some(u) => u,
+        None => panic!("a `[Unreleased]:` link definition at the foot of CHANGELOG.md"),
+    };
     let want = format!("compare/v{newest}...HEAD");
     assert!(
         url.ends_with(&want),
