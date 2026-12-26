@@ -39,7 +39,8 @@ classify() { # classify <status> <path>
     Cargo.toml|*/Cargo.toml|Cargo.lock|rust-toolchain.toml|deny.toml|*/build.rs|\
     crates/*/tests/common/*|crates/*/tests/support/*) everything ;;
     docs/spec/*|docs/superpowers/*) spec=true ;;
-    CHANGELOG.md|LICENSE|docs/img/*) ;;
+    CHANGELOG.md) docs=true ;;
+    LICENSE|docs/img/*) ;;
     # The UI style tests read the brand tokens.
     docs/brand/*) test=true ;;
     install.sh|scripts/package-release.sh|packaging/*) lint=true test=true macos=true ;;

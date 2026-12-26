@@ -43,7 +43,7 @@ row() { # row <path> <true keys> [content]
 
 row docs/spec/tech.md 'spec'
 row docs/superpowers/plans/x.md 'spec'
-row CHANGELOG.md ''
+row CHANGELOG.md 'docs'
 row .github/ISSUE_TEMPLATE/bug.yml ''
 row README.md 'spec docs'
 row docs/cli.md 'spec docs'
@@ -98,7 +98,7 @@ expect "--base ignores them" "$ALL" --base "$base"
 repo
 git checkout -qb side && echo x >docs/spec/side.md && git add -A && git commit -qm side
 side=$(git rev-parse HEAD)
-git checkout -q - && echo y >CHANGELOG.md && git add -A && git commit -qm main
+git checkout -q - && echo y >LICENSE && git add -A && git commit -qm main
 expect "--since a rewritten push" "$ALL" --since "$side"
 expect "--base uses the merge base" '' --base "$side"
 
