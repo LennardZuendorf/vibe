@@ -1,0 +1,445 @@
+//! The files a shell command writes, read from its text.
+//!
+//! For warnings only: a path held in a variable or built at run time is not seen. What it does
+//! see is the write itself, so a read, a search or a commit message that names a path is not a
+//! write of it.
+
+/// Every path `command` writes, moves or removes, as spelled: redirect targets, the operands of
+/// the usual writing programs, and the string literals of an inline script that writes.
+pub fn write_targets(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    scan(command, 0, &mut out);
+    out
+}
+
+#[derive(Debug, PartialEq)]
+enum Token {
+    Word(String),
+    /// A redirect that writes: `>`, `>>`, `>|`, `&>`.
+    Write,
+    /// `<`, `<<` and friends; the next word is read, not written.
+    Read,
+    /// `;`, `|`, `&`, `(`, `)` or a newline: the next word starts a command.
+    End,
+}
+
+/// A here-document: the command line that opens it, and its body.
+struct Heredoc {
+    opener: String,
+    body: String,
+}
+
+/// What surrounds a position in a command: quotes, `$( )` and `$(( ))`, across lines.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Single,
+    Double,
+    Sub,
+    Arith,
+}
+
+/// The here-document delimiters `line` opens. `<<` in quotes, in a comment or in arithmetic is
+/// none.
+fn delimiters(line: &str, open: &mut Vec<Open>) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut names = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        let next = chars.get(at + 1).copied();
+        match open.last() {
+            Some(Open::Single) => {
+                if c == '\'' {
+                    open.pop();
+                }
+            }
+            _ if c == '\\' => at += 1,
+            _ if c == '$' && next == Some('(') => {
+                let arithmetic = chars.get(at + 2) == Some(&'(');
+                open.push(if arithmetic { Open::Arith } else { Open::Sub });
+                at += if arithmetic { 2 } else { 1 };
+            }
+            Some(Open::Double) => {
+                if c == '"' {
+                    open.pop();
+                }
+            }
+            Some(Open::Arith) => {
+                if c == ')' && next == Some(')') {
+                    open.pop();
+                    at += 1;
+                }
+            }
+            _ => match c {
+                '\'' => open.push(Open::Single),
+                '"' => open.push(Open::Double),
+                '(' if next == Some('(') => {
+                    open.push(Open::Arith);
+                    at += 1;
+                }
+                '(' => open.push(Open::Sub),
+                ')' => {
+                    open.pop();
+                }
+                '#' if at == 0 || chars[at - 1].is_whitespace() => break,
+                '<' if next == Some('<') => {
+                    if chars.get(at + 2) == Some(&'<') {
+                        at += 3;
+                        continue;
+                    }
+                    let name: String = chars[at + 2..]
+                        .iter()
+                        .skip_while(|c| matches!(c, '-' | ' ' | '\t' | '\'' | '"' | '\\'))
+                        .take_while(|c| c.is_alphanumeric() || **c == '_')
+                        .collect();
+                    if !name.is_empty() {
+                        names.push(name);
+                    }
+                    // Past the delimiter and its quotes, which open nothing.
+                    at += 2;
+                    while chars
+                        .get(at)
+                        .is_some_and(|c| matches!(c, '-' | ' ' | '\t' | '\'' | '"' | '\\'))
+                        || chars
+                            .get(at)
+                            .is_some_and(|c| c.is_alphanumeric() || *c == '_')
+                    {
+                        at += 1;
+                    }
+                    continue;
+                }
+                _ => {}
+            },
+        }
+        at += 1;
+    }
+    names
+}
+
+/// The command without here-document bodies, and the bodies. A here-document that never ends
+/// keeps its lines as command text: better a warning too many than a write unseen.
+fn split_heredocs(command: &str) -> (String, Vec<Heredoc>) {
+    let mut text = String::new();
+    let mut docs = Vec::new();
+    let mut open = Vec::new();
+    let lines: Vec<&str> = command.split('\n').collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        at += 1;
+        text.push_str(line);
+        text.push('\n');
+        for name in delimiters(line, &mut open) {
+            let Some(length) = lines[at..].iter().position(|l| l.trim() == name) else {
+                continue;
+            };
+            docs.push(Heredoc {
+                opener: line.to_string(),
+                body: lines[at..at + length].join("\n"),
+            });
+            at += length + 1;
+        }
+    }
+    (text, docs)
+}
+
+fn tokens(text: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                let w = word.get_or_insert_default();
+                w.extend(chars.by_ref().take_while(|c| *c != '\''));
+            }
+            '"' => {
+                let w = word.get_or_insert_default();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match chars.next() {
+                            Some(n @ ('"' | '\\' | '$' | '`')) => w.push(n),
+                            Some(n) => w.extend(['\\', n]),
+                            None => {}
+                        },
+                        c => w.push(c),
+                    }
+                }
+            }
+            '\\' => {
+                if let Some(n) = chars.next().filter(|n| *n != '\n') {
+                    word.get_or_insert_default().push(n);
+                }
+            }
+            '#' if word.is_none() => while chars.next_if(|c| *c != '\n').is_some() {},
+            '>' => {
+                // `2>` is a redirect of that descriptor, not a word `2`.
+                if word
+                    .as_ref()
+                    .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()))
+                {
+                    word = None;
+                }
+                out.extend(word.take().map(Token::Word));
+                let _ = chars.next_if(|c| matches!(c, '>' | '|'));
+                // `>&2` copies a descriptor; no file is written.
+                if chars.next_if_eq(&'&').is_some() {
+                    while chars.next_if(|c| c.is_ascii_digit() || *c == '-').is_some() {}
+                } else {
+                    out.push(Token::Write);
+                }
+            }
+            '<' => {
+                out.extend(word.take().map(Token::Word));
+                while chars.next_if_eq(&'<').is_some() {}
+                out.push(Token::Read);
+            }
+            '&' if chars.peek() == Some(&'>') => out.extend(word.take().map(Token::Word)),
+            ';' | '|' | '&' | '(' | ')' | '\n' => {
+                out.extend(word.take().map(Token::Word));
+                out.push(Token::End);
+            }
+            c if c.is_whitespace() => out.extend(word.take().map(Token::Word)),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    out.extend(word.map(Token::Word));
+    out
+}
+
+/// The program a simple command runs, past `VAR=x`, shell keywords and wrappers such as `sudo`,
+/// `timeout 5` or `xargs -n1`.
+fn program(words: &[String]) -> Option<(&str, &[String])> {
+    let mut at = 0;
+    loop {
+        let word = words.get(at)?;
+        let name = word.rsplit('/').next()?;
+        at += 1;
+        match name {
+            "then" | "do" | "else" | "elif" | "if" | "while" | "until" | "!" | "{" => {}
+            "sudo" | "env" | "command" | "exec" | "nohup" | "time" | "timeout" | "nice"
+            | "xargs" => {
+                // Its options, and the value of those that take one; `timeout` takes a time.
+                let valued: &[&str] = match name {
+                    "sudo" => &["-u", "-g"],
+                    "nice" => &["-n"],
+                    "xargs" => &["-I", "-n", "-s"],
+                    "timeout" => &["-s", "-k"],
+                    _ => &[],
+                };
+                while let Some(option) = words.get(at).filter(|w| w.starts_with('-')) {
+                    at += 1;
+                    if valued.contains(&option.as_str()) {
+                        at += 1;
+                    }
+                }
+                if name == "timeout" {
+                    at += 1;
+                }
+            }
+            _ if word.contains('=') && !word.starts_with('-') => {}
+            _ => return Some((name, words.get(at..)?)),
+        }
+    }
+}
+
+/// `git rm` and `git mv` remove or move files; every other `git` command is left alone.
+fn git_targets(args: &[String]) -> Vec<String> {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-C" | "-c" => {
+                rest.next();
+            }
+            "rm" | "mv" => return rest.filter(|a| !a.starts_with('-')).cloned().collect(),
+            a if a.starts_with('-') => {}
+            _ => break,
+        }
+    }
+    Vec::new()
+}
+
+fn is_shell(name: &str) -> bool {
+    matches!(name, "sh" | "bash" | "zsh" | "dash")
+}
+
+fn is_interpreter(name: &str) -> bool {
+    name.starts_with("python") || matches!(name, "node" | "perl" | "ruby")
+}
+
+/// The script's string literals, when the script holds a call or a mode that writes.
+fn script_targets(script: &str, out: &mut Vec<String>) {
+    const MARKS: [&str; 12] = [
+        "write_text(",
+        "write_bytes(",
+        "writeFile",
+        "appendFile",
+        "File.write(",
+        "'w'",
+        "'a'",
+        "'w+'",
+        "'a+'",
+        "'wb'",
+        "'ab'",
+        "'x'",
+    ];
+    let double = script.replace('"', "'");
+    let perl_redirect = double.contains("'>");
+    if !perl_redirect && !MARKS.iter().any(|m| double.contains(m)) {
+        return;
+    }
+    out.extend(
+        double
+            .split('\'')
+            .skip(1)
+            .step_by(2)
+            .map(|s| s.trim_start_matches(['>', ' ']).to_string()),
+    );
+}
+
+fn simple_command(words: &[String], depth: u8, out: &mut Vec<String>) {
+    let Some((name, args)) = program(words) else {
+        return;
+    };
+    let operands = || args.iter().filter(|a| !a.starts_with('-')).cloned();
+    match name {
+        "tee" | "rm" | "truncate" | "mv" => out.extend(operands()),
+        "git" => out.extend(git_targets(args)),
+        "cp" | "install" | "ln" | "rsync" => out.extend(operands().next_back()),
+        "sed"
+            if args
+                .iter()
+                .any(|a| a.starts_with("-i") || a == "--in-place") =>
+        {
+            out.extend(operands());
+        }
+        "dd" => out.extend(
+            args.iter()
+                .filter_map(|a| a.strip_prefix("of="))
+                .map(str::to_string),
+        ),
+        _ if is_shell(name) || is_interpreter(name) => {
+            let inline = args
+                .iter()
+                .position(|a| matches!(a.as_str(), "-c" | "-e"))
+                .and_then(|at| args.get(at + 1));
+            match inline {
+                Some(script) if is_shell(name) => scan(script, depth + 1, out),
+                Some(script) => script_targets(script, out),
+                None => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn scan(command: &str, depth: u8, out: &mut Vec<String>) {
+    if depth > 3 {
+        return;
+    }
+    let (text, docs) = split_heredocs(command);
+    let mut words: Vec<String> = Vec::new();
+    let mut redirect: Option<Token> = None;
+    for token in tokens(&text) {
+        match token {
+            Token::Word(word) => match redirect.take() {
+                Some(Token::Write) => out.push(word),
+                Some(_) => {}
+                None => words.push(word),
+            },
+            Token::End => {
+                simple_command(&words, depth, out);
+                words.clear();
+                redirect = None;
+            }
+            other => redirect = Some(other),
+        }
+    }
+    simple_command(&words, depth, out);
+    for doc in docs {
+        let opener: Vec<String> = tokens(&doc.opener)
+            .into_iter()
+            .filter_map(|t| match t {
+                Token::Word(w) => Some(w),
+                _ => None,
+            })
+            .collect();
+        if opener.iter().any(|w| is_shell(w)) {
+            scan(&doc.body, depth + 1, out);
+        } else if opener.iter().any(|w| is_interpreter(w)) {
+            script_targets(&doc.body, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_targets;
+
+    const L: &str = "data/notes.md";
+
+    fn writes(command: &str) -> bool {
+        write_targets(command).iter().any(|t| t.ends_with(L))
+    }
+
+    #[test]
+    fn a_real_write_is_seen_however_it_is_made() {
+        for command in [
+            "echo x >> data/notes.md",
+            "echo x > \"data/notes.md\"",
+            "printf x 2>data/notes.md",
+            "echo x &> data/notes.md",
+            "cat > data/notes.md <<'EOF'\ntext\nEOF",
+            "echo x | tee -a data/notes.md",
+            "cp /tmp/a data/notes.md",
+            "mv data/notes.md /tmp/a",
+            "rm -f data/notes.md",
+            "sed -i s/a/b/ data/notes.md",
+            "cd . && sudo rm data/notes.md",
+            "bash -c 'echo x >> data/notes.md'",
+            "bash <<EOF\necho x >> data/notes.md\nEOF",
+            "git rm data/notes.md",
+            "git mv data/notes.md /tmp/a",
+            "git -C . rm data/notes.md",
+            "timeout 5 rm data/notes.md",
+            "sudo -u me tee data/notes.md",
+            "sudo -n rm data/notes.md",
+            "ls | xargs -n1 rm data/notes.md",
+            "if cp a data/notes.md; then true; fi",
+            "{ rm data/notes.md; }",
+            "echo $((1 << n))\nrm data/notes.md",
+            "git commit -m 'a << b'\nrm data/notes.md",
+            "git commit -m 'one\nsee << b'\nrm data/notes.md",
+            "echo \"x << y\" # << z\nrm data/notes.md",
+            "cat <<NEVER\nrm data/notes.md",
+            "python3 -c \"open('data/notes.md','a').write('x')\"",
+            "python3 - <<'EOF'\nimport pathlib\npathlib.Path(\"data/notes.md\").write_text(\"x\")\nEOF",
+            "node -e \"require('fs').appendFileSync('data/notes.md','x')\"",
+            "perl -e 'open F, \">>data/notes.md\"'",
+        ] {
+            assert!(writes(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_read_or_a_mention_is_not_a_write() {
+        for command in [
+            "cat data/notes.md",
+            "grep -n x data/notes.md > /tmp/hits",
+            "cat data/notes.md 2>&1 | head",
+            "cp data/notes.md /tmp/copy",
+            "sed -n 1,5p data/notes.md",
+            "wc -l < data/notes.md",
+            "git commit -m 'docs: rm > data/notes.md'",
+            "git commit -m \"$(cat <<'EOF'\nfix: tee data/notes.md > x\nEOF\n)\"",
+            "cat > /tmp/note <<EOF\necho >> data/notes.md\nEOF",
+            "python3 -c \"print(open('data/notes.md').read())\"",
+            "python3 - <<'EOF'\nprint(open(\"data/notes.md\").read())\nEOF",
+            "echo ok # > data/notes.md",
+            "diff a b >&2 data/notes.md",
+        ] {
+            assert!(!writes(command), "{command}: {:?}", write_targets(command));
+        }
+    }
+}

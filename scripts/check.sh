@@ -47,7 +47,7 @@ do_test() {
   # A Claude Code session exports CLAUDE_PROJECT_DIR; no script suite may depend on it.
   for suite in scripts/changes.test.sh tests/ci-verdict-gate.sh tests/install-bootstrap.sh \
     tests/release-package.sh tests/release-homebrew.sh \
-    tests/release-publish-immutable.sh tests/ci-retry.sh; do
+    tests/release-publish-immutable.sh tests/ci-retry.sh tests/status-screen.test.sh; do
     echo "### $suite"
     CLAUDE_PROJECT_DIR="$ROOT" bash "$suite" || failed+=("$suite")
   done

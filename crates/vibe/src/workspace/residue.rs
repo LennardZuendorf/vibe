@@ -1,8 +1,9 @@
 //! What counts as spec residue (design §5.8): spec content that a git merge will not carry.
 //!
 //! Residue is
-//! - (a) every file under the workspace's `spec/` folder, which lives outside every repository,
-//!   except a zero-length `.gitkeep` (the seed that keeps an empty folder), and
+//! - (a) every file under the workspace's own folders ([`workspace_folders`]), which live
+//!   outside every repository, except a zero-length `.gitkeep` (the seed that keeps an empty
+//!   folder), and
 //! - (b) every uncommitted file (untracked or modified, as `git status` reports it) or
 //!   git-ignored file that still exists in a repository worktree and belongs to the task: under
 //!   `<spec root>/features/<id>/`, or whose first path component below `docs/superpowers/specs/`
@@ -19,6 +20,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::git;
+use super::layout::Layout;
 use super::registry::Repo;
 
 /// The worktree-relative spec root as `vibe-spec` discovers it — `docs/spec`, the legacy
@@ -86,23 +88,43 @@ pub fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// The residue files under the workspace's `spec/` folder (rule (a)), sorted.
-pub fn workspace_files(spec_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    match fs::symlink_metadata(spec_dir) {
+/// The workspace's own folders that hold task files, each with its name: `spec`, and `docs`
+/// unless that is a repository worktree.
+pub fn workspace_folders(layout: &Layout, repos: &[Repo]) -> Vec<(&'static str, PathBuf)> {
+    let mut out = vec![("spec", layout.spec_dir())];
+    if layout.artifact_home(repos) == layout.artifacts() {
+        out.push(("docs", layout.docs_dir()));
+    }
+    out
+}
+
+/// The residue files under one of the workspace's own folders (rule (a)), sorted.
+pub fn workspace_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    match fs::symlink_metadata(folder) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => {
             return Err(format!(
-                "{}: the workspace spec is not a plain folder",
-                spec_dir.display()
+                "{}: not a plain folder — refusing to use it",
+                folder.display()
             ));
         }
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}: {e}", spec_dir.display())),
+        Err(e) => return Err(format!("{}: {e}", folder.display())),
     }
     let mut out = Vec::new();
-    walk(spec_dir, &mut out)?;
+    walk(folder, &mut out)?;
     out.sort();
     Ok(out)
+}
+
+/// Whether `path` is an empty `.gitkeep`, which only keeps its folder.
+pub fn is_seed(path: &Path, meta: &fs::Metadata) -> bool {
+    meta.is_file() && meta.len() == 0 && path.file_name().is_some_and(|name| name == ".gitkeep")
+}
+
+/// Whether `path` is the file that the macOS Finder leaves in a folder it has shown.
+pub fn is_finder_file(path: &Path, meta: &fs::Metadata) -> bool {
+    meta.is_file() && path.file_name().is_some_and(|name| name == ".DS_Store")
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -113,7 +135,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if meta.is_dir() {
             walk(&path, out)?;
-        } else if !(meta.is_file() && meta.len() == 0 && item.file_name() == ".gitkeep") {
+        } else if !is_seed(&path, &meta) && !is_finder_file(&path, &meta) {
             out.push(path);
         }
     }

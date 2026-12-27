@@ -398,3 +398,48 @@ fn review_adds_no_tool_crate_edge() {
     );
     assert!(!deps.iter().any(|d| d == "vibe-instruct"), "{deps:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn review_start_reaches_the_run_through_every_installed_name() {
+    let home = Home::new("review-start-argv0");
+    let vibe = vibe_copy(&home);
+    let link = home.path("exe/vibe-flow");
+    std::os::unix::fs::symlink(&vibe, &link).unwrap();
+    let repo = home.path("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = common::output(
+            Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env("HOME", &home.dir),
+        )
+        .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+    let root = repo.to_str().unwrap();
+    let start = [
+        "review",
+        "start",
+        "--host",
+        "claude",
+        "--base",
+        "no-such-base",
+    ];
+    for (program, prefix) in [
+        (&vibe, &["flow", "--root", root][..]),
+        (&link, &["--root", root]),
+    ] {
+        let args: Vec<&str> = prefix.iter().chain(&start).copied().collect();
+        let out = run(&home, program, &args, &[]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!err.contains("before creating a run"), "{program:?}: {err}");
+        assert!(err.contains("no-such-base"), "{program:?}: {err}");
+    }
+}

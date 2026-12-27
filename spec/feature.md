@@ -16,7 +16,7 @@ Run step 0 first. Run steps 1–5 for every named feature that passes it.
 
 ### 0. Size check
 
-Use the Feature, bounded or Typo row of SKILL.md § Routing instead when all hold:
+Use the "A change asked for outright" row of SKILL.md § Routing (`quick`) instead when all hold:
 
 - One file or one bounded fix
 - No architectural decision
@@ -170,7 +170,7 @@ If everything you wrote applies to **every** future feature, that content belong
 
 ## Archive and delete
 
-Wrap-up step 4 moves a fallback folder to `archive/<feature>/` as a transient safety net for a CI failure right after wrap-up. It is **never** a store for active work. Never read `archive/` while building — **CODE IS TRUTH**.
+Step 4 of the by-hand steps in [SKILL.md](SKILL.md) § Wrap-up moves a fallback folder to `archive/<feature>/` as a transient safety net for a CI failure right after wrap-up. It is **never** a store for active work. Never read `archive/` while building — **CODE IS TRUTH**.
 
 Once validation passes, ask your human partner to delete the archive. The folder is gone **before the branch merges**. Keep an archive past the branch only with a stated reason (rejected alternatives, plan archaeology worth standalone history).
 

@@ -63,6 +63,20 @@ enum Command {
     Doctor,
     /// Print the inject payload for the live cursor.
     Emit,
+    /// List the change and the simplify checklist; `simplify done` records the pass.
+    Simplify {
+        #[command(subcommand)]
+        command: Option<SimplifyCommand>,
+        /// The base ref of the branch; defaults to the review's.
+        #[arg(long, value_name = "REF", global = true)]
+        base: Option<String>,
+        /// A worktree the change is in; repeatable. Defaults to the project root.
+        #[arg(long, value_name = "PATH", global = true)]
+        worktree: Vec<PathBuf>,
+    },
+    /// Wrap up in `feature.compound` or `quick.verify`: check, add the lesson, render the
+    /// rules, remove the design and plan, return to `idle`.
+    Compound(cmd::compound::Args),
     /// Write the provider manifest and seed the payload.
     Init,
     /// Render the flow's own managed content.
@@ -72,10 +86,12 @@ enum Command {
     },
     /// Run an independent review of the candidate: `review [start] [--host <id>]
     /// [--base <ref>] [--worktree <path>]... [--feature <name>] [--record]
-    /// [--continue] [--json]`, `review fetch <run_id> [--wait <s>]`, or `review
-    /// dismiss <finding_id>... [--feature <name>] [--json]`. Exits 0
-    /// clean, 1 blocking, 2 usage, 3 incomplete. It parses its own arguments
-    /// before clap sees them, so this variant only carries the help text.
+    /// [--continue] [--diagram] [--json]`, `review fetch <run_id> [--wait <s>]`,
+    /// `review dismiss <finding_id>... [--feature <name>] [--json]`, or `review
+    /// pr-section <run_id> --head <commit> [--worktree <label>] [--body <file>]`.
+    /// Exits 0 clean, 1 blocking, 2 usage, 3 incomplete. It parses its own
+    /// arguments before clap sees them, so this variant only carries the help
+    /// text.
     Review {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
         args: Vec<OsString>,
@@ -101,6 +117,16 @@ enum RenderCommand {
         /// Exit 1 when AGENTS.md does not hold the current digest (CI).
         #[arg(long)]
         check: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum SimplifyCommand {
+    /// Run the tests and, when they pass, record the pass.
+    Done {
+        /// The test command, run with `sh -c` in the project root.
+        #[arg(long, value_name = "COMMAND")]
+        check: String,
     },
 }
 
@@ -258,6 +284,17 @@ fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
         Command::Doctor => doctor::run(paths, &doctor::Options::default()),
         Command::Emit => emit::run(paths),
         Command::Init => init::run(paths),
+        Command::Compound(args) => cmd::compound::run(paths, &args),
+        Command::Simplify {
+            command,
+            base,
+            worktree,
+        } => match command {
+            None => cmd::simplify::list(paths, base.as_deref(), &worktree),
+            Some(SimplifyCommand::Done { check }) => {
+                cmd::simplify::done(paths, &check, base.as_deref(), &worktree)
+            }
+        },
         Command::Render { command } => {
             let (write, check, run): (bool, bool, fn(&FlowPaths, agents_md::Mode) -> Outcome) =
                 match command {

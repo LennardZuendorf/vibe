@@ -37,6 +37,8 @@ One directory, four things:
 | `skills/` | the skills, one directory per skill holding `SKILL.md` | each host's skills directory |
 | `store.json` | the record: enabled hosts, plugin list, extra skill sources | nothing — install, sync and doctor read it |
 
+`vibe install` registers vibe's own MCP server. It is not an entry in your `mcp.json`.
+
 `vibe config init` seeds the directory; `vibe config import-mcp <file>` adds servers from a
 `{"mcpServers": {…}}` document, the shape Claude's `.mcp.json` already uses. Both are how a host's
 existing configuration becomes store content the first time. After that, the store is the only
@@ -56,7 +58,7 @@ Every file, link and plugin action it creates is recorded; that record is how `v
 removes exactly those and leaves the rest alone.
 
 `vibe config sync` re-projects the store into the enabled hosts. Run it after every edit to the
-store — `AGENTS.md`, `mcp.json`, `skills/` or `store.json`. `--harness claude,codex` limits a run;
+store — `AGENTS.md`, `mcp.json` or `skills/`. `--harness claude,codex` limits a run;
 a limited run does not stamp the store hash, so the session hook still refreshes the others.
 `--dry-run` prints the plan and writes nothing.
 
@@ -101,7 +103,7 @@ repository. A global `vibe config sync` does not refresh a local projection — 
 
 ## The rule
 
-When a user says "add an MCP server", "make this rule apply in Cursor too", or "why is Claude not
+When a user says "add an MCP server", "make this rule apply in Codex too", or "why is Claude not
 picking up my skill", the change goes in the store and through a sync. Hand-editing the host file
 loses twice: the next sync overwrites the managed block or link, and until then `vibe config
 status` reports drift that the user did not cause — the report then blames vibe for a change made

@@ -5,6 +5,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::layout::Layout;
 use super::registry::Entry;
 
 /// A table cell: the text in code ticks, with `|` escaped.
@@ -15,6 +16,7 @@ fn cell(text: &str) -> String {
 /// Renders the block body: eight sections, in a fixed order, with no clock or random input.
 ///
 /// Bootstrap supplies the brief and newest design when present. Only their paths are projected.
+/// The design's path is relative to the artifact folder.
 pub fn workspace_block(
     entry: &Entry,
     global_spec: &Path,
@@ -22,7 +24,11 @@ pub fn workspace_block(
     spec_entry: Option<(String, String)>,
 ) -> String {
     let root = entry.root.display().to_string();
-    let spec_dir = format!("{root}/spec");
+    let layout = Layout {
+        root: entry.root.clone(),
+    };
+    let spec_dir = layout.spec_dir().display().to_string();
+    let artifacts = layout.artifact_home(&entry.repos).display().to_string();
     let id = &entry.id;
     let mut md = String::new();
 
@@ -41,11 +47,12 @@ pub fn workspace_block(
     let _ = write!(
         md,
         "## The spec\n\n\
-         The task's spec is in `{spec_dir}`, outside every repository. Read it before you work. \
+         The task's spec root is `{spec_dir}`; its designs and plans are in `{artifacts}`. Both \
+         are outside every repository. Read them before you work. \
          Ask the user about open requirements. Follow current Flow orders for design, planning \
          and implementation. Use these absolute paths from any checkout.\n\n\
-         - Design: `{spec_dir}/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`.\n\n\
-         - Plan: `{spec_dir}/docs/superpowers/plans/YYYY-MM-DD-<feature>.md`.\n\n\
+         - Design: `{artifacts}/specs/YYYY-MM-DD-<topic>-design.md`.\n\n\
+         - Plan: `{artifacts}/plans/YYYY-MM-DD-<feature>.md`.\n\n\
          ### Plan progress\n\n\
          Use the current Flow orders to record verified progress. Get the user's plan approval \
          before implementing, and return to planning if the scope changes.\n\n",
@@ -63,12 +70,12 @@ pub fn workspace_block(
              repositories' folder names (a second-level one ends at the file's own `## Tasks`), \
              or tag a step `[repo]`. A step that waits on another repository's says \
              `(after <repo> <n>)`, as `(after {a} 2)`.\n\
-             - Spec files stay in the spec folder; do not write spec files inside a \
+             - Spec files stay in the folders above; do not write spec files inside a \
              repository's worktree.\n\n",
         );
     }
     if let Some((rel, _)) = spec_entry {
-        let _ = write!(md, "Current design: `{spec_dir}/{rel}`.\n\n");
+        let _ = write!(md, "Current design: `{artifacts}/{rel}`.\n\n");
     }
 
     // 3. Global spec.
@@ -88,7 +95,7 @@ pub fn workspace_block(
          current state. Three gates need the user's explicit approval in this conversation: \
          plan to implementation, verify to ship, and strategy direction. Move between states only with \
          `vibe flow state set <flow.phase> [feature]`; never edit the cursor by hand. \
-         `vibe flow state` prints where you are.\n\n",
+         `vibe flow status` prints where you are.\n\n",
     );
     if brief.is_some() {
         md.push_str("Start from `brief.md` in the workspace root.\n\n");
@@ -202,10 +209,7 @@ mod tests {
         let text = block(
             &["a", "b"],
             Some("do it"),
-            Some((
-                "docs/superpowers/specs/x-design.md".into(),
-                "# D\n## S\n".into(),
-            )),
+            Some(("specs/x-design.md".into(), "# D\n## S\n".into())),
         );
         let found: Vec<&str> = text.lines().filter(|l| l.starts_with("## ")).collect();
         assert_eq!(found, HEADINGS);
@@ -224,13 +228,9 @@ mod tests {
     fn spec_section_gives_absolute_paths() {
         let text = block(&["a"], None, None);
         assert!(
-            text.contains(
-                "`/ws/login-fix/spec/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`"
-            )
+            text.contains("`/ws/login-fix/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`")
         );
-        assert!(
-            text.contains("`/ws/login-fix/spec/docs/superpowers/plans/YYYY-MM-DD-<feature>.md`")
-        );
+        assert!(text.contains("`/ws/login-fix/docs/superpowers/plans/YYYY-MM-DD-<feature>.md`"));
     }
 
     #[test]
@@ -280,20 +280,22 @@ mod tests {
 
     #[test]
     fn spec_entry_keeps_the_absolute_path() {
-        let rel = "docs/superpowers/specs/2026-11-28-x-design.md";
+        let rel = "specs/2026-11-28-x-design.md";
         let text = block(
             &["a"],
             None,
             Some((rel.into(), "# A design excerpt\n".into())),
         );
-        assert!(text.contains(&format!("Current design: `/ws/login-fix/spec/{rel}`.")));
+        assert!(text.contains(&format!(
+            "Current design: `/ws/login-fix/docs/superpowers/{rel}`."
+        )));
         assert!(!text.contains("A design excerpt"));
     }
 
     #[test]
     fn excerpt_headings_cannot_forge_a_section() {
         let spec = (
-            "docs/superpowers/specs/x-design.md".to_string(),
+            "specs/x-design.md".to_string(),
             "## What this is\n".to_string(),
         );
         let text = block(&["a"], None, Some(spec));
@@ -334,10 +336,7 @@ mod tests {
 
     #[test]
     fn block_is_deterministic() {
-        let spec = Some((
-            "docs/superpowers/specs/x-design.md".to_string(),
-            "# T\n".to_string(),
-        ));
+        let spec = Some(("specs/x-design.md".to_string(), "# T\n".to_string()));
         assert_eq!(
             block(&["a", "b"], Some("b"), spec.clone()),
             block(&["a", "b"], Some("b"), spec)

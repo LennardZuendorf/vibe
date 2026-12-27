@@ -4,7 +4,7 @@ The full command guide for Vibe Kit. The [README](../README.md) is the short ver
 
 ## Four concerns, one binary
 
-`vibe` is the front door. Each concern has its own command, its own data and a narrow contract to the others, so you can adopt one without adopting all four.
+`vibe` is the front door. Each concern has its own command, its own data and a narrow contract to the others, so you can adopt one without adopting all four. Independent review of a change is a separate command, `vibe review`: see the [review guide](../review/README.md).
 
 ### Memory — `vibe spec`
 
@@ -14,7 +14,8 @@ The spec is the project's durable brain: `product.md`, `tech.md`, `design.md`, `
 vibe spec project init --mode repo-first   # specs live beside the code
 vibe spec init                             # seed the four hubs and lessons
 vibe spec validate --strict                # fail on structure, links or drift
-vibe spec mcp --stdio                      # serve the spec to any MCP client
+vibe spec mcp --stdio                      # serve the spec to any MCP client, every tool
+vibe spec mcp --stdio --tools agent        # only spec_plan and spec_tick
 ```
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.
@@ -27,8 +28,13 @@ The flow is a 13-state machine. Every state names the skill it hands to, the del
 /flow feature.design my-feature   # in your agent: start and name a feature
 vibe flow status                  # state, next, delegate, tier, artifact
 vibe flow orders                  # what this state asks for, right now
+vibe flow simplify                # the changed files and a simplify checklist
+vibe flow simplify done --check "<test command>"   # run the check and record the pass
+vibe flow compound --lesson lesson.md             # wrap up (or --no-lesson "<reason>")
 vibe flow state set idle          # abort — always legal
 ```
+
+Three moves need a receipt: entering `feature.verify` or `quick.verify` needs a simplify pass, and leaving `feature.verify` for `feature.compound` needs a current review. `vibe flow compound` then adds the lesson, renders the active rules, removes the design and plan and returns to `idle`; `--no-facts "<reason>"` closes a feature with nothing to record in the spec. See [simplify, review and wrap-up](flow.md#simplify-review-and-wrap-up).
 
 Hooks fire at session start, on every prompt, on guarded tool calls and on stop. Every turn, two byte-stable lines name the state and its transition command; the full orders arrive on the turn after the cursor moves. If a compaction or a missed turn loses them, `vibe flow orders` recovers them. The write guard covers `(Edit/Write/MultiEdit/NotebookEdit/Bash)`; on `Bash` it warns, on file edits it can block.
 
@@ -42,6 +48,16 @@ vibe install --local         # this repository only
 vibe config sync             # after editing the store
 vibe config status           # drift, skips and conflicts, per host
 ```
+
+`vibe install` also registers vibe's own MCP server, `vibe`, which lets an agent read and tick plan steps (`vibe spec mcp --stdio --tools agent`). It is not a store entry:
+
+| Host | Registered in |
+|---|---|
+| Claude Code, Codex, Factory Droid, OMP | the vibe plugin |
+| OpenCode | the hook plugin |
+| Hermes | vibe's block in `config.yaml` |
+
+A server you call `vibe` yourself wins on Codex, Droid, OpenCode and Hermes. To switch it off, see [the MCP server per host](spec/areas/installer-mcp.md).
 
 Agents get the same model from the `vibe:config` skill: edit the store, then `vibe config sync`; a host's own config file is never the place to edit, because the next sync overwrites it and `status` then reports drift the user never caused.
 
@@ -58,19 +74,30 @@ vibe task archive login-fix   # keep the spec files, remove the workspace
 
 Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
 
-## Shipped and working today
+### Status — `vibe status`
 
-The first release is `v0.4.0`, published 2026-12-02: prebuilt tarballs for macOS and Linux on x86_64 and aarch64, `SHA256SUMS` beside them, and a one-line installer verified end to end.
+`vibe` alone, or `vibe status`, shows every task on this machine: flow state, plan progress and what
+waits for you. In a terminal it is a screen that stays up to date (`?` lists the keys, `q` quits).
+It reads and never writes.
 
-These ship today:
+```bash
+vibe                  # the screen; the help when vibe knows no folder
+vibe status --plain   # the same rows once, as a table; also what a pipe gets
+```
+
+vibe never scans the disk. It knows the task workspaces, the registered projects, the folders where
+a flow moved since you installed this version, the folder you are in, and the other worktrees of those repositories. It cannot know
+whether an agent is running: an age is the time since the last change. From this version on, `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
+
+## What ships
 
 - `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope where the host has both.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
-- `vibe flow` — the cursor, the state machine, per-turn orders, write policy and hooks.
+- `vibe flow` — the cursor, the state machine, per-turn orders, write policy, hooks, simplify and wrap-up.
+- `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
+- `vibe status` — one screen of the tasks vibe knows on this machine.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
-
-Not in a release yet: the house rules (on `main`, see below). Windows builds do not exist.
 
 ## Instruction delivery
 
@@ -140,7 +167,15 @@ cargo install --locked --force --path crates/vibe
 vibe --version           # confirms the install, with its revision
 ```
 
+cargo puts `vibe` in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs.
+
 `vibe-spec --version` works once `vibe install` or the bootstrapper has linked it. `./install.sh --from-source` builds with cargo only when no release binary fits your platform.
+
+### Release 0.9.0
+
+In release 0.9.0 vibe's skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, its review runs on Claude Code only, and it has no house rules page. Version 0.9.1 fixes all of this. If the newest release is still 0.9.0, build [from source](#from-source).
+
+What `main` has beyond the newest release is under [Unreleased](../CHANGELOG.md#unreleased) in the changelog.
 
 ### Hosts and scope
 
@@ -154,7 +189,8 @@ vibe install --local                  # this repository: project config, AGENTS.
 vibe install --scope=repo             # the same as --local, resolved from the git root of cwd
 vibe install --scope=user             # this machine's store (--scope=global is the same store)
 vibe install --only=superpowers       # plan only this tooling-manifest item
-vibe install --yes                    # accept the defaults, ask nothing (the cloud path)
+vibe install --yes                    # accept the defaults, ask nothing
+vibe install --claude-cloud           # Claude Code on the web: user scope, nothing written in the repository
 vibe install --local --opencode       # scope and hosts combine
 vibe install --global --dry-run       # print the plan, write nothing
 ```
@@ -221,7 +257,7 @@ Flow data left in the repo (`.agents/skills/vibe` or `.agents/flow`) overrides t
 
 ### Requirements
 
-macOS or Linux, x86_64 or aarch64; Windows is not supported yet. `git` is needed for repository-scoped work. Building from source needs Rust 1.88.
+macOS or Linux, x86_64 or aarch64; Windows is not supported. `git` is needed for repository-scoped work. Building from source needs Rust 1.88.
 
 ## Development
 
@@ -231,13 +267,14 @@ task check              # what a pull request runs for your changes
 task check -- --all     # everything
 ```
 
-Without [Task](https://taskfile.dev), run `bash scripts/check.sh <name>`. The names are the CI job names:
+Without [Task](https://taskfile.dev), run `bash scripts/check.sh <name>`. The names follow the CI jobs:
 
 | Name | Runs |
 |---|---|
 | `spec` | `vibe-spec validate --strict` and `check-drift`, built from this source |
 | `lint` | `rustfmt`, `clippy`, `cargo-deny`, `shellcheck`, `actionlint` |
 | `test` | `cargo test --workspace`, the installer and release script suites, the eval self-test |
+| `docs` | the tests that read the README files and `docs/`; CI's `test` job runs it when only prose changed |
 | `e2e` | `eval/probe`: the built binary and a real Claude Code against a local stub |
 | `audit` | advisories against the locked dependencies (weekly in CI) |
 

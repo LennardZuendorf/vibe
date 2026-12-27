@@ -1,4 +1,6 @@
 //! Local stdio adapter. The SDK owns framing, lifecycle and cancellation delivery.
+mod about;
+mod explain;
 mod schema;
 use crate::*;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, model::*, service::RequestContext};
@@ -8,10 +10,33 @@ use tokio::sync::{Mutex, Semaphore};
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 
+/// The tools a server process lists and runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum ToolSet {
+    Agent,
+    #[default]
+    All,
+}
+macro_rules! instructions {
+    ($tail:literal) => {
+        concat!(
+            "vibe keeps this repository's feature plans: files with tasks and checkbox steps. Use these tools to follow a plan while you build. Call spec_plan before you start or resume planned work: it lists the plans, or shows one plan with its steps and the next open step. Call spec_tick after a step is done and its check has passed. Use spec_tick instead of editing the checkbox by hand. If you work in a git worktree, or a tool answers no_spec_root, pass checkout with the absolute path of your folder (a task workspace: its root). These tools do not approve a plan, move the workflow, or finish a feature; use the vibe skill or `vibe flow status` for that. ",
+            $tail
+        )
+    };
+}
+const AGENT_INSTRUCTIONS: &str = instructions!(
+    "For everything else run the CLI, for example `vibe spec lessons-for <tag>` and `vibe spec validate --strict`."
+);
+const ALL_INSTRUCTIONS: &str = instructions!(
+    "project, checkout and branch in a call replace the ones the server was started with. Take each revision value from the call that the parameter names. Most tools here are for administration."
+);
+
 #[derive(Clone)]
 struct Server {
     api: SpecApi,
     defaults: ContextSelector,
+    tools: ToolSet,
     admitted: Arc<Semaphore>,
     management: Arc<Mutex<()>>,
     projects: Arc<Mutex<BTreeMap<String, Arc<Mutex<()>>>>>,
@@ -23,6 +48,27 @@ fn failed(e: SpecError) -> CallToolResult {
     CallToolResult::structured_error(
         json!({"error":{"code":e.code,"message":e.message,"details":e.details}}),
     )
+}
+/// A refusal only an MCP caller can act on by passing `checkout`.
+fn hinted(mut e: SpecError, selector: &ContextSelector) -> SpecError {
+    match (e.code.as_str(), &selector.checkout) {
+        ("no_spec_root", Some(checkout)) => {
+            e.message = format!(
+                "The folder {} has no spec root. A spec root is never created without being asked.",
+                checkout.display()
+            );
+        }
+        ("no_spec_root", None) => {
+            e.message.push_str(
+                ". Pass `checkout` with the absolute path of the repository or worktree you work in.",
+            );
+        }
+        ("checkout_unavailable", Some(checkout)) => {
+            e.message = format!("{}: {}", e.message, checkout.display());
+        }
+        _ => {}
+    }
+    e
 }
 fn response(value: SpecResponse) -> Value {
     json!({"context":value.context.as_ref().map(crate::storage::context_value),"data":value.data})
@@ -127,7 +173,7 @@ impl Server {
         }
         let key = match key {
             Ok(key) => key,
-            Err(e) => return failed(e),
+            Err(e) => return failed(hinted(e, &selector)),
         };
         let serial = {
             let mut projects = self.projects.lock().await;
@@ -155,6 +201,10 @@ impl Server {
                 "MCP response cannot fit the request ID",
             ));
         }
+        let spec_only = request
+            .as_ref()
+            .filter(|_| arguments.get("scope").is_none())
+            .and_then(schema::spec_only);
         let token = context.ct.clone();
         let mut control = crate::InvocationControl::new(move || token.is_cancelled());
         control.limited = true;
@@ -170,16 +220,43 @@ impl Server {
         let work = tokio::task::spawn_blocking(move || {
             let _permits = (permit, management_guard, project_guard);
             let output = api.check_control().and_then(|()| match request {
-                Some(r) => api.execute(r).map(response),
+                Some(r) => api
+                    .execute(r)
+                    .or_else(|e| match spec_only {
+                        Some(r) if e.code == "code_context_unavailable" => api.execute(r),
+                        _ => Err(e),
+                    })
+                    .map(response),
                 None => api.refresh(&selector).map(|r|json!({"context":r.context.as_ref().map(crate::storage::context_value),"data":r.value()})),
             });
-            let result = match output.and_then(|v|{schema::validate_output(&operation_name,&v)?;Ok(v)}) { Ok(v) => CallToolResult::structured(v), Err(e) => failed(e) };
+            let result = match output.and_then(|v|{schema::validate_output(&operation_name,&v)?;Ok(v)}) { Ok(v) => CallToolResult::structured(v), Err(e) => failed(hinted(e, &selector)) };
             bounded(&result,&id).map_or_else(failed,|()|result)
         }).await;
         match work {
             Ok(r) => r,
             Err(e) => failed(error("execution_failed", e.to_string())),
         }
+    }
+}
+impl Server {
+    /// Why this server does not run `name`, if it does not.
+    fn refusal(&self, name: &str) -> Option<String> {
+        let served = schema::names(self.tools);
+        if served.contains(&name) {
+            return None;
+        }
+        Some(if schema::NAMES.contains(&name) {
+            format!(
+                "`{name}` is not in this server's tool set (agent). Run `vibe spec {}` instead, or start the server with `--tools all`.",
+                schema::command(name)
+            )
+        } else {
+            format!(
+                "No tool `{}`. This server has: {}.",
+                explain::clip(name),
+                served.join(", ")
+            )
+        })
     }
 }
 impl ServerHandler for Server {
@@ -193,6 +270,14 @@ impl ServerHandler for Server {
         {
             let mut config = ServerConfig::default();
             config.capabilities = ServerCapabilities::builder().enable_tools().build();
+            config.server_info = Implementation::new("vibe", env!("CARGO_PKG_VERSION"));
+            config.instructions = Some(
+                match self.tools {
+                    ToolSet::Agent => AGENT_INSTRUCTIONS,
+                    ToolSet::All => ALL_INSTRUCTIONS,
+                }
+                .into(),
+            );
             config
         }
     }
@@ -202,7 +287,7 @@ impl ServerHandler for Server {
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult {
-            tools: schema::tools(),
+            tools: schema::tools(self.tools),
             ..Default::default()
         })
     }
@@ -212,8 +297,8 @@ impl ServerHandler for Server {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.as_ref();
-        if !schema::NAMES.contains(&name) {
-            return Err(ErrorData::invalid_params("unknown spec tool", None));
+        if let Some(refusal) = self.refusal(name) {
+            return Err(ErrorData::invalid_params(refusal, None));
         }
         Ok(self
             .invoke(
@@ -228,12 +313,17 @@ impl ServerHandler for Server {
 
 /// Run the SDK stdio service using one immutable process snapshot.
 pub fn serve(runtime: Runtime) -> Result<(), SpecError> {
-    serve_selected(runtime, ContextSelector::default())
+    serve_selected(runtime, ContextSelector::default(), ToolSet::All)
 }
-pub(crate) fn serve_selected(runtime: Runtime, defaults: ContextSelector) -> Result<(), SpecError> {
+pub(crate) fn serve_selected(
+    runtime: Runtime,
+    defaults: ContextSelector,
+    tools: ToolSet,
+) -> Result<(), SpecError> {
     let server = Server {
         api: SpecApi::new(runtime)?,
         defaults,
+        tools,
         admitted: Arc::new(Semaphore::new(32)),
         management: Arc::new(Mutex::new(())),
         projects: Arc::new(Mutex::new(BTreeMap::new())),

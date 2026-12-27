@@ -1,4 +1,5 @@
 //! The `vibe` subcommands; each returns its exit code and writes through the given writers.
+pub mod board;
 pub mod common;
 pub mod doctor;
 pub mod flow;

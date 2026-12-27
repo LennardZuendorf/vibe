@@ -38,6 +38,10 @@ pub mod mcp;
 mod migrate;
 mod openspec;
 mod pattern;
+mod progress;
+pub use progress::{
+    KnownProject, PlanProgress, PlanTask, TaskStatus, feature_design, known_projects, plan_progress,
+};
 mod promote;
 mod query;
 pub mod reconcile;
@@ -97,7 +101,8 @@ pub use validate::{
 };
 
 pub use feature_ops::{
-    ChangeEvent, ChangeSink, FeatureOp, FeatureOpRequest, StrategyOp, StrategyOpRequest,
+    ChangeEvent, ChangeSink, FeatureOp, FeatureOpRequest, PlanStepsRequest, StrategyOp,
+    StrategyOpRequest, TickRequest,
 };
 pub use lessons::LessonsRequest;
 pub use query::{FeatureRequest, PlanRequest};

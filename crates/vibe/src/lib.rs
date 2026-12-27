@@ -1,5 +1,6 @@
 //! `vibe`: the v0.5 CLI front door over the global store.
 pub mod adapters;
+pub mod board;
 pub mod cmd;
 pub mod exec;
 pub mod flow;

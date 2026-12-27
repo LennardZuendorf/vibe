@@ -1,6 +1,6 @@
 ---
 type: flow
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Workflow Surface
@@ -18,23 +18,43 @@ States, delegates, write surfaces and legal edges are **data** in `flow/state-ma
 | `strategy.brainstorm`, `strategy.spec` | Shape the direction in dialogue, then write it into the root specs. |
 | `feature.design`, `feature.plan` | Write a design, then a task plan with a check per task. |
 | `feature.impl`, `feature.verify` | Execute the plan test-first, then collect evidence and a review. |
-| `feature.compound` | Record the lesson, promote declared shape changes, finish the branch. |
+| `feature.compound` | Write the declared shape changes, then `vibe flow compound` records the lesson, removes the design and plan and returns to `idle`. |
 | `quick.triage`, `quick.fix`, `quick.verify` | Diagnose a small issue, fix it test-first, prove the fix. |
 
 Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate.
 
+Three edges also need a receipt (`requires` in the machine); `idle` needs none and stays reachable from every state.
+
+| Edge | Receipt |
+|---|---|
+| `feature.impl>feature.verify`, `quick.fix>quick.verify` | a simplify pass over the current files (`vibe flow simplify done --check "<command>"`); documents and lock files alone need none |
+| `feature.verify>feature.compound` | a current review receipt for the named feature, beside the human gate |
+
+Order: tests pass, simplify, tests again, review. **Wrap-up** (`vibe flow compound`, in `feature.compound` or `quick.verify`) checks everything it can before the first write, so a refusal changes nothing: open plan steps, the declared shape changes, tension notes, the `promote --done` preview and strict validation. With a global spec store, or without Git (a task workspace) where a design or plan would be removed, it refuses and lists the steps to wrap up by hand. Then it adds the lesson, renders the active rules, validates, runs `promote --done` and moves to `idle`. It writes no spec facts: that is the work before it, and `promote --done` only checks that the spec changed and deletes the documents. Run again after a stop, a feature wrap-up finishes the work. Leaving `feature.compound` for `idle` another way shows as `unfinished` in `vibe flow status`; after a wrap-up by hand nothing is open. It never pushes, merges or opens a pull request.
+
 ```mermaid
+%%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#52525B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"transparent","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"},"themeCSS":".node rect{rx:14px;ry:14px}.cluster rect{rx:18px;ry:18px}.edgeLabel,.edgeLabel p,.edgeLabel span{color:#8B8B93;background:transparent}.edgeLabel rect,.labelBkg{background:transparent;fill:transparent}.edgeLabel foreignObject{translate:0 -11px}"}}%%
 flowchart LR
-    I((idle)) --> SD[setup.detect] --> SA[setup.apply] --> I
-    I --> SB[strategy.brainstorm] -. human gate .-> SS[strategy.spec] --> I
-    I --> FD[feature.design] --> FP[feature.plan]
-    FP -. human gate .-> FI[feature.impl] --> FV[feature.verify]
-    FV -. human gate .-> FC[feature.compound] --> I
-    FV -->|fix| FI
-    FV -->|drift| FP
-    I --> QT[quick.triage] --> QF[quick.fix] --> QV[quick.verify] --> I
-    QV -->|findings| QF
-    QT -->|scope balloons| FD
+    subgraph setup
+        detect("detect") --> apply("apply")
+    end
+    subgraph strategy
+        brainstorm("brainstorm") -.->|"human gate"| spec("spec")
+    end
+    subgraph quick
+        triage("triage") --> fix("fix") --> check("verify")
+        check -->|"findings"| fix
+    end
+    subgraph feature
+        design("design") --> plan("plan") -.->|"human gate"| impl("impl") --> verify("verify")
+        verify -.->|"human gate"| compound("compound")
+        verify -->|"fix"| impl
+        verify -->|"drift"| plan
+    end
+    idle(("idle")):::key --> detect & brainstorm & triage & design
+    triage -->|"scope balloons"| design
+    apply & spec & check & compound --> done(("idle"))
+    classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
 ```
 
 Each state has an orders block in `flow/SKILL.md`. `vibe flow orders` prints the block for the current state.

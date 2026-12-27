@@ -462,9 +462,9 @@ fn assert_queries(client: &mut Client, selector: Value) {
         "superpowers"
     );
     let plan = client.call("spec_plan", arguments);
-    assert_eq!(plan["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(plan["rows"][0]["id"], "Task 1");
-    assert_eq!(plan["rows"][0]["status"], "todo");
+    assert_eq!(plan["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["tasks"][0]["id"], "Task 1");
+    assert_eq!(plan["tasks"][0]["status"], "todo");
     let mut arguments = selector;
     arguments["scope"] = json!("with-code");
     assert_eq!(client.call("spec_validate", arguments)["errors"], 0);

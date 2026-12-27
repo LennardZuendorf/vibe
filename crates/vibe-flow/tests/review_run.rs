@@ -199,6 +199,7 @@ impl Fx {
                 feature: opts.feature,
                 record: target.as_ref(),
                 explicit: opts.explicit,
+                diagram: opts.diagram,
             },
             &|_, _| {},
         )
@@ -220,6 +221,7 @@ impl Fx {
                 feature: None,
                 record: None,
                 explicit: false,
+                diagram: false,
             },
             profile,
             &|_, _| {},
@@ -263,6 +265,7 @@ struct Opts {
     worktrees: Vec<PathBuf>,
     record: Option<EvidenceTarget>,
     explicit: bool,
+    diagram: bool,
 }
 
 impl Default for Opts {
@@ -274,6 +277,7 @@ impl Default for Opts {
             worktrees: Vec::new(),
             record: None,
             explicit: false,
+            diagram: false,
         }
     }
 }
@@ -1242,6 +1246,7 @@ fn run_writes_each_stage_report_and_progress_marks_findings_pending() {
                 feature: None,
                 record: None,
                 explicit: false,
+                diagram: false,
             },
             &|_, _| {},
         )
@@ -1508,6 +1513,7 @@ fn run_refuses_before_any_work_on_an_undetermined_host() {
             feature: None,
             record: None,
             explicit: false,
+            diagram: false,
         },
         &|_, _| {},
     )
@@ -2479,4 +2485,644 @@ fn review_providers_9_evidence_names_the_file_not_its_renamed_copy() {
     let r = fx.run_profile(&PROFILE, vec![fx.repo.clone(), other]);
     assert_eq!(evidence_files(&r, "e"), ["repo/sub/AGENTS.md"]);
     assert_eq!(evidence_files(&r, "s3"), ["other/AGENTS.md"]);
+}
+
+// ------------------------------------------------------------------ summary
+
+const OPTIONAL_NOTE: &str = r#"Leave out "summary" and "unrelated" this time; they are optional."#;
+
+fn said(did: &str) -> Value {
+    json!({"findings": [], "summary": {"did": did, "points": ["a point"]}})
+}
+
+fn with_unrelated(unrelated: Value) -> Value {
+    json!({"findings": [], "unrelated": unrelated})
+}
+
+/// S-1 runs for the feature `login`, against a requirement the fake spec tool gives.
+fn run_login(fx: &Fx) -> Executed {
+    fx.fake_spec(
+        r#"case "$1 $2" in
+'feature status') printf '%s\n' '{"v":1,"docs":[{"kind":"product","path":"spec/login.md"}]}' ;;
+'feature read') printf '%s\n' '{"v":1,"content":"The user MUST log in."}' ;;
+*) exit 2 ;;
+esac"#,
+    );
+    fx.run_with(&Opts {
+        feature: Some("login"),
+        ..Opts::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn summary_reaches_parts() {
+    let fx = Fx::new("summary-parts");
+    fx.skip_s1();
+    let consumer = make_repo(&fx.base, "consumer", &[]);
+    fx.script("s2.1", &said("Renames the field."));
+    fx.script("s2.2", &said("Reads the field."));
+    let r = fx
+        .run_with(&Opts {
+            worktrees: vec![fx.repo.clone(), consumer],
+            ..Opts::default()
+        })
+        .unwrap();
+    assert_eq!(
+        r.result["parts"],
+        json!([
+            {"worktree": "repo", "did": "Renames the field.", "points": ["a point"]},
+            {"worktree": "consumer", "did": "Reads the field.", "points": ["a point"]}
+        ])
+    );
+    let s3 = fx.prompt("s3", 1);
+    assert!(
+        !s3.contains("Renames the field.") && !s3.contains("Reads the field."),
+        "{s3}"
+    );
+    let report = fx
+        .paths
+        .reviews_dir()
+        .join(&r.run_id)
+        .join("stages/S-2.json");
+    let report = fs::read_to_string(report).unwrap();
+    assert!(!report.contains("Renames the field."), "{report}");
+}
+
+fn report_of(fx: &Fx, r: &Executed) -> String {
+    fs::read_to_string(fx.paths.reviews_dir().join(&r.run_id).join("report.md")).unwrap()
+}
+
+#[test]
+fn summary_names_its_worktree_when_the_other_said_nothing() {
+    let fx = Fx::new("summary-lone");
+    fx.skip_s1();
+    let consumer = make_repo(&fx.base, "consumer", &[]);
+    fx.script("s2.1", &said("Renames the field."));
+    fx.script("s2.2", &json!({"findings": []}));
+    let r = fx
+        .run_with(&Opts {
+            worktrees: vec![fx.repo.clone(), consumer],
+            ..Opts::default()
+        })
+        .unwrap();
+    let report = report_of(&fx, &r);
+    assert!(
+        report.contains("## What this change does\n\n### repo\nRenames the field.\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn summary_of_one_worktree_is_unlabelled() {
+    let fx = Fx::new("summary-alone");
+    fx.skip_s1();
+    fx.script("s2", &said("Renames the field."));
+    let r = fx.run();
+    let report = report_of(&fx, &r);
+    assert!(
+        report.contains("## What this change does\n\nRenames the field.\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn summary_malformed_changes_nothing() {
+    let fx = Fx::new("summary-bad");
+    fx.skip_s1();
+    fx.script("s2", &json!({"findings": [], "summary": 5}));
+    let r = fx.run();
+    assert_eq!(stage(&r, "S-2")["outcome"], "ran", "{}", r.result);
+    assert_eq!(verdict_of(&r), "passed");
+    assert_eq!(r.exit, 0);
+    assert_eq!(fx.calls("s2"), 1);
+    assert!(r.result.get("parts").is_none(), "{}", r.result);
+}
+
+#[test]
+fn unrelated_comes_from_s1_only() {
+    let fx = Fx::new("unrelated");
+    fx.script("s1", &with_unrelated(json!(["A rename."])));
+    fx.script("s2", &with_unrelated(json!(["From S-2."])));
+    let r = run_login(&fx);
+    assert_eq!(r.result["unrelated"], json!(["A rename."]), "{}", r.result);
+    let report = fx
+        .paths
+        .reviews_dir()
+        .join(&r.run_id)
+        .join("stages/S-1.json");
+    let report = fs::read_to_string(report).unwrap();
+    assert!(!report.contains("A rename."), "{report}");
+
+    // S-1 saying nothing is not filled in by another stage.
+    let fx = Fx::new("unrelated-none");
+    fx.script("s2", &with_unrelated(json!(["From S-2."])));
+    let r = run_login(&fx);
+    assert!(r.result.get("unrelated").is_none(), "{}", r.result);
+
+    let fx = Fx::new("unrelated-bad");
+    fx.script("s1", &with_unrelated(json!(3)));
+    let r = run_login(&fx);
+    assert_eq!(stage(&r, "S-1")["outcome"], "ran", "{}", r.result);
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert_eq!(fx.calls("s1"), 1);
+    assert!(r.result.get("unrelated").is_none(), "{}", r.result);
+}
+
+#[test]
+fn prompts_carry_their_own_fence() {
+    let fx = Fx::new("own-fence");
+    run_login(&fx);
+    let body = |id: &str| vibe_flow::review::skill::section(&format!("vibe:review:{id}"));
+    let (s1, s2) = (fx.prompt("s1", 1), fx.prompt("s2", 1));
+    assert!(s2.contains(&body("summary")), "{s2}");
+    assert!(!s2.contains(&body("unrelated")), "{s2}");
+    assert!(s1.contains(&body("unrelated")), "{s1}");
+    assert!(!s1.contains(&body("summary")), "{s1}");
+    for prompt in [&s1, &s2] {
+        assert!(!prompt.contains(&body("diagram")), "{prompt}");
+    }
+}
+
+#[test]
+fn unparsed_retry_drops_the_optional_fields() {
+    let fx = Fx::new("unparsed-s2");
+    fx.skip_s1();
+    fx.put("s2.1", &wrap_text("nonsense"));
+    fx.run();
+    let retry = fx.prompt("s2", 2);
+    assert!(retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    let fx = Fx::new("unparsed-s1");
+    fx.put("s1.1", &wrap_text("nonsense"));
+    run_login(&fx);
+    let retry = fx.prompt("s1", 2);
+    assert!(retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    // S-3 is asked for neither field.
+    let fx = Fx::new("unparsed-s3");
+    fx.skip_s1();
+    let consumer = make_repo(&fx.base, "consumer", &[]);
+    fx.put("s3.1", &wrap_text("nonsense"));
+    fx.run_with(&Opts {
+        worktrees: vec![fx.repo.clone(), consumer],
+        ..Opts::default()
+    })
+    .unwrap();
+    let retry = fx.prompt("s3", 2);
+    assert!(!retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    // A readable answer of the wrong shape is not the fields' fault.
+    let fx = Fx::new("unparsed-shape");
+    fx.skip_s1();
+    fx.script("s2.1", &json!({"findings": 3}));
+    fx.run();
+    let retry = fx.prompt("s2", 2);
+    assert!(!retry.contains(OPTIONAL_NOTE), "{retry}");
+
+    let fx = Fx::new("unparsed-verify");
+    fx.skip_s1();
+    raise(&fx, vec![fnd("f-hard", "must_fix", "src/lib.rs", 1)]);
+    fx.put("verify.1", &wrap_text("nonsense"));
+    fx.script("verify.2", &verdict("confirmed"));
+    fx.run();
+    let retry = fx.prompt("verify", 2);
+    assert!(!retry.contains(OPTIONAL_NOTE), "{retry}");
+}
+
+// ----------------------------------------------------------------- diagram
+
+fn flow(participants: usize) -> Value {
+    let names: Vec<String> = (0..participants).map(|i| format!("part {i}")).collect();
+    json!({"diagram": {
+        "participants": names,
+        "messages": [{"from": "part 0", "to": "part 1", "text": "calls"}]
+    }})
+}
+
+fn drawing() -> Opts {
+    Opts {
+        diagram: true,
+        ..Opts::default()
+    }
+}
+
+/// A repository whose S-1 is skipped and whose diagram agent draws.
+fn drawn(tag: &str) -> Fx {
+    let fx = Fx::new(tag);
+    fx.skip_s1();
+    fx.script("diagram", &flow(2));
+    fx
+}
+
+fn entry(r: &Executed) -> &Value {
+    let all = r.result["diagrams"].as_array().unwrap();
+    assert_eq!(all.len(), 1, "{}", r.result);
+    &all[0]
+}
+
+/// The one diagram is a drawing made from the copy, with no commit to post it under.
+fn assert_drawn_without_commit(r: &Executed) {
+    let e = entry(r);
+    assert!(e["participants"].is_array(), "{e}");
+    assert!(e.get("commit").is_none(), "{e}");
+}
+
+fn status_of(fx: &Fx, r: &Executed) -> Value {
+    Store::new(&fx.paths).status(&r.run_id).unwrap()
+}
+
+#[test]
+fn diagram_runs_only_when_asked() {
+    let fx = drawn("diagram-asked");
+    let plain = fx.run();
+    assert_eq!(fx.calls("diagram"), 0);
+    assert!(plain.result.get("diagrams").is_none(), "{}", plain.result);
+    assert_eq!(status_of(&fx, &plain)["diagram"], false);
+
+    let r = fx.run_with(&drawing()).unwrap();
+    assert_eq!(fx.calls("diagram"), 1);
+    assert_eq!(status_of(&fx, &r)["diagram"], true);
+    let e = entry(&r);
+    assert_eq!(e["worktree"], "repo");
+    assert_eq!(e["commit"], rev_parse(&fx.repo, "HEAD"), "{e}");
+    assert_eq!(e["messages"][0]["text"], "calls");
+    let prompt = fx.prompt("diagram", 1);
+    assert!(prompt.starts_with("# Diagram brief"), "{prompt}");
+    assert!(prompt.contains("+pub fn two() {}"), "{prompt}");
+    assert!(
+        fx.lines("models.log").contains(&"diagram sonnet".into()),
+        "{:?}",
+        fx.lines("models.log")
+    );
+    let report = fx.paths.reviews_dir().join(&r.run_id).join("report.md");
+    assert!(fs::read_to_string(report).unwrap().contains("```mermaid"));
+}
+
+#[test]
+fn diagram_failure_changes_only_the_note() {
+    let gave_none = "no answer from the diagram agent: ";
+    // (tag, the file that scripts the diagram agent, how its note starts)
+    type Case<'a> = (&'a str, Option<(&'a str, String)>, &'a str);
+    let cases: [Case; 5] = [
+        ("unscripted", None, gave_none),
+        ("exit", Some(("diagram.exit", "1".into())), gave_none),
+        (
+            "unparsed",
+            Some(("diagram", wrap_text("no JSON"))),
+            gave_none,
+        ),
+        ("slow", Some(("diagram.hang", String::new())), gave_none),
+        (
+            "too-many",
+            Some(("diagram", wrap(&flow(9)))),
+            "the diagram agent's drawing was dropped: ",
+        ),
+    ];
+    for (tag, file, note) in cases {
+        let fx = Fx::new(&format!("diagram-{tag}"));
+        // Only the hanging agent needs the short wall clock.
+        let wall = if tag == "slow" { 3 } else { 60 };
+        fx.settings(json!({"skip_without_requirements": true, "limits": {"wall_seconds": wall}}));
+        raise(&fx, vec![fnd("f-a", "must_fix", "src/lib.rs", 1)]);
+        fx.script("verify", &verdict("confirmed"));
+        let plain = fx.run();
+        if let Some((name, text)) = &file {
+            fx.put(name, text);
+        }
+        let started = Instant::now();
+        let r = fx.run_with(&drawing()).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(60), "{tag}");
+        assert!(!r.existing, "{tag}");
+        assert_eq!(fx.calls("diagram"), 1, "{tag}: one attempt");
+        assert_eq!(verdict_of(&r), verdict_of(&plain), "{tag}");
+        assert_eq!(r.exit, plain.exit, "{tag}");
+        assert_eq!(r.result["stages"], plain.result["stages"], "{tag}");
+        assert_eq!(r.result["findings"], plain.result["findings"], "{tag}");
+        let e = entry(&r);
+        let said = e["note"].as_str().unwrap();
+        assert!(said.starts_with(note), "{tag}: {said}");
+        assert!(said.chars().count() <= 200, "{tag}: {said}");
+        assert!(e.get("commit").is_none(), "{tag}: {e}");
+        assert!(e.get("participants").is_none(), "{tag}: {e}");
+    }
+}
+
+/// The last line of an error says what went wrong, so a long one loses its start.
+#[test]
+fn diagram_note_keeps_the_end_of_a_long_error() {
+    let fx = drawn("diagram-long");
+    fx.put("diagram.exit", "1");
+    fx.put(
+        "diagram.stderr",
+        &format!("FIRST LINE\n{}\nLAST LINE\n", "noise ".repeat(60)),
+    );
+    let r = fx.run_with(&drawing()).unwrap();
+    let note = entry(&r)["note"].as_str().unwrap();
+    let kept = note.strip_prefix("no answer from the diagram agent: ");
+    assert!(kept.is_some_and(|k| !k.contains("FIRST LINE")), "{note}");
+    assert!(note.ends_with("noise LAST LINE fakehost-failure"), "{note}");
+    assert!((190..=200).contains(&note.chars().count()), "{note}");
+}
+
+/// No agent was asked, so the note must not say one gave no answer.
+#[test]
+fn diagram_note_says_when_no_agent_was_asked() {
+    let fx = drawn("diagram-unprepared");
+    // The S-2 agent takes the place of the diagram agent's scratch copy.
+    fx.put("block.s2", "diagram0-repo");
+    let r = fx.run_with(&drawing()).unwrap();
+    assert_eq!(fx.calls("diagram"), 0);
+    let note = entry(&r)["note"].as_str().unwrap();
+    let kept = note.strip_prefix("the diagram could not be prepared: ");
+    assert!(kept.is_some(), "{note}");
+    assert!(note.ends_with("diagram0-repo already exists"), "{note}");
+    assert!(note.chars().count() <= 200, "{note}");
+}
+
+#[test]
+fn diagram_brief_holds_nothing_from_elsewhere() {
+    let fx = Fx::new("diagram-apart");
+    let other = make_repo(
+        &fx.base,
+        "other",
+        &[("src/b.rs", "pub fn mark_only_b() {}\n")],
+    );
+    fs::write(fx.repo.join("src/a.rs"), "pub fn mark_only_a() {}\n").unwrap();
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-q", "-m", "MARK_COMMIT_TEXT"]);
+    fx.fake_spec(
+        r#"case "$1 $2" in
+'feature status') printf '%s\n' '{"v":1,"docs":[{"kind":"product","path":"spec/p.md"}]}' ;;
+'feature read') printf '%s\n' '{"v":1,"content":"MARK_REQUIREMENT"}' ;;
+*) exit 2 ;;
+esac"#,
+    );
+    let mut old = fnd("f-old", "should_fix", "repo/src/a.rs", 1);
+    old["summary"] = json!("MARK_PRIOR_FINDING");
+    fx.script("s2.1", &answer(vec![old]));
+    fx.script("verify", &verdict("confirmed"));
+    fx.script("diagram", &flow(2));
+    let opts = |diagram| Opts {
+        feature: Some("login"),
+        worktrees: vec![fx.repo.clone(), other.clone()],
+        diagram,
+        ..Opts::default()
+    };
+    let first = fx.run_with(&opts(false)).unwrap();
+    finding(&first, "f-old");
+    Store::new(&fx.paths).dismiss("login", "f-old").unwrap();
+    fs::write(fx.repo.join("src/lib.rs"), "pub fn one() { /* more */ }\n").unwrap();
+    git(&fx.repo, &["commit", "-q", "-am", "MARK_COMMIT_TEXT again"]);
+    let mut new = fnd("f-new", "should_fix", "src/b.rs", 1);
+    new["summary"] = json!("MARK_NEW_FINDING");
+    fs::remove_file(fx.host.join("s2.1")).unwrap();
+    fx.script("s2", &answer(vec![new]));
+    let already = fx.calls("s2");
+    fx.run_with(&opts(true)).unwrap();
+
+    // The markers do reach the briefs of the other agents.
+    let reviewers: String = (already + 1..=fx.calls("s2"))
+        .map(|n| fx.prompt("s2", n))
+        .collect();
+    assert!(reviewers.contains("MARK_PRIOR_FINDING"), "{reviewers}");
+    assert!(reviewers.contains("MARK_COMMIT_TEXT"), "{reviewers}");
+    assert!(fx.prompt("s1", 2).contains("MARK_REQUIREMENT"));
+    assert!(fx.prompt("s3", 2).contains("MARK_NEW_FINDING"));
+
+    assert_eq!(fx.calls("diagram"), 2);
+    let (a, b) = (fx.prompt("diagram", 1), fx.prompt("diagram", 2));
+    for mark in [
+        "MARK_REQUIREMENT",
+        "MARK_PRIOR_FINDING",
+        "MARK_NEW_FINDING",
+        "MARK_COMMIT_TEXT",
+        "f-old",
+        "f-new",
+    ] {
+        assert!(!a.contains(mark) && !b.contains(mark), "{mark}:\n{a}\n{b}");
+    }
+    assert!(
+        a.contains("mark_only_a") && !a.contains("mark_only_b"),
+        "{a}"
+    );
+    assert!(
+        b.contains("mark_only_b") && !b.contains("mark_only_a"),
+        "{b}"
+    );
+    assert!(
+        !a.contains("repo/src") && !b.contains("other/src"),
+        "{a}\n{b}"
+    );
+}
+
+#[test]
+fn diagram_commit_is_absent_with_uncommitted_work() {
+    for (tag, path) in [("modified", "src/extra.rs"), ("untracked", "src/new.rs")] {
+        let fx = drawn(&format!("diagram-{tag}"));
+        fs::write(fx.repo.join(path), "pub fn uncommitted_work() {}\n").unwrap();
+        let r = fx.run_with(&drawing()).unwrap();
+        assert_drawn_without_commit(&r);
+        let prompt = fx.prompt("diagram", 1);
+        assert!(prompt.contains("+pub fn uncommitted_work"), "{prompt}");
+    }
+    // An edit made before the copy: the drawing shows what the stages saw.
+    let fx = drawn("diagram-mid");
+    fx.put(
+        "touch.s2",
+        &fx.repo.join("src/extra.rs").display().to_string(),
+    );
+    let r = fx.run_with(&drawing()).unwrap();
+    assert_drawn_without_commit(&r);
+    let prompt = fx.prompt("diagram", 1);
+    assert!(prompt.contains("+pub fn two() {}"), "{prompt}");
+    assert!(!prompt.contains("\n+x\n"), "{prompt}");
+}
+
+#[test]
+fn diagram_commit_is_absent_for_an_edit_reverted_later() {
+    let fx = drawn("diagram-reverted");
+    fx.put(
+        "touch.s2",
+        &fx.repo.join("src/lib.rs").display().to_string(),
+    );
+    fx.put("revert.diagram", &fx.repo.display().to_string());
+    let r = fx.run_with(&drawing()).unwrap();
+    let text = fs::read_to_string(fx.repo.join("src/lib.rs")).unwrap();
+    assert!(!text.contains("x\n"), "the tree ends clean: {text}");
+    assert_eq!(verdict_of(&r), "passed", "{}", r.result);
+    assert_drawn_without_commit(&r);
+}
+
+#[test]
+fn diagram_commit_survives_a_later_edit() {
+    let fx = drawn("diagram-later");
+    let head = rev_parse(&fx.repo, "HEAD");
+    fx.put(
+        "touch.diagram",
+        &fx.repo.join("src/extra.rs").display().to_string(),
+    );
+    let r = fx.run_with(&drawing()).unwrap();
+    assert_eq!(entry(&r)["commit"], head, "{}", r.result);
+    assert_eq!(verdict_of(&r), "human_needed", "{}", r.result);
+    assert!(r.reason.as_deref().unwrap().starts_with("stale"));
+}
+
+#[test]
+fn diagram_commit_is_the_copys_not_the_live_head() {
+    let fx = drawn("diagram-copy-head");
+    let head = rev_parse(&fx.repo, "HEAD");
+    fx.put("commit.diagram", &fx.repo.display().to_string());
+    let r = fx.run_with(&drawing()).unwrap();
+    assert_ne!(rev_parse(&fx.repo, "HEAD"), head, "the live HEAD moved");
+    assert_eq!(entry(&r)["commit"], head, "{}", r.result);
+}
+
+/// A run with a feature, whose `vibe-spec` runs `script` before the stages.
+fn with_mid_run_git(tag: &str, script: &str) -> (Fx, Executed) {
+    let fx = drawn(tag);
+    fx.fake_spec(&format!(
+        "g() {{ git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \"$@\"; }}\n{script}\nexit 1"
+    ));
+    let r = fx
+        .run_with(&Opts {
+            feature: Some("login"),
+            ..drawing()
+        })
+        .unwrap();
+    (fx, r)
+}
+
+#[test]
+fn diagram_is_refused_when_the_base_moved() {
+    let (fx, r) = with_mid_run_git(
+        "diagram-base",
+        "g checkout -q main && echo m >base.txt && g add base.txt && g commit -qm base && g checkout -q feature && g merge -q --no-ff -m merge main",
+    );
+    assert_eq!(fx.calls("diagram"), 0);
+    assert_eq!(
+        entry(&r)["note"],
+        "the branch moved to another base during the review",
+        "{}",
+        r.result
+    );
+}
+
+#[test]
+fn diagram_commit_follows_a_head_moved_mid_run() {
+    let (fx, r) = with_mid_run_git(
+        "diagram-head",
+        "echo 'pub fn late_addition() {}' >src/late.rs && g add src/late.rs && g commit -qm late",
+    );
+    assert_eq!(
+        entry(&r)["commit"],
+        rev_parse(&fx.repo, "HEAD"),
+        "{}",
+        r.result
+    );
+    let prompt = fx.prompt("diagram", 1);
+    assert!(prompt.contains("+pub fn late_addition() {}"), "{prompt}");
+    assert!(prompt.contains("src/late.rs"), "{prompt}");
+}
+
+#[test]
+fn diagram_reuse_covers_all_four_cases() {
+    let fx = drawn("diagram-reuse");
+    let plain = || Opts::default();
+    let explicit = || Opts {
+        explicit: true,
+        ..Opts::default()
+    };
+    let first = fx.run_with(&plain()).unwrap();
+    // Stored without, asked without.
+    let again = fx.run_with(&plain()).unwrap();
+    assert!(again.existing);
+    assert_eq!(again.run_id, first.run_id);
+    // Stored without, asked with.
+    let with = fx.run_with(&drawing()).unwrap();
+    assert!(!with.existing);
+    assert_ne!(with.run_id, first.run_id);
+    // Stored with, asked with.
+    let again = fx.run_with(&drawing()).unwrap();
+    assert!(again.existing);
+    assert_eq!(again.run_id, with.run_id);
+    assert!(again.result["diagrams"].is_array());
+    // Stored with, asked without.
+    let without = fx.run_with(&plain()).unwrap();
+    assert!(without.existing);
+    assert_eq!(without.run_id, with.run_id);
+    assert_eq!(fx.calls("diagram"), 1);
+    // A newer run without a diagram does not hide the older one with it.
+    let newer = fx.run_with(&explicit()).unwrap();
+    assert!(!newer.existing);
+    let older = fx.run_with(&drawing()).unwrap();
+    assert!(older.existing);
+    assert_eq!(older.run_id, with.run_id);
+}
+
+#[test]
+fn diagram_runs_do_not_count_toward_the_cap() {
+    let fx = Fx::new("diagram-cap");
+    fx.settings(json!({"skip_without_requirements": true, "limits": {"runs_per_feature": 1}}));
+    fx.script("diagram", &flow(2));
+    let run = |n: u32, diagram: bool| {
+        fs::write(fx.repo.join("src/extra.rs"), format!("// {n}\n")).unwrap();
+        fx.run_with(&Opts {
+            feature: Some("login"),
+            diagram,
+            ..Opts::default()
+        })
+    };
+    run(1, true).unwrap();
+    run(2, false).expect("the diagram run did not count");
+    run(3, true).expect("a diagram request is not capped");
+    let err = run(4, false).unwrap_err();
+    assert!(matches!(err, RunError::Stopped(_)), "{err}");
+}
+
+#[test]
+fn diagram_on_a_refused_run_starts_no_agent() {
+    let note = "no agent was started: the review could not run";
+    let forged = drawn("diagram-forged");
+    plant(
+        &forged,
+        ".vibe/run/flow/reviews/dismissed-auth.json",
+        "{}\n",
+    );
+    let gap = drawn("diagram-gap");
+    for (fx, host) in [(&forged, "claude"), (&gap, "droid")] {
+        let r = fx.run_with(&Opts { host, ..drawing() }).unwrap();
+        assert_eq!(entry(&r)["note"], note, "{}", r.result);
+        assert!(!fx.host.join("marker").exists(), "a process started");
+        assert_eq!(verdict_of(&r), "human_needed");
+    }
+}
+
+#[test]
+fn diagram_same_named_worktrees_both_draw() {
+    let fx = Fx::new("diagram-names");
+    fx.skip_s1();
+    fx.script("diagram", &flow(2));
+    let roots: Vec<PathBuf> = [("x", "app"), ("y", "app"), ("z", "app-2")]
+        .iter()
+        .map(|(dir, name)| {
+            let extra = format!("pub fn only_{dir}() {{}}\n");
+            make_repo(&fx.base.join(dir), name, &[("src/own.rs", &extra)])
+        })
+        .collect();
+    let r = fx
+        .run_with(&Opts {
+            worktrees: roots.clone(),
+            ..drawing()
+        })
+        .unwrap();
+    assert_eq!(fx.calls("diagram"), 3);
+    let all = r.result["diagrams"].as_array().unwrap();
+    assert_eq!(all.len(), 3, "{}", r.result);
+    for (i, (root, dir)) in roots.iter().zip(["x", "y", "z"]).enumerate() {
+        assert_eq!(all[i]["commit"], rev_parse(root, "HEAD"), "{}", r.result);
+        let prompt = fx.prompt("diagram", i + 1);
+        assert!(prompt.contains(&format!("only_{dir}")), "{prompt}");
+        assert_eq!(prompt.matches("pub fn only_").count(), 1, "{prompt}");
+    }
 }

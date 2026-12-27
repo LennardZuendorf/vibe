@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe-spec/**"
   - "docs/superpowers/**"
-updated: 2026-10-19
+updated: 2026-12-25
 ---
 
 # Safety
@@ -20,6 +20,9 @@ updated: 2026-10-19
 - `promote <f> --done` refuses (deletes nothing) if `docs`,
   `docs/superpowers`, `docs/superpowers/plans` or `docs/superpowers/specs`
   is a symlink. It binds artifacts by exact slug.
+- `promote <f> --done` also refuses, naming the files, when a bound artifact is
+  untracked, ignored or edited since the last commit: deleting it would lose it.
+  The global store is exempt, because it keeps history.
 - `export` refuses a destination inside the spec root, a symlinked `<dir>`
   and an existing `<dir>/openspec/`. On a mid-write failure it removes only
   what it created.

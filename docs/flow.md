@@ -26,7 +26,7 @@ injected on *this* turn. Three classes, and a channel that declares none is
 | Channel | Trigger | Form | Default blocks |
 |---|---|---|---|
 | `user-prompt.level` | `level` | summary, ≤2 lines | `flow.level` — `state=<state> · transition: <command>` |
-| `user-prompt.edge` | `edge` | summary, ≤15 lines | `flow.edge` — `{{orders}}`, delegates, matching lessons |
+| `user-prompt.edge` | `edge` | summary, ≤15 lines | `flow.edge` — `{{orders}}`, delegates, matching lessons; `flow.conduct` — how to accept a delegate's work, on states that dispatch one |
 | `user-prompt.event` | `event` | summary, ≤10 lines | — (empty by default) |
 | `user-prompt` | `level` | summary, ≤6 lines | `style.ste100` — brief technical English (ASD-STE100) |
 | `session-start` | `level` | summary, ≤15 lines | — (no live state: this output replays stale after `--resume`) |
@@ -118,10 +118,12 @@ The shipped rules, in one sentence each:
    flow-end states that carry the conditional lesson step.
 3. **Root specs under `docs/spec/` and the legacy dot-spec root** — blocked outside the
    states that own the root specs.
-4. **Feature specs under `docs/spec/` and the legacy dot-spec root**, plus
+4. **Decisions under `docs/spec/decisions/`** and the legacy dot-spec root — a warning
+   outside `strategy.spec` and `setup.apply`.
+5. **Feature specs under `docs/spec/` and the legacy dot-spec root**, plus
    **`docs/superpowers/specs/*`**, **`CLAUDE.md` / `AGENTS.md`**, and
    **`src/*` + `tests/*`** — warn-only bands.
-5. **`.planning/*`** — GSD's read-only state store; writes block except at idle.
+6. **`.planning/*`** — GSD's read-only state store; writes block except at idle.
 
 The *authoritative* state lists are in the file, and `policy render` prints them;
 this page deliberately does not copy them.
@@ -139,6 +141,62 @@ this page deliberately does not copy them.
    outside `next`, and a gated edge without `--confirm`, and appends one ledger
    line per accepted write.
 
+## Simplify, review and wrap-up
+
+The order in a feature or a quick fix is: tests pass, simplify, tests again, review.
+
+### Moves that need a receipt
+
+| Move | What it needs |
+|---|---|
+| `feature.impl` → `feature.verify`, `quick.fix` → `quick.verify` | a simplify pass over the current files |
+| `feature.verify` → `feature.compound` | `--confirm`, a feature name and a current review receipt |
+
+`state set idle` needs nothing. Leaving `feature.verify` backwards (to `impl` or `plan`) needs nothing either.
+
+### `vibe flow simplify`
+
+`vibe flow simplify` lists the files the branch changes (committed or not, plus untracked ones) and prints a
+short checklist. After a pass it lists only what changed since. `vibe flow simplify done --check "<command>"`
+runs the command in the project root and, when it passes and leaves the tree as it was, records the pass.
+Any later change to the tree ends it.
+
+- A change of only documents and lock files needs no pass: everything under `docs/`, `*.md` and `*.rst`
+  (`SKILL.md` counts as code), and the usual lock files. A `*.txt` file outside `docs/` counts as code.
+- The receipt covers the project's own tree. With the change in worktrees, pass `--worktree <path>` for each.
+- The receipt shows that a pass was declared and the check passed on those files. It cannot show that the agent
+  looked hard.
+- Without Git the requirement warns and passes.
+- On a local `main` or `master` without an `origin` counterpart, or with no base branch at all, committed
+  changes cannot be seen. The move then warns and passes, unless a pass saw this very tree. Check them with
+  `vibe flow simplify --base <ref>`.
+
+### `vibe flow compound`
+
+Run it in `feature.compound` or `quick.verify`, with `--lesson <file|->` or `--no-lesson "<reason>"`. A lesson
+is one `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` prints the plan and changes nothing.
+
+For a feature, it first checks, and a refusal changes nothing:
+
+- every plan step is ticked (or `--open-steps "<reason>"`);
+- each file named in the design's `## Shape changes` section differs from the branch base;
+- no `questions/tension-*.md` is open;
+- the spec root changed, the design declares `none`, or you pass `--no-facts "<reason>"`; and `vibe spec validate --strict` passes.
+
+Before you run it, write the shape changes that the design declared; a rule change needs the strategy track
+([D56](spec/decisions/d56-the-spec-is-context.md)). The command writes no spec facts, it only checks them.
+Then it adds the lesson to `lessons.md`, renders the active rules into `AGENTS.md` and validates.
+Last it removes the design and plan and returns to `idle`. After an interruption, run it again.
+A project whose spec lives in the global
+store is wrapped up with `vibe-spec` instead.
+
+In quick work it needs a current review receipt, records the lesson (in the receipt when there is no spec root),
+renders the rules and returns to `idle`. If it stops after writing, finish with `vibe flow state set idle`.
+
+The command never commits, pushes, merges or opens a pull request. Leaving `feature.compound` with
+`state set idle` shows as `unfinished` in `vibe flow status`; the line says that nothing is open if you wrapped
+up by hand.
+
 ## Projects from before the cursor moved
 
 Rust `state set` writes `.vibe/run/flow/state.json`. Every reader
@@ -153,5 +211,14 @@ A present stale or invalid new receipt cannot fall back to an older location.
 Legacy-only projects retain legacy missing-receipt diagnostics.
 
 Stop also blocks when Git tracks anything under `.vibe/run/flow`, or the receipt itself, because it
-may have come with the change. A receipt that names a review run (`run:`) must match that run and
-have the verdict `passed` ([review](../review/README.md)).
+may have come with the change.
+
+In a Git repository the receipt must come from a review ([review](../review/README.md)): it names a run
+(`run:`), that run's verdict is `passed`, the code is still what the run saw, and the receipt belongs to
+the current cycle. Where no host can review, a receipt with `verdict: passed` and `independent: false`
+in its frontmatter passes instead. Without Git, or where no review can snapshot the tree (a submodule,
+a root below the Git top), the existence and cycle rules apply alone.
+
+The gate waits while Claude Code reports a running subagent. In a Git worktree with a cursor of its own,
+the hooks use that cursor. In a repository on the embedded flow data, an `idle` cursor applies no state
+rule, like no cursor; the cursor file itself stays protected.

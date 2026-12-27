@@ -305,6 +305,15 @@ pub fn branch_point(root: &Path, base: &str) -> Result<String, String> {
     Ok(sha.trim().to_string())
 }
 
+/// [`branch_point`] against `base`, else the review's default base, else HEAD.
+pub(crate) fn base_point(root: &Path, base: Option<&str>) -> Result<String, String> {
+    let base = base
+        .map(str::to_string)
+        .or_else(|| super::run::default_base(root))
+        .unwrap_or_else(|| "HEAD".to_string());
+    branch_point(root, &base)
+}
+
 /// The `review` object of `vibe.json` as committed at `rev`. `Ok(None)` when
 /// the file or the key is absent at that commit.
 pub fn read_repo_review(root: &Path, rev: &str) -> Result<Option<Value>, String> {

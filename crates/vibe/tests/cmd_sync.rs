@@ -314,3 +314,14 @@ fn imported_env_secret_projects_to_codex_env_vars() {
     assert!(toml.contains("env_vars = [\"API_TOKEN\"]"), "{toml}");
     assert!(!out.text().contains("skip codex: exa"), "{}", out.text());
 }
+
+/// A sync limited to Claude projected the servers, so it records their hash.
+#[test]
+fn sync_limited_to_claude_records_the_mcp_hash() {
+    let home = ready_home("sync-claude-only");
+    let out = home.vibe(&["config", "sync", "--harness", "claude"], &[]);
+    assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
+    let st = state(&home);
+    assert_ne!(st.path(&["mcp_hash"]).unwrap().as_str().unwrap(), "");
+    assert_eq!(st.path(&["store_hash"]).unwrap().as_str().unwrap(), "");
+}

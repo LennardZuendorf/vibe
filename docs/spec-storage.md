@@ -152,6 +152,24 @@ missing/deleted refs and ambiguous or edited evidence require explicit reconcile
 No daemon or network fetch runs, and code merges never wait. Repo-first relies on
 the code repository's normal Git merge; it does not use global reconciliation.
 
+## Close a feature
+
+```bash
+vibe spec promote "$FEATURE" --done
+vibe spec promote "$FEATURE" --done --no-facts "typo fix, nothing durable to record"
+```
+
+`--done` removes the feature's design and plan, and only after the durable spec
+changed: since the branch base in repo-first, since the feature was introduced in
+global-first (add `--expect "$REVISION"`). Blank lines and whitespace within
+lines do not count, so a change of only those is refused. In repo-first, a design
+or plan that Git cannot restore is never removed.
+
+When a feature leaves no durable fact, pass `--no-facts "<reason>"`. The reason
+is printed as `NO FACTS <reason>` (`no_facts` with `--json`); it is not stored.
+The flag is CLI only: `spec_promote` and `spec_feature` apply the same rule and
+cannot waive it.
+
 ## Local MCP
 
 ```bash
@@ -161,12 +179,27 @@ vibe spec --project "$PROJECT" --branch "$FEATURE_BRANCH" mcp --stdio
 ```
 
 Selectors precede `mcp`. Launch selectors are immutable defaults; individual calls
-can select context without changing other calls' defaults. The 29 tools expose typed
+can select context without changing other calls' defaults. The 30 tools expose typed
 project, context, document, lifecycle, validation and reconciliation operations,
-including the `spec_strategy` and `spec_feature` op tools.
+including the `spec_strategy` and `spec_feature` op tools and the two plan tools.
 Use discovery for the required token classes and full input/output schemas.
 Only protocol messages use stdout; diagnostics use stderr. This launch does not
-configure a harness, start a remote server or synchronize another machine.
+start a remote server or synchronize another machine.
+
+### The agent tools
+
+`vibe spec mcp --stdio --tools agent` serves two tools, and `vibe install` registers
+exactly this as the MCP server `vibe` ([per host, and how to switch it off](spec/areas/installer-mcp.md)):
+
+- `spec_plan` lists the features with a plan, or shows one feature's tasks, steps and
+  next open step.
+- `spec_tick` ticks or unticks one step. It takes the step's text as its check, so it
+  needs no revision.
+
+Pass `checkout`, an absolute path, when you work in another folder than the one the
+server started in. Neither tool approves a gate, moves the flow or closes a feature.
+A read takes a lock file, so it fails in a read-only checkout. For a global-first
+project a read can update vibe's private store, although it changes no project file.
 
 The server bounds admitted application operations at 32, including project
 waiters and cancelled workers until completion. Each UTF-8 document is bounded at

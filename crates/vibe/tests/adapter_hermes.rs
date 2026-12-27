@@ -204,7 +204,8 @@ fn hermes_block_inserted_between_markers() {
         Some(&vec![
             "local".to_string(),
             "off".to_string(),
-            "remote".to_string()
+            "remote".to_string(),
+            "vibe".to_string()
         ])
     );
     // The file was the user's, so uninstall must not remove it.
@@ -256,7 +257,11 @@ fn existing_config_yaml_preserved() {
     assert!(text.contains("\n  remote:\n"), "{text}");
     assert_eq!(
         state.owned.mcp_names.get("hermes"),
-        Some(&vec!["off".to_string(), "remote".to_string()])
+        Some(&vec![
+            "off".to_string(),
+            "remote".to_string(),
+            "vibe".to_string()
+        ])
     );
     let kept = with(&home, &state, Mode::Sync, BIN, |c| {
         hermes::project(c, Harness::Hermes)
@@ -651,17 +656,144 @@ fn sync_lists_no_hub_while_the_store_has_no_skills() {
     assert!(text.contains("hermes-mcp"), "{text}");
 }
 
+/// The entry `vibe install` writes for vibe's own server.
+fn builtin() -> String {
+    format!(
+        "  vibe:\n    command: \"{BIN}\"\n    args: [\"spec\", \"mcp\", \"--stdio\", \"--tools\", \"agent\"]\n"
+    )
+}
+
+fn installed(name: &str, config: &str, store_mcp: Option<&str>) -> (Home, State) {
+    let home = Home::new(name);
+    home.write(".hermes/config.yaml", config);
+    if let Some(mcp) = store_mcp {
+        home.write_json(".config/vibe/mcp.json", mcp);
+    }
+    let p = install_plan(&home, &State::default());
+    assert!(refused(&p).is_empty(), "{:?}", notes(&p));
+    let state = run(&home, p, State::default());
+    (home, state)
+}
+
+fn sync(home: &Home, state: State) -> State {
+    let p = with(home, &state, Mode::Sync, BIN, |c| {
+        hermes::project(c, Harness::Hermes)
+    });
+    run(home, p, state)
+}
+
 #[test]
-fn a_store_without_servers_adds_no_mcp_block() {
-    let home = Home::new("hermes-no-mcp");
-    home.write(".hermes/config.yaml", "model: x\n");
-    run(
-        &home,
-        install_plan(&home, &State::default()),
-        State::default(),
-    );
+fn install_registers_the_vibe_server() {
+    let (home, state) = installed("hermes-builtin", "model: x\n", None);
     let text = home.read(".hermes/config.yaml");
-    assert!(!text.contains("mcp_servers"), "{text}");
+    assert!(
+        text.contains(&format!("mcp_servers:\n{}", builtin())),
+        "{text}"
+    );
+    assert_eq!(
+        state.owned.mcp_names.get("hermes"),
+        Some(&vec!["vibe".to_string()])
+    );
+    // A later sync keeps it.
+    sync(&home, state);
+    assert_eq!(home.read(".hermes/config.yaml"), text);
+}
+
+#[test]
+fn a_users_own_vibe_server_is_kept() {
+    let original = "mcp_servers:\n  vibe:\n    command: \"mine\"\n";
+    let (home, state) = installed("hermes-users-vibe", original, None);
+    let text = home.read(".hermes/config.yaml");
+    assert_eq!(strip(&text), original);
+    assert_eq!(count(&text, "\n  vibe:\n"), 1, "{text}");
+    assert!(!state.owned.mcp_names.contains_key("hermes"));
+}
+
+#[test]
+fn a_store_server_named_vibe_wins() {
+    for (n, store_mcp) in [
+        r#"{"mcpServers":{"vibe":{"command":"theirs"}}}"#,
+        r#"{"mcpServers":{"vibe":{"command":"theirs","harnesses":["claude"]}}}"#,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("hermes-store-vibe-{n}");
+        let (home, _) = installed(&name, "model: x\n", Some(store_mcp));
+        let text = home.read(".hermes/config.yaml");
+        assert!(!text.contains("--tools"), "{text}");
+        assert_eq!(text.contains("theirs"), n == 0, "{text}");
+    }
+}
+
+#[test]
+fn a_disabled_store_server_named_vibe_stays_disabled() {
+    let store_mcp = r#"{"mcpServers":{"vibe":{"command":"theirs","enabled":false}}}"#;
+    let (home, _) = installed("hermes-store-vibe-off", "model: x\n", Some(store_mcp));
+    let text = home.read(".hermes/config.yaml");
+    assert!(
+        text.contains("  vibe:\n    command: \"theirs\"\n    enabled: false\n"),
+        "{text}"
+    );
+    assert!(!text.contains("--tools"), "{text}");
+}
+
+#[test]
+fn a_sync_adds_the_vibe_server_to_an_earlier_install() {
+    let (home, mut state) = installed("hermes-builtin-upgrade", "model: x\n", None);
+    // What an install without the built-in left: the hooks and their record, no server.
+    let text = home.read(".hermes/config.yaml");
+    let earlier = markers::remove(&text, Style::Hash, "hermes-mcp").unwrap();
+    assert!(!earlier.contains("mcp_servers"), "{earlier}");
+    home.write(".hermes/config.yaml", &earlier);
+    state.owned.mcp_names.remove("hermes");
+    assert!(state.owned.hooks.contains_key("hermes"));
+
+    let state = sync(&home, state);
+    let text = home.read(".hermes/config.yaml");
+    assert!(
+        text.contains(&format!("mcp_servers:\n{}", builtin())),
+        "{text}"
+    );
+    assert_eq!(
+        state.owned.mcp_names.get("hermes"),
+        Some(&vec!["vibe".to_string()])
+    );
+}
+
+#[test]
+fn a_sync_without_install_adds_nothing() {
+    let home = Home::new("hermes-builtin-sync");
+    home.write(".hermes/config.yaml", "model: x\n");
+    sync(&home, State::default());
+    assert_eq!(home.read(".hermes/config.yaml"), "model: x\n");
+}
+
+#[test]
+fn uninstall_removes_the_vibe_server() {
+    let (home, state) = installed("hermes-builtin-gone", "model: x\n", None);
+    let p = with(&home, &state, Mode::Sync, BIN, |c| {
+        plan_uninstall(c, Harness::Hermes)
+    });
+    let state = run(&home, p, state);
+    assert_eq!(home.read(".hermes/config.yaml"), "model: x\n");
+    assert!(!state.owned.mcp_names.contains_key("hermes"));
+}
+
+#[test]
+fn a_section_that_cannot_take_the_vibe_server_still_gets_the_hooks() {
+    let original = "mcp_servers: {}\n";
+    let home = Home::new("hermes-builtin-flow");
+    home.write(".hermes/config.yaml", original);
+    let p = install_plan(&home, &State::default());
+    assert!(refused(&p).is_empty(), "{:?}", notes(&p));
+    let said = notes(&p).join("\n");
+    assert!(said.contains("mcp_servers"), "{said}");
+    let state = run(&home, p, State::default());
+    let text = home.read(".hermes/config.yaml");
+    assert!(state.owned.hooks.contains_key("hermes"), "{text}");
+    assert_eq!(strip(&text), original);
+    assert!(!state.owned.mcp_names.contains_key("hermes"));
 }
 
 #[test]

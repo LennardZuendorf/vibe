@@ -6,6 +6,8 @@
 //! through here.
 use std::io::IsTerminal;
 
+use ratatui_core::style::Color;
+
 /// How much colour the terminal takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
@@ -157,6 +159,44 @@ impl Style {
 
     pub fn glyphs(&self) -> Glyphs {
         if self.unicode { UNICODE } else { ASCII }
+    }
+
+    /// `text` on one line, without terminal codes and without controls that reorder text.
+    /// Without a UTF-8 locale it is ASCII: another character is written as `\u{e9}`, so that
+    /// nothing is lost.
+    pub fn clean(&self, text: &str) -> String {
+        let mut out = String::new();
+        for c in text.chars() {
+            let reorders = matches!(
+                c,
+                '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            );
+            if matches!(c, '\n' | '\r' | '\t') {
+                out.push(' ');
+            } else if c.is_control() || reorders || !(c.is_ascii() || self.unicode) {
+                out.extend(c.escape_unicode());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// The palette entry for a full-screen view; the terminal's own colour when colour is off.
+    pub fn color(&self, t: Tone) -> Color {
+        match self.depth {
+            Depth::Off => Color::Reset,
+            Depth::TrueColor => Color::Rgb(t.rgb.0, t.rgb.1, t.rgb.2),
+            Depth::Ansi256 => Color::Indexed(t.a256),
+            Depth::Ansi16 => match t.a16 {
+                90 => Color::DarkGray,
+                91 => Color::LightRed,
+                92 => Color::LightGreen,
+                93 => Color::LightYellow,
+                97 => Color::White,
+                _ => Color::Reset,
+            },
+        }
     }
 
     fn open(&self, t: Tone, bold: bool) -> String {
@@ -311,6 +351,29 @@ mod tests {
     }
 
     #[test]
+    fn a_view_gets_the_same_palette_at_every_depth() {
+        let at = |depth| Style {
+            depth,
+            ..Style::PLAIN
+        };
+        assert_eq!(at(Depth::Off).color(VOLT), Color::Reset);
+        assert_eq!(at(Depth::TrueColor).color(VOLT), Color::Rgb(212, 255, 0));
+        assert_eq!(at(Depth::Ansi256).color(VOLT), Color::Indexed(190));
+        let named = [VOLT, WARN, ERROR, SMOKE, PAPER, LINE].map(|t| at(Depth::Ansi16).color(t));
+        assert_eq!(
+            named,
+            [
+                Color::LightGreen,
+                Color::LightYellow,
+                Color::LightRed,
+                Color::DarkGray,
+                Color::White,
+                Color::DarkGray
+            ]
+        );
+    }
+
+    #[test]
     fn glyphs_follow_the_locale() {
         let u = Style::resolve(env(&[("LANG", "en_US.UTF-8")]), false);
         assert_eq!(u.ok("done"), "\u{2713} done");
@@ -321,6 +384,19 @@ mod tests {
         assert_eq!(a.mute("path"), "- path");
         let lc = Style::resolve(env(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")]), false);
         assert!(!lc.unicode, "LC_ALL outranks LANG");
+    }
+
+    #[test]
+    fn controls_that_reorder_text_are_escaped() {
+        let unicode = Style {
+            unicode: true,
+            ..Style::PLAIN
+        };
+        for c in "\u{61c}\u{200e}\u{200f}\u{202a}\u{202e}\u{2066}\u{2069}".chars() {
+            let want = format!("a{}b", c.escape_unicode());
+            assert_eq!(unicode.clean(&format!("a{c}b")), want);
+        }
+        assert_eq!(unicode.clean("\u{65e5}\u{200d}"), "\u{65e5}\u{200d}");
     }
 
     #[test]

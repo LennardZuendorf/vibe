@@ -1,6 +1,7 @@
 # cargo-deny policy (D19). CI runs it via EmbarkStudios/cargo-deny-action.
-# The shared direct-dependency allowlist and exact spec-only MCP exception are
-# enforced structurally by crates/vibe/tests/workspace_graph.rs.
+# The shared direct-dependency allowlist and the exact exceptions (the MCP crates
+# of vibe-spec, the terminal crates of vibe) are enforced structurally by
+# crates/vibe/tests/workspace_graph.rs.
 # This file bans the named crates anywhere in the graph.
 [graph]
 all-features = true
@@ -13,6 +14,8 @@ yanked = "deny"
 version = 2
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 confidence-threshold = 0.9
+# D64: the hash of the status screen's crates. Zlib stays off the list for every other crate.
+exceptions = [{ crate = "foldhash", allow = ["Zlib"] }]
 
 [bans]
 multiple-versions = "deny"

@@ -43,7 +43,10 @@ pub fn help(s: &Style, version: &str) -> String {
     ));
     for (name, cmds) in [
         ("SET UP", ["install", "uninstall", "doctor"].as_slice()),
-        ("WORK", ["spec", "flow", "review", "task"].as_slice()),
+        (
+            "WORK",
+            ["status", "spec", "flow", "review", "task"].as_slice(),
+        ),
         ("CONFIG", ["config"].as_slice()),
     ] {
         let pad = " ".repeat(9 - name.len());
@@ -98,6 +101,7 @@ mod tests {
             "install",
             "uninstall",
             "doctor",
+            "status",
             "spec",
             "flow",
             "task",

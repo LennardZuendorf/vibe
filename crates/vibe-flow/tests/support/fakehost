@@ -17,8 +17,12 @@
 #     to an empty finding list, a verifier has no default. Other files:
 #     <key>.exit (exit code, answers nothing), <key>.hang (sleeps),
 #     touch.<key> (holds a path the call appends to, as a commit landing
-#     mid-review), delay.<key> or delay.all (seconds to sleep). Each call logs
-#     to prompt.<key>.<n>, starts.log, cwd.log and concurrency.log.
+#     mid-review), revert.<key> and commit.<key> (hold a repository whose
+#     edits the call drops, or that gets an empty commit), block.<key> (holds a
+#     name to take beside the call's directory), <key>.stderr (printed before
+#     the exit of <key>.exit), delay.<key> or delay.all (seconds to sleep). Each call logs
+#     to prompt.<key>.<n>, starts.log, models.log, cwd.log and
+#     concurrency.log. The diagram agent has no default answer.
 set -eu
 
 if [ -n "${VIBE_FAKEHOST_MARKER:-}" ]; then
@@ -144,7 +148,13 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
     prompt=
     raw=
     seen=0
+    model=
+    last=
     for a in "$@"; do
+      if [ "$last" = --model ]; then
+        model=$a
+      fi
+      last=$a
       if [ "$seen" = 1 ]; then
         prompt=$a
       elif [ "$a" = -- ]; then
@@ -171,6 +181,7 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
       *"# Review brief, stage S-1"*) key=s1 ;;
       *"# Review brief, stage S-2"*) key=s2 ;;
       *"# Review brief, stage S-3"*) key=s3 ;;
+      *"# Diagram brief"*) key=diagram ;;
     esac
     printf '%s\n' "$$" >>"$dir/calls.$key"
     n=$(wc -l <"$dir/calls.$key")
@@ -181,6 +192,7 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
       printf '%s' "$prompt" >"$dir/prompt.$key.$n"
     fi
     printf '%s\n' "$key" >>"$dir/starts.log"
+    printf '%s %s\n' "$key" "$model" >>"$dir/models.log"
     pwd >>"$dir/cwd.log"
     mkdir -p "$dir/active"
     : >"$dir/active/$$"
@@ -188,6 +200,16 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
     find "$dir/active" -type f | wc -l | tr -d ' ' >>"$dir/concurrency.log"
     if [ -f "$dir/touch.$key" ]; then
       printf 'x\n' >>"$(cat "$dir/touch.$key")"
+    fi
+    if [ -f "$dir/block.$key" ]; then
+      mkdir "../$(cat "$dir/block.$key")"
+    fi
+    if [ -f "$dir/revert.$key" ]; then
+      git -C "$(cat "$dir/revert.$key")" checkout -q -- .
+    fi
+    if [ -f "$dir/commit.$key" ]; then
+      git -C "$(cat "$dir/commit.$key")" -c user.name=tester -c user.email=tester@example.com \
+        -c commit.gpgsign=false commit -q --allow-empty -m mid-run
     fi
     if [ -f "$dir/delay.$key" ]; then
       sleep "$(cat "$dir/delay.$key")"
@@ -200,6 +222,9 @@ case "${VIBE_FAKEHOST_MODE:-answer}" in
     if [ -f "$dir/$key.exit" ]; then
       if [ -f "$dir/$key" ]; then
         cat "$dir/$key"
+      fi
+      if [ -f "$dir/$key.stderr" ]; then
+        cat "$dir/$key.stderr" >&2
       fi
       printf 'fakehost-failure\n' >&2
       exit "$(cat "$dir/$key.exit")"

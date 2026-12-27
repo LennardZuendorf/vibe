@@ -26,8 +26,9 @@ fn str_field<'a>(v: &'a Value, key: &str) -> &'a str {
 /// Checks `cargo metadata --no-deps --format-version 1` output: the member
 /// set is exactly [`MEMBERS`], member edges target [`CORE`] except the
 /// embedded `vibe -> vibe-spec` and `vibe -> vibe-flow` edges, core depends on no member, and every
-/// external dependency is in [`ALLOWED_EXTERNAL`] or the exact spec-only
-/// MCP SDK/runtime selection. Returns how many members were examined.
+/// external dependency is in [`ALLOWED_EXTERNAL`], the exact spec-only
+/// MCP SDK/runtime selection or the exact terminal selection of `vibe`.
+/// Returns how many members were examined.
 pub fn check_graph(meta: &Value) -> Result<usize, Vec<String>> {
     let mut errors = Vec::new();
     let pkgs = packages(meta);
@@ -76,6 +77,20 @@ pub fn check_graph(meta: &Value) -> Result<usize, Vec<String>> {
                         "{name}: {dep_name} differs from the reviewed MCP selection"
                     ));
                 }
+            } else if let Some((req, defaults, features)) =
+                terminal_selection(dep_name).filter(|_| name == "vibe")
+            {
+                if dep["features"] != serde_json::json!(features)
+                    || dep["req"] != req
+                    || dep["uses_default_features"] != defaults
+                    || !dep["kind"].is_null()
+                    || !dep["target"].is_null()
+                    || dep["rename"].is_string()
+                {
+                    errors.push(format!(
+                        "{name}: {dep_name} differs from the reviewed terminal selection"
+                    ));
+                }
             } else if name == "vibe" && dep_name == "saphyr-parser" && dep["kind"] == "dev" {
                 // Test only: the frontmatter lint needs a real YAML parser.
             } else if !ALLOWED_EXTERNAL.contains(&dep_name) {
@@ -92,6 +107,17 @@ pub fn check_graph(meta: &Value) -> Result<usize, Vec<String>> {
     }
 }
 
+/// The version, default features and features with which `vibe` alone may use the crates of the
+/// status screen (D64).
+fn terminal_selection(name: &str) -> Option<(&'static str, bool, &'static [&'static str])> {
+    match name {
+        "ratatui-core" => Some(("^0.1", true, &[])),
+        "ratatui-crossterm" => Some(("^0.1", false, &["crossterm_0_29"])),
+        "crossterm" => Some(("^0.29", false, &["events"])),
+        _ => None,
+    }
+}
+
 fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     let mut parts = v.split('.').map(str::parse::<u64>);
     let major = parts.next()?.ok()?;
@@ -100,8 +126,9 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     Some((major, minor, patch))
 }
 
-/// Check declared MSRVs against [`MSRV`]. Six exact reviewed registry versions
-/// have no declaration; they are exceptions, not proof of all-target builds.
+/// Check declared MSRVs against [`MSRV`]. The exact reviewed registry versions
+/// of [`missing_declaration_exception`] have no declaration; they are
+/// exceptions, not proof of all-target builds.
 /// Every other missing, unreadable or raised declaration fails. Executed build
 /// evidence remains separate. Return how many packages were examined.
 pub fn check_msrv(meta: &Value) -> Result<usize, Vec<String>> {
@@ -139,6 +166,19 @@ fn missing_declaration_exception(pkg: &Value) -> bool {
                 | (Some("android_system_properties"), Some("0.1.6"))
                 | (Some("core-foundation-sys"), Some("0.8.7"))
                 | (Some("iana-time-zone-haiku"), Some("0.1.2"))
+                | (Some("castaway"), Some("0.2.4"))
+                | (Some("compact_str"), Some("0.9.1"))
+                | (Some("convert_case"), Some("0.10.0"))
+                | (Some("crossterm_winapi"), Some("0.9.1"))
+                | (Some("redox_syscall"), Some("0.5.18"))
+                | (Some("scopeguard"), Some("1.2.0"))
+                | (Some("signal-hook"), Some("0.3.18"))
+                | (Some("signal-hook-mio"), Some("0.2.5"))
+                | (Some("smallvec"), Some("1.16.7"))
+                | (Some("static_assertions"), Some("1.1.0"))
+                | (Some("winapi"), Some("0.3.9"))
+                | (Some("winapi-i686-pc-windows-gnu"), Some("0.4.0"))
+                | (Some("winapi-x86_64-pc-windows-gnu"), Some("0.4.0"))
         )
 }
 /// Normalize Cargo's machine-local IDs while preserving exact reviewed edges,

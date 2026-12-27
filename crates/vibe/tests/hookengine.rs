@@ -833,7 +833,7 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
     for tool in ["Agent", "Task"] {
         let payload = serde_json::json!({
             "hook_event_name":"PostToolUse", "cwd":proj, "tool_name":tool,
-            "tool_input":{"prompt":"PRIVATE PROMPT"},
+            "tool_input":{"prompt":"orders:\nPRIVATE PROMPT\nmodel: sonnet\nwrite surface: src/**\n"},
             "tool_response":{"status":"completed","content":"PRIVATE RESPONSE"}
         });
         let (code, out, err) = vibe_hook(
@@ -847,7 +847,7 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
             json(&out),
             serde_json::json!({"hookSpecificOutput":{
                 "hookEventName":"PostToolUse",
-                "additionalContext":"[vibe · delegate returned] feature.impl · artifact src/**, tests/**\naccept met → run the transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human"
+                "additionalContext":"[vibe · delegate returned] feature.impl · artifact src/**, tests/**\ncheck the artifact against the order's accept line before any transition · gap → re-dispatch with the finding · 3 gaps in one state → ask the human"
             }})
         );
         assert!(err.is_empty(), "{err}");
@@ -861,6 +861,9 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
             serde_json::json!({"tool_response":{}}),
             serde_json::json!({"tool_response":[]}),
             serde_json::json!({"tool_input":{"run_in_background":true}}),
+            // An agent the conductor did not dispatch from `vibe flow dispatch`.
+            serde_json::json!({"tool_input":{"prompt":"find the callers of foo"}}),
+            serde_json::json!({"tool_input":{}}),
         ] {
             let mut bad = payload.clone();
             for (key, value) in extra.as_object().unwrap() {
@@ -943,7 +946,8 @@ fn cli_delegate_return_sanitizes_the_cursor_feature() {
         )
         .unwrap();
         let payload = serde_json::json!({"hook_event_name":"PostToolUse","cwd":proj,
-            "tool_name":"Task","tool_response":{"status":"completed","text":"NEVER ECHO"}});
+            "tool_name":"Task","tool_input":{"prompt":"orders:\nx\nmodel: opus\nwrite surface: none\n"},
+            "tool_response":{"status":"completed","text":"NEVER ECHO"}});
         let (code, out, err) = vibe_hook(
             &["hook", "post-tool", "--host", "claude"],
             payload.to_string().as_bytes(),
@@ -2177,5 +2181,178 @@ fn codex_packaged_skill_read_unlocks_guard_without_project_skill() {
         out.status.code(),
         Some(2),
         "unrelated executable must not count"
+    );
+}
+
+// --- git worktrees ---------------------------------------------------------------------------
+
+/// `CLAUDE_PROJECT_DIR` names the main checkout while the agent works in `worktree`.
+fn hook_from_worktree(
+    event: &str,
+    payload: &[u8],
+    main: &Path,
+    cwd: &Path,
+    home: &Path,
+) -> (i32, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .args(["hook", event, "--host", "claude"])
+        .current_dir(cwd)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("CLAUDE_PROJECT_DIR", main)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    common::write_stdin(child.stdin.take(), payload);
+    let out = child.wait_with_output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().unwrap_or(-1), text)
+}
+
+fn set_cursor(root: &Path, flow: &str, phase: &str) {
+    let dir = root.join(".vibe/run/flow");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("state.json"),
+        format!(r#"{{"flow":"{flow}","phase":"{phase}","feature":"demo"}}"#),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_worktree_with_its_own_cursor_is_judged_by_it() {
+    let (home, main) = project("engine-worktree");
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "base"]);
+    let tree = home.path("wt");
+    git(&main, &["worktree", "add", "-q", tree.to_str().unwrap()]);
+    set_cursor(&main, "idle", "idle");
+    set_cursor(&tree, "feature", "verify");
+    let stop =
+        |cwd: &Path| hook_from_worktree("stop", &stop_payload(cwd, false), &main, cwd, &home.dir);
+    let (code, text) = stop(&tree);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("feature.verify"), "{text}");
+    assert_eq!(stop(&main).0, 0, "the main checkout is idle");
+    // A write that targets the main checkout is still judged there.
+    let lessons = main.join("docs/spec/lessons.md");
+    set_cursor(&tree, "feature", "compound");
+    let payload = pre_tool_payload(&tree, &lessons.to_string_lossy());
+    let (code, text) = hook_from_worktree("pre-tool", &payload, &main, &tree, &home.dir);
+    assert_eq!(code, 2, "{text}");
+    // Without a cursor of its own, the worktree uses the main checkout's.
+    fs::remove_dir_all(tree.join(".vibe/run")).unwrap();
+    set_cursor(&main, "feature", "verify");
+    let (code, text) = stop(&tree);
+    assert_eq!(code, 2, "{text}");
+}
+
+/// Claude Code lists what still runs; a subagent may yet write the evidence the gate wants.
+#[test]
+fn the_stop_gate_waits_while_a_subagent_runs() {
+    let (home, proj) = project("engine-stop-subagent");
+    git(&proj, &["init", "-q"]);
+    set_cursor(&proj, "feature", "verify");
+    let stop = |tasks: serde_json::Value| {
+        let payload = serde_json::json!({
+            "hook_event_name": "Stop", "cwd": &proj, "stop_hook_active": false,
+            "background_tasks": tasks,
+        });
+        vibe_hook(
+            &["hook", "stop", "--host", "claude"],
+            payload.to_string().as_bytes(),
+            &proj,
+            &home.dir,
+        )
+        .0
+    };
+    let task =
+        |kind: &str, status: &str| serde_json::json!([{"id": "a", "type": kind, "status": status}]);
+    assert_eq!(stop(task("subagent", "running")), 0);
+    assert_eq!(stop(task("subagent", "completed")), 2);
+    assert_eq!(stop(task("shell", "running")), 2);
+    assert_eq!(stop(serde_json::json!([])), 2);
+    assert_eq!(stop(serde_json::Value::Null), 2);
+}
+
+/// Both guards see a shell write; the user hears about `lessons.md` once, and only where the
+/// state may not write it.
+#[test]
+fn a_shell_write_to_lessons_warns_once() {
+    let (home, proj) = project("engine-one-warning");
+    with_spec_root(&proj);
+    let said = |phase: &str| {
+        set_cursor(&proj, "feature", phase);
+        let payload = serde_json::json!({
+            "hook_event_name": "PreToolUse", "cwd": &proj, "tool_name": "Bash",
+            "tool_input": {"command": "echo x >> docs/spec/lessons.md"},
+        });
+        let (code, out, err) = vibe_hook(
+            &["hook", "pre-tool", "--host", "claude"],
+            payload.to_string().as_bytes(),
+            &proj,
+            &home.dir,
+        );
+        assert_eq!(code, 0, "{err}");
+        format!("{}{err}", String::from_utf8_lossy(&out))
+    };
+    assert_eq!(
+        said("impl").matches("lessons.md").count(),
+        1,
+        "{}",
+        said("impl")
+    );
+    assert_eq!(said("compound"), "");
+    // Dropping the lessons line keeps the warning for another spec file in the same command.
+    set_cursor(&proj, "feature", "compound");
+    let payload = serde_json::json!({
+        "hook_event_name": "PreToolUse", "cwd": &proj, "tool_name": "Bash",
+        "tool_input": {"command": "echo x >> docs/spec/lessons.md; echo y > docs/spec/areas/a.md"},
+    });
+    let (_, out, err) = vibe_hook(
+        &["hook", "pre-tool", "--host", "claude"],
+        payload.to_string().as_bytes(),
+        &proj,
+        &home.dir,
+    );
+    let text = format!("{}{err}", String::from_utf8_lossy(&out));
+    assert!(text.contains("docs/spec/areas/a.md"), "{text}");
+    assert!(!text.contains("lessons.md"), "{text}");
+}
+
+/// A repository on the embedded flow data: `state set idle` leaves it as free as never having
+/// started a flow.
+#[test]
+fn an_idle_cursor_guards_no_more_than_no_cursor() {
+    let home = Home::new("engine-idle-embedded");
+    let proj = home.path("repo");
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    fs::create_dir_all(proj.join(".vibe")).unwrap();
+    let write = |file: &str| {
+        let payload = pre_tool_payload(&proj, &proj.join(file).to_string_lossy());
+        run(Harness::Claude, Kind::PreTool, &payload)
+    };
+    let files = [
+        "docs/spec/lessons.md",
+        "docs/spec/product.md",
+        ".planning/x.md",
+    ];
+    let without: Vec<_> = files.iter().map(|f| write(f)).collect();
+    set_cursor(&proj, "idle", "idle");
+    let idle: Vec<_> = files.iter().map(|f| write(f)).collect();
+    assert_eq!(idle, without);
+    set_cursor(&proj, "feature", "impl");
+    assert_eq!(
+        write("docs/spec/lessons.md").0,
+        2,
+        "a running flow still guards"
     );
 }

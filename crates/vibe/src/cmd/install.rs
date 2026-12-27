@@ -1359,6 +1359,14 @@ fn run(paths: &Paths, opts: &InstallOpts, claude_bin: &str) -> Result<Outcome, S
         };
         let stamp = common::stamp(paths, &store, mcp_hash);
         exec::record_stamp(&scoped, new_state, stamp, &mut outcome);
+    } else if !opts.dry_run
+        && outcome.failed.is_empty()
+        && outcome.host_failed.is_empty()
+        && !outcome.cli_missing
+        && harnesses.contains(&Harness::Claude)
+    {
+        // Named hosts: no store stamp, but Claude's servers were projected.
+        common::record_mcp(&scoped, new_state, &mut outcome);
     }
     for host in &harnesses {
         let prefix = format!("{}:", host.id());

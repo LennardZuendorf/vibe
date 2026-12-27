@@ -1,9 +1,9 @@
 //! The state machine: a pure loader, queries, and the one transition check
 //! (the loader half).
 //!
-//! `check_transition` is the single enforcement point D27 names: the CLI, the
-//! hooks and (later) the TUI all ask it, so no two callers can disagree about
-//! what is legal. It reads the document and writes nothing.
+//! `check_transition` is the single enforcement point D27 names: the CLI and the
+//! hooks both ask it, so no two callers can disagree about what is legal. It
+//! reads the document and writes nothing.
 
 use std::path::Path;
 
@@ -11,6 +11,15 @@ use serde_json::Value;
 
 /// The one state every state may move to: the flow's abort.
 pub const IDLE: &str = "idle";
+
+/// A receipt an edge asks for (`requires` in the machine).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Requirement {
+    /// A recorded simplify pass over the current files.
+    Simplify,
+    /// A passed review, as the Stop gate reads it.
+    Review,
+}
 
 /// A loaded `state-machine.json`. Queries are own-key lookups only, so a
 /// state key spelled like an inherited member resolves to nothing.
@@ -144,6 +153,28 @@ impl Machine {
         keys
     }
 
+    /// What `from > to` requires; `None` for an edge without one. An unknown
+    /// word is an error that names it.
+    pub fn requirement(&self, from: &str, to: &str) -> Result<Option<Requirement>, String> {
+        let Some(requires) = self.value.get("requires") else {
+            return Ok(None);
+        };
+        let requires = requires
+            .as_object()
+            .ok_or("`requires` in state-machine.json is not an object")?;
+        let key = format!("{from}>{to}");
+        let Some(word) = requires.get(&key) else {
+            return Ok(None);
+        };
+        match word.as_str() {
+            Some("simplify") => Ok(Some(Requirement::Simplify)),
+            Some("review") => Ok(Some(Requirement::Review)),
+            _ => Err(format!(
+                "state-machine.json requires {word} on '{key}'; known: \"simplify\", \"review\""
+            )),
+        }
+    }
+
     /// The one transition check (D27). Pure: a refusal writes nothing, and an
     /// acceptance only says the move is legal — the caller still writes.
     ///
@@ -188,7 +219,7 @@ impl Machine {
 }
 
 /// Why [`Machine::check_transition`] refused a move. The wording lives with
-/// the refusal so the CLI, the hooks and the TUI print one story.
+/// the refusal so the CLI and the hooks print one story.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
     /// The target names no state in the machine.
@@ -235,7 +266,7 @@ impl Refusal {
             } => {
                 let legal = if next.is_empty() {
                     format!(
-                        "none — the cursor names no known state; run `vibe state set {IDLE}` to recover"
+                        "none — the cursor names no known state; run `vibe flow state set {IDLE}` to recover"
                     )
                 } else {
                     next.join(", ")
@@ -249,11 +280,19 @@ impl Refusal {
                 current,
                 target,
                 requirement,
-            } => format!(
-                "vibe state: ERROR: '{current}' -> '{target}' is a human gate: {requirement}.\n\
-                 vibe state: Re-run with --confirm once the human has approved: \
-                 vibe state set {target} [feature] --confirm\n"
-            ),
+            } => {
+                let word = match target.as_str() {
+                    "strategy.spec" => "approve direction",
+                    "feature.impl" => "approve plan",
+                    "feature.compound" => "approve ship",
+                    _ => "approve",
+                };
+                format!(
+                    "vibe state: ERROR: '{current}' -> '{target}' is a human gate: {requirement}.\n\
+                     vibe state: The human approves it by replying with words that name this gate (`{word}`).\n\
+                     vibe state: Only then run: vibe flow state set {target} [feature] --confirm\n"
+                )
+            }
         }
     }
 }

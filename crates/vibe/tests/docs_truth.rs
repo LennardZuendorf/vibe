@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![cfg(unix)]
 //! What the docs name exists: every path in this repository's own part of `AGENTS.md`, and
-//! every `vibe` command and flag in `AGENTS.md` and the README files.
+//! every `vibe` command and flag in `AGENTS.md`, `docs/` and the README files.
 mod common;
 
 use std::collections::BTreeSet;
@@ -253,6 +253,7 @@ fn the_docs_name_only_commands_that_exist() {
     for (file, floor) in [
         ("AGENTS.md", 10),
         ("README.md", 5),
+        ("docs/claude-code-web.md", 2),
         ("docs/cli.md", 30),
         ("docs/flow.md", 5),
         ("docs/spec-storage.md", 15),
@@ -260,11 +261,43 @@ fn the_docs_name_only_commands_that_exist() {
         ("review/README.md", 5),
         ("spec/README.md", 5),
         ("tasks/README.md", 5),
+        ("vibe/SKILL.md", 3),
+        ("vibe/reference/tools.md", 20),
+        ("spec/SKILL.md", 8),
+        ("flow/SKILL.md", 5),
+        ("quick/SKILL.md", 4),
+        ("strategy/SKILL.md", 4),
+        ("review/SKILL.md", 3),
+        ("tasks/SKILL.md", 4),
+        ("config/SKILL.md", 5),
     ] {
         let text = read(file);
         let n = commands(&text).len();
         assert!(n >= floor, "{file}: only {n} commands read");
         assert_eq!(wrong_commands(&text, &home), Vec::<String>::new(), "{file}");
+    }
+}
+
+/// Skills name the commands one way: `vibe flow …`, `vibe spec …`.
+#[test]
+fn skills_use_one_spelling() {
+    for dir in [
+        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config",
+    ] {
+        let file = format!("{dir}/SKILL.md");
+        let text = read(&file);
+        let body = text.split_once("\n---\n").expect("frontmatter").1;
+        let old: Vec<&str> = body
+            .lines()
+            .filter(|line| {
+                ["vibe-flow ", "vibe-spec "].iter().any(|old| {
+                    line.split(old)
+                        .skip(1)
+                        .any(|rest| rest.starts_with(|c: char| c.is_ascii_lowercase()))
+                })
+            })
+            .collect();
+        assert_eq!(old, Vec::<&str>::new(), "{file}");
     }
 }
 

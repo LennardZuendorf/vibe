@@ -2,7 +2,8 @@
 //!
 //! Residue is defined in [`residue`]. It moves to the store's `archive/<id>/`, outside every
 //! repository: a worktree file goes to `repos/<name>/` under its worktree-relative path, the
-//! workspace's own spec to `workspace-spec/`. Folders are 0700 and files 0600.
+//! workspace's own `spec/` to `workspace-spec/` and its own `docs/` to `workspace-docs/`.
+//! Folders are 0700 and files 0600.
 //! [`remove::preflight`] runs first, so a stray file, a symlinked repository folder, a bad
 //! registry entry or a mid-flow workspace refuses before anything moves; so does a destination
 //! that already exists. After the move the command checks that no residue is left and that
@@ -103,7 +104,10 @@ fn archive(
     let layout = Layout {
         root: entry.root.clone(),
     };
-    let mut after = residue::workspace_files(&layout.spec_dir())?.len();
+    let mut after = 0;
+    for (_, folder) in residue::workspace_folders(&layout, &entry.repos) {
+        after += residue::workspace_files(&folder)?.len();
+    }
     for repo in &entry.repos {
         after += residue::worktree_files(repo, &entry.id)?.len();
     }
@@ -130,17 +134,18 @@ fn plan(entry: &Entry, dest: &Path) -> Result<Vec<Move>, String> {
         root: entry.root.clone(),
     };
     let mut moves = Vec::new();
-    let spec_dir = layout.spec_dir();
-    let base = dest.join("workspace-spec");
-    for from in residue::workspace_files(&spec_dir)? {
-        let rel = from
-            .strip_prefix(&spec_dir)
-            .map_err(|e| format!("{}: {e}", from.display()))?
-            .to_path_buf();
-        moves.push(Move {
-            to: base.join(rel),
-            from,
-        });
+    for (name, folder) in residue::workspace_folders(&layout, &entry.repos) {
+        let base = dest.join(format!("workspace-{name}"));
+        for from in residue::workspace_files(&folder)? {
+            let rel = from
+                .strip_prefix(&folder)
+                .map_err(|e| format!("{}: {e}", from.display()))?
+                .to_path_buf();
+            moves.push(Move {
+                to: base.join(rel),
+                from,
+            });
+        }
     }
     for repo in &entry.repos {
         let base = dest.join("repos").join(&repo.name);

@@ -22,6 +22,7 @@ use super::git;
 use super::id;
 use super::layout::{self, Layout};
 use super::registry::{self, Entry, Repo, State};
+use super::residue;
 use crate::paths::Paths;
 
 /// Folder names a repository may not take: they belong to the workspace itself.
@@ -167,10 +168,12 @@ fn start(env: &Env, paths: &Paths, cwd: &Path, req: &StartRequest) -> Result<Vec
     if snapshot.is_none() {
         check_root_free(&want.root)?;
     }
+    check_docs_free(&layout, snapshot.as_ref(), &planned)?;
     for repo in &planned.repos {
         check_worktree_path(repo, &planned.branch)?;
     }
     bootstrap::resolve_brief(&layout, req.brief.as_deref())?;
+    bootstrap::plan_artifacts(&layout, &planned.repos)?;
 
     let common = planned
         .repos
@@ -574,6 +577,25 @@ fn check_root_free(root: &Path) -> Result<(), String> {
             root.display()
         )),
     }
+}
+
+/// Refuses to add a repository whose worktree would take the folder that holds the plans.
+fn check_docs_free(
+    layout: &Layout,
+    existing: Option<&Entry>,
+    planned: &Entry,
+) -> Result<(), String> {
+    let had_docs = existing.is_some_and(|e| e.repos.iter().any(layout::takes_docs));
+    let Some(repo) = planned.repos.iter().find(|r| layout::takes_docs(r)) else {
+        return Ok(());
+    };
+    if had_docs || !residue::exists(&layout.artifacts()) {
+        return Ok(());
+    }
+    Err(format!(
+        "the workspace keeps its designs and plans in docs; a repository named {} cannot be added",
+        repo.name
+    ))
 }
 
 /// Whether the repository's worktree path is free, or already the worktree on the branch.

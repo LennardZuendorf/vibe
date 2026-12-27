@@ -2,7 +2,7 @@
 type: tech
 applies:
   - "crates/vibe/**"
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Global store and projection
@@ -13,11 +13,11 @@ Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local proje
 - `store.json`: `harnesses.<id>.enabled` (ids `claude`, `codex`, `opencode`, `droid`), `skills.sources` (extra dirs, `~` expanded). Unknown keys tolerated.
 - `mcp.json`: `{"mcpServers":{<name>:{type, command, args, env, url, headers, enabled, harnesses}}}`. Values may hold `${NAME}`. Unknown fields are not projected.
 
-**Projection** (the hook plans file items only; `sync` also runs the Claude CLI):
+**Projection** (the hook plans file items only; `sync` and `install` also run the Claude CLI):
 
 | Harness | Instructions | MCP | Skills |
 |---|---|---|---|
-| Claude | copied block in `CLAUDE.md` | `claude mcp add-json --scope user`, `sync` only | links in `~/.claude/skills` |
+| Claude | copied block in `CLAUDE.md` | `claude mcp add-json --scope user`, `sync` and `install` | links in `~/.claude/skills` |
 | Codex | copied block in `AGENTS.md` | marker block at end of `config.toml` | links in `~/.agents/skills` |
 | OpenCode | plugin `vibe.ts` (live) | plugin, set-if-absent | `~/.agents/skills` (native) |
 | Factory | copied block in `~/.factory/AGENTS.md` | owned keys in `mcp.json` | `~/.agents/skills` (native) |
@@ -40,12 +40,12 @@ Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local proje
 
 **Missing CLI:** when `claude` is not installed, the Claude MCP step is skipped with `skip claude: CLI not found — MCP not projected` (exit 0, no ownership recorded). The store stamp is written but the MCP stamp is not advanced, so `status` and the session hook keep reporting Claude MCP out of date until a sync with the CLI succeeds.
 
-**Hook binary:** the recorded path is the `vibe` on `PATH` when it is the running binary (spelling kept), else the running binary's own path. `install` notes a path inside a `/target/` build directory. Paths with `"`, `$`, a backtick, a newline or (off Windows) a backslash are refused.
+**Hook binary:** the recorded path is the `vibe` on `PATH` when it is the running binary (spelling kept), else the running binary's own path. `install` notes a path inside a cargo build directory, a custom `CARGO_TARGET_DIR` included. Paths with `"`, `$`, a backtick, a newline or (off Windows) a backslash are refused.
 
 **Read-only symlinks:** an existing symlinked `store.json`, `AGENTS.md` or `mcp.json` is read as is; `install` then cannot edit a symlinked `store.json` and prints a note instead of adding the toolkit source. A dangling symlink is refused. Relative `skills.sources` entries resolve against the store directory. `store.json` `v`, when present, must be 1 (missing reads as 1).
 
 **Env:** `VIBE_STORE`, `VIBE_STATE`, `VIBE_TOOLKIT` (toolkit skills dir), `VIBE_SPEC_BIN` (deprecated and ignored; `vibe spec` is embedded).
 
-**Known limits:** a harness switched off in `store.json` keeps its old projection until `vibe uninstall`; `markers::remove` adds a trailing newline to text that lacked one; instructions `None` leaves blocks untouched; Windows skills links skipped; Codex root inline `mcp_servers` gets no vibe MCP block; Claude MCP only via `sync` (hook prints a notice).
+**Known limits:** a harness switched off in `store.json` keeps its old projection until `vibe uninstall`; `markers::remove` adds a trailing newline to text that lacked one; instructions `None` leaves blocks untouched; Windows skills links skipped; Codex root inline `mcp_servers` gets no vibe MCP block; Claude MCP only via `sync` and `install` (hook prints a notice). vibe's own MCP server is not a store entry ([per host](../../areas/installer-mcp.md)).
 
 **Executor:** File and link failures roll back both stages. Claude CLI calls run last; a failed call leaves file/link changes in place and records no ownership for that call.

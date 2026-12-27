@@ -41,6 +41,14 @@ fn run(
             .into_iter()
             .map(Note::Info),
     );
+    if filter.is_some()
+        && !dry_run
+        && harnesses.contains(&Harness::Claude)
+        && !outcome.cli_missing
+        && outcome.failed.is_empty()
+    {
+        state = common::record_mcp(paths, state, &mut outcome);
+    }
     if let Some(hash) = omp_hash
         && !outcome.host_failed.contains(&Harness::Omp)
         && crate::payload::stamp_omp(&mut state, version, &hash)

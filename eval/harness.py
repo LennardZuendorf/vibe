@@ -235,10 +235,11 @@ class Sandbox:
             argv += ["--plugin-dir", str(self.plugin), "--add-dir", str(self.home)] if self.vibe else []
         return argv
 
-    def received(self, model, home, load=()):
+    def received(self, model, home, load=(), mcp=False):
         """Runs the real host against a local stub and returns the text it would have sent.
 
         The stub first asks for each skill in `load`, so their bodies are in the text too.
+        `mcp` lets the host start the installed MCP servers and adds the names of the offered tools.
         """
         requests = []
         handler = type("Handler", (Stub,), {"requests": requests, "load": list(load)})
@@ -248,13 +249,17 @@ class Sandbox:
                        NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
         for name in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"):
             env.pop(name, None)
-        done = sh(self.argv(model, home), self.repo, env)
+        argv = self.argv(model, home)
+        if mcp:  # --strict-mcp-config also drops the servers of installed plugins
+            argv.remove("--strict-mcp-config")
+        done = sh(argv, self.repo, env)
         server.shutdown()
         server.server_close()
         if not requests:
             raise SetupError(f"the host sent no request (exit {done.returncode}): {(done.stderr or done.stdout)[-400:]}")
         body = json.loads(max(requests, key=len))
-        return flatten([body.get("system", "")] + [m["content"] for m in body["messages"]])
+        names = [t["name"] for t in body.get("tools", [])] if mcp else []
+        return "\n".join([flatten([body.get("system", "")] + [m["content"] for m in body["messages"]]), *names])
 
     def canary(self, text):
         """Every line of the installed instructions must have arrived. Returns the word count."""

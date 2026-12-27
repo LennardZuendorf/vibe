@@ -136,6 +136,54 @@ fn spec_mcp_exception_cannot_spread_or_broaden_features() {
 }
 
 #[test]
+fn only_the_front_door_may_draw_on_a_terminal() {
+    let original = metadata(&["--no-deps"]);
+    check_graph(&original).unwrap();
+    let packages = original["packages"].as_array().unwrap();
+    let vibe = packages.iter().position(|p| p["name"] == "vibe").unwrap();
+    let dependencies = packages[vibe]["dependencies"].as_array().unwrap();
+    for (dependency, feature) in [
+        ("ratatui-core", "std"),
+        ("ratatui-crossterm", "underline-color"),
+        ("crossterm", "event-stream"),
+    ] {
+        let at = dependencies
+            .iter()
+            .position(|d| d["name"] == dependency)
+            .unwrap_or_else(|| panic!("vibe does not depend on {dependency}"));
+        for member in ["vibe-core", "vibe-flow", "vibe-spec"] {
+            let mut bad = original.clone();
+            let packages = bad["packages"].as_array_mut().unwrap();
+            packages.iter_mut().find(|p| p["name"] == member).unwrap()["dependencies"]
+                .as_array_mut()
+                .unwrap()
+                .push(dependencies[at].clone());
+            assert!(check_graph(&bad).is_err(), "{dependency} in {member}");
+        }
+        let mut more = dependencies[at]["features"].as_array().unwrap().clone();
+        more.push(serde_json::json!(feature));
+        for (field, value) in [
+            ("features", serde_json::json!(more)),
+            ("req", serde_json::json!("*")),
+            ("rename", serde_json::json!("innocent_alias")),
+            ("kind", serde_json::json!("build")),
+            ("target", serde_json::json!("cfg(unix)")),
+            (
+                "uses_default_features",
+                serde_json::json!(dependencies[at]["uses_default_features"] == false),
+            ),
+        ] {
+            let mut bad = original.clone();
+            bad["packages"][vibe]["dependencies"][at][field] = value;
+            assert!(
+                check_graph(&bad).is_err(),
+                "{dependency} with another {field}"
+            );
+        }
+    }
+}
+
+#[test]
 fn reviewed_package_names_cannot_hide_renamed_target_build_edges() {
     let mut meta = metadata(&["--no-deps"]);
     check_graph(&meta).unwrap();

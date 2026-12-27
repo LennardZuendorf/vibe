@@ -14,7 +14,7 @@
 use super::brief::{self, BriefContext, Role};
 use super::finding::{Finding, FindingVerdict, Severity, StageId};
 use super::skill;
-use super::stage::{Raised, Shared, ask, changed_for, diff_for, workspace};
+use super::stage::{AskOptions, Raised, Shared, ask, changed_for, diff_for, workspace};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -139,7 +139,13 @@ fn verify_one(sh: &Shared, idx: usize, raised: &Raised) -> Result<Answer, String
     prompt.push_str(&ws.layout);
     prompt.push_str(&task());
     prompt.push('\n');
-    ask(sh, &ws, &prompt, Some("sonnet"), &parse_answer).map(|(a, _)| a)
+    let opts = AskOptions {
+        model: Some("sonnet"),
+        unparsed_note: "",
+        attempts: 2,
+        deadline: None,
+    };
+    ask(sh, &ws, &prompt, &opts, &parse_answer).map(|(a, _)| a)
 }
 
 fn unverified(f: &mut Finding, check: &str) {

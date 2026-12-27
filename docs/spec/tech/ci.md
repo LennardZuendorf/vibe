@@ -18,8 +18,8 @@ CI runs only what the changed files can affect. Each job of `ci.yml` calls
 | `changes` | the change rules and their own test |
 | `spec` | strict validation and drift, with the validator built from this source |
 | `lint` | fmt, clippy `-D warnings`, `cargo-deny` on the pinned 1.88 toolchain, shellcheck, actionlint |
-| `test` | the workspace tests on stable Linux, plus the installer, release-script and verdict suites |
-| `test (macos)` | the same, only when OS-facing code or the build changed |
+| `test` | the workspace tests on stable Linux, plus the installer, release-script, verdict and status screen suites |
+| `test (macos)` | the same, only when OS-facing code, the status screen or the build changed |
 | `e2e` | `eval/probe` |
 | `ci` | the one check a ruleset requires; fails unless every picked job passed |
 
@@ -38,7 +38,7 @@ a link. A new top-level folder needs a rule and a case in `scripts/changes.test.
 | Kind | Place |
 |---|---|
 | Rust unit and integration tests | `src/` and `tests/` of the crate |
-| Shell suites for the installer and release scripts | `tests/*.sh` |
+| Shell suites for the installer, the release scripts and the status screen (`status-screen.test.sh`; the screen and its suite select `test (macos)`) | `tests/*.sh` |
 | Literal behaviour transcripts | `tests/behaviour/` |
 | Runs with a real agent | `eval/` |
 

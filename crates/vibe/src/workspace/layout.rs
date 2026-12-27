@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use vibe_core::dirs::Env;
 
 use super::id;
+use super::registry::Repo;
 
 /// The folder that holds every workspace.
 pub fn workspaces_root(env: &Env) -> Result<PathBuf, String> {
@@ -44,6 +45,31 @@ impl Layout {
         self.root.join("spec")
     }
 
+    /// The workspace's `docs` folder. A repository named `docs` takes it as its worktree.
+    pub(super) fn docs_dir(&self) -> PathBuf {
+        self.root.join("docs")
+    }
+
+    /// The folder where `vibe-spec` and `vibe-flow` read the task's designs and plans.
+    pub fn artifacts(&self) -> PathBuf {
+        self.docs_dir().join("superpowers")
+    }
+
+    /// The folder that held designs and plans before [`Layout::artifacts`] did.
+    pub fn old_artifacts(&self) -> PathBuf {
+        self.spec_dir().join("docs/superpowers")
+    }
+
+    /// The folder this workspace writes designs and plans to: the old one when a repository
+    /// folder is named `docs`, because the new one would lie inside that worktree.
+    pub fn artifact_home(&self, repos: &[Repo]) -> PathBuf {
+        if repos.iter().any(takes_docs) {
+            self.old_artifacts()
+        } else {
+            self.artifacts()
+        }
+    }
+
     /// The brief the task was started from.
     pub fn brief(&self) -> PathBuf {
         self.root.join("brief.md")
@@ -73,6 +99,12 @@ impl Layout {
     pub fn path(&self) -> &Path {
         &self.root
     }
+}
+
+/// Whether the worktree of `repo` is the workspace's `docs` folder. Case is ignored: on a
+/// case-insensitive filesystem `Docs` is the same folder.
+pub(super) fn takes_docs(repo: &Repo) -> bool {
+    repo.name.eq_ignore_ascii_case("docs")
 }
 
 #[cfg(test)]
@@ -146,5 +178,33 @@ mod tests {
         assert_eq!(l.agents_md(), PathBuf::from("/w/t/AGENTS.md"));
         assert_eq!(l.claude_md(), PathBuf::from("/w/t/CLAUDE.md"));
         assert_eq!(l.repo_dir("vibe"), PathBuf::from("/w/t/vibe"));
+        assert_eq!(l.artifacts(), PathBuf::from("/w/t/docs/superpowers"));
+        assert_eq!(
+            l.old_artifacts(),
+            PathBuf::from("/w/t/spec/docs/superpowers")
+        );
+    }
+
+    #[test]
+    fn a_repository_that_takes_the_docs_folder_keeps_the_old_artifact_place() {
+        let l = Layout {
+            root: PathBuf::from("/w/t"),
+        };
+        let repo = |name: &str| Repo {
+            name: name.into(),
+            project: "p".into(),
+            base: "main".into(),
+            path: l.repo_dir(name),
+            spec_mode: "repo-first".into(),
+            main_checkout: PathBuf::from("/src"),
+        };
+        assert_eq!(l.artifact_home(&[]), l.artifacts());
+        assert_eq!(l.artifact_home(&[repo("docs-site")]), l.artifacts());
+        for name in ["docs", "Docs"] {
+            assert_eq!(
+                l.artifact_home(&[repo("api"), repo(name)]),
+                l.old_artifacts()
+            );
+        }
     }
 }

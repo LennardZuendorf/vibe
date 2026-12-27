@@ -27,7 +27,8 @@
 //   ctx.tool.hook("execute.before")     `pre-tool`; a block throws, which stops the tool and shows
 //                                       the reason to the model.
 //   ctx.tool.hook("execute.after")      `post-tool`; its context is queued into the next model call.
-//   ctx.mcp.transform                   registers the store's MCP servers (as the old store plugin did).
+//   ctx.mcp.transform                   registers the store's MCP servers (as the old store plugin did),
+//                                       and vibe's own unless the user or the store has a `vibe`.
 //
 // OpenCode 1.x loads only a default export with `server()`, which returns its hooks (verified
 // against 1.19.6). `server` runs the same `setup` on a context that maps them:
@@ -192,21 +193,26 @@ function translate(def) {
   return out;
 }
 
-function registerServers(editor) {
-  const text = readStoreFile("mcp.json");
-  if (text === null) return;
-  let servers;
+/** The store's server table; empty when the file is missing or broken. */
+function storeServers() {
   try {
-    servers = JSON.parse(text).mcpServers;
+    const servers = JSON.parse(readStoreFile("mcp.json")).mcpServers;
+    return servers && typeof servers === "object" && !Array.isArray(servers) ? servers : {};
   } catch {
-    return;
+    return {};
   }
-  if (!servers || typeof servers !== "object" || Array.isArray(servers)) return;
+}
+
+function registerServers(editor) {
+  const servers = storeServers();
   for (const [name, def] of Object.entries(servers)) {
     if (def && Array.isArray(def.harnesses) && !def.harnesses.includes("opencode")) continue;
     if (editor.get(name) != null) continue;
     const server = translate(def);
     if (server !== null) editor.set(name, server);
+  }
+  if (!Object.hasOwn(servers, "vibe") && editor.get("vibe") == null) {
+    editor.set("vibe", { type: "local", command: [VIBE, "spec", "mcp", "--stdio", "--tools", "agent"] });
   }
 }
 

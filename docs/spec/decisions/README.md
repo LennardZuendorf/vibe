@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # Decisions
@@ -47,6 +47,7 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D61 — A guest leaves no trace](d61-a-guest-leaves-no-trace.md)
 - [D62 — Autopilot on a leash](d62-autopilot-on-a-leash.md)
 - [D63 — Behaviour is proven by evals](d63-behaviour-is-proven-by-evals.md)
+- [D64 — One status screen](d64-one-status-screen.md)
 
 ## Retired
 
@@ -60,7 +61,7 @@ Git keeps the text of each. D1 to D7 and D9 to D11 were removed earlier.
 | D18 | Three tools, no umbrella | [D40](d40-the-vibe-cli-is-the-front.md) and [D52](d52-one-product-four-concerns.md) |
 | D23 | Budgets keep today's numbers | [D58](d58-present-everywhere.md) |
 | D25 | Hook ownership | [D48](d48-global-store-and-projection.md) and [D58](d58-present-everywhere.md) |
-| D29 | TUI and recorded workflows | Never built. Bare `vibe` in M3 answers the same need |
+| D29 | TUI and recorded workflows | [D64](d64-one-status-screen.md) for the screen. Recorded workflows were never built |
 | D30 | Port with frozen oracles, hard units first | [D63](d63-behaviour-is-proven-by-evals.md) |
 | D31 | Instruct tiers | Never built. [D58](d58-present-everywhere.md) |
 | D32 | Sources and sync | Never built. [D58](d58-present-everywhere.md) |

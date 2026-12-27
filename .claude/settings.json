@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v vibe >/dev/null 2>&1; then vibe hook session-start --host claude || :; fi",
+            "command": "grep -qs '\"vibe@vibe\"[[:space:]]*:[[:space:]]*true' \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" && exit 0; if command -v vibe >/dev/null 2>&1; then vibe hook session-start --host claude || :; fi",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v vibe >/dev/null 2>&1; then vibe hook prompt --host claude || :; fi",
+            "command": "grep -qs '\"vibe@vibe\"[[:space:]]*:[[:space:]]*true' \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" && exit 0; if command -v vibe >/dev/null 2>&1; then vibe hook prompt --host claude || :; fi",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v vibe >/dev/null 2>&1 || exit 0; out=$(vibe hook pre-tool --host claude); code=$?; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; case \"$code$out\" in 2'{\"decision\":\"block\"'*) exit 2 ;; esac; exit 0",
+            "command": "grep -qs '\"vibe@vibe\"[[:space:]]*:[[:space:]]*true' \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" && exit 0; command -v vibe >/dev/null 2>&1 || exit 0; out=$(vibe hook pre-tool --host claude); code=$?; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; case \"$code$out\" in 2'{\"decision\":\"block\"'*) exit 2 ;; esac; exit 0",
             "timeout": 10
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v vibe >/dev/null 2>&1; then vibe hook post-tool --host claude || :; fi",
+            "command": "grep -qs '\"vibe@vibe\"[[:space:]]*:[[:space:]]*true' \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" && exit 0; if command -v vibe >/dev/null 2>&1; then vibe hook post-tool --host claude || :; fi",
             "timeout": 10
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v vibe >/dev/null 2>&1 || exit 0; out=$(vibe hook stop --host claude); code=$?; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; case \"$code$out\" in 2'{\"decision\":\"block\"'*) exit 2 ;; esac; exit 0",
+            "command": "grep -qs '\"vibe@vibe\"[[:space:]]*:[[:space:]]*true' \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" && exit 0; command -v vibe >/dev/null 2>&1 || exit 0; out=$(vibe hook stop --host claude); code=$?; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; case \"$code$out\" in 2'{\"decision\":\"block\"'*) exit 2 ;; esac; exit 0",
             "timeout": 10
           }
         ]

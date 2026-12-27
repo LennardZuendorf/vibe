@@ -80,7 +80,10 @@ fn prompt_flow_without_cursor_reads_as_idle() {
         first.starts_with("state=idle · transition: vibe flow state set setup.detect | vibe flow state set strategy.brainstorm | vibe flow state set feature.design | vibe flow state set quick.triage\n"),
         "{first}"
     );
-    assert!(first.contains("state=idle · no active flow"), "{first}");
+    assert!(
+        first.contains("state=idle · spec-less (no spec root) · do: quick.triage"),
+        "{first}"
+    );
     assert!(first.ends_with(STYLE), "{first}");
 }
 
@@ -341,8 +344,8 @@ fn session_start_emits_doctrine() {
         "strategy.brainstorm>strategy.spec",
         "lessons.md",
         ".vibe/run/flow/state.json",
-        "vibe-flow state set",
-        "vibe-flow policy decide",
+        "vibe flow state set",
+        "vibe flow policy decide",
     ] {
         assert!(out.stdout.contains(fact), "{fact}: {}", out.stdout);
     }
