@@ -6,7 +6,7 @@
 
 [![release](https://img.shields.io/github/v/release/LennardZuendorf/vibe?sort=semver&label=release&labelColor=2A2A30&color=D4FF00)](https://github.com/LennardZuendorf/vibe/releases/latest)
 [![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/vibe/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/vibe/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
+[![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-5C5C66?labelColor=2A2A30)](LICENSE)
 
 [Install](#install) · [Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Status](#see-every-task) · [Agents](#connect-an-agent) · [CLI reference](docs/cli.md)
 
@@ -287,4 +287,4 @@ task check              # or: bash scripts/check.sh check
 
 ## License
 
-[MIT](LICENSE) © 2026 Lennard Zündorf
+[Apache-2.0](LICENSE) © 2026 Lennard Zündorf

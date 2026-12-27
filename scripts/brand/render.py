@@ -246,7 +246,7 @@ def build_static_banner():
     im.paste(ic, (pad, 44), ic)
     wordmark_tracked(d, pad + 58, 78, 34, suffix_px=16)
     f12 = jb(12)
-    s_ = "OPEN SOURCE · MIT"
+    s_ = "OPEN SOURCE · APACHE 2.0"
     draw_text(d, (r - text_w(d, s_, f12, 0.96), 61), s_, f12, C["smoke"], track=0.96)
     fh = sg(80)
     tr = -0.055 * 80
