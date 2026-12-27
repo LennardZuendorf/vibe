@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/LennardZuendorf/vibe/main/install.s
 cargo install --locked --force --git https://github.com/LennardZuendorf/vibe vibe
 ```
 
-Packaged installs give you the latest release; this page describes `main`, and the [changelog](CHANGELOG.md#unreleased) lists what is not released yet. If `vibe --version` shows 0.9.0, read [what that release lacks](docs/cli.md#release-090).
+Packaged installs give you the latest release; this page describes `main`.
 
 The script's `--from-source` flag builds with cargo only when no release binary fits your platform.
 
@@ -89,11 +89,10 @@ next: feature.impl,feature.design,idle
 ...
 ```
 
-If it tries to start coding without a confirm, the command refuses:
+If it tries to start coding without a confirm, the command refuses with exit code 1 and the state stays `feature.plan`:
 
-```console
-$ vibe flow state set feature.impl
-ERROR: 'feature.plan' -> 'feature.impl' is a human gate: human approves plan units + picks impl mode.
+```bash
+vibe flow state set feature.impl   # refused: this step is a human gate
 ```
 
 Read the plan, then approve it:
@@ -135,7 +134,7 @@ Guide: [flow](flow/README.md)
 
 ### Get a second opinion on a change
 
-Fresh reviewers check your change against its requirement and for defects, then give one verdict. The report also says what the change does. They never edit your source. Reviews run on Claude Code, Codex, and OpenCode 1.19.6 on Linux.
+Fresh reviewers check your change against its requirement and for defects, then give one verdict. The report also says what the change does. They never edit your source. Reviews run on Claude Code, on Codex and, on Linux only, on OpenCode 1.19.6.
 
 ```bash
 vibe review --base main              # review the change since main
@@ -172,9 +171,9 @@ It only reads. A project that keeps its specs in the vibe store shows `plan in s
 the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
 
 The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
-that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
-this version on. An older folder appears after its next flow move, unless it is a task workspace, a
-registered project, the folder you are in or another worktree of a repository that vibe knows.
+that something changed 2 minutes ago. vibe never scans the disk. It knows your task workspaces, your
+registered projects, the folder you are in, folders where a flow moved in the last 90 days, and the
+other worktrees of those repositories. A missing folder appears after its next flow move.
 
 ### Work on several repositories at once
 
@@ -184,6 +183,8 @@ Register each repository once, from its checkout, with `vibe spec project init -
 
 ```console
 $ vibe task start login-fix --repo api --repo web --brief "Fix the login redirect"
+created /home/you/vibe-tasks/login-fix
+next: cd /home/you/vibe-tasks/login-fix && claude
 $ vibe task list
 ID         STATE  FLOW            FEATURE    REPOS  UNCOMMITTED  AGE
 login-fix  ready  feature.design  login-fix  2      0            0d

@@ -86,8 +86,8 @@ vibe status --plain   # the same rows once, as a table; also what a pipe gets
 ```
 
 vibe never scans the disk. It knows the task workspaces, the registered projects, the folders where
-a flow moved since you installed this version, the folder you are in, and the other worktrees of those repositories. It cannot know
-whether an agent is running: an age is the time since the last change. From this version on, `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
+a flow moved in the last 90 days, the folder you are in, and the other worktrees of those repositories. It cannot know
+whether an agent is running: an age is the time since the last change. `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`. Each flow move drops notes older than 90 days, and `vibe uninstall` removes them all.
 
 ## What ships
 
@@ -170,12 +170,6 @@ vibe --version           # confirms the install, with its revision
 cargo puts `vibe` in `~/.cargo/bin`. If you also have a release installed, `which vibe` shows which one runs.
 
 `vibe-spec --version` works once `vibe install` or the bootstrapper has linked it. `./install.sh --from-source` builds with cargo only when no release binary fits your platform.
-
-### Release 0.9.0
-
-In release 0.9.0 vibe's skills do not load in Claude Code, its plugin does not load in OpenCode 1.x, its review runs on Claude Code only, and it has no house rules page. Version 0.9.1 fixes all of this. If the newest release is still 0.9.0, build [from source](#from-source).
-
-What `main` has beyond the newest release is under [Unreleased](../CHANGELOG.md#unreleased) in the changelog.
 
 ### Hosts and scope
 
