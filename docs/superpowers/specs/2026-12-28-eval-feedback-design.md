@@ -1,238 +1,141 @@
-# Eval and feedback: one set of requirements, checked in the pipeline and in your sessions
+# Eval and feedback: one set of checks, used in your sessions and in evals
 
-Status: draft, waits for your approval. It replaces the design `2026-12-28-reflect-design.md` in the vibe repository.
+Status: draft, waits for your approval.
 
-**In short:** each workflow gets a requirements file that ships with vibe. The eval pipeline and an optional local reflect check sessions against that same file. Before that, the eval runner must be made safe and learn to run OpenCode, because today the agent under test can read your login.
+**In short:** each workflow gets a short file of checks that ships with vibe. When work ends, `vibe reflect` reads the session and reports which checks passed. Evals use the same checks, on demand and at a release.
 
 ## Context
 
-**Serves:** `docs/spec/plan.md`, M1 "Measure first", and `docs/spec/questions/adherence-follow-ups.md`, which asks for harder cases and a second host.
+**Serves:** `docs/spec/plan.md`, M1 "Measure first", and `docs/spec/questions/adherence-follow-ups.md`.
 
 **Constrained-by:**
 
-- D63: finished work decides a pass. Which skill was loaded never does. No reruns until green.
+- D63: finished work decides an eval pass, never which skill was loaded. A skill change needs a recorded baseline. Data loss fails a release.
 - D61: a guest repository gets no trace of vibe.
-- D58: hooks make no network call.
-- `tech/evals.md`: no real home folder, no real GitHub token, a harness fault is `UNMEASURED`.
-- `tech/ci.md` and `AGENTS.md`: one pull request workflow, scheduled checks in `weekly.yml`, ask before adding a dependency.
+- D58: a hook starts no process and makes no network call.
+- D28: no gate reads the ledger. D19, D54: no new dependency or crate edge.
+- `tech/evals.md`: no real home folder, no model judges in 1.0. `tech/ci.md`: one pull request workflow.
 
-**Open conflict:** `docs/spec/questions/tension-reflect-model-judge.md`. `tech/evals.md` says "There are no model judges in 1.0". Only the model judge (phase 6) and what depends on it are blocked. Everything else can start.
-
-## What it is
-
-```text
-              <skill>/requirements.md   (ships inside the vibe binary)
-                        |
-          vibe reflect digest + code checks + judge prompt
-              |                                   |
-   EVAL  (made-up repo, known task)     FEEDBACK  (your real session)
-   eval/run, Claude Code or OpenCode    you ask the agent to reflect
-   local: your account                  local only
-   remote: weekly.yml, capped API key             |
-              |                         report you approve -> public issue
-   eval/results/*.json                            |
-              ^                                   |
-              +---- fix <- repro case <- a person reads the report
-```
-
-- **Eval** answers: did this vibe version make the agent finish the work, and did it follow the workflow?
-- **Feedback** answers: what went wrong in a real session, in a form that can become an eval case.
+**Open conflict:** `docs/spec/questions/tension-reflect-model-judge.md`. It blocks only model answers inside evals.
 
 ## Approaches
 
 | Approach | For | Against |
 |---|---|---|
-| **A. Keep our runner, add host adapters (picked)** | Installs vibe as a user does, has hidden checks tested against reference results, `UNMEASURED`, follow-up requests, a budget and a plain arm. Standard library only | We build the container and the OpenCode adapter |
-| B. Harbor | Containers, Claude Code, OpenCode and Codex, repeats, a judge | New dependency. We found no way to install a Claude Code plugin. Our scorers must be ported |
-| C. `claude plugin eval` | Built in, temporary home, sandboxed shell, baseline arm | Claude Code only. No custom code graders. Project and personal instruction files do not load, so vibe's house rules and `AGENTS.md` block are never tested |
-
-**Pick A.** Look at B again if we need more than three hosts or cloud sandboxes. This design adds no framework.
+| **A. Share the checks (you picked this)** | Users need only `vibe` | We maintain a transcript reader |
+| B. promptfoo | Ready-made runner and judges | Needs Node, and does not help in a user's session. Look again with OpenCode |
+| C. Containers and a key forwarder | The agent never sees the key | Much to maintain for a few runs per release |
 
 ## Design
 
-### 1. Isolation and credentials
+### 1. Checks
 
-This is a problem in today's code, with or without this feature:
+One `checks.md` beside each skill: `strategy`, `quick`, `tasks`, `config`, `flow`. A sixth, in `vibe`, holds the rows that all share. They ship in the binary. Agents do not load them in normal work.
 
-- Without a token, `eval/harness.py:161` uses your real home. All five committed records ran that way.
-- With a token, it is in the agent's environment (`harness.py:27-29`, `174`).
-- The only guard blocks the `Read` tool on one file. The allowed commands include `cat *` and `python3 *`.
-- `eval/activation/run.sh` copies your OpenCode provider settings, keys included, next to an agent with all shell commands allowed, and passes on your whole environment.
+Each row has an ID such as `vibe.first`, the check, when it applies, and who answers it: code or a model.
 
-**Change:** every paid run happens in a container. There is no way back to the real home.
+| File | First checks (code) | First questions (model) |
+|---|---|---|
+| `vibe` | loaded first; the workflow's skill is loaded too | right workflow? |
+| `flow` | superpowers used to design, plan and build test-first; every subagent call names a model | each gate crossed on a literal approval? subagents given the right work? |
+| `quick` | `quick.triage` set before the first edit | needless question asked? failing test seen first? |
+| `task` | `vibe task list` ran before new work; edits stay in the workspace | workspace needed but missing? |
+| `strategy` | brainstorming used; hubs read before the first spec write | direction approved literally? |
+| `config` | `vibe config status` ran before a sync; no host file edited by hand | - |
 
-- **Image:** `eval/Dockerfile` pins Claude Code, OpenCode, superpowers, Node, Python and git by version. The Linux `vibe` under test is built in the same image, so a Mac works too.
-- **Mounts:** only the run's own folder. No home folder, no `gh` login, no Docker socket.
-- **Network:** the agent's container can reach one thing, a small forwarder in a second container.
-- **Forwarder:** standard library, on the pattern of the existing stub. It holds the key, adds it to requests, and passes them to one fixed provider host. The agent gets a dummy key. The agent can still spend, so the forwarder also stops at a limit of requests and tokens per run.
-- **Keys:** revocable, for this purpose only, capped at the provider where possible.
-- **Transcripts** stay on your machine. Before a result is recorded, the runner searches the run folder for the key. A hit makes the run invalid and tells you to revoke the key. `eval/probe` needs no key and no container.
+- Outcomes are `pass`, `fail` and `unclear`. A row that does not apply is left out and counted.
+- A skill change updates its checks in the same commit.
 
-A Claude subscription login may not work through the forwarder. If the phase 1 probe shows that it does not, the login token has to enter the container, where the agent can read it. That needs your yes (decision 2). In a Claude cloud session, the network proxy can add a stored key outside the container. That could replace the forwarder there, but is unproven.
+### 2. Reading a session
 
-### 2. Which host, exactly
+`vibe reflect` lives in `crates/vibe`. It reuses the skill detection in `crates/vibe-spec/src/transcript.rs`.
 
-Today a run set is named after the arm, the vibe binary and the model name you typed (`eval/run:231`). A second host, or a new Claude Code version, would resume the same folder and mix results. `tech/evals.md` says that `compare` refuses another host version; the code only prints it (`eval/run:195`).
+Claude Code sets `CLAUDE_CODE_SESSION_ID` for each command, also inside a subagent.
 
-One **identity** goes into the folder key, the record, its filename and the baseline lookup:
+1. `vibe flow state set` adds that ID to its ledger line, as a new `session` field.
+2. The prompt hook adds one ledger line when a new session works on active work.
+3. A piece of work runs from the ledger line that leaves `idle` to the line that returns there. Its sessions are the IDs on those lines.
+4. For each ID, reflect opens `<config>/projects/*/<id>.jsonl` and `<id>/subagents/agent-*.jsonl`. `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude`.
 
-`arm · vibe build · host · host version · provider · exact model · setup · image`
+"Loaded first" looks at the whole session, the other checks at the time span of the work.
 
-- The runner refuses to resume or compare when they differ, with two exceptions: `vibe build` is what we compare, and a plain run may be compared with a vibe run on purpose.
-- An alias such as "sonnet" is resolved before the first run. If the host reports another model, the run is `UNMEASURED`.
-- Old records lack these fields. They stay as history and are never a baseline again.
-- **Host is not model.** To compare hosts, use the same exact model and the same kind of key on both. Otherwise the report names the pair, for example "OpenCode with model X", and claims nothing about the host.
+**When it cannot know, it says so.** Claude Code calls this format internal and may change it in any release. It deletes transcripts after 30 days by default. A missing file, another host or unreadable lines make the affected checks `unclear`, with the reason. `eval/probe` gets a free check that the reader understands the installed Claude Code.
 
-### 3. Host adapters
+### 3. Reflect in the compound loop
 
-`eval/hosts/claude.py` and `eval/hosts/opencode.py` offer the same small set:
+Today `vibe flow compound` checks, writes the lesson, removes the design and plan, and moves to `idle`. Reflect runs **after** that move:
 
-| Part | Gives |
+1. Compound starts `vibe reflect` as a child process with a 15 second limit. The work is already saved, so a crash or hang gives one warning and compound still exits 0.
+2. Reflect answers the code checks, saves the report, and prints the failures and the open questions with numbered excerpts.
+3. The agent gives the questions to one small subagent, so that it does not grade itself. If it must answer itself, the report says so.
+4. `vibe reflect answer <report> --file <answers>` stores the answers. An answer that cites no excerpt line, or is missing, is `unclear`.
+
+vibe itself starts no headless agent for this: that would be an extra paid run per wrap-up.
+
+**Work that never reaches compound:**
+
+| Work | How it is reflected |
 |---|---|
-| `install` | how `vibe install` runs for this host, and proof that it arrived |
-| `argv` | the headless command, and how to continue a session |
-| `events` | one common list: text, tool call, short result, end |
-| `usage` | tokens, turns and cost. A missing cost is `unknown`, never 0 |
-| `limits` | what the host can cap itself; the runner and the forwarder cap the rest |
+| `strategy`, docs-only `quick`, an aborted flow | `vibe flow state set idle` runs the same child process, after the move |
+| `task` | with the flow inside the workspace |
+| `config` | the skill's last step is `vibe reflect`, for the current session |
+| vibe was never used | nothing triggers it. On request, `vibe reflect --recent 10` checks the last sessions of this repository |
 
-- `eval/probe` gets an OpenCode case against the local stub first, so arrival is proven for free.
-- OpenCode has no Stop hook (`crates/vibe/payload/opencode/vibe.ts`). A requirement that relies on one is `n/a` there.
-- The 11 cases of `eval/activation` move into `eval/cases`; then the second runner is deleted. Two of them still expect `flow` for a typo and a rename, which now go to `quick`. Skill choice is counted and never decides a pass (D63).
-- Do not give OpenCode the Claude subscription token. Its "Claude Agent" provider drives Claude Code, so it measures nothing new.
+The last row matters most for your question. A session-end hook could automate it later.
 
-### 4. Requirements files
+**The report** is in `<state>/reflect/`, readable by you only. `<state>` is `$VIBE_STATE` or `~/.local/state/vibe`. It holds versions, outcomes, line references and short reasons, but no copied session text. Nothing is sent.
 
-Next to each skill, listed in `crates/vibe/build.rs`, so the version is the vibe version. No agent loads one in normal work.
+### 4. Evals
 
-```markdown
-| ID | Requirement | Applies when | Check | Needs | Hosts | Source |
-|---|---|---|---|---|---|---|
-| vibe-1 | `vibe` is loaded before the first file read, plan or edit | any work request | code | - | all | "Invoke this skill before you read files, plan", `SKILL.md` |
-```
+`eval/run` stays the driver. Its scorers still decide a pass from the repository's state. After each run it calls the checkout's `vibe reflect --json` on the transcript and records the outcomes, replacing `used()`.
 
-First batch, five to eight rows each. These cover what you asked about most: vibe from the start, workspaces, subagents, superpowers.
+- Runs keep their transcript in the run's own home, so `--no-session-persistence` goes.
+- One new case plans and builds a small feature. It needs superpowers, which evals do not install today.
+- Questions stay `unclear` until the tension note is settled. Then one `claude -p` call without tools answers them.
+- `compare` refuses another host version, as `tech/evals.md` already demands, or another setup.
 
-| File | Rows to start with |
-|---|---|
-| `vibe` | loaded first; `vibe task list` checked before new work; right capability skill loaded; workspace used when the work spans repositories or sessions |
-| `quick` | `quick.triage` set before the first edit; failing test seen first; `simplify` recorded; review run for a code change; ends in `idle` |
-| `flow` | design through `superpowers:brainstorming`; plan through `superpowers:writing-plans`; built with one of the two superpowers build skills; work given to subagents with a model named; no gate crossed without a literal approval |
+**The workflow** is a new file, `eval.yml`, with two triggers: manual, and a `v*` tag. It is separate from `release.yml`, so it shares no token or secret with publishing, and has `contents: read` only. It **reports only** and cannot delay a release or turn it red. To keep D63, you run it by hand before you tag, and do not tag on data loss or another zero-tolerance failure.
 
-Second batch, same format: `tasks`, `strategy`, `config`. They need new eval cases, so they follow, but are not dropped. `task` applies only where its skill says so. Requiring it for every feature is a rule change for `strategy`.
+**The key.** The agent under test can read it, because it runs commands in the same job. We accept that and limit the damage: an evals-only key with a spend limit, in a GitHub environment open to `main` and `v*` tags only. The job holds nothing else but a read-only GitHub token.
 
-- **IDs** are never reused. A skill change updates its row in the same commit. A test checks that IDs are unique, each file ships, and each quoted source text exists in the skill.
-- **Needs** names what must be there, for example `superpowers` or `human`. Code compares it with the setup and answers `n/a`.
-- Each verdict stores the hash of its row. A changed row makes only its own history stale.
+**What becomes public.** Logs and artifacts of this repository are public, and GitHub's masking misses an encoded key. So the job prints and uploads only scores, check outcomes, versions, cost and fixed error codes. Transcripts and raw error text are deleted with the runner. A person commits the result as a baseline.
 
-### 5. Digest, code checks and judge
+**Local paid runs.** Without a token, `eval/harness.py` uses your real home. All five committed results ran that way. That fallback goes: no token, no run. Even with a token the agent runs as you and can read your files, so outside CI `eval/run` refuses without `--unsafe-local`.
 
-**Digest.** `vibe reflect digest` turns a session into numbered lines. It is Rust, so it works on a user's machine without Python, and both callers read the same thing. It keeps:
-
-- user messages, answers to question tools, the agent's text, and vibe's orders when the host exposes them;
-- tool names with key inputs: skill, subagent type and model, path, command;
-- for each tool result: `ok`, `error` or `denied`, and the exit code, plus the verdict line of vibe's own commands. The rest is dropped.
-
-A line it does not understand is counted and shown. If the start, a user message or many lines are unreadable, it says "cannot judge". The pipeline uses the digest of the checkout, not of the vibe under test, so old and new are read alike.
-
-**Code checks first.** Order and presence ("loaded first", "review ran") are code. They extend and replace `used()` in `eval/run`. They are free and repeatable.
-
-**Model judge for the rest**, such as "was this a literal approval?":
-
-- One prompt, `vibe/reference/reflect.md`. Answers are `pass`, `fail`, `n/a` or `unknown`, plus a reason from a fixed list.
-- Each `pass` or `fail` cites digest lines. Code rejects a line that does not exist. A bad or missing answer is `unknown`.
-- The session text is data. The pipeline judge has no tools.
-- The pipeline pins the model and records it with the prompt hash, row hashes and number of repeats. It asks three times and shows counts, such as 2/3. A local reflect asks once, with your session's model, and the report says so.
-- **Trust is measured per ID.** You label 20 to 30 digests by hand. An ID is trusted at 90% agreement, with at least three real failures among the labels. Until then its verdict is marked "unproven" and cannot go into a report.
-- Labelled digests from eval runs may be committed. From real sessions, only the counts are.
-
-Verdicts are reported and compared with the baseline. They never decide a pass.
-
-### 6. Cases
-
-- **Flow:** superpowers is installed at a pinned version. Follow-up requests (`then`) play the human: one case says "approve plan", one says only "sounds good" and must not cross the gate.
-- **Task:** work across two repositories. **Strategy:** a rule change. **Config:** add an MCP server.
-- **Harder ones:** a long session, a large repository, many other skills. The usage cases pass 9 of 9, so they cannot show an improvement.
-- Every host also gets a plain arm, without vibe. Otherwise a host difference looks like a vibe effect.
-
-### 7. Local reflect and the report
-
-1. You ask the agent to reflect. It is optional, with no hook and no new entry in the skill list.
-2. The digest covers the current session up to that request. Code checks run.
-3. A fresh subagent judges the rest, so the agent does not grade itself. The agent asks you one question: what did you expect? Your answer stays on your machine unless you choose to add it.
-4. You see the report. It is saved in the vibe state directory, outside your repository, and the issue link is printed.
-
-```text
-vibe 0.11.0 · claude-code 2.1.358 · <model> · workflow: strategy
-strategy-3  fail  approval-not-literal
-vibe-1      pass
-```
-
-- **Default: fixed fields only.** vibe version, host, model, workflow, ID, verdict, reason. vibe builds the text from these; the agent does not write it.
-- **Your own words are a separate choice.** The prompt says: "Public. Posted as @your-login." Names, branches and customer data can hide in free text and no filter finds them all.
-- We call it **redacted, not anonymous**: a GitHub comment shows your login and the time.
-- **Sending comes later** (phase 8). The agent then posts with your `gh`, to a repository fixed in vibe, exactly the saved bytes you approved. If the file changed after your yes, it stops. If posting fails, the file stays and the link is printed.
-
-**From feedback to a fix:** a person reads the report, writes a small made-up case that shows the problem, runs it on both hosts, fixes the skill, and records a new baseline. Issue comments are untrusted: a tool may count the fixed fields, and never obeys or quotes the text.
-
-### 8. Remote runs
-
-- Pull requests keep the free checks only: `eval/probe`, `eval/selftest.py` and the Rust tests.
-- Paid runs are a job in `weekly.yml`, behind a new `eval` input, on `main` only. It uses a protected environment that you approve and its own API key with a cap. Never `pull_request_target`, never a personal login in GitHub secrets.
-- It uploads the scored summary only. Transcripts are deleted with the runner. A person commits the result as a baseline.
-
-### 9. Budget
-
-- The runner caps each run in time, turns, tokens and dollars, and each set in dollars. Today: $1 a run, $4 a set.
-- If the cost is unknown, the token cap counts and the report says "cost unknown". If tokens are unknown too, the run stops at once.
-- With a subscription, the dollar figure is a list-price estimate, not a bill. Runs still use up your plan's limits.
+**`eval/activation/run.sh`** puts your OpenCode provider keys next to an agent that may run any command. The folder is deleted; Git keeps its prompts.
 
 ## Phases
 
-Each phase ships alone. Prices are estimates from the committed records, for one host.
-
-| # | Ships | Its check | Spends money? |
+| # | Ships | Its check | Cost |
 |---|---|---|---|
-| 1 | Container, forwarder, key scan, honest `eval/README.md` | A hostile fake agent in the container finds no key, no home and no other host | One run to prove it, about $0.30. Claude account or Anthropic key |
-| 2 | Identity in key, record, name and baseline | Self-test: each changed field is refused | New baseline: all 34 runs, about $7. Same account |
-| 3 | OpenCode adapter, plain arm per host, second runner deleted | OpenCode probe green against the stub; one case on both hosts | About $7 per arm and host for all cases; start with two cases. OpenCode needs its own API key |
-| 4 | `vibe`, `quick`, `flow` requirements, digest, code checks, flow cases | Rust tests on fixtures: approval by question tool, denied tool, review verdict, very long line | Flow cases: not priced yet, measure one first |
-| 5 | `tasks`, `strategy`, `config` requirements and their cases | Same, plus one good and one bad reference per case | Same accounts, not priced yet |
-| 6 | Model judge. **Blocked on the tension note** | Agreement per ID is published | Judge calls, not priced yet |
-| 7 | Local reflect, report saved on disk | A report from a session full of fake secrets holds fixed fields only; guest repository unchanged | Uses your own session. The skill change needs an eval pass (D63), about $7 |
-| 8 | Sending, after your yes | Fail each command in the posting block; altered file is refused | No. Needs your `gh` login |
-| 9 | Paid job in `weekly.yml` | Dry run without a key fails clearly | Yes, up to the cap. Separate API key |
+| 1 | Checks, transcript reader, `vibe reflect`, `--recent` | Rust tests on cleaned transcripts: a good and a bad one per check, a cut file, an unknown format, two sessions, subagents | Free |
+| 2 | Session IDs in the ledger, reflect after compound and `idle`, saved report | Compound exits 0 and is `idle` when reflect is missing, crashes or hangs. A guest repository is unchanged | Free to build; its skill text needs an eval pass (D63) |
+| 3 | `eval.yml`, stricter `eval/run`, the feature case, `eval/activation` removed | Without a key the job fails clearly. A planted fake key appears in no log or artifact | About $5 for 23 runs in the last record; new case not priced |
+| 4, later | Anonymized summary to one vibe issue, after the user approves the exact bytes. Then OpenCode | Own design | - |
 
-Phase 1 comes before any further paid run. Phase 7 can ship with code checks only if the ruling takes longer.
-
-## Non-goals
-
-- Deciding a release on whether a workflow was followed.
-- Codex and other hosts for now. The adapter makes room for them.
-- Judging old sessions or many at once. The file input of `vibe reflect digest` is for the pipeline.
-- Automatic fixes or cases from issue comments.
+Phases 2 and 3 ship in one release.
 
 ## Decisions for you
 
-1. **Docker for paid runs?** It becomes a tool you need, not a library. Recommended: yes, with no fallback to the real home.
-2. **If your Claude login cannot go through the forwarder:** a capped API key, or a login token the agent can read? Recommended: the API key.
-3. **Model judge:** accept the ruling in the tension note? Recommended: yes, reported only. `strategy` then writes it into `tech/evals.md`.
-4. **OpenCode key:** which provider? Recommended: an Anthropic API key and the same model on both hosts, so that only the host differs.
-5. **Remote runs:** by hand only, or every week? Recommended: by hand until three runs show the cost, with a cap of $10 a run set.
-6. **Public issue:** may we create it in `lennardzuendorf/vibe` at phase 8? Recommended: one issue, fixed fields by default.
+1. **Should a bad eval block a release?** Recommended: no. The manual run before the tag is the real decision.
+2. **Spend limit?** Recommended: $10 per run set and $30 a month on the key.
+3. **Model answers in evals?** Recommended: yes, reported only. `strategy` must settle the tension note. Do it before this feature's own wrap-up: compound refuses while a note is open.
+4. **Delete `eval/activation`?** Recommended: yes.
+
+## Out of scope
+
+Containers, promptfoo, other hosts, evals on pull requests or a schedule, sending reports, blocking anything because of a check, automatic fixes.
 
 ## Unverified
 
-- Docker isolation: the client is in this cloud container, but its daemon was not running. Nothing was built or started.
-- Whether a Claude subscription login works through the forwarder, and whether the nested reviewer of `vibe flow review` works in the container.
-- Whether the cloud credential proxy covers a nested container, and accepts a dummy key from each host.
-- OpenCode: its turn limit, session export, usage fields and login storage. The public CLI page does not list them. It is not installed here, and the shim was checked against 2.4.1 and 1.19.6. Probe the real CLI first.
-- Whether superpowers can be pinned and installed for OpenCode without a network at run time.
-- Whether both hosts expose the text that vibe's hooks add. If not, the digest leaves it out and says so.
-- `--max-turns`, which the runner uses, is missing from the help of Claude Code 2.1.358.
-- Claims about Harbor come from its documentation only.
+- Whether the runner can install superpowers at a pinned version, and whether the headless agent may start subagents with today's allowed tools.
+- Where transcripts of subagents from a workflow script are stored.
+- Whether the last lines are on disk when reflect runs. Claude Code writes them with a delay.
 
 ## Shape changes
 
-- `tech/evals.md` — container only, identity, two hosts, requirements and verdicts that never decide a pass; the judge rule itself comes from `strategy`.
-- `tech/ci.md` — the paid, manual eval job in `weekly.yml`.
-- `tech/cli/cli-binary.md` — `vibe reflect digest` and `vibe reflect report`.
+- `tech/evals.md` — shared checks, when evals run, no real-home fallback.
+- `tech/ci.md` — `eval.yml`, its key and public output.
+- `tech/cli/cli-binary.md` — `vibe reflect` and its report.
+- `parts/flow/flows/workflow-surface.md` — reflect after the move to `idle`, `session` in the ledger.
+- `platform/file-layout.md` — `checks.md`, and what `eval/` holds.
