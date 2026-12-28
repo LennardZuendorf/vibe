@@ -47,7 +47,10 @@ fn parse(text: &str) -> Result<Vec<Check>, String> {
     if rows.next() != Some("| ID | Check | Applies when | By |") {
         return Err("no `| ID | Check | Applies when | By |` table".to_string());
     }
-    rows.skip(1).map(row).collect()
+    if !rows.next().is_some_and(|line| line.starts_with("|---")) {
+        return Err("no `|---` line under the table header".to_string());
+    }
+    rows.map(row).collect()
 }
 
 fn row(line: &str) -> Result<Check, String> {
@@ -96,5 +99,12 @@ mod tests {
         let text = "| ID | Check | Applies when | By |\n|---|---|---|---|\n| `vibe.x` | X | always | person |\n";
         let error = parse(text).unwrap_err();
         assert!(error.contains("person"), "{error}");
+    }
+
+    #[test]
+    fn a_table_without_a_separator_line_is_an_error() {
+        let text = "| ID | Check | Applies when | By |\n| `vibe.x` | X | always | code |\n| `vibe.y` | Y | always | code |\n";
+        let error = parse(text).unwrap_err();
+        assert!(error.contains("|---"), "{error}");
     }
 }
