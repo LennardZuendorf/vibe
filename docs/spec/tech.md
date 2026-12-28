@@ -2,7 +2,7 @@
 type: hub
 scope: technical
 children: [tech/ci.md, concepts/architecture-overview.md, concepts/cross-tool-contracts.md, concepts/engine-module-boundaries.md, concepts/risks-and-mitigations.md, platform/layers.md, platform/file-layout.md, platform/adapter-contract.md, tech/contracts.md, tech/rust.md, tech/spec.md, tech/cli.md, tech/evals.md, tech/flow-review.md, tech/flow-review-summary.md, tech/milestone-spec-feature-contract.md]
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # vibe — Technical Architecture
@@ -14,8 +14,9 @@ validation. Flow owns the cursor for planned work, evidence and review. Steering
 owns the house rules and their projection into every host. Tasks (cli) own
 isolated working copies. Host adapters carry all four.
 
-The session you work in does the work
-([D53](decisions/d53-one-orchestrator-session-guided.md)). vibe starts a process
+The session you work in dispatches subagents, which do the work
+([D53](decisions/d53-one-orchestrator-session-guided.md),
+[D65](decisions/d65-orchestrator-first.md)). vibe starts a process
 itself for an independent check and, from M4, for an autopilot worker
 ([D62](decisions/d62-autopilot-on-a-leash.md)). When an agent stops is fixed by
 [D59](decisions/d59-the-request-is-the-approval.md).

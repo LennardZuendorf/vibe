@@ -3,7 +3,7 @@ type: hub
 scope: implementation
 covers: milestones, current focus, decisions
 children: [concepts/product-milestones.md, tech/evals.md, decisions/README.md, questions/adherence-follow-ups.md]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # vibe — Implementation Plan
@@ -26,6 +26,13 @@ M2 starts when the M1 exit criteria hold.
 
 - [Decisions](decisions/README.md) — one note each, and the retired ones
 - [Open: adherence](questions/adherence-follow-ups.md) — what still keeps agents off vibe
+
+## Spec ahead of the repo
+
+Shipped skill, template and `CLAUDE.md`/`AGENTS.md` text still describe the old behaviour until
+[D65](decisions/d65-orchestrator-first.md) and [D66](decisions/d66-debug-and-fix-on-quick.md) are built:
+for example the main agent doing a quick fix itself, fixed model names, and no `debug` skill.
+The review models in D65 are today's code.
 
 This plan holds no backlog and no feature status ([D56](decisions/d56-the-spec-is-context.md)).
 Issues and `vibe-spec feature status` answer those.

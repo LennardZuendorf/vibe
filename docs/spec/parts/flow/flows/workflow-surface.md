@@ -1,6 +1,6 @@
 ---
 type: flow
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # Workflow Surface
@@ -19,7 +19,7 @@ States, delegates, write surfaces and legal edges are **data** in `flow/state-ma
 | `feature.design`, `feature.plan` | Write a design, then a task plan with a check per task. |
 | `feature.impl`, `feature.verify` | Execute the plan test-first, then collect evidence and a review. |
 | `feature.compound` | Write the declared shape changes, then `vibe flow compound` records the lesson, removes the design and plan and returns to `idle`. |
-| `quick.triage`, `quick.fix`, `quick.verify` | Diagnose a small issue, fix it test-first, prove the fix. |
+| `quick.triage`, `quick.fix`, `quick.verify` | Restore intended behaviour: find the cause, fix it test-first, prove the fix. |
 
 Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate.
 
@@ -52,7 +52,7 @@ flowchart LR
         verify -->|"drift"| plan
     end
     idle(("idle")):::key --> detect & brainstorm & triage & design
-    triage -->|"scope balloons"| design
+    triage -->|"new behaviour or redesign"| design
     apply & spec & check & compound --> done(("idle"))
     classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
 ```

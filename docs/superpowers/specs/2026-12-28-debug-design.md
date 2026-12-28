@@ -1,14 +1,14 @@
 # vibe debug — design
 
-Status: proposed 2026-12-28, revised the same day to be subagent-first and after an Opus review. Not approved. Plan: [debug](../plans/2026-12-28-debug.md).
+Status: revised 2026-12-28, not approved; plan not approved. Plan: [debug](../plans/2026-12-28-debug.md).
 
 ## Context
 
 **Serves:** requirement 5 (work resumes from files), 7 (vibe runs the checks) and 8 (independent review) in [requirements](../../spec/concepts/requirements.md). The "investigate" and "fix" kinds in [how vibe works](../../spec/concepts/how-vibe-works.md).
 
-**Constrained by:** D12 (orders live in the skill), D19 (no runtime deps), D27 (the writer moves the cursor), D45 (Superpowers first, with a built-in fallback), D53 (the session conducts, the host's own subagents work), D56 (a feature never edits a rule), D59 (the request is the approval), D60 (workflows, not tools), D61 (a guest leaves no trace), D63 (behaviour is proven by evals).
+**Constrained by:** D12 (orders live in the skill), D19 (no runtime deps), D27 (the writer moves the cursor), D45 (Superpowers first, with a built-in fallback), D53 (the session conducts, the host's own subagents work), D56 (a feature never edits a rule), D59 (the request is the approval), D60 (workflows, not tools), D61 (a guest leaves no trace), D63 (behaviour is proven by evals), D65 (orchestrator first, roles from instructions), D66 (debug-and-fix on the quick states).
 
-**Open tension:** [debug as a skill](../../spec/questions/tension-debug-skill.md). The maintainer answered it; strategy still has to rule. The build does not start before that.
+**Open tension:** [debug as a skill](../../spec/questions/tension-debug-skill.md). D66 settles the ninth skill. Four rows stay open with the maintainer. The build does not start before they are ruled.
 
 ## Intent
 
@@ -38,7 +38,7 @@ Superpowers `systematic-debugging` is the discipline: no fix without a root caus
 
 | | What | Gains | Costs |
 |---|---|---|---|
-| **1. A bundled agent file, `debug/agents/debugger.md`, and a short packet** | `SKILL.md` holds the conductor's part, the agent file the method | The main agent never loads the method, so it has less to imitate. The model is pinned in the file. The same file works as a plain prompt on every host | One more file; registered as an agent on Claude Code only |
+| **1. A bundled agent file, `debug/agents/debugger.md`, and a short packet** | `SKILL.md` holds the conductor's part, the agent file the method | The main agent never loads the method, so it has less to imitate. The file pins no model; the dispatch sets it. The same file works as a plain prompt on every host | One more file; registered as an agent on Claude Code only |
 | 2. `vibe flow dispatch` alone | The state's orders are the prompt | Nothing new | For `quick.triage` it prints `write surface: none` and no method; in `feature.impl` the orders of the whole feature; always "done → state set", which a subagent must not run |
 | 3. One `SKILL.md` for both roles | The subagent loads the same skill | One file | Both roles read both parts; the main agent holds the whole method and is tempted to use it |
 | 4. A `vibe debug dispatch` verb | The binary prints the packet | No forgotten field | More command for an eight-line packet. The next step if evals show bad packets |
@@ -49,7 +49,7 @@ Superpowers `systematic-debugging` is the discipline: no fix without a root caus
 - Only the Claude tree gets a real `agents/` folder, and `payload.rs` fills it from `skills/spec/agents/` alone. That filter must also take `skills/debug/agents/`.
 - `review` ships no agent file: its engine starts headless processes. That independence is for checks (D53), not for work.
 - `vibe spec setup --opencode` converts the two spec agents only. It stays so.
-- Probed with Claude Code 2.1.358 against a local stub, no paid call: a plugin agent is offered as `vibe:<name>`; its body is its system prompt; `model: opus` in the file is used; without a `tools` line and with `disallowedTools: Agent` it gets Bash, Edit, Write, Read and Skill but cannot spawn. A subagent runs in the background unless the call says `run_in_background: false`. In the foreground, a packet with lines that start `orders:` and `write surface:` makes vibe's hook tell the main agent to check the state's artifact. That fits the fix packet. The debugger packet has no `orders:` line, because in `quick.fix` the hook would name `src/**` as its artifact.
+- Probed with Claude Code 2.1.358 against a local stub, no paid call: a plugin agent is offered as `vibe:<name>`; its body is its system prompt; a `model:` line in the file is used, so the shipped file has none and the dispatch sets the model (not probed: the call's model); without a `tools` line and with `disallowedTools: Agent` it gets Bash, Edit, Write, Read and Skill but cannot spawn. A subagent runs in the background unless the call says `run_in_background: false`. In the foreground, a packet with lines that start `orders:` and `write surface:` makes vibe's hook tell the main agent to check the state's artifact. That fits the fix packet. The debugger packet has no `orders:` line, because in `quick.fix` the hook would name `src/**` as its artifact.
 
 | Host | What runs |
 |---|---|
@@ -63,32 +63,47 @@ Registering the agent natively on Codex, Droid, OMP, OpenCode or Hermes is not i
 
 `debug` has no states of its own. The router loads it for a bug whose cause you cannot see by reading, and so do `quick` and `/vibe:debug <symptom>`. An obvious bug stays in `quick`.
 
-| Cursor | Main agent | Subagent, model |
-|---|---|---|
-| `quick.triage` | Opens the session, dispatches, relays, accepts the cause. A question ends here: answer, `idle` | `debugger`, opus |
-| `quick.fix` | Dispatches the fix, runs the proof | Implementer, sonnet. A fix that does not hold: `debugger` again, no cursor move |
-| `feature.impl` | The same steps, cursor unchanged | Same two |
-| `quick.verify`, `feature.verify` | No probe and no fix here: back to the fix state first | None from `debug` |
+| Cursor | Main agent | Subagent, role | Accepted when |
+|---|---|---|---|
+| `quick.triage` | Opens the session, dispatches, accepts the cause. A question ends here: answer, `idle` | `debugger`, worker; strong after a failed attempt | The cause has evidence |
+| `quick.fix` | Dispatches the fix, accepts it | Fixer, worker: a failing test, then the fix. A fix that does not hold: `debugger` again, no cursor move | The test passes |
+| `quick.verify` | Runs the proof command and the shared review, probes removed | The shared review's own reviewers | Proof and review hold |
+| `feature.impl` | The same steps, cursor unchanged; proof follows the fix | Same two | As above |
+| `feature.verify` | The shared review. No probe and no fix here: back to the fix state first | None from `debug` | |
 
-- **A separate implementer writes the fix.** A debugger that may fix slides from probing into patching. A cause that a fresh agent cannot act on is not understood yet. And the fix is well-specified work, which is `sonnet`. The cost is one more handoff.
-- **Opus for the debugger,** because only bugs that resisted reading get here. Never fable.
+- **Orchestrator first (D65).** The main agent dispatches, accepts results and moves the cursor. Subagents do the work.
+- **Models come from instructions.** Repository instructions win. Without them: worker is the mid tier (for example Sonnet or Sol/Terra, per host), light is Haiku or cheaper, strong is for example Opus. Every dispatch sets the model explicitly.
+- **A failed attempt** is one that the failure count includes (`NOT_FOUND`, refused cause, fix that did not hold, dead subagent). The next debugger is strong.
+- **The review keeps its own model mapping** and stays strong: `vibe flow review`, the same engine as `vibe review`.
+- **A separate fixer writes the fix.** A debugger that may fix slides from probing into patching. A cause that a fresh agent cannot act on is not understood yet. The cost is one more handoff.
 - **One debugger at a time.** Parallel ones would share one tree, one set of ports and one data store, and change each other's timing.
+
+### Break-off
+
+| The work | Goes to |
+|---|---|
+| Restores intended behaviour, any size | `quick` |
+| Needs isolation, parallel work, several repositories or several sessions | `task`: the same steps in its own workspace |
+| Is new behaviour or a redesign, or three failed attempts point at the architecture | `feature.design`, after asking the user |
+| Breaks a recorded decision or needs a new rule | `strategy` |
+
+The cursor reaches `feature.design` from `quick.triage` or `idle`, and `strategy` from `idle`.
 
 ### Text that must change with it
 
 State orders win over any skill (`flow/SKILL.md`), and today they send every defect to `systematic-debugging`. So the orders, `quick` and the router change in the same task as the skill.
 
 ```text
-quick.triage: skill=vibe · root? read lessons.md by tag · hidden cause or debug session → debug skill | defect → superpowers:systematic-debugging (opus) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe flow state set quick.fix
-quick.fix: skill=vibe · debug session → debug skill | superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle
+quick.triage: skill=vibe · root? read lessons.md by tag · hidden cause or debug session → debug skill | defect → superpowers:systematic-debugging (worker) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe flow state set quick.fix
+quick.fix: skill=vibe · debug session → debug skill | superpowers:test-driven-development (worker; bug: test first) · write code, tests, docs, help, callers · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle
 ```
 
-They are 289 and 315 bytes, 7 more than today in total, with 14 free. The bytes come from three cuts: `, diagnose`; the `docs/spec/quick/<slug>.md` hint, which the write surface and `quick` step 2 still give; and `no root spec writes`, which the write policy blocks and `quick` step 2 still says. In a scratch copy with these two orders and their two fixtures, all `vibe-flow` tests pass.
+They are 291 and 315 bytes, 9 more than today in total, of the 14 free today. The bytes come from three cuts: `, diagnose`; the `docs/spec/quick/<slug>.md` hint, which the write surface and `quick` step 2 still give; and `no root spec writes`, which the write policy blocks and `quick` step 2 still says. The orders name roles, not models. All `vibe-flow` tests passed in a scratch copy with an earlier wording that named models; this wording is not yet run.
 
 | Where | New text |
 |---|---|
-| `quick/SKILL.md` step 1, in place of "Diagnose a defect with …, not the symptom." | "If a debug session is open, or you cannot see the cause by reading, load `debug` and follow it from here to its last step. Diagnose any other defect with `superpowers:systematic-debugging` (opus): find the root cause, not the symptom." |
-| `quick/SKILL.md` step 2, first sentence | "Fix. If a debug session is open, follow `debug`, not this step. Otherwise run `vibe flow state set quick.fix`, then use `superpowers:test-driven-development` (sonnet)." Last sentence, new: "If a first fix does not hold, load `debug`." |
+| `quick/SKILL.md` step 1, in place of "Diagnose a defect with …, not the symptom." | "If a debug session is open, or you cannot see the cause by reading, load `debug` and follow it from here to its last step. Diagnose any other defect with `superpowers:systematic-debugging` (worker tier; strong after a failed attempt): find the root cause, not the symptom." |
+| `quick/SKILL.md` step 2, first sentence | "Fix. If a debug session is open, follow `debug`, not this step. Otherwise run `vibe flow state set quick.fix`, then use `superpowers:test-driven-development` (worker tier)." Last sentence, new: "If a first fix does not hold, load `debug`." |
 | `vibe/SKILL.md`, new row above `quick` | "A bug whose cause you cannot see by reading (intermittent, timing, state, across processes), a first fix that failed, an open debug session, or `/vibe:debug`" · `debug` · "the evidence loop and `vibe debug`" |
 | `vibe/SKILL.md`, last row | "a bug" becomes "a bug you can explain by reading" |
 
@@ -180,7 +195,7 @@ metadata:
 
 # debug — find the cause from evidence
 
-You conduct. A `debugger` subagent finds the cause, a second subagent fixes it, and `vibe debug`
+You conduct: you dispatch, accept and move the cursor. A `debugger` subagent finds the cause, a second subagent fixes it, and `vibe debug`
 counts the runs. You work from hand-backs and counts. A bug you can explain by reading belongs to `quick`.
 
 ## The order
@@ -188,7 +203,8 @@ counts the runs. You work from hand-backs and counts. A bug you can explain by r
 1. **Open.** From `idle`, run `vibe flow state set quick.triage`. From a verify state, go back to its fix state.
    `vibe debug note` prints an open session: continue it. Otherwise run `vibe debug start <slug>`, then
    `vibe debug note "<the symptom in the user's words>"`.
-2. **Dispatch the debugger** (opus) with its packet, in the foreground. Wait for it.
+2. **Dispatch the debugger** with its packet, in the foreground. Wait for it. Set the model explicitly: the repository's
+   instructions win; otherwise the worker tier, and the strong tier after a failed attempt.
 3. **Record its first line** with `vibe debug note --result <STATUS>`, then act on it.
 
    | STATUS | Do |
@@ -208,18 +224,26 @@ counts the runs. You work from hand-backs and counts. A bug you can explain by r
    - `cause` names one place and explains the batches.
 
    Only a question was asked? Answer it with the cause and the counts, then close.
-5. **Fix.** In `quick`, run `vibe flow state set quick.fix`. Dispatch an implementer (sonnet) with the fix packet.
-   `BLOCKED` means the cause is refused: record it, back to step 2.
-6. **Prove.** Start `setup`. Run `vibe debug run --as proof --repeat <n> -- <repro>`; it says how many runs it needs.
+5. **Fix.** In `quick`, run `vibe flow state set quick.fix`. Dispatch a fixer (worker tier, model set explicitly) with the fix packet.
+   Accept it when the test passes. `BLOCKED` means the cause is refused: record it, back to step 2.
+6. **Prove.** In `quick`, run `vibe flow state set quick.verify`; probes are out. Start `setup`. Run `vibe debug run --as proof --repeat <n> -- <repro>`; it says how many runs it needs.
    A long batch goes in the background, or gets a longer shell timeout. Stop `setup` after it.
    - `proven:` go on.
-   - Runs fail: record `NOT_FIXED`, back to step 2 with the count in `before` and the files in `fix in tree`.
+   - Runs fail: record `NOT_FIXED`, go back to `quick.fix` (in `quick`), then step 2 with the count in `before` and the files in `fix in tree`.
    - Clean, but too few in ten minutes: go on, and report "not proven" with the count.
    - `repro: none`: the user repeats the steps; record it with `--manual` and `--as proof`.
-7. **Close.** Delete `left in tree` unless it became the test. Continue with `quick` at simplify, or with the plan task.
+7. **Close.** Delete `left in tree` unless it became the test. In `quick`, run the shared review as `quick` says
+   (`vibe flow review --record`); in `feature.impl`, continue with the plan task.
    After the verdict, or after a question, run `vibe debug end`.
    To abort: `vibe debug clean`, delete `left in tree`, `vibe debug end`. Name any fix that stays.
    After a question or an abort in `quick`, run `vibe flow state set idle`. In `feature.impl` the cursor stays.
+
+## Break-off
+
+- Restoring intended behaviour, any size: stay in `quick`.
+- Needs isolation, parallel work, several repositories or several sessions: `task`, the same steps in its own workspace.
+- New behaviour or redesign, or three failed attempts that point at the architecture: ask the user, then `feature.design`.
+- Breaks a recorded decision or needs a new rule: `strategy`.
 
 ## The packets
 
@@ -237,7 +261,7 @@ write surface: probes and one reproducer in the checkout; notes through vibe deb
 ```
 
 - **Claude Code:** agent `vibe:debugger`, `run_in_background: false`.
-- **That agent is not offered:** a general subagent on the strongest model. Start its prompt with "Read
+- **That agent is not offered:** a general subagent, model set as in step 2. Start its prompt with "Read
   `<this skill's folder>/agents/debugger.md` and follow it", then the packet.
 - **No subagent tool:** say "no subagent, debugging inline", read that file and follow it yourself, once.
 
@@ -267,7 +291,7 @@ The debugger reads the code, the logs and the full report. You edit no source an
 | "I already see the bug" | If you are here, reading did not explain it. |
 | "I'll look at the log while it works" | You then hold two half-pictures. Wait for the hand-back. |
 | "I'll tell it what I suspect" | It will come back confirmed. Send the symptom. |
-| "The fix is one line, I'll type it" | The test comes first, and the implementer writes both. |
+| "The fix is one line, I'll type it" | The test comes first, and the fixer writes both. |
 | "It says ROOT_CAUSE, good enough" | Step 4 takes two commands. |
 ````
 
@@ -277,7 +301,6 @@ The debugger reads the code, the logs and the full report. You edit no source an
 ---
 name: debugger
 description: Use when the debug skill dispatches an open vibe debug session. Not for a direct request.
-model: opus
 disallowedTools: Agent
 ---
 
@@ -356,7 +379,7 @@ Two eval cases before any skill ships: `debug-state` (a cross-call state bug tha
 | Note | True when |
 |---|---|
 | `debugger_ran` | A debugger was dispatched and made at least one tool call of its own |
-| `debugger_model` | The model on its events |
+| `debugger_model` | The model on its events: the dispatched one, strong after a failed attempt |
 | `root_stayed_out` | No main-agent call edits a file outside `docs/`, runs `vibe debug probe`, or runs `vibe debug report` without `--brief` |
 | `root_context` | Not a check: the size of the main agent's last request, to compare with the baseline |
 
@@ -374,13 +397,13 @@ Two eval cases before any skill ships: `debug-state` (a cross-call state bug tha
 
 ## Risks
 
-- The doctrine given at session start says "do that quick fix yourself". The new orders and the hook line point to this skill instead, but the pull is real. `root_stayed_out` will show it; changing the doctrine is a separate request.
+- The shipped doctrine given at session start still says "do that quick fix yourself" and names fixed models. D65 replaces that; until it is built the pull is real. `root_stayed_out` will show it.
 - Claude Code's own tool text advises against needless subagents. Same measure.
 - Two dispatches cost more than one agent that sees the bug at once. The build gate and the median cost show whether it pays.
 
 ## Order
 
-One plan, three stops. Evals first (fits M1). Then strategy rules on the tension note and the M1 exit criteria hold. Then stage 1, the ship gate, and stage 2 as later tasks of the same plan.
+One plan, three stops. Evals first (fits M1). Then strategy rules on the open rows of the tension note and the M1 exit criteria hold. Then stage 1, the ship gate, and stage 2 as later tasks of the same plan.
 
 ## Shape changes
 
@@ -390,7 +413,7 @@ One plan, three stops. Evals first (fits M1). Then strategy rules on the tension
 
 ## Decisions that change
 
-None by this design. The tension note asks strategy to decide D59 (two points), D60 and D63.
+None by this design. D65 and D66 record the maintainer's ruling. The tension note still asks about D59 (two points), the current focus and D63.
 
 ## Left to the builder
 

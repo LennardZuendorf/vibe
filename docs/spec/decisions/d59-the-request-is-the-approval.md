@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # D59 — The request is the approval
@@ -30,6 +30,9 @@ strategy gate of [D56](d56-the-spec-is-context.md) stays as it is.
 
 **Amended 2026-12-24 (owner).** The managed `AGENTS.md` block is short and holds a short form of
 this rule, so that the routing line above it is read. The full rule stays where an agent works.
+
+**Amended by [D66](d66-debug-and-fix-on-quick.md):** a fix also stops to ask before it moves to
+`feature.design`, including after three failed attempts that point at the architecture.
 
 **Status:** in force for direct requests. One `vibe:request` block in the `quick` skill
 holds the rule, and the house rules carry its bytes. Direct work without a cursor
