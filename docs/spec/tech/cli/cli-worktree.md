@@ -3,12 +3,12 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # Task workspaces (`vibe task`)
 
-`vibe task` gives one task a folder with one git worktree per repository, all on one branch ([D54](../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md), amends D41). Code: `crates/vibe/src/workspace/`. Registry and locks: [workspace registry](cli-registry.md).
+`vibe task` gives one task a folder with one git worktree per repository, all on one branch ([D54](../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)). Code: `crates/vibe/src/workspace/`. Registry and locks: [workspace registry](cli-registry.md).
 
 ```
 <root>/<id>/             # root = flow root; <root> is $VIBE_WORKSPACES, else ~/vibe-tasks
@@ -47,6 +47,6 @@ The harness comes from the per-user projection; no `.claude/` tree is written.
 - **Recovery.** Confirm the holder is gone, delete the named lock file, re-run the same command. A `creating` entry resumes; `remove` also cleans it.
 - **Doctor.** `vibe doctor` prints one `workspace lock <path> (age ...)` line per `workspaces.lock` and `workspace-<id>.lock` in the store; an old one adds `owner liveness unverified`. It also reports a `CLAUDE_PROJECT_DIR` or `VIBE_ROOT` that points at another git worktree.
 
-## Against D51 and the multi-repo contract
+## Against the old task decision and the multi-repo contract
 
-This is the shipped answer to the multi-repo task question ([#109](https://github.com/LennardZuendorf/vibe/issues/109)). The manifest is the registry entry ([workspace registry](cli-registry.md)). The workspace root holds the one flow cursor, as [D53](../../decisions/d53-one-orchestrator-session-guided.md) has one orchestrator session per task; each repository worktree keeps an empty, isolated `.vibe/run/`. The verb is `start`, not D51's `new`. D51 describes one cursor per member worktree and independent member branches; this implementation uses one shared branch name per task, one cursor at the workspace root, and a single task spec folder as the one feature-artifact owner ([D49](../../decisions/d49-the-spec-root-stays-the-durable-owner.md)). Aggregate status in `task status` is derived from the root cursor and each repository's git state, never stored. `--quick`, `--feature` and `review` are not built here: `review` lands with the Flow runner ([#106](https://github.com/LennardZuendorf/vibe/issues/106)).
+This is the shipped answer to the multi-repo task question ([#109](https://github.com/LennardZuendorf/vibe/issues/109)). The manifest is the registry entry ([workspace registry](cli-registry.md)). The workspace root holds the one flow cursor, as [D53](../../decisions/d53-one-orchestrator-session-guided.md) has one orchestrator session per task; each repository worktree keeps an empty, isolated `.vibe/run/`. The verb is `start`, not `new`. It uses one shared branch name per task, one cursor at the workspace root, and a single task spec folder as the one feature-artifact owner ([D49](../../decisions/d49-the-spec-root-stays-the-durable-owner.md)). Aggregate status in `task status` is derived from the root cursor and each repository's git state, never stored. `--quick`, `--feature` and `review` are not built here: `review` lands with the Flow runner ([#106](https://github.com/LennardZuendorf/vibe/issues/106)).

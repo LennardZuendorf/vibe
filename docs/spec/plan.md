@@ -3,7 +3,7 @@ type: hub
 scope: implementation
 covers: milestones, current focus, decisions
 children: [concepts/product-milestones.md, tech/evals.md, decisions/README.md, questions/adherence-follow-ups.md]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # vibe — Implementation Plan
@@ -19,6 +19,7 @@ Five milestones lead to several tasks at once; 1.0 is the fourth. The
 
 1. The eval set and a recorded baseline ([evals](tech/evals.md)).
 2. The known bugs: skill metadata that does not parse, feature review against the real binary, one meaning of "small".
+3. `task` end to end ([D65](decisions/d65-task-runs-end-to-end.md)): cut the workspaces, then skill, subagents and state CLI.
 
 M2 starts when the M1 exit criteria hold.
 

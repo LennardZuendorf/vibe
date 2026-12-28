@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 - **D42 — Global spec space (v0.5).** A global lessons library at `~/.config/vibe/spec/lessons.md` merges into `lessons-for` answers (repo wins on tag conflict); `~/.config/vibe/repos.json` is the only cross-repo discovery — never disk scans.
@@ -10,3 +10,5 @@ updated: 2026-12-25
 - **Amended by [D61](d61-a-guest-leaves-no-trace.md).** The store also holds memory per repository, keyed by git remote. "Repo wins" and "never disk scans" stand. `vibe space` was never built and is no longer planned under that name.
 
 - **Amended by [D64](d64-one-status-screen.md).** The state dir also holds a disposable list of folders where a cursor moved. "Never disk scans" stands.
+
+- **Amended by [D65](d65-task-runs-end-to-end.md):** task workspaces are removed, so `workspaces.json` and the merge at `task start` go with them.

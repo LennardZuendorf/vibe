@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # D56 — The spec is context; features conform to it
@@ -49,3 +49,5 @@ reference point for review.
 
 Narrows the compound clause of [D46](d46-promote-then-delete.md): promotion still
 runs, limited to declared shape changes and lessons.
+
+**Amended by [D65](d65-task-runs-end-to-end.md):** for a task, the plan approval takes the place of the ship approval, and covers the declared shape changes.

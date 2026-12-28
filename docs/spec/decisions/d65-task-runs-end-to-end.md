@@ -1,0 +1,49 @@
+---
+type: decision
+updated: 2026-12-28
+---
+
+# D65 — A task runs end to end and records its own state
+
+**Decision:** `task` drives one feature from a brief to a pull request that is ready to
+merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
+
+- *What a task is.* One feature in progress in one checkout. Not a folder, not a backlog
+  item. A plan row stays a *unit* in the runtime schema.
+- *Who works.* The main session orchestrates. Subagents explore, plan, review the plan,
+  build and fix. vibe has no loop of its own ([D53](d53-one-orchestrator-session-guided.md)).
+  Superpowers gives the method where it is installed. Every step has a fallback
+  ([D60](d60-workflows-not-tools.md)).
+- *Own state.* `vibe task` records step, goal, approval, decisions, fix rounds, review and
+  pull request. It does not use the flow cursor. A task and an active flow never share a
+  checkout. It uses spec (plan, ticks, lessons) and flow (simplify, review) where needed.
+  The state is a local record, not proof.
+- *One approval.* You approve the plan once, or waive it in the brief. That covers commits,
+  pushing the task branch, a pull request, answering its comments and the wrap-up. The task
+  stops only for something that cannot be undone, a change of scope, three fix rounds
+  without success, or a review without a clear pass. Merging stays with you.
+- *Never.* Force-push, push to the default branch, deploy, delete data.
+- *Ticks.* The agent that saw a step's check pass ticks it, builders included. The session
+  checks again and unticks if needed.
+- *No workspaces.* vibe creates no worktrees and no task folders. The host or the agent
+  does that. A task that spans several repositories is not supported.
+- *Pull request.* Its text gives the goal, what was built, how it was checked and the
+  decisions, with a chart when there is a flow to show. It starts as a draft and is marked
+  ready when it can be merged.
+
+**Why:** the task skill had shrunk to folder management, and agents already manage
+worktrees. The guided workflow of 0.9.0 never ran, because it was a runtime with gates that
+always refused.
+
+**Instead of:** task workspaces, new flow states for a task, and a `vibe` command that
+drives the agents.
+
+Replaces D41 and D51 and the workspace part of
+[D54](d54-task-workspaces-and-the-full-vibe-cli.md). Amends
+[D27](d27-the-writer-is-the-gate.md), [D40](d40-the-vibe-cli-is-the-front.md),
+[D42](d42-global-spec-space-v0-5.md), [D46](d46-promote-then-delete.md),
+[D53](d53-one-orchestrator-session-guided.md), [D56](d56-the-spec-is-context.md),
+[D59](d59-the-request-is-the-approval.md) and [D62](d62-autopilot-on-a-leash.md).
+
+**Status:** approved as direction on 2026-12-28. Not built. Until then the shipped
+`vibe task` still manages workspaces.
