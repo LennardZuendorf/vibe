@@ -1,6 +1,6 @@
 # `task`: from a brief to a mergeable PR — design
 
-Status: **waits for the maintainer's approval.** The plan follows after it.
+Status: **direction agreed with the maintainer on 2026-12-28, approval comes with the plan.** Plan: [task-end-to-end](../plans/2026-12-28-task-end-to-end.md).
 
 ## Context
 
@@ -81,7 +81,7 @@ flowchart TD
 - It fixes bugs and blockers in its way and reports them. It stops for a change of architecture, a new dependency or a wider scope.
 - The session runs the task's check again. If it fails, it unticks the step.
 - With 1 or 2 plan tasks, the review at the end is the only one. From 3 tasks on, each task also gets the task review of `subagent-driven-development`. Its final review is dropped, because `vibe flow review` is the independent one.
-- Builders run one at a time. Superpowers forbids parallel builders in one checkout.
+- Builders run one at a time. If the plan holds parts that could be built side by side, the planner proposes separate tasks, each with its own branch and PR. You see that split in the approval message.
 
 ### Review and fix
 
@@ -110,7 +110,7 @@ After the plan approval only for these:
 1. something that cannot be undone
 2. a change of scope
 3. three rounds without success
-4. a review without a clear pass
+4. a review without a clear pass that the agent cannot settle with a reason
 
 Commits, pushes to the task branch and the PR need no further yes.
 
@@ -121,7 +121,7 @@ Five commands. They record; they never start an agent.
 ```text
 vibe task start <slug> --goal <text> [--approved "<your words>"] [--pr <url>]
 vibe task [show] [--json]
-vibe task step <step> [--approved "<your words>"] [--review <run>] [--pr <url>] [--why <text>]
+vibe task step <step> [--approved "<your words>"] [--review <run>] [--overrule <finding>]... [--pr <url>] [--why <text>]
 vibe task note decision|assumption|check <text>
 vibe task pr-body [--diagram-run <run>]
 ```
@@ -149,7 +149,7 @@ What is unknown prints `unknown`, never 0 or "clean".
 | Step | Blocked when | Way out |
 |---|---|---|
 | `build` | there is no recorded approval, or this is the default branch | your words; `git switch -c task/<slug>` |
-| `pr` | the review of this code has no clear pass | another round, or your words |
+| `pr` | the review of this code has no clear pass | another round, an overruled finding with a reason, or your words |
 | `fix` | it is the 4th round from the same source | your words |
 
 **Everything else warns.** Open plan steps, a missing simplify pass, uncommitted files, an unchanged spec file that the design declared, an open tension note, no PR address: the command says so and wants a `--why`. The reason lands in the record and in the PR text. So no check can hold a task for good.
@@ -158,7 +158,7 @@ What is unknown prints `unknown`, never 0 or "clean".
 - **The review check compares code files only.** A tick or a note after the review does not make it old. A code change does, and so does a merge of the base branch.
 - **"The reviewer could not run"** is not a verdict. The session runs it again first, then asks you.
 - **Your words for a `human_needed` review** also count in later rounds, as long as the reason is the same.
-- **A finding the agent disproves** is dismissed with its reason, and the PR text lists it. A blocking finding that the review confirmed needs your words.
+- **The agent may overrule a finding,** also a blocking one that the review confirmed: `vibe task step pr --overrule <finding> --why <text>`. It is flagged: the PR text starts with it, and so does the final report.
 
 **One task per checkout.** Code, simplify pass and review belong to one checkout. For a second task, use another worktree.
 
@@ -180,6 +180,7 @@ What is unknown prints `unknown`, never 0 or "clean".
 | Goal | the recorded goal |
 | What was built | the summary of the review, else the plan's task titles |
 | How it was checked | noted checks and the review verdict |
+| Overruled findings, first when there are any | the finding and the reason |
 | Decisions and assumptions | the notes |
 | Chart (mermaid) | `vibe flow review --diagram`, only when the change has a flow to show |
 
@@ -203,7 +204,25 @@ They live in `tasks/agents/`.
 
 ## Where it works
 
-This version needs a repository with a spec root, because the plan, the ticks and the review of the goal depend on it. In any other repository `task` says so in one line and offers `quick`. It never sets up vibe there.
+Every Git repository. The plan is a normal Superpowers design and plan. Only its place differs:
+
+| Repository | Design and plan |
+|---|---|
+| has a spec root | `docs/superpowers/` in the repository |
+| has no spec root, but keeps `docs/superpowers/` | the same |
+| anything else | the virtual root in your private store, as `vibe spec project init --mode global-first` makes it |
+
+`vibe task start` picks the place, prepares it and prints it in one line. The agent never sees the chores behind it: register the repository, attach the branch, save a snapshot before a tick. The planner gets the printed path, because the Superpowers skills write into the repository by default.
+
+In the private case the PR holds only code. The PR text carries goal and decisions, so nothing is lost for a reader.
+
+Tested on 2026-12-28 with 0.10.0 in a repository without any specs: with the virtual root, `feature status` reads the plan, the review finds the design, and `promote --done` cleans up. Without it, all of them stop with `no_spec_root`, although they only need the two files.
+
+Three gaps to close:
+
+- The review and the simplify pass still write `.vibe/run/` into such a repository. They move to vibe's state folder, as D61 asks.
+- A repository in the private store can never move to its own spec root later. It must be allowed while the store holds no spec notes for it.
+- A detached `HEAD` has no storage. `start` asks for a branch.
 
 ## `task` or something else
 
@@ -256,13 +275,11 @@ From [ponytail](https://github.com/DietrichGebert/ponytail) (MIT) come the one c
 
 Tell me if one is wrong.
 
-1. Builders run one at a time, although an earlier brief wanted them in parallel.
-2. The state is not committed, so a lost cloud container costs one more approval.
-3. The PR starts as a draft and becomes ready at the end.
-4. Tasks across several repositories are dropped with the workspaces.
-5. The paid eval is defined but not run.
-6. Only repositories with a spec root are supported at first.
-7. The agent may dismiss a finding it disproved, but not a confirmed blocking one.
+1. The state is not committed, so a lost cloud container costs one more approval.
+2. The PR starts as a draft and becomes ready at the end.
+3. Tasks across several repositories are dropped with the workspaces.
+4. The paid eval is defined but not run.
+5. A repository without specs keeps its plan in your private store, not in the PR.
 
 ## Shape changes
 

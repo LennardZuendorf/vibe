@@ -18,10 +18,16 @@ merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
   pull request. It does not use the flow cursor. A task and an active flow never share a
   checkout. It uses spec (plan, ticks, lessons) and flow (simplify, review) where needed.
   The state is a local record, not proof.
+- *Works in every Git repository.* A repository with a spec root, or with its own
+  `docs/superpowers/`, keeps the plan there. Any other one gets it in your private store, and
+  no plan file in the repository ([D61](d61-a-guest-leaves-no-trace.md)).
+- *Size.* One builder works at a time. Work that could run in parallel becomes separate tasks.
 - *One approval.* You approve the plan once, or waive it in the brief. That covers commits,
   pushing the task branch, a pull request, answering its comments and the wrap-up. The task
   stops only for something that cannot be undone, a change of scope, three fix rounds
   without success, or a review without a clear pass. Merging stays with you.
+- *Findings.* The agent may overrule a review finding, a blocking one too. It gives the reason,
+  and the pull request and the final report show it first.
 - *Never.* Force-push, push to the default branch, deploy, delete data.
 - *Ticks.* The agent that saw a step's check pass ticks it, builders included. The session
   checks again and unticks if needed.
