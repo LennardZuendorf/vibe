@@ -58,7 +58,7 @@ pub fn embedded_paths() -> Vec<&'static str> {
 
 /// A file of an embedded skill, by path relative to the embedded `skills/` tree
 /// (`flow/state-machine.json`).
-fn skill_asset(rel: &str) -> Option<&'static [u8]> {
+pub(crate) fn skill_asset(rel: &str) -> Option<&'static [u8]> {
     asset(&format!("skills/{rel}")).ok()
 }
 

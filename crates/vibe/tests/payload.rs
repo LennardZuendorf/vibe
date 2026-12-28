@@ -759,6 +759,11 @@ fn tooling_skill_reliability_6_deduplicates_an_owned_identical_link() {
         source.join("SKILL.md"),
     )
     .unwrap();
+    fs::copy(
+        dir.join("omp/skills/vibe/checks.md"),
+        source.join("checks.md"),
+    )
+    .unwrap();
     fs::create_dir_all(source.join("reference")).unwrap();
     fs::copy(
         dir.join("omp/skills/vibe/reference/tools.md"),
