@@ -93,6 +93,9 @@ pub fn read(config: &Path, session: &str) -> Session {
             Err(e) => reader.doubt(format!("a project folder cannot be read: {}", e.kind())),
         }
     }
+    if mains.len() > 1 {
+        reader.doubt("the session has transcripts in more than one project folder".to_owned());
+    }
     if mains.is_empty() {
         reader.doubt("no transcript file for the session".to_owned());
     }
@@ -112,11 +115,14 @@ pub fn read_file(main: &Path) -> Session {
 
 struct Reader {
     session: Session,
+    /// Subagents a tool result says were started.
+    named: Vec<String>,
 }
 
 impl Reader {
     fn new(id: &str) -> Self {
         Self {
+            named: Vec::new(),
             session: Session {
                 id: id.to_owned(),
                 host_version: None,
@@ -160,6 +166,7 @@ impl Reader {
 
     fn session_files(&mut self, main: &Path) {
         self.file(main, None);
+        let mut read = Vec::new();
         for path in self.list(&main.with_extension("").join("subagents")) {
             if path.is_dir() {
                 self.doubt("subagent transcripts in a nested folder are not read".to_owned());
@@ -172,8 +179,14 @@ impl Reader {
                 .map(str::to_owned);
             if let Some(agent) = agent {
                 self.file(&path, Some(&agent));
+                read.push(agent);
             }
         }
+        if let Some(lost) = self.named.iter().find(|id| !read.contains(id)) {
+            let lost = label(lost);
+            self.doubt(format!("no transcript for subagent {lost}"));
+        }
+        self.named.clear();
     }
 
     fn file(&mut self, path: &Path, agent: Option<&str>) {
@@ -210,7 +223,7 @@ impl Reader {
                 self.doubt(format!("{name}:{line}: {problem}"));
             }
             match kind {
-                "assistant" => awaiting = None,
+                "assistant" if replies(&record) => awaiting = None,
                 "user" if expects_reply(&record) => awaiting = Some(line),
                 _ => {}
             }
@@ -236,8 +249,13 @@ impl Reader {
     ) -> Result<(), String> {
         let whats = match kind {
             "assistant" => assistant(record)?,
-            "user" => user(record)?,
-            "attachment" => queued_prompt(record),
+            "user" => {
+                if let Some(id) = record["toolUseResult"]["agentId"].as_str() {
+                    self.named.push(id.to_owned());
+                }
+                user(record, agent.is_some())?
+            }
+            "attachment" => queued_prompt(record)?,
             _ if NOT_MESSAGES.contains(&kind) => return Ok(()),
             _ => return Err(format!("unknown record type `{}`", label(kind))),
         };
@@ -322,49 +340,65 @@ fn tool(record: &Value, block: &Value) -> Result<What, String> {
 
 /// Skills a slash command loads, then the words the user typed. Text the host
 /// or another agent put in a user record is neither.
-fn user(record: &Value) -> Result<Vec<What>, String> {
+fn user(record: &Value, subagent: bool) -> Result<Vec<What>, String> {
     let content = &record["message"]["content"];
     let texts = match content {
         Value::String(text) => vec![text.clone()],
-        Value::Array(blocks) => {
-            let mut texts = Vec::new();
-            for block in blocks {
-                match block["type"].as_str().unwrap_or_default() {
-                    "text" => texts.push(text_of(block)?),
-                    "tool_result" | "image" | "document" => {}
-                    other => return Err(format!("unknown content block `{}`", label(other))),
-                }
-            }
-            texts
-        }
+        Value::Array(blocks) => texts_of(blocks)?,
         _ => return Err("unknown message record shape".to_owned()),
     };
-    let mut whats: Vec<What> = loads_in(record).into_iter().map(What::Skill).collect();
-    if record["isMeta"] != true && record["isCompactSummary"] != true && from_person(record) {
-        whats.extend(
-            texts
-                .into_iter()
-                .filter(|text| !host_text(text))
-                .map(What::User),
-        );
+    if record["isMeta"] == true || record["isCompactSummary"] == true || !from_person(record) {
+        return Ok(Vec::new());
     }
+    let mut whats = Vec::new();
+    // A subagent's brief may quote a command; only the person can run one.
+    if !subagent && record["isSidechain"] != true && content.as_str().is_some_and(is_command) {
+        whats.extend(loads_in(record).into_iter().map(What::Skill));
+    }
+    whats.extend(prompts(texts));
     Ok(whats)
 }
 
-/// A prompt typed while the model was working is stored as an attachment.
-fn queued_prompt(record: &Value) -> Vec<What> {
-    let queued = &record["attachment"];
-    match queued["prompt"].as_str() {
-        Some(prompt)
-            if queued["type"] == "queued_command"
-                && queued["commandMode"] == "prompt"
-                && queued["isMeta"] != true
-                && from_person(queued) =>
-        {
-            vec![What::User(prompt.to_owned())]
+/// The text blocks of a user message.
+fn texts_of(blocks: &[Value]) -> Result<Vec<String>, String> {
+    let mut texts = Vec::new();
+    for block in blocks {
+        match block["type"].as_str().unwrap_or_default() {
+            "text" => texts.push(text_of(block)?),
+            "tool_result" | "image" | "document" => {}
+            other => return Err(format!("unknown content block `{}`", label(other))),
         }
-        _ => Vec::new(),
     }
+    Ok(texts)
+}
+
+fn prompts(texts: Vec<String>) -> impl Iterator<Item = What> {
+    texts
+        .into_iter()
+        .filter(|text| !host_text(text))
+        .map(What::User)
+}
+
+fn is_command(text: &str) -> bool {
+    text.starts_with("<command-name>") || text.starts_with("<command-message>")
+}
+
+/// A prompt typed while the model was working is stored as an attachment.
+fn queued_prompt(record: &Value) -> Result<Vec<What>, String> {
+    let queued = &record["attachment"];
+    if queued["type"] != "queued_command"
+        || queued["commandMode"] != "prompt"
+        || queued["isMeta"] == true
+        || !from_person(queued)
+    {
+        return Ok(Vec::new());
+    }
+    let texts = match &queued["prompt"] {
+        Value::String(text) => vec![text.clone()],
+        Value::Array(blocks) => texts_of(blocks)?,
+        _ => return Err("unknown queued prompt shape".to_owned()),
+    };
+    Ok(prompts(texts).collect())
 }
 
 fn from_person(value: &Value) -> bool {
@@ -374,7 +408,28 @@ fn from_person(value: &Value) -> bool {
 }
 
 fn host_text(text: &str) -> bool {
-    text.starts_with("<local-command-") || text.starts_with("[Request interrupted")
+    [
+        "<local-command-",
+        "<bash-",
+        "<user-memory-input>",
+        "[Request interrupted",
+    ]
+    .iter()
+    .any(|start| text.starts_with(start))
+}
+
+/// Thinking alone is not yet an answer.
+fn replies(record: &Value) -> bool {
+    record["message"]["content"]
+        .as_array()
+        .is_some_and(|blocks| {
+            blocks.iter().any(|block| {
+                matches!(
+                    block["type"].as_str(),
+                    Some("text" | "tool_use" | "server_tool_use" | "mcp_tool_use")
+                )
+            })
+        })
 }
 
 /// False for a user record after which the model stays silent.
@@ -562,5 +617,66 @@ mod tests {
                 .all(|e| e.file == fixture("s-other.jsonl"))
         );
         assert!(!main.events.iter().any(|e| e.what == said("renamed")));
+    }
+
+    fn skills(session: &Session) -> Vec<&str> {
+        session
+            .events
+            .iter()
+            .filter_map(|e| match &e.what {
+                What::Skill(name) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_a_real_command_record_loads_a_skill() {
+        assert_eq!(skills(&read(&config(), "s-quoted")), ["quick"]);
+    }
+
+    #[test]
+    fn a_queued_prompt_in_blocks_is_read_and_another_shape_is_unclear() {
+        let session = read(&config(), "s-queued");
+        assert_eq!(session.unclear, None);
+        assert_eq!(
+            whats(&session, None),
+            [user("go"), user("also this"), said("ok")]
+        );
+        assert_eq!(
+            read(&config(), "s-queued-odd").unclear.as_deref(),
+            Some("s-queued-odd.jsonl:2: unknown queued prompt shape")
+        );
+    }
+
+    #[test]
+    fn a_subagent_without_a_transcript_marks_the_session_unclear() {
+        assert_eq!(
+            read(&config(), "s-lost").unclear.as_deref(),
+            Some("no transcript for subagent gone")
+        );
+    }
+
+    #[test]
+    fn thinking_alone_is_not_a_reply() {
+        assert_eq!(
+            read(&config(), "s-thinking").unclear.as_deref(),
+            Some("s-thinking.jsonl:1: the reply to the last message is not on disk")
+        );
+    }
+
+    #[test]
+    fn one_id_in_two_project_folders_is_unclear() {
+        assert_eq!(
+            read(&config(), "s-twice").unclear.as_deref(),
+            Some("the session has transcripts in more than one project folder")
+        );
+    }
+
+    #[test]
+    fn shell_mode_records_are_not_prompts() {
+        let session = read(&config(), "s-bang");
+        assert_eq!(session.unclear, None);
+        assert_eq!(session.events, []);
     }
 }
