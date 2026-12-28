@@ -1,6 +1,6 @@
-# Compound knowledge, injection and builder — design
+# Compound knowledge and injection — design
 
-Status: draft, waiting for the maintainer's approval.
+Status: **paused** on 2026-12-28 by the maintainer, not approved. The builder moved to the [end-to-end task design](2026-12-28-task-end-to-end-design.md). Open: approval of this design with its changes to D58, D44 and D60.
 
 ## Context
 
@@ -8,7 +8,7 @@ Status: draft, waiting for the maintainer's approval.
 
 **Constrained by:** [D15](../../spec/decisions/d15-content-is-data.md) (content is data), [D16](../../spec/decisions/d16-injection-is-trigger-classed.md) (budgets per trigger), [D27](../../spec/decisions/d27-the-writer-is-the-gate.md) (only the writer moves the cursor), [D44](../../spec/decisions/d44-layered-spec-layout.md) (layout), [D56](../../spec/decisions/d56-the-spec-is-context.md) (features do not write rules), [D58](../../spec/decisions/d58-present-everywhere.md) (little is injected), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (no extra approvals), [D60](../../spec/decisions/d60-workflows-not-tools.md) (no skill load before an edit), [D61](../../spec/decisions/d61-a-guest-leaves-no-trace.md) (guests), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (evals).
 
-**Conflicts:** D58, D44, D60 and [D36](../../spec/decisions/d36-spec-subagents-are-real-platform-agents.md). They are in [tension-compound-knowledge](../../spec/questions/tension-compound-knowledge.md). Strategy settles them before the build starts.
+**Conflicts:** D58, D44 and D60. They are in [tension-compound-knowledge](../../spec/questions/tension-compound-knowledge.md). Strategy settles them before the build starts.
 
 ## Why
 
@@ -20,7 +20,6 @@ Measured on `main` at `62dbc01`:
 |---|---|
 | Most lessons never arrive | 68 lessons. 8 carry a flow-state tag and are injected; 5 are in `AGENTS.md`, one of them also tagged. The other 56 wait for a `lessons-for` call |
 | Subagents get no lessons from vibe | `vibe flow dispatch` prints orders, model and write surface. Instructions name it, but no eval shows an agent running it |
-| vibe has no agent that builds | It ships `spec-health` and `spec-promoter`. `vibe task` manages workspaces and has no worker |
 | Wrap-up can be skipped | `strategy.spec` and docs-only `quick.fix` go straight to `idle`; `--no-lesson` takes any reason |
 | Nothing collects what was learned | Review findings, corrections and PR comments are not inputs of `vibe flow compound` |
 | Path lists exist and are not used | 40 spec notes have `applies:`; `vibe spec validate` only checks that it is there |
@@ -32,7 +31,6 @@ Measured on `main` at `62dbc01`:
 2. Every feature, strategy session and quick change ends with a decision on what it taught.
 3. The number of knowledge files stays small, and validation enforces that.
 4. One injection framework that vibe and each repository can add rules to.
-5. A native `builder` subagent that works from the plan, the spec and the lessons, and ticks its own steps.
 
 ## Non-goals
 
@@ -196,26 +194,7 @@ A repository adds, changes or switches off rules in `vibe.json`:
 
 ## 5. The builder
 
-A native subagent, `vibe:builder`, builds one plan task. The host starts it like any other subagent. No packet has to be generated and passed on.
-
-**Where it lives.** It is bundled with the `task` skill (`tasks/agents/builder.md`) and ships in the plugin beside the two spec agents. It works in a task workspace and in a normal checkout, so `flow` and `quick` can use it too.
-
-**What the orchestrator says:** `Build task 3 of <feature>. The plan is in <folder>.` The agent does the rest:
-
-1. **Load.** It asks `spec_plan` for the task. The answer now holds the task's steps, the matching lessons and the links to spec notes. Without MCP it runs `vibe spec for --task <feature> <n>`. So the lessons arrive with the task, on every host, even where no hook runs.
-2. **Read** the linked spec notes and the code it will change.
-3. **Build test-first,** with `superpowers:test-driven-development` preloaded. The agent file holds a short version of the same steps, for a machine without that plugin.
-4. **Tick** each step with `spec_tick` once it has seen the check pass.
-5. **Check** its own diff against the task, the spec notes and the lessons.
-6. **Report** `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` or `BLOCKED`, with the check output, and any surprise as a candidate lesson.
-
-**What it may not do:** move the cursor, change the spec or the design, dispatch agents, push, or widen the task.
-
-- **Ticking changes hands.** Today a worker reports and the orchestrator ticks. The builder saw the check pass, so it ticks. It always ticks in the folder that holds the plan, also when it builds in a worktree. The orchestrator reads the diff and unticks a step it does not accept.
-- **feature-dev** serves the orchestrator, before the builder starts: `code-explorer` traces the code and `code-architect` sketches the design. The builder does not call them.
-- **Model:** `sonnet` by default; the orchestrator can name another.
-- **`vibe flow dispatch` goes,** with its packet hook, once an eval shows that agents pick the builder. The orders for `feature.impl` name the builder.
-- **Hosts without plugin agents** use their general subagent with the same file as its instructions.
+The `vibe:builder` subagent has its own design: [end-to-end task](2026-12-28-task-end-to-end-design.md). This design adds one thing to it: the `spec_plan` answer for a task also holds the matching lessons and links to spec notes. So the lessons arrive with the task, on every host, even where no hook runs.
 
 ## 6. Wrap-up
 
@@ -264,14 +243,14 @@ vibe flow learn remove <lesson-id> "<reason>"               # make room, or reti
 
 ## 7. Order of work
 
-First, `strategy` settles the [tension note](../../spec/questions/tension-compound-knowledge.md). It blocks the build: without D58 there is no delivery on a file read, without D44 no topic files, without D60 no stop, without D36 no builder. Then each stage can ship alone.
+First, `strategy` settles the [tension note](../../spec/questions/tension-compound-knowledge.md). It blocks the build: without D58 there is no delivery on a file read, without D44 no topic files, without D60 no stop. Then each stage can ship alone.
 
 1. **Lessons and injection:** the format, validation, lookup and the framework with its shipped rules.
-2. **The builder,** with the extended `spec_plan`, and the end of `vibe flow dispatch`.
+2. **Lessons in the builder's task,** through the extended `spec_plan`. Needs the builder.
 3. **Candidates and wrap-up** in all three arcs.
 4. **Pull request pass,** and the "broken again" suggestion.
 
-**Proof.** Stage 1 builds the `recall` eval case first: the needed rule exists only in a path-matched lesson and cannot be guessed from the code. Stage 3 starts only when vibe passes at least 4 of 5 runs, passes more of them than the plain agent, and the existing cases are no worse. Otherwise stop and simplify. Stage 2 adds a case where the orchestrator gets a plan and must choose the builder, and the builder must follow a lesson and tick its steps. These runs cost money, so the maintainer approves them. Free tests cover each host's captured request, a subagent, the stop-once rule, a full topic file, and a failing lookup.
+**Proof.** Stage 1 builds the `recall` eval case first: the needed rule exists only in a path-matched lesson and cannot be guessed from the code. Stage 3 starts only when vibe passes at least 4 of 5 runs, passes more of them than the plain agent, and the existing cases are no worse. Otherwise stop and simplify. Stage 2 adds a case where the builder must follow a lesson. These runs cost money, so the maintainer approves them. Free tests cover each host's captured request, a subagent, the stop-once rule, a full topic file, and a failing lookup.
 
 ## Shape changes
 
@@ -295,4 +274,4 @@ First, `strategy` settles the [tension note](../../spec/questions/tension-compou
 
 ## Left to the builder
 
-Module layout, the builder's exact wording, the record's file format, the exact wording of messages, the topic split of the 68 lessons, and which hosts beyond Claude Code pass post-tool context to the model (probe each one).
+Module layout, the record's file format, the exact wording of messages, the topic split of the 68 lessons, and which hosts beyond Claude Code pass post-tool context to the model (probe each one).
