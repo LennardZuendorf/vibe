@@ -208,3 +208,20 @@ fn spec_stdin_pipes_input() {
     let out = common::spec_stdin(&dir, &["--help"], &[], b"{}");
     assert_eq!(out.code, 0);
 }
+
+#[test]
+fn loads_in_names_every_skill_a_record_loads() {
+    let record = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let tools = record(
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"vibe:quick"}},{"type":"text","text":"<command-name>/no</command-name>"},{"type":"tool_use","name":"Skill","input":{"skill":"spec"}}]}}"#,
+    );
+    assert_eq!(transcript::loads_in(&tools), ["vibe:quick", "spec"]);
+    let command = record(
+        r#"{"type":"user","message":{"content":"<command-name>/vibe:flow</command-name>"}}"#,
+    );
+    assert_eq!(transcript::loads_in(&command), ["vibe:flow"]);
+    let other = record(
+        r#"{"type":"attachment","message":{"content":"<command-name>/spec</command-name>"}}"#,
+    );
+    assert!(transcript::loads_in(&other).is_empty());
+}
