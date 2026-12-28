@@ -155,7 +155,7 @@ What is unknown prints `unknown`, never 0 or "clean".
 **Everything else warns.** Open plan steps, a missing simplify pass, uncommitted files, an unchanged spec file that the design declared, an open tension note, no PR address: the command says so and wants a `--why`. The reason lands in the record and in the PR text. So no check can hold a task for good.
 
 - `start` in a checkout with an active task or flow shows that one instead.
-- **The review check compares code files only.** A tick or a note after the review does not make it old. A code change does, and so does a merge of the base branch.
+- **The review check compares code files only.** A tick or a note after the review does not make it old. A code change does, and so does a merge of the base branch that brings code.
 - **"The reviewer could not run"** is not a verdict. The session runs it again first, then asks you.
 - **Your words for a `human_needed` review** also count in later rounds, as long as the reason is the same.
 - **The agent may overrule a finding,** also a blocking one that the review confirmed: `vibe task step pr --overrule <finding> --why <text>`. It is flagged: the PR text starts with it, and so does the final report.
