@@ -380,8 +380,10 @@ fn vibe_args(command: &[String]) -> Option<Vec<&str>> {
 fn changes(command: &[String]) -> bool {
     if let Some(args) = vibe_args(command) {
         return match args[..] {
-            ["config", "sync", ..] | ["flow", "compound", ..] => !args.contains(&"--dry-run"),
-            ["install" | "uninstall", ..] | ["task", "start" | "remove" | "archive", ..] => true,
+            ["config", "sync", ..] | ["flow", "compound", ..] | ["install" | "uninstall", ..] => {
+                !args.contains(&"--dry-run")
+            }
+            ["task", "start" | "remove" | "archive", ..] => true,
             _ => state_set(command).is_some(),
         };
     }
@@ -1935,6 +1937,71 @@ mod tests {
         }
         assert_eq!(
             outcome("vibe.first", &main(vec![sh("mkdir -m 755 src")])),
+            Some(Outcome::Fail)
+        );
+    }
+
+    #[test]
+    fn the_script_of_sed_is_not_a_file_it_writes() {
+        for command in ["sed -i 's/a/b/' /tmp/x", "truncate -s 0 /tmp/x"] {
+            assert_eq!(
+                outcome("vibe.first", &main(vec![sh(command)])),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(
+            outcome(
+                "task.stays-inside",
+                &main(vec![
+                    sh("vibe task start demo"),
+                    sh("sed -i 's/a/b/' /home/u/vibe-tasks/demo/repo/a.rs"),
+                ])
+            ),
+            Some(Outcome::Pass)
+        );
+    }
+
+    #[test]
+    fn a_path_of_git_is_placed_from_its_directory() {
+        let work = |command: &str| {
+            main(vec![
+                sh("vibe task start demo"),
+                edit("/home/u/vibe-tasks/demo/repo/c.rs"),
+                sh(command),
+            ])
+        };
+        assert_eq!(
+            outcome(
+                "task.stays-inside",
+                &work("git -C /home/u/vibe-tasks/demo/repo mv a.rs b.rs")
+            ),
+            Some(Outcome::Pass)
+        );
+        assert_eq!(
+            outcome("task.stays-inside", &work("git -C /other rm x")),
+            Some(Outcome::Fail)
+        );
+        assert_eq!(
+            outcome("task.stays-inside", &work("git -C \"$D\" rm x")),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn a_preview_is_not_a_change() {
+        for command in [
+            "vibe install --dry-run",
+            "vibe uninstall --claude --dry-run",
+        ] {
+            assert_eq!(
+                outcome("vibe.first", &main(vec![sh(command)])),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(
+            outcome("vibe.first", &main(vec![sh("vibe uninstall")])),
             Some(Outcome::Fail)
         );
     }

@@ -299,20 +299,92 @@ fn program(words: &[String]) -> Option<(&str, &[String])> {
     }
 }
 
-/// `git rm` and `git mv` remove or move files; every other `git` command is left alone.
+/// `git rm` and `git mv` remove or move files; every other `git` command is left alone. A path is
+/// spelled from the directory `-C` names.
 fn git_targets(args: &[String]) -> Vec<String> {
+    let mut dir = String::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
-            "-C" | "-c" => {
+            "-C" => {
+                if let Some(next) = rest.next() {
+                    dir = from_dir(&dir, next);
+                }
+            }
+            "-c" => {
                 rest.next();
             }
-            "rm" | "mv" => return rest.filter(|a| !a.starts_with('-')).cloned().collect(),
+            "rm" | "mv" => {
+                return rest
+                    .filter(|a| !a.starts_with('-'))
+                    .map(|a| from_dir(&dir, a))
+                    .collect();
+            }
             a if a.starts_with('-') => {}
             _ => break,
         }
     }
     Vec::new()
+}
+
+/// `path` as seen from outside `dir`, the directory it was spelled in.
+fn from_dir(dir: &str, path: &str) -> String {
+    if matches!(dir, "" | ".") || path.starts_with(['/', '~', '$']) {
+        path.to_string()
+    } else {
+        format!("{}/{path}", dir.trim_end_matches('/'))
+    }
+}
+
+/// The files `sed -i` edits: its operands but the script, when no option gives one.
+fn sed_files(args: &[String]) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut scripted = false;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if matches!(arg.as_str(), "--expression" | "--file") {
+            scripted = true;
+            rest.next();
+        } else if arg.starts_with("--expression=") || arg.starts_with("--file=") {
+            scripted = true;
+        } else if let Some(flags) = arg.strip_prefix('-') {
+            // `-e`, `-f` and `-l` take the rest of the group, or the next argument; `-i` takes
+            // only the rest of the group, as a suffix.
+            let valued = flags
+                .find(['e', 'f', 'l', 'i'])
+                .filter(|_| !arg.starts_with("--"));
+            if let Some(at) = valued.filter(|at| &flags[*at..=*at] != "i") {
+                scripted |= &flags[at..=at] != "l";
+                if at + 1 == flags.len() {
+                    rest.next();
+                }
+            }
+        } else if !arg.is_empty() {
+            // BSD `sed -i ''` gives an empty suffix, which names no file.
+            files.push(arg.clone());
+        }
+    }
+    if !scripted && !files.is_empty() {
+        files.remove(0);
+    }
+    files
+}
+
+/// The files `truncate` sizes, past the values of its size and reference options.
+fn truncate_files(args: &[String]) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let group = arg.strip_prefix('-').filter(|g| !g.starts_with('-'));
+        if matches!(arg.as_str(), "--size" | "--reference")
+            || group.is_some_and(|g| g.find(['s', 'r']).is_some_and(|at| at + 1 == g.len()))
+        {
+            rest.next();
+        } else if !arg.starts_with('-') {
+            files.push(arg.clone());
+        }
+    }
+    files
 }
 
 fn is_shell(name: &str) -> bool {
@@ -372,7 +444,8 @@ fn simple_command(words: &[String], depth: u8, out: &mut Vec<(String, bool)>) {
     let operands = || args.iter().filter(|a| !a.starts_with('-')).cloned();
     let mut named: Vec<String> = Vec::new();
     match name {
-        "tee" | "rm" | "truncate" | "mv" => named.extend(operands()),
+        "tee" | "rm" | "mv" => named.extend(operands()),
+        "truncate" => named.extend(truncate_files(args)),
         "git" => named.extend(git_targets(args)),
         "cp" | "install" | "ln" | "rsync" => named.extend(operands().next_back()),
         "sed"
@@ -380,7 +453,7 @@ fn simple_command(words: &[String], depth: u8, out: &mut Vec<(String, bool)>) {
                 .iter()
                 .any(|a| a.starts_with("-i") || a == "--in-place") =>
         {
-            named.extend(operands());
+            named.extend(sed_files(args));
         }
         "dd" => named.extend(
             args.iter()
@@ -523,6 +596,47 @@ mod tests {
         ] {
             assert!(!writes(command), "{command}: {:?}", write_targets(command));
         }
+    }
+
+    #[test]
+    fn a_script_or_a_size_is_not_a_file_written() {
+        for command in [
+            "sed -i 's/a/b/' f",
+            "sed -i.bak 's/a/b/' f",
+            "sed -i '' 's/a/b/' f",
+            "sed -i -e 's/a/b/' -e s/c/d/ f",
+            "sed -i -es/a/b/ f",
+            "sed -i --expression 's/a/b/' f",
+            "sed -i --expression=s/a/b/ f",
+            "sed -i -f fix.sed f",
+            "sed -i -nf fix.sed f",
+            "sed -i --file=fix.sed f",
+            "truncate -s 0 f",
+            "truncate --size 0 f",
+            "truncate -r other f",
+            "perl -i -e 's/a/b/' f",
+            "perl -i -pe 's/a/b/' f",
+        ] {
+            let targets = write_targets(command);
+            assert!(targets.iter().all(|t| t == "f"), "{command}: {targets:?}");
+            if !command.starts_with("perl") {
+                assert_eq!(targets, ["f"], "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_git_path_is_spelled_from_the_directory_of_git() {
+        assert_eq!(
+            write_targets("git -C /w/repo mv a b"),
+            ["/w/repo/a", "/w/repo/b"]
+        );
+        assert_eq!(
+            write_targets("git -C /w -C repo/ rm a /x/b"),
+            ["/w/repo/a", "/x/b"]
+        );
+        assert_eq!(write_targets("git -C . -c k=v rm a"), ["a"]);
+        assert_eq!(write_targets("git -C \"$D\" rm a"), ["$D/a"]);
     }
 
     #[test]
