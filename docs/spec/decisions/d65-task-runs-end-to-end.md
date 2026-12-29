@@ -19,7 +19,7 @@ merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
   pull request. vibe reads the phase from facts: the approval, the plan's ticks, the review and
   the pull request. Nobody sets it by hand.
 - *Records what happened.* `vibe task` keeps goal, approval, notes and overruled findings. Each
-  command is one event. The record is local and no proof.
+  command is one event. The record is local and no proof. A task ends with a lesson, or the reason there is none.
 - *Works in every Git repository.* Design and plan always live in
   `docs/superpowers/` of the checkout, because agents do not reliably put Superpowers
   files elsewhere. An adopted repository commits them on the task branch, and the last commit

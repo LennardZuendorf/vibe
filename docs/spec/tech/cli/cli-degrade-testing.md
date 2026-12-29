@@ -34,7 +34,7 @@ is in [the binary contract](cli-binary.md); tasks are in [the task command](cli-
 
 The house rules apply: every check asserts its own population, and each refusal gets a
 discriminating test that also runs the way out it names. One free test walks a task from `start`
-to the second `finish` with public commands only, against a local remote and a scripted
+to `finish` with public commands only, against a local remote and a scripted
 reviewer ([evals](../evals.md)). Every entry point that reads the cursor is tested with a
 deliberately stale one. Per-user commands are asserted from a main checkout and two linked
 worktrees (#105). Lock-hold and kill-recovery behaviour is proven in-process and with a real

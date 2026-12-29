@@ -45,7 +45,8 @@ flowchart LR
   P -->|"plan exists and is approved"| B["building"]
   B -->|"every step is ticked"| R["reviewing"]
   R -->|"vibe task pr ran on a clear review"| Q["in pull request"]
-  Q -->|"documents closed, CI green, finish again"| Z(["ended: you merge"])
+  Q -->|"vibe task finish"| Z(["ended"])
+  Z -->|"red CI or a late comment: start again"| Q
   B -->|"plan tasks changed"| P
   R -->|"a step is unticked"| B
   Q -->|"a step is unticked"| B
@@ -70,7 +71,7 @@ The first line that matches wins:
 
 | Phase | The session | Subagents | Superpowers, feature-dev, host skills | Without them | Commands |
 |---|---|---|---|---|---|
-| planning: explore | reads the answers, asks you one short list | 1 to 3 `task-explorer` (Haiku) | `dispatching-parallel-agents`; feature-dev `code-explorer` for a deep trace | four fixed questions | `start`, `note` |
+| planning: explore | reads the answers, asks you one short list | 1 to 3 `task-explorer` (Haiku) | `dispatching-parallel-agents`; feature-dev `code-explorer` for a deep trace | four fixed questions | `start`, `vibe spec lessons-for`, `note` |
 | planning: write | shows you the plan | `task-planner` (Opus), then a fresh `plan-reviewer` (Opus), at most 2 rounds | `brainstorming`, `writing-plans`; feature-dev `code-architect` for a real choice | templates in the reference | `approve` |
 | building | hands out one task at a time, runs its check again | `task-builder` (Sonnet) | `subagent-driven-development`, `test-driven-development`; `systematic-debugging` when a check fails | short test-first form in the agent | `vibe spec tick` or `spec_tick` |
 | reviewing | simplifies, runs the checks, tries the goal as a user | the review's own agents, then `task-builder` for fixes | `verification-before-completion`, `receiving-code-review`; host skills `simplify`, `run`, `security-review` | the lists that vibe prints, fix rules in the reference | `vibe flow simplify`, `review`, `overrule` |
@@ -80,6 +81,7 @@ The first line that matches wins:
 
 ### Planning
 
+- Explorers and the planner first read the lessons for the area: `vibe spec lessons-for <tag>`.
 - Explorers answer: what exists, which spec rules apply, what the brief contradicts, what is missing. They return assumptions with evidence, and you correct them instead of answering an interview.
 - Design and plan go to `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write; nothing is redirected. Both are committed on the task branch, except in a repository without vibe (below).
 - A choice that can be undone is taken and noted. A choice that cannot, or one about what the product should do, is asked: one short list, plain words, a recommendation each.
@@ -111,7 +113,10 @@ The first line that matches wins:
 - The PR starts as a draft. The session waits with the host's PR events, else with `gh pr checks --watch` in the background. After 30 minutes without news it reports and stops; the next session continues.
 - A comment is a claim to check. It never widens the task. A bot's thread is answered and resolved. A person's thread that the agent rejects is answered and stays open.
 - vibe cannot tell a comment fix from a merge of the base branch. So the skill counts rounds here: after 3 fixes for the same problem it asks you.
-- **Wrap-up** comes after the feedback, as the last commit: declared spec changes, a lesson if there is one, then `vibe task finish`. Lessons and declared spec files may be written in this phase.
+- **Wrap-up** comes once, at the very end, when CI is green and no comment is open. The session writes the declared spec changes, then runs `vibe task finish`. It checks, saves the lesson, renders the active rules, closes the documents and ends the task. The session commits, pushes and waits for green CI again.
+- **The lesson** is a rule that will help the next task, with tags. Without one, the session says why. It goes to the spec root's `lessons.md`, or to your private store when there is no spec root.
+- **Ready** means: the task is finished, the last commit is green, the last review is clear, and no thread is open except rejected ones of people. Then the draft is marked ready. A repository without checks counts as green, and the report says so.
+- **Without GitHub** the same commands run, with no push. The report says `no pull request possible` and names the reviewed branch.
 
 ### In a repository without vibe
 
@@ -135,7 +140,7 @@ The design and the plan are local files there and are never committed. "Without 
 | `vibe task review [--host <id>]` | this code was reviewed. Findings get numbers | not approved, default branch, a 4th fix round |
 | `vibe task overrule <n> "<why>"` | a finding does not count | unknown number, no reason |
 | `vibe task pr` | this code goes to the PR. Prints the PR text | the review is not clear for this code |
-| `vibe task finish` | first run: design and plan are closed (removed, or left on disk without vibe). Second run: the task has ended | the review is not clear for this code |
+| `vibe task finish --lesson <file>` or `--no-lesson "<why>"` | the task has ended: lesson saved, active rules rendered, design and plan removed (left on disk without vibe), cursor `idle` | the review is not clear for this code, or neither option is given |
 | `vibe task drop "<why>"` | you gave up. Branch and plan stay | no reason |
 
 - **Exit codes:** 0 done, 1 refused or findings, 2 usage, 3 could not tell.
@@ -143,7 +148,8 @@ The design and the plan are local files there and are never committed. "Without 
 - **Changing the plan's task titles** after approval needs a new one, unless you waived it. Ticks and step texts do not.
 - **Finding numbers** run on through the task, so 2 never changes its meaning.
 - **No PR address is recorded.** `gh pr view` finds the PR by its branch.
-- **`finish` lists gaps and closes anyway:** a declared spec file without a change, an open tension note, old active rules. Fix them in the same commit. The second run checks again; what is left goes in the report.
+- **`finish` lists gaps and ends anyway:** a declared spec file without a change, or an open tension note. In the pull request phase `vibe task` lists them already, so they can be fixed before. What is left goes in the report.
+- **After the end** `vibe task` on this branch still prints what is left: commit, push, wait for CI, mark the PR ready.
 - **`vibe spec tick <slug> <task> <step>`** is the short way to tick, `--undo` takes it back. It prints the step's text.
 
 **Status:**
@@ -199,12 +205,11 @@ vibe task review && vibe task pr > "$TMP/pr.md"
 git push && gh pr edit --body-file "$TMP/pr.md"
 
 # green and quiet: write the declared spec changes and the lesson
-vibe task finish                        # closes design and plan
-git add docs && git commit -m "docs: wrap up csv-export"
 vibe task pr > "$TMP/pr.md"             # still clear: only documents changed
+vibe task finish --lesson "$TMP/lesson.md"
+git add docs AGENTS.md && git commit -m "docs: wrap up csv-export"
 git push && gh pr edit --body-file "$TMP/pr.md"
 gh pr checks --watch && gh pr ready
-vibe task finish                        # ends the task
 ```
 
 Then you merge.
@@ -219,6 +224,7 @@ Then you merge.
 | Review before approval | `vibe task approve` with your words |
 | A 4th fix round | your words, or overrule what is left with reasons |
 | `pr` or `finish` without a clear review | review again, overrule, or your words |
+| `finish` without a lesson option | `--lesson <file>` or `--no-lesson "<why>"` |
 | `finish`: documents not committed, or a shallow clone. Neither applies without vibe | commit them; `git fetch --unshallow` |
 | Setting `task.*` with `vibe flow state set` | `vibe task` |
 
@@ -230,13 +236,12 @@ Everything else only warns, and unsettled points show in the PR text: open steps
 - *Review and fix.* It ends with a clear review, with overruled findings, or with your words. Overruling the last finding clears the review without another run.
 - *Reviewer cannot run.* Try again, then your words let the task go on.
 - *Base branch merged in.* New code makes the review old. One new review follows, and no fix round, because the last one was clear.
-- *Late fix after closing.* Red CI or a late comment: fix, `vibe task review`, `vibe task pr`, push. The review reads the closed design from history, or from disk without vibe. Nothing is restored and nothing is closed twice.
-- *Late comment after the end.* `vibe task start <slug>` on the same branch opens the task again.
+- *Red CI or a late comment after the end.* `vibe task start <slug>` on the same branch opens the task again, with its approval. Then fix, `vibe task review`, `vibe task pr`, `finish`, push. The review reads the closed design from history, or from disk without vibe. Nothing is restored. If there is no new lesson, `--no-lesson` says so.
 - *A repository whose CI fails while planning documents remain.* That one failure is expected before the wrap-up and goes away with it.
 
 ## State
 
-- **The cursor** says that a task is active and holds its phase. **The facts file** `task/<slug>.json` beside it holds goal, branch, approval, notes, overruled findings, accepted words, the PR mark, the closing and the end. Ticks and reviews stay where they are.
+- **The cursor** says that a task is active and holds its phase. **The facts file** `task/<slug>.json` beside it holds goal, branch, approval, notes, overruled findings, accepted words, the PR mark and the end. Ticks and reviews stay where they are.
 - Both are local and ignored by Git. A facts file that Git tracks is refused, so a change cannot bring its own approval.
 - **A lost container** loses the facts. Plan and ticks survive in Git once they are pushed. Without vibe they are lost too, and the plan is written again. `start` finds the plan, also a closed one, and you approve once more. The review runs again.
 - It is a record, not proof. An agent could write words you never said.
@@ -288,7 +293,7 @@ All code for task folders, their registry and worktrees (estimate: 12,000 lines,
 
 ## Proof
 
-- **Free, in every CI run.** One test walks the whole way with public commands only, against a local remote and a scripted reviewer: no approval, a finding, a fix, an edit after the review, a 4th round, PR feedback, wrap-up, a late fix, the end. It runs every printed way out. It also deletes the facts file and resumes, and starts each command with a stale cursor.
+- **Free, in every CI run.** One test walks the whole way with public commands only, against a local remote and a scripted reviewer: no approval, a finding, a fix, an edit after the review, a 4th round, PR feedback, wrap-up with a lesson, red CI after the end, a reopened task. It runs every printed way out. It also deletes the facts file and resumes, and starts each command with a stale cursor.
 - **Paid, only when you start it.** One case: a brief "end to end, no approval needed" must give a pushed branch, a working feature with a test, and a PR text with goal and checks. It also counts whether the builder was used.
 
 ## Build
@@ -298,7 +303,7 @@ Sub-sessions, stacked, one pull request each:
 | Branch | Tasks | On top of |
 |---|---|---|
 | `claude/task-1-cut` | 7 workspaces go | `claude/engine-3-roles` |
-| `claude/task-2-cli` | 8 states, facts and phase · 9 `start`, `approve`, `note`, `drop`, takeover, `spec tick` · 10 `review`, `overrule`, `pr` · 11 `finish`, late fix · 12 hooks, status screen | `claude/task-1-cut` |
+| `claude/task-2-cli` | 8 states, facts and phase · 9 `start`, `approve`, `note`, `drop`, takeover, `spec tick` · 10 `review`, `overrule`, `pr` · 11 `finish`, lesson, reopening · 12 hooks, status screen | `claude/task-1-cut` |
 | `claude/task-3-skill` | 13 agents, task skill, routing, small `flow` skill | `claude/task-2-cli` |
 | `claude/task-4-cleanup` | 14 `feature.*` goes, the free walk, the eval case | `claude/task-3-skill` |
 
@@ -317,7 +322,7 @@ From [ponytail](https://github.com/DietrichGebert/ponytail) (MIT) come the one c
 - Facts show the next action, not intent. "Reviewing" looks the same whether the agent works or is stuck.
 - On a host without the write hook, nothing stops code before the approval until `vibe task review`. Shell writes only warn everywhere.
 - In a repository without vibe, a lost container also loses the design and the plan.
-- vibe does not check CI. A second `finish` that comes too early ends the task early; `start` opens it again.
+- vibe does not check CI. Whether the last commit is green is up to the session.
 - The spec already describes the target, so the wrap-up cannot notice a status line that nobody removed.
 - A review shows at most 4,000 lines of a diff. The planner keeps a task below that, or says why not.
 - A push to a public repository can be copied before anyone removes it. That is why secrets are checked first.
@@ -329,7 +334,7 @@ The maintainer decided that design and plan always live in `docs/superpowers/` o
 
 1. `finish` needs a clear review, like `pr`.
 2. vibe counts failed reviews in a row. Rounds after PR comments are counted by the skill.
-3. `finish` closes the documents even with gaps, and reports them.
+3. `finish` ends the task even with gaps, and reports them. `vibe task` shows them before.
 4. A late fix reads the design from history, or from disk without vibe. Nothing is restored.
 5. A task that has ended is opened again with `start`, not with `review`.
 6. A lost container costs one more approval.

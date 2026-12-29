@@ -46,6 +46,8 @@ If a repository has `docs/superpowers/` but no spec root, these commands work: `
 
 `promote --done` in a shallow clone names the real way out: `git fetch --unshallow`.
 
+**Lessons work without a spec root too.** They go to the lessons library in your private store, never into the repository. `vibe spec lessons-for <tag>` answers from there.
+
 ### 2. Plans always live in `docs/superpowers/` (Task 2)
 
 The design and the plan live in `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write, and nothing redirects them. In a repository that adopted vibe they are committed. In a guest they are local files and never committed; the [task design](2026-12-28-task-end-to-end-design.md#in-a-repository-without-vibe) says how.
@@ -134,6 +136,7 @@ None leads back to itself: each way out changes the fact that caused the refusal
 
 - **Freeze first.** Before Task 5, record today's answers of the write guard and the Stop gate for every state and a list of paths. The new code must give the same ones.
 - A guest test compares the full file list and `.git/info/exclude` before and after a simplify pass and a review.
+- A lesson saved in a repository without a spec root is found by its tag, and the repository has no new file.
 - A feature that is in the checkout and in the private store is read from the checkout. One that is only in the store is still found.
 - A test repository with an old machine file runs `quick` and `strategy` with the new binary.
 - Every refusal above has a test that runs the printed way out.

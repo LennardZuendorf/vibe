@@ -32,4 +32,4 @@ Amends [D56](d56-the-spec-is-context.md): a missing spec root means guest mode.
 **Status:** planned for M2, memory and resume for M3. Today `vibe review` and the cursor
 still write `.vibe/run/` into the repository.
 
-**Amended by [D65](d65-task-runs-end-to-end.md):** one exception, decided by the maintainer: the design and plan of a task are local files in `docs/superpowers/`, and `vibe task start` adds `/docs/superpowers/` to the clone's own `.git/info/exclude`. Neither is ever committed or shared. Shared ignore files stay untouched.
+**Amended by [D65](d65-task-runs-end-to-end.md):** one exception, decided by the maintainer: the design and plan of a task are local files in `docs/superpowers/`, and `vibe task start` adds `/docs/superpowers/` to the clone's own `.git/info/exclude`. Neither is ever committed or shared. Shared ignore files stay untouched. The lesson of a task goes to the one lessons library of [D42](d42-global-spec-space-v0-5.md), not to a file per repository.

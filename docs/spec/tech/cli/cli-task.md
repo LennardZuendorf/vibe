@@ -15,13 +15,13 @@ updated: 2026-12-29
 | Command | Effect |
 |---|---|
 | `vibe task [--json]` | Shows goal, phase, plan, review and the next action. Records nothing |
-| `start <slug> "<goal>"` | Records slug, goal and branch. In a guest repository it adds `/docs/superpowers/` to `.git/info/exclude`. The same slug again resumes |
+| `start <slug> "<goal>"` | Records slug, goal and branch. In a guest repository it adds `/docs/superpowers/` to `.git/info/exclude`. The same slug again resumes a task or reopens an ended one |
 | `approve "<words>"` | Records your words for the one open question it names: the plan, one more fix round, a check only a person can do, or going on without a review |
 | `note "<text>"` | Records a decision, an assumption or a check for the pull request text |
 | `review` | Runs [flow's review](../flow-review.md) for this task, numbers the findings and counts the round |
 | `overrule <n> "<why>"` | Finding `n` no longer counts. The next reviewer is told, and the pull request text shows it first |
 | `pr` | Marks this code as going to the pull request and prints its text. Run it before every push there |
-| `finish` | Closes the task, in two runs (below) |
+| `finish --lesson <file>` or `finish --no-lesson "<why>"` | Wraps up and ends the task, once, at the very end (below) |
 | `drop "<why>"` | Ends the task unfinished |
 
 Exit 0 done, 1 refused or findings, 2 usage; `review` also exits 3 when it is incomplete. A refusal changes nothing and names the way out. Plan steps are ticked with [`vibe spec tick`](../spec/spec-feature-tools.md) or the MCP tool.
@@ -52,4 +52,9 @@ The edit block acts on edit tools; shell writes only warn. A round is a review o
 
 ## Finish
 
-In an adopted repository, the first run removes the design and the plan, for the last commit. In a guest repository, or if Git ignores `docs/superpowers/`, it leaves both files, which are in no commit. It lists gaps: a declared shape change that is missing, an open tension note, old active rules. It closes anyway, and the task stays in `task.pr`. After the push and green CI, the second run ends the task and sets `idle`; vibe does not check CI itself. For a late fix in between, the review reads the closed design from history, or from the local file. After the end, `start` opens the task again.
+Run it once, at the very end: CI is green, no thread is open, and the declared shape changes are written. It ends the task and sets `idle`. vibe does not check CI itself.
+
+- **Lesson.** `--lesson <file>` or `--no-lesson "<why>"`, one is required, as for `vibe flow compound`. The lesson goes to `lessons.md` of the spec root. Without one it goes to the lessons library in your private store, never into the repository.
+- **Gaps.** It lists a declared shape change that is missing and an open tension note, and closes anyway. It renders the active rules in an adopted repository.
+- **Documents.** With a spec root it removes the design and the plan; you commit and push that as the last commit. In a guest repository, or if Git ignores `docs/superpowers/`, it leaves both files, which are in no commit.
+- **Late work.** If CI turns red or a comment comes late, `vibe task start <slug>` reopens the task. The review then reads the closed design from history, or from the local file.
