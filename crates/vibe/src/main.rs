@@ -129,6 +129,9 @@ enum Command {
         /// Check this transcript file.
         #[arg(long, value_name = "FILE", conflicts_with = "recent")]
         transcript: Option<PathBuf>,
+        /// Check the whole of the session this runs in, not the latest work.
+        #[arg(long, conflicts_with_all = ["transcript", "recent"])]
+        current: bool,
         /// Check the last N sessions of this repository, one report each.
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
         recent: Option<u16>,
@@ -919,6 +922,7 @@ fn main() -> ExitCode {
         Command::Reflect {
             action,
             transcript,
+            current,
             recent,
             json,
         } => code(cmd::reflect::reflect(
@@ -938,6 +942,7 @@ fn main() -> ExitCode {
                         count: count.into(),
                         json,
                     },
+                    (None, None) if current => cmd::reflect::Request::Current { json },
                     (None, None) => cmd::reflect::Request::Latest { json },
                 },
             },

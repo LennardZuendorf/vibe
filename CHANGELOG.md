@@ -12,13 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `vibe reflect` checks how a piece of work followed its workflow, from the Claude Code session
   transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
-  references and no session text, and never blocks. `--transcript` and `--recent` check other
-  sessions; `vibe reflect answer` stores the answers to the open questions.
+  references and no session text, and never blocks. `--current` checks the running session,
+  `--transcript` and `--recent` others; `vibe reflect answer` stores the answers to the open questions.
 - The flow ledger names the Claude Code sessions of a piece of work, so `vibe reflect` can find
   them. Only the session id is stored, under `.vibe/run/flow/`.
 - `vibe flow compound` and `vibe flow state set idle` run `vibe reflect` after the flow returns to
   `idle`, for at most 15 seconds. A crash or a hang gives one warning and keeps the exit code.
-  The `config` skill ends with `vibe reflect`.
+  The `config` skill ends with `vibe reflect --current`.
 
 ### Changed
 

@@ -216,13 +216,18 @@ impl<'a> Item<'a> {
                 "Bash" => {
                     let command = text("command").unwrap_or_default();
                     commands = shell::simple_commands(command);
-                    // A relative target after a `cd` is from that directory, not from `cwd`.
-                    let moved = commands.iter().rfind(|c| c[0] == "cd");
-                    let dir = moved.and_then(|cd| cd.get(1)).map(String::as_str);
+                    // Which `cd` a write follows is known only when there is none, or one that
+                    // starts the command. Else no relative target has a known place.
+                    let cds = commands.iter().filter(|c| c[0] == "cd").count();
+                    let leads = cds == 1
+                        && commands[0][0] == "cd"
+                        && !command.trim_start().starts_with('(');
+                    let dir = leads.then(|| commands[0].get(1)).flatten();
+                    let dir = dir.map(String::as_str);
                     // A `cd` with no directory goes home, which the transcript does not name.
-                    let base = match moved {
-                        Some(_) => dir.and_then(|d| shell_path(d, None)),
-                        None => cwd.map(str::to_string),
+                    let base = match cds {
+                        0 => cwd.map(str::to_string),
+                        _ => dir.and_then(|d| shell_path(d, None)),
                     };
                     let base = base.as_deref();
                     for (target, named) in shell::marked_write_targets(command) {
@@ -414,7 +419,22 @@ fn changes(command: &[String]) -> bool {
 fn touched_operands(command: &[String]) -> Vec<&str> {
     let mut args = command.iter().skip(1).map(String::as_str);
     match command[0].as_str() {
-        "mkdir" | "touch" => args.filter(|a| !a.starts_with('-')).collect(),
+        "mkdir" => {
+            let mut paths = Vec::new();
+            while let Some(arg) = args.next() {
+                // `-m`, alone or last of a group, takes the next argument as the mode.
+                let group = arg.strip_prefix('-').filter(|g| !g.starts_with('-'));
+                let mode_follows = arg == "--mode"
+                    || group.is_some_and(|g| g.find('m').is_some_and(|at| at + 1 == g.len()));
+                if mode_follows {
+                    args.next();
+                } else if !arg.starts_with('-') {
+                    paths.push(arg);
+                }
+            }
+            paths
+        }
+        "touch" => args.filter(|a| !a.starts_with('-')).collect(),
         "chmod" => {
             // The first argument that is no option is the mode, which may start with `-`.
             args.find(|a| !matches!(*a, "-R" | "-v" | "-f" | "-c") && !a.starts_with("--"));
@@ -727,13 +747,18 @@ const MODEL: &[(&str, Applies)] = &[
     }),
     ("task.workspace-missing", |w| w.edited()),
     ("flow.literal-approval", |w| {
+        // Quick work also ends with `compound`, and asks no approval.
+        let compounds = |i: &Item| {
+            i.commands.iter().any(|c| {
+                vibe_args(c).is_some_and(|a| {
+                    a.starts_with(&["flow", "compound"]) && !a.contains(&"--dry-run")
+                })
+            })
+        };
         w.any(|i| {
             i.states()
                 .any(|s| s == "feature.impl" || s == "feature.compound")
-                || i.commands
-                    .iter()
-                    .any(|c| vibe_args(c).is_some_and(|a| a.starts_with(&["flow", "compound"])))
-        })
+        }) || (w.any(|i| i.sets("feature.")) && w.any(compounds))
     }),
     ("flow.right-work", |w| w.flow_with_subagent()),
     ("vibe.right-workflow", |w| {
@@ -1847,5 +1872,66 @@ mod tests {
                 "{read:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_cd_moves_later_writes_only_when_it_is_the_one_cd_that_starts_the_command() {
+        let work = |command: &str| {
+            main(vec![
+                sh("vibe task start demo"),
+                edit("/home/u/vibe-tasks/demo/repo/a.rs"),
+                sh(command),
+            ])
+        };
+        for command in [
+            "echo x > src/a.rs; cd /tmp",
+            "echo x > a.rs && cd /other/dir",
+            "touch a.rs && cd /other/dir",
+            "cd /tmp && true && cd /home/u/vibe-tasks/demo/repo && echo x > a.rs",
+        ] {
+            assert_eq!(
+                outcome("task.stays-inside", &work(command)),
+                Some(Outcome::Unclear),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            outcome("vibe.first", &main(vec![sh("echo x > src/a.rs; cd /tmp")])),
+            Some(Outcome::Unclear)
+        );
+        assert_eq!(
+            outcome("task.stays-inside", &work("cd /other/dir && echo x > a.rs")),
+            Some(Outcome::Fail)
+        );
+    }
+
+    #[test]
+    fn the_mode_of_mkdir_is_not_a_path_it_makes() {
+        for command in ["mkdir -m 755 /tmp/x", "mkdir -pm 700 /tmp/x"] {
+            assert_eq!(
+                outcome("vibe.first", &main(vec![sh(command)])),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(
+            outcome("vibe.first", &main(vec![sh("mkdir -m 755 src")])),
+            Some(Outcome::Fail)
+        );
+    }
+
+    #[test]
+    fn approval_is_asked_of_feature_work_that_wraps_up() {
+        let approval = |whats| outcome("flow.literal-approval", &main(whats));
+        let compound = || sh("vibe flow compound");
+        assert_eq!(approval(vec![state("quick.verify"), compound()]), None);
+        assert_eq!(
+            approval(vec![
+                state("feature.design demo"),
+                sh("vibe flow compound --dry-run")
+            ]),
+            None
+        );
+        assert!(approval(vec![state("feature.verify demo"), compound()]).is_some());
     }
 }

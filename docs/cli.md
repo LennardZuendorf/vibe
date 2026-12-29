@@ -97,6 +97,7 @@ sends nothing and writes nothing in the repository.
 
 ```bash
 vibe reflect                              # the latest work in the flow ledger, else this session
+vibe reflect --current                    # all of the session this runs in
 vibe reflect --transcript session.jsonl   # one transcript
 vibe reflect --recent 5                   # the last 5 sessions of this repository, one report each
 vibe reflect answer <report> --file answers.json   # store the answers to the open questions

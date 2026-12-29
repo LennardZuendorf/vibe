@@ -22,6 +22,10 @@ pub enum Request {
     Latest {
         json: bool,
     },
+    /// The whole of the session this command runs in.
+    Current {
+        json: bool,
+    },
     Transcript {
         file: PathBuf,
         json: bool,
@@ -74,6 +78,15 @@ fn run(request: Request, env: &Env, out: &mut dyn Write) -> Result<(), Failure> 
             let root = root()?;
             let (sessions, span) = latest(env, &root)?;
             let (value, text) = check(env, &sessions, &span, adopted(&root))?;
+            print(out, json, &value, &text)
+        }
+        Request::Current { json } => {
+            let session = match current_id(env) {
+                Some(id) => transcript::read(&config_dir(env)?, &id),
+                None => unknown("the current session is not known"),
+            };
+            let adopted = adopted(&root()?);
+            let (value, text) = check(env, &[session], &Span::default(), adopted)?;
             print(out, json, &value, &text)
         }
         Request::Recent { count, json } => {
@@ -194,7 +207,8 @@ struct Work {
     sessions: Vec<String>,
 }
 
-/// The ledger's lines, the rotated file first.
+/// The ledger's lines, the rotated file first. A line that is not JSON stays, as `null`, so
+/// that its place is known.
 fn ledger_lines(ledger: &Path) -> Result<Vec<Value>, String> {
     let mut lines = Vec::new();
     for path in [
@@ -211,7 +225,8 @@ fn ledger_lines(ledger: &Path) -> Result<Vec<Value>, String> {
         lines.extend(
             String::from_utf8_lossy(&bytes)
                 .lines()
-                .filter_map(|line| serde_json::from_str::<Value>(line).ok()),
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| serde_json::from_str(line).unwrap_or(Value::Null)),
         );
     }
     Ok(lines)
@@ -283,11 +298,30 @@ fn running_wrap_up(env: &Env, sessions: &[Session], span: &Span) -> Option<Strin
     (session.id == current && during && checks::wraps_up(last)).then(|| last.at.clone())
 }
 
+fn current_id(env: &Env) -> Option<String> {
+    env.var("CLAUDE_CODE_SESSION_ID")
+        .filter(|id| transcript::safe_id(id))
+        .map(str::to_owned)
+}
+
+/// Whether a line that cannot be read may belong to the latest work: it is not before it.
+fn lost_line(lines: &[Value]) -> bool {
+    let start = lines
+        .iter()
+        .rposition(|l| l["from"] == "idle" && l["to"].is_string() && l["to"] != "idle");
+    lines[start.unwrap_or(0)..].iter().any(Value::is_null)
+}
+
 /// The sessions and the time span of the latest work in the ledger of `root`.
 fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     let ledger = FlowPaths::resolve(Some(root), None, root, &Process).ledger_path();
     let (work, problem) = match ledger_lines(&ledger) {
-        Ok(lines) => (work(&lines), None),
+        Ok(lines) => {
+            let lost = lost_line(&lines).then(|| {
+                "a line of the ledger cannot be read, so the work may be incomplete".to_owned()
+            });
+            (work(&lines), lost)
+        }
         Err(problem) => (None, Some(problem)),
     };
     let Work {
@@ -298,12 +332,8 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
         sessions: Vec::new(),
     });
     let from_ledger = !ids.is_empty();
-    if !from_ledger
-        && let Some(id) = env
-            .var("CLAUDE_CODE_SESSION_ID")
-            .filter(|id| transcript::safe_id(id))
-    {
-        ids.push(id.to_owned());
+    if !from_ledger && let Some(id) = current_id(env) {
+        ids.push(id);
     }
     let config = config_dir(env)?;
     let mut sessions: Vec<Session> = ids.iter().map(|id| transcript::read(&config, id)).collect();

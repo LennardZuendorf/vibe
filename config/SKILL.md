@@ -121,4 +121,4 @@ Red flags:
 
 ## Last step
 
-After the change, run `vibe reflect`. It checks this session. Give its open questions to one small subagent, then store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.
+After the change, run `vibe reflect --current`. It checks this session. Give its open questions to one small subagent, then store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.

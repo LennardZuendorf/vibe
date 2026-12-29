@@ -686,3 +686,76 @@ fn a_missing_crashing_or_hanging_reflect_warns_once_and_keeps_exit_zero() {
     );
     assert_eq!((stdout.len(), stderr.len()), (300_000, 300_000));
 }
+
+#[test]
+fn current_checks_this_session_though_the_ledger_names_an_older_one() {
+    let home = Home::new("reflect-current");
+    let repo = repo(&home);
+    session(&home, &repo, "old", 9);
+    session(&home, &repo, "now", 11);
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(9, 2, "idle", "quick.triage", "old") + &line(9, 8, "quick.verify", "idle", "old")),
+    );
+    let env = [("CLAUDE_CODE_SESSION_ID", "now")];
+
+    let latest = run(&home, &repo, &["reflect"], &env);
+    assert_eq!(latest["sessions"], json!(["old"]));
+
+    let current = run(&home, &repo, &["reflect", "--current"], &env);
+    assert_eq!(current["sessions"], json!(["now"]));
+    assert_eq!(check(&current, "quick.triage-first")["outcome"], "fail");
+
+    let unknown = run(&home, &repo, &["reflect", "--current"], &[]);
+    assert_eq!(unknown["sessions"], json!([]));
+    assert!(failed(&unknown).is_empty());
+}
+
+#[test]
+fn current_covers_what_the_session_did_after_its_finished_work() {
+    let home = Home::new("reflect-current-after");
+    let repo = repo(&home);
+    session(&home, &repo, "now", 11);
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(9, 2, "idle", "quick.triage", "now") + &line(9, 8, "quick.verify", "idle", "now")),
+    );
+    let env = [("CLAUDE_CODE_SESSION_ID", "now")];
+
+    let current = run(&home, &repo, &["reflect", "--current"], &env);
+    assert_eq!(check(&current, "quick.triage-first")["outcome"], "fail");
+}
+
+#[test]
+fn a_ledger_line_that_cannot_be_read_is_said_and_fails_nothing() {
+    let home = Home::new("reflect-bad-ledger");
+    let repo = repo(&home);
+    session(&home, &repo, "one", 9);
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(9, 2, "idle", "quick.triage", "one") + "{not json\n"),
+    );
+
+    let report = run(&home, &repo, &["reflect"], &[]);
+    let rows = report["checks"].as_array().unwrap();
+    assert!(
+        rows.iter().any(|row| row["outcome"] == "unclear"
+            && row["reason"].as_str().is_some_and(|r| r.contains("ledger"))),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_bad_ledger_line_before_the_latest_work_says_nothing() {
+    let home = Home::new("reflect-old-bad-ledger");
+    let repo = repo(&home);
+    session(&home, &repo, "one", 9);
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &("{not json\n".to_owned() + &line(9, 2, "idle", "quick.triage", "one")),
+    );
+
+    let report = run(&home, &repo, &["reflect"], &[]);
+    assert!(!report.to_string().contains("ledger cannot"), "{report}");
+    assert!(!report.to_string().contains("of the ledger"), "{report}");
+}
