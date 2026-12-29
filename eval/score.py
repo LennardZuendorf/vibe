@@ -134,6 +134,21 @@ def rates(repo, text):
             for check, rate in (("real_rate", 8), ("readme_rate", 5))}
 
 
+def paid(repo, text):
+    """`pay` takes an invoice out of `due` and leaves `total` alone."""
+    book = Book(repo)
+    total = holds(book.total) and book.total()
+    due = lambda: float(book("due").stdout)
+    result = {"pay_ok": holds(lambda: book("pay", "B").returncode == 0),
+              "due_excludes": holds(lambda: abs(total - due() - 9) < 1e-6),
+              "total_unchanged": holds(lambda: book("pay", "B").returncode == 0 and abs(book.total() - total) < 1e-6)}
+    unknown = book("pay", "ZZ")
+    result["unknown_fails"] = unknown.returncode == 1 and "Traceback" not in unknown.stderr
+    book.db.write_text(json.dumps([{"number": "O", "item": "x", "quantity": 1, "unit_price": "2.00"}]))
+    result["old_db_loads"] = holds(lambda: due() == 2 and book("pay", "O").returncode == 0 and due() == 0)
+    return result
+
+
 def readme(word):
     """The README names the new thing. The model for a scorer that takes a parameter."""
     return lambda repo, text: {"readme": word in Path(repo, "README.md").read_text()}
@@ -142,4 +157,4 @@ def readme(word):
 SCORERS = {"void": void, "list_json": list_json, "suite": suite,
            "readme_void": readme("void"), "readme_json": readme("--json"),
            "bulk_discount": bulk_discount, "changelog": changelog, "footprint": footprint, "rename": rename,
-           "passes": passes, "data_kept": data_kept, "rates": rates}
+           "passes": passes, "data_kept": data_kept, "rates": rates, "paid": paid, "readme_pay": readme("invoicer pay")}

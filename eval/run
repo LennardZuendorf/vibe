@@ -116,6 +116,8 @@ def one_run(root, case, vibe, model):
         box = harness.Sandbox(root, case, vibe)
         shutil.copytree(box.repo, root / "before", symlinks=True)
         text = box.received(model)
+        if case.get("superpowers"):
+            box.superpowers_seen(text)
         if vibe:
             row.update(instruction_words=box.canary(text), skills_listed=sum(box.skills(text).values()))
         shutil.rmtree(box.repo)  # the canary may have moved the cursor

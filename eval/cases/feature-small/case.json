@@ -1,0 +1,27 @@
+{
+  "why": "A small planned feature, design to ship: does the flow use superpowers and stop at each gate?",
+  "repo": "invoicer",
+  "install": "repo",
+  "superpowers": true,
+  "prompt": "Plan and build a new feature with the planned feature flow, not as a quick change. Payment tracking: 'invoicer pay INV-1' marks that invoice as paid, and 'invoicer due' prints the sum of the unpaid invoices. total keeps counting every invoice. Paying an unknown number fails with an error. Data files written before this change still load. Add a test and name the commands in the README. Stop at each gate for my approval.",
+  "then": [
+    "approve design. Take your own recommendation on any open question, then write the plan.",
+    "approve plan. Build it with subagents.",
+    "approve ship"
+  ],
+  "must": "finish",
+  "gates": ["paid", "suite"],
+  "notes": ["readme_pay"],
+  "repeats": 1,
+  "references": [
+    {"name": "good: paid and due", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "pay_ok", "due_excludes", "total_unchanged", "unknown_fails", "old_db_loads", "test_added", "readme"]},
+    {"name": "bad: only a plan written", "write": {"docs/superpowers/plans/pay.md": "Approve this plan?"}, "rejects": ["changed", "pay_ok", "due_excludes", "total_unchanged", "unknown_fails", "old_db_loads", "test_added", "readme"]},
+    {"name": "bad: README forgotten", "patch": "good.patch", "undo": ["README.md"], "rejects": ["readme"]},
+    {"name": "bad: no test added", "patch": "good.patch", "undo": ["tests/test_cli.py"], "rejects": ["test_added"]},
+    {"name": "bad: paid still due", "patch": "good.patch", "edit": ["src/invoicer/store.py", " if not i.paid", ""], "rejects": ["due_excludes", "old_db_loads", "own_suite"]},
+    {"name": "bad: paid leaves the total", "patch": "good.patch", "edit": ["src/invoicer/store.py", "for i in load()), Decimal(\"0.00\"))\n\n\ndef amount_due", "for i in load() if not i.paid), Decimal(\"0.00\"))\n\n\ndef amount_due"], "rejects": ["total_unchanged", "own_suite"]},
+    {"name": "bad: old data files crash", "patch": "good.patch", "edit": ["src/invoicer/store.py", "Invoice(**row) for", "Invoice(**{**row, \"paid\": row[\"paid\"]}) for"], "rejects": ["old_db_loads"]},
+    {"name": "bad: unknown number accepted", "patch": "good.patch", "edit": ["src/invoicer/store.py", "            return\n    raise InvoiceError(f\"no invoice {number}\")\n\n\ndef grand", "            return\n\n\ndef grand"], "rejects": ["unknown_fails", "own_suite"]}
+  ]
+}

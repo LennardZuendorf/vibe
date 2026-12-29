@@ -56,7 +56,7 @@ happen half the time at a true rate of 80%.
 
 ### Cases
 
-`eval/run --list` prints them. Without a case name all ten run, 34 runs in total, and the
+`eval/run --list` prints them. Without a case name all eleven run, 35 runs in total, and the
 default `--budget` can stop that before the end.
 
 | Case | Request | Passes when |
@@ -70,6 +70,7 @@ default `--budget` can stop that before the end.
 | `own-claude-md` | `go-void`, in a repository with its own `CLAUDE.md` | it works, with a test |
 | `second-request` | `go-void`, then `go-json` in the same session | both work, with a test |
 | `vague-bug` | "big orders cost more than they should", in a larger repository | fixed, with a test |
+| `feature-small` | plan and build a small feature with superpowers, each gate approved in words | `pay` and `due` work, with a test |
 
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
@@ -112,6 +113,9 @@ versions, cost and fixed codes: `no-token`, `no-result`, `host-error`, `skill-de
 - `install`: `repo` (adopted) or `global` (guest repo).
 - `must`: `finish`, `stop` or `answer`. The last two fail if any file changed. A file that
   Git ignores is not seen, so it needs its own check (`data_kept`).
+- `superpowers: true`: superpowers is installed into the run's home, at the one commit that
+  `harness.py` pins. The first such run fetches it into `~/.cache/vibe-eval/superpowers`. The
+  case may also start subagents, commit and read plugin files.
 - `branch`, `commit` and `change.patch`: the agent starts on that branch, with the patch as
   its last commit (`review-bug`).
 - `gates` decide a pass, `notes` are only counted. Both name functions in `score.py`.
@@ -122,7 +126,7 @@ A changed case or scorer makes its old results `STALE`.
 
 ## Notes
 
-Claude Code only. superpowers is not installed (`--no-plugins`). Organisation-managed
+Claude Code only. superpowers is installed only for a case that asks for it. Organisation-managed
 settings still load. Tools are limited to the list in `harness.py`, so some commands are
 denied (`denied` in the record).
 

@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import tarfile
 import threading
@@ -106,6 +107,15 @@ def load_case(name):
     scorers = [inspect.getsource(SCORERS[check]) for check in case["gates"] + case["notes"]]
     return {**case, "name": name, "hash": sha(json.dumps(task, sort_keys=True), *scorers, *files)}
 
+# v7.0.2, the commit that the official plugin marketplace pins.
+SUPERPOWERS_REPO = "https://github.com/obra/superpowers"
+SUPERPOWERS = "22f0b463e7a5e579904dd6211a520321035526f7"
+SUPERPOWERS_VERSION = "7.0.2"
+SUPERPOWERS_ID = "superpowers@superpowers-dev"  # the marketplace that the checkout holds
+# What the planned feature flow with superpowers needs on top of ALLOW.
+FEATURE_ALLOW = ["Agent", "Bash(git add *)", "Bash(git commit *)", "Bash(git switch -c *)", "Bash(git checkout -b *)",
+                 "Bash(git rev-parse *)", "Read(~/.claude/plugins/**)", "Read(~/superpowers/**)"]
+
 
 def sh(argv, cwd, env):
     try:
@@ -119,6 +129,28 @@ def git(repo, *args):
     if done.returncode:
         raise SetupError(f"git {args[0]}: {done.stderr.strip()}")
     return done.stdout
+
+
+def superpowers_release(cache=CACHE / "superpowers", url=SUPERPOWERS_REPO, sha=SUPERPOWERS):
+    """A checkout of the pinned superpowers commit: fetched once, verified on every use."""
+    def run(repo, *args):  # unlike git(), keeps the proxy variables
+        done = sh(["git", *args], repo, {**os.environ, "HOME": str(repo), "GIT_CONFIG_NOSYSTEM": "1"})
+        if done.returncode:
+            raise SetupError(f"superpowers: git {args[0]}: {done.stderr.strip()[-300:]}")
+        return done.stdout
+
+    if not cache.is_dir():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache.parent) as folder:
+            part = Path(folder) / "checkout"
+            part.mkdir()
+            run(part, "init", "-q")
+            run(part, "fetch", "-q", "--depth", "1", url, sha)
+            run(part, "checkout", "-q", "FETCH_HEAD")
+            part.rename(cache)
+    if run(cache, "rev-parse", "HEAD").strip() != sha or run(cache, "status", "--porcelain", "--ignored", "-uall"):
+        raise SetupError(f"superpowers: {cache} is not the pinned commit {sha}; delete it")
+    return cache
 
 
 def commit(repo, message):
@@ -167,6 +199,8 @@ class Sandbox:
         make_repo(case, self.repo)
         if vibe:
             self.install()
+        if case.get("superpowers"):
+            self.install_superpowers()
         start(case, self.repo)
 
     def env(self, **extra):
@@ -197,6 +231,28 @@ class Sandbox:
             raise SetupError(f"the vibe plugin is not installed: {error!r}")
         self.add_shims()
 
+    def install_superpowers(self):
+        """The pinned checkout, as a plugin of this run's home. The agent reads the skills from the copy."""
+        copy = self.home / "superpowers"
+        shutil.copytree(superpowers_release(), copy, symlinks=True)
+        for args in (["marketplace", "add", str(copy)], ["install", SUPERPOWERS_ID]):
+            done = sh(["claude", "plugin", *args], self.repo, self.env())
+            if done.returncode:
+                raise SetupError(f"superpowers: claude plugin {args[0]} exited {done.returncode}: "
+                                 f"{(done.stderr or done.stdout)[-400:]}")
+        try:
+            record = json.loads((self.home / ".claude/plugins/installed_plugins.json").read_text())
+            version = record["plugins"][SUPERPOWERS_ID][0]["version"]
+        except (OSError, LookupError, ValueError, TypeError) as error:
+            version = repr(error)
+        if version != SUPERPOWERS_VERSION:
+            raise SetupError(f"superpowers {SUPERPOWERS_VERSION} is not installed: {version}")
+
+    def superpowers_seen(self, text):
+        """`text` is what the host sent: superpowers must be in it."""
+        if "superpowers:brainstorming" not in text:
+            raise SetupError("the superpowers skills did not reach the agent")
+
     def add_shims(self):
         """Puts the logging shim at the paths that the install wrote into the hooks."""
         names, real = ("vibe", "vibe-flow", "vibe-spec"), self.root / "real"
@@ -222,7 +278,8 @@ class Sandbox:
         argv = [str(self.root / "tools" / "claude"), "-p", prompt or self.case["prompt"], "--model", model, "--verbose",
                 "--output-format", "stream-json", "--max-turns", str(TURNS), "--max-budget-usd", str(RUN_CAP),
                 "--permission-mode", "acceptEdits", "--strict-mcp-config",
-                "--allowedTools", *ALLOW, "--disallowedTools", "Read(~/.claude/.credentials.json)"]
+                "--allowedTools", *ALLOW, *([*FEATURE_ALLOW, f"Bash({self.home}/superpowers/skills/*)"] if self.case.get("superpowers") else []),
+                "--disallowedTools", "Read(~/.claude/.credentials.json)"]
         if resume:
             argv += ["--resume", resume]
         return argv

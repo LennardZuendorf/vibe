@@ -129,6 +129,50 @@ def broken_installs(tmp):
     check("probe: a bare name is not enough", not good.skills("- vibe:flow")["flow"])
 
 
+def superpowers(tmp):
+    """No network and no claude: a fake binary goes through the real install path."""
+    source = tmp / "source"
+    source.mkdir()
+    (source / "skill.md").write_text("one\n")
+    git(source, "init", "-q", "-b", "main")
+    git(source, "config", "user.name", "eval")
+    git(source, "config", "user.email", "eval@example.com")
+    harness.commit(source, "one")
+    sha = git(source, "rev-parse", "HEAD").strip()
+    fetch = lambda cache, want=sha: harness.superpowers_release(tmp / cache, str(source), want)
+    check("superpowers: the pinned commit is fetched", (fetch("cache") / "skill.md").read_text() == "one\n")
+    (tmp / "cache" / "skill.md").write_text("two\n")
+    found = error_of(lambda: fetch("cache"))
+    check("superpowers: a changed copy is refused", "not the pinned" in found, found or "accepted")
+    found = error_of(lambda: fetch("absent", "0" * 40))
+    check("superpowers: a commit that cannot be fetched is an error", "git fetch" in found, found or "accepted")
+    check("superpowers: a failed fetch leaves no copy behind", not (tmp / "absent").exists())
+
+    record = ("""mkdir -p "$HOME/.claude/plugins"; echo '{"plugins": {"superpowers@superpowers-dev": """
+              """[{"version": "%s"}]}}' > "$HOME/.claude/plugins/installed_plugins.json" """)
+    real, path = harness.superpowers_release, os.environ["PATH"]
+    harness.superpowers_release = lambda: source
+    os.environ["PATH"] = f"{tmp}:{path}"
+    try:
+        case = harness.load_case("feature-small")
+        for label, script, want in (("nothing installed", "", "is not installed"),
+                                    ("another version installed", record % "0.0.1", "is not installed"),
+                                    ("the install fails", "exit 1", "exited 1"),
+                                    ("the pinned version installed", record % harness.SUPERPOWERS_VERSION, "")):
+            (tmp / "claude").write_text(f"#!/bin/sh\n{script}\n")
+            (tmp / "claude").chmod(0o755)
+            found = error_of(lambda: Sandbox(tmp / "box", case, None))
+            ok = want in found and "superpowers" in found if want else not found
+            check(f"superpowers setup: {label}", ok, found or "accepted")
+        box = Sandbox(tmp / "box", case, None)
+        check("superpowers setup: the skills reached the agent",
+              not error_of(lambda: box.superpowers_seen("- superpowers:brainstorming: x")))
+        check("superpowers setup: skills that never arrived are an error",
+              "superpowers" in error_of(lambda: box.superpowers_seen("nothing")))
+    finally:
+        harness.superpowers_release, os.environ["PATH"] = real, path
+
+
 def upgrades(tmp):
     """Fake old and new binaries go through the real upgrade path; a fake release is fetched."""
     plugin = tmp / "plugin"
@@ -371,7 +415,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, upgrades, crowds, usage, strict_runs, strict_crashes,
+    for part in (scorers, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
                  budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
