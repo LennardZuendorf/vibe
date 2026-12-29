@@ -5,10 +5,12 @@ Usage: eval/probe [--vibe PATH] [--old PATH] [--crowded] [--show]
 --crowded adds two cases where Claude Code cuts descriptions to fit its skill list.
 vibe fails the 100-skills one today, so CI does not pass it.
 Exit 0: every shipped skill, the house rules and vibe's two spec tools arrive, a guest repository
-is untouched, and an upgrade from the released vibe delivers the new text.
+is untouched, an upgrade from the released vibe delivers the new text, and `vibe reflect` reads
+the transcript this Claude Code writes.
 1: something does not. 2: the setup is broken.
 """
 import argparse
+import json
 import re
 import sys
 
@@ -53,6 +55,29 @@ def own_claude_md(vibe, show):
     route = [line for line in agents if line.startswith("vibe is the entry point")]
     ok = bool(route) and route[0] in text and "Use tabs in this repository." in text
     print(f"{'PASS' if ok else 'FAIL'}  own CLAUDE.md: the repository's text and vibe's block both arrive")
+    return ok
+
+
+def reflected(vibe, show):
+    """The transcript format is the host's own, so `vibe reflect` is run on one it has just written."""
+    case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README."}
+    box = harness.Sandbox(harness.CACHE / "probe" / "reflect", case, vibe)
+    box.case["then"] = ["unused"]  # the harness keeps the session only for a case that goes on
+    box.received("sonnet", box.home, load=["quick"])  # a workflow, so that checks apply
+    written = sorted(box.home.glob(".claude/projects/*/*.jsonl"))
+    if not written:
+        raise harness.SetupError("reflect: claude wrote no transcript")
+    env = box.env(box.home, VIBE_STATE=str(box.root / "tmp" / "state"))
+    done = harness.sh([str(vibe), "reflect", "--transcript", str(written[-1]), "--json"], box.repo, env)
+    if show:
+        print(done.stdout)
+    report = json.loads(done.stdout) if done.returncode == 0 else {}
+    # A reason that names the file or an unknown record means the format was not understood.
+    bad = sorted({c["reason"] for c in report.get("checks", []) if re.search(r"\.jsonl|unknown \w+ ", c["reason"])})
+    ok = bool(report.get("checks") and report.get("host")) and not bad
+    why = "; ".join(bad) or done.stderr.strip() or "no checks or no host version"
+    print(f"{'PASS' if ok else 'FAIL'}  reflect: the transcript claude writes is read"
+          f"{'' if ok else ': ' + why}")
     return ok
 
 
@@ -111,7 +136,7 @@ try:
     old = harness.find_vibe(args.old) if args.old else harness.old_release()
     print(f"upgrading from {harness.version(old)}")
     results = [probe("adopted repo", "repo", vibe, args.show), probe("guest repo", "global", vibe, args.show),
-               own_claude_md(vibe, args.show), upgraded(vibe, old, args.show)]
+               own_claude_md(vibe, args.show), reflected(vibe, args.show), upgraded(vibe, old, args.show)]
     if args.crowded:
         results += [crowded("100 other skills", "sonnet", 100, vibe, args.show),
                     crowded("200k window", "claude-haiku-4-5-20251001", 0, vibe, args.show)]

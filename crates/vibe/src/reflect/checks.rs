@@ -492,7 +492,7 @@ enum Used<'w, 'a> {
 }
 
 /// A timestamp that sorts as text: the fraction is always there.
-fn time(at: &str) -> String {
+pub(crate) fn time(at: &str) -> String {
     let at = at.trim_end_matches('Z');
     if at.contains('.') {
         at.to_string()

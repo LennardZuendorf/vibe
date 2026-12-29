@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `vibe reflect` checks how a piece of work followed its workflow, from the Claude Code session
+  transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
+  references and no session text, and never blocks. `--transcript` and `--recent` check other
+  sessions; `vibe reflect answer` stores the answers to the open questions.
+
 ## [0.10.0] — 2026-12-27
 
 This is the first release since v0.9.0. It carries the entries below and everything in the

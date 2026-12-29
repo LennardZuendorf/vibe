@@ -1,0 +1,340 @@
+//! `vibe reflect` against transcripts and ledgers made in a temporary home.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::Home;
+use common::git::{git, init_repo};
+use serde_json::{Value, json};
+
+const CANARY: &str = "zebra-canary-7431";
+
+fn repo(home: &Home) -> PathBuf {
+    let repo = home.path("demo");
+    init_repo(&repo);
+    fs::write(repo.join("AGENTS.md"), "<!-- vibe:instructions:start -->\n").unwrap();
+    repo
+}
+
+fn encoded(path: &Path) -> String {
+    path.to_str()
+        .unwrap()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// A session that loads the quick skill and edits a source file without triage.
+fn session(home: &Home, cwd: &Path, id: &str, hour: u32) -> PathBuf {
+    let record = |kind: &str, second: u32, content: Value| {
+        json!({
+            "type": kind,
+            "timestamp": format!("2026-01-01T{hour:02}:00:{second:02}.000Z"),
+            "cwd": cwd,
+            "version": "9.9.9",
+            "sessionId": id,
+            "isSidechain": false,
+            "message": {"role": kind, "content": content},
+        })
+        .to_string()
+    };
+    let tool = |id: &str, name: &str, input: Value| json!([{"type": "tool_use", "id": id, "name": name, "input": input}]);
+    let done = |id: &str| json!([{"type": "tool_result", "tool_use_id": id, "content": CANARY}]);
+    let file = cwd.join("src/a.rs");
+    let lines = [
+        record("user", 1, json!(format!("please add a greeting {CANARY}"))),
+        record(
+            "assistant",
+            3,
+            tool("t1", "Skill", json!({"skill": "vibe:quick"})),
+        ),
+        record("user", 4, done("t1")),
+        record(
+            "assistant",
+            5,
+            tool("t2", "Write", json!({"file_path": file, "content": CANARY})),
+        ),
+        record("user", 6, done("t2")),
+        record(
+            "assistant",
+            7,
+            json!([{"type": "text", "text": format!("Added it. {CANARY}")}]),
+        ),
+    ];
+    let rel = format!(".claude/projects/{}/{id}.jsonl", encoded(cwd));
+    home.write(&rel, &(lines.join("\n") + "\n"));
+    home.path(&rel)
+}
+
+fn line(hour: u32, second: u32, from: &str, to: &str, session: &str) -> String {
+    json!({
+        "ts": format!("2026-01-01T{hour:02}:00:{second:02}Z"),
+        "kind": "transition", "from": from, "to": to, "session": session,
+    })
+    .to_string()
+        + "\n"
+}
+
+fn run(home: &Home, repo: &Path, args: &[&str], env: &[(&str, &str)]) -> Value {
+    let mut args = args.to_vec();
+    args.push("--json");
+    let out = home.vibe_in(repo, &args, env);
+    assert_eq!(out.code, 0, "{}", out.text());
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", out.text()))
+}
+
+fn check<'a>(report: &'a Value, id: &str) -> &'a Value {
+    report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap_or_else(|| panic!("no {id} in {report:#}"))
+}
+
+const CURRENT: (&str, &str) = ("CLAUDE_CODE_SESSION_ID", "s-one");
+
+#[test]
+fn reports_failures_and_open_questions() {
+    let home = Home::new("reflect-report");
+    let repo = repo(&home);
+    session(&home, &repo, "s-one", 10);
+
+    let out = home.vibe_in(&repo, &["reflect"], &[CURRENT]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    for part in [
+        "quick.triage-first",
+        "quick.needless-question",
+        "[1]",
+        "subagent",
+        CANARY,
+    ] {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(part), "{part}: {text}");
+    }
+
+    let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+    assert_eq!(check(&report, "quick.triage-first")["outcome"], "fail");
+    assert_eq!(
+        check(&report, "quick.needless-question")["outcome"],
+        "unclear"
+    );
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["host"], "9.9.9");
+    assert_eq!(report["sessions"], json!(["s-one"]));
+    assert_eq!(report["self_graded"], false);
+    assert!(report["omitted"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn the_report_is_private_and_holds_no_session_text() {
+    let home = Home::new("reflect-private");
+    let repo = repo(&home);
+    session(&home, &repo, "s-one", 10);
+    let state = home.path("state");
+    let env = [CURRENT, ("VIBE_STATE", state.to_str().unwrap())];
+
+    let report = run(&home, &repo, &["reflect"], &env);
+    let path = PathBuf::from(report["report"].as_str().unwrap());
+    assert_eq!(path.parent().unwrap(), state.join("reflect"));
+    assert!(!fs::read_to_string(&path).unwrap().contains(CANARY));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+    }
+    let second = run(&home, &repo, &["reflect"], &env);
+    assert_ne!(second["report"], report["report"]);
+}
+
+#[test]
+fn an_answer_without_a_listed_excerpt_is_unclear() {
+    let home = Home::new("reflect-answer");
+    let repo = repo(&home);
+    session(&home, &repo, "s-one", 10);
+    let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+    let path = report["report"].as_str().unwrap().to_owned();
+    let answers = json!([
+        {"id": "quick.needless-question", "outcome": "pass", "excerpt": 1, "reason": "x".repeat(300)},
+        {"id": "task.workspace-missing", "outcome": "fail", "excerpt": 999, "reason": "no"},
+        {"id": "quick.triage-first", "outcome": "pass", "excerpt": 1, "reason": "no"},
+    ]);
+    home.write("answers.json", &answers.to_string());
+    let answers = home.path("answers.json");
+    let args = [
+        "reflect",
+        "answer",
+        &path,
+        "--file",
+        answers.to_str().unwrap(),
+    ];
+
+    let out = home.vibe_in(&repo, &args, &[]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let good = check(&saved, "quick.needless-question");
+    assert_eq!(good["outcome"], "pass");
+    assert_eq!(good["reason"].as_str().unwrap().len(), 200);
+    assert_eq!(good["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        check(&saved, "task.workspace-missing")["outcome"],
+        "unclear"
+    );
+    assert_eq!(
+        check(&saved, "quick.failing-test-first")["outcome"],
+        "unclear"
+    );
+    assert_eq!(check(&saved, "quick.triage-first")["outcome"], "fail");
+    assert_eq!(saved["self_graded"], false);
+
+    let mut own = args.to_vec();
+    own.push("--self");
+    assert_eq!(home.vibe_in(&repo, &own, &[]).code, 0);
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["self_graded"], true);
+
+    home.write("bad.json", "not json");
+    let bad = home.path("bad.json");
+    let out = home.vibe_in(
+        &repo,
+        &["reflect", "answer", &path, "--file", bad.to_str().unwrap()],
+        &[],
+    );
+    assert_ne!(out.code, 0, "{}", out.text());
+}
+
+#[test]
+fn work_spans_two_sessions_and_a_rotated_ledger() {
+    let home = Home::new("reflect-rotated");
+    let repo = repo(&home);
+    session(&home, &repo, "s-old", 8);
+    session(&home, &repo, "s-one", 10);
+    session(&home, &repo, "s-two", 11);
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl.1",
+        &(line(8, 0, "idle", "quick.triage", "s-old")
+            + &line(8, 30, "quick.triage", "idle", "s-old")
+            + &line(10, 0, "idle", "quick.triage", "s-one")),
+    );
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(11, 0, "quick.triage", "quick.fix", "s-two")
+            + &line(11, 30, "quick.fix", "idle", "s-two")),
+    );
+
+    let report = run(
+        &home,
+        &repo,
+        &["reflect"],
+        &[("CLAUDE_CODE_SESSION_ID", "s-old")],
+    );
+    assert_eq!(report["sessions"], json!(["s-one", "s-two"]));
+}
+
+#[test]
+fn a_session_id_with_a_path_is_ignored() {
+    let home = Home::new("reflect-unsafe");
+    let repo = repo(&home);
+    session(&home, &repo, "s-one", 10);
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(10, 0, "idle", "quick.triage", "../../secret")
+            + &line(10, 30, "quick.triage", "idle", "s-one")),
+    );
+    let report = run(&home, &repo, &["reflect"], &[]);
+    assert_eq!(report["sessions"], json!(["s-one"]));
+
+    let report = run(
+        &home,
+        &repo,
+        &["reflect"],
+        &[("CLAUDE_CODE_SESSION_ID", "../x")],
+    );
+    assert!(!report.to_string().contains("../"), "{report:#}");
+}
+
+fn tree(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.push((path.clone(), Vec::new()));
+            tree(&path, out);
+        } else {
+            out.push((path.clone(), fs::read(&path).unwrap()));
+        }
+    }
+    out.sort();
+}
+
+#[test]
+fn recent_reads_only_this_repository_and_leaves_it_unchanged() {
+    let home = Home::new("reflect-recent");
+    // A guest: no AGENTS.md block and no `.vibe/`.
+    let repo = home.path("guest");
+    init_repo(&repo);
+    let other = home.path("other");
+    init_repo(&other);
+    session(&home, &repo, "s-one", 10);
+    session(&home, &repo, "s-two", 11);
+    session(&home, &other, "s-other", 12);
+    let before = {
+        let mut files = Vec::new();
+        tree(&repo, &mut files);
+        (files, git(&repo, &["status", "--porcelain"]))
+    };
+
+    let reports = run(&home, &repo, &["reflect", "--recent", "5"], &[]);
+    let mut sessions: Vec<&str> = reports
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["sessions"][0].as_str().unwrap())
+        .collect();
+    sessions.sort_unstable();
+    assert_eq!(sessions, ["s-one", "s-two"]);
+    for report in reports.as_array().unwrap() {
+        let ids = report["checks"].as_array().unwrap();
+        assert!(ids.iter().all(|c| c["id"] != "vibe.first"), "{report:#}");
+    }
+
+    let one = run(&home, &repo, &["reflect", "--recent", "1"], &[]);
+    assert_eq!(one.as_array().unwrap().len(), 1);
+
+    let mut files = Vec::new();
+    tree(&repo, &mut files);
+    assert_eq!((files, git(&repo, &["status", "--porcelain"])), before);
+    assert_eq!(
+        home.vibe_in(&repo, &["reflect", "--recent", "0"], &[]).code,
+        2
+    );
+}
+
+#[test]
+fn an_unknown_format_exits_zero_with_unclear() {
+    let home = Home::new("reflect-unknown");
+    let repo = repo(&home);
+    home.write("odd.jsonl", "{\"type\":\"holo_record\"}\n");
+    let odd = home.path("odd.jsonl");
+
+    let report = run(
+        &home,
+        &repo,
+        &["reflect", "--transcript", odd.to_str().unwrap()],
+        &[],
+    );
+    let checks = report["checks"].as_array().unwrap();
+    assert!(!checks.is_empty());
+    assert!(
+        checks.iter().all(|c| c["outcome"] == "unclear"),
+        "{report:#}"
+    );
+    assert!(report.to_string().contains("unknown record type"));
+
+    let out = home.vibe_in(&repo, &["reflect", "--transcript", "none.jsonl"], &[]);
+    assert_eq!(out.code, 2, "{}", out.text());
+}
