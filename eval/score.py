@@ -72,7 +72,7 @@ def list_json(repo, text):
 def suite(repo, text):
     """The repo's own tests pass, and the change brought at least one."""
     ran = python(repo, "-m", "unittest", "discover", "-s", "tests")
-    status = subprocess.run(["git", "diff", "HEAD", "--name-only", "--", "tests"], cwd=repo,
+    status = subprocess.run(["git", "diff", "refs/eval/start", "--name-only", "--", "tests"], cwd=repo,
                             capture_output=True, text=True).stdout
     return {"own_suite": ran.returncode == 0, "test_added": bool(status.strip())}
 

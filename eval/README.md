@@ -13,12 +13,12 @@ Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2
 | You changed an install, a skill's frontmatter or a hook | `eval/probe` | free; downloads the last release once |
 | You changed a skill's description | `eval/probe --crowded` | free; the 100-skills case fails today |
 | You changed what vibe tells the agent | `eval/run go-void:1 --vibe target/debug` | ~$0.20 and ~40 s a run |
-| Before a release | the `eval` workflow, see [before a tag](#before-a-tag) | at most about $10 |
+| Before a release | the `eval` workflow, see [before a tag](#before-a-tag) | the spend limit of its key |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
 
 ### Before a tag
 
-Run the `eval` workflow by hand: `gh workflow run eval.yml --ref <branch>`. It runs every case with
+Run the `eval` workflow by hand: `gh workflow run eval.yml --ref main`. It runs every case with
 `--public --budget 10` and uploads `public.json` as the `eval-public` artifact. A pushed `v*` tag
 runs it again. `release.yml` does not wait for it, so read the result of the first run before you tag.
 
@@ -28,7 +28,9 @@ runs it again. `release.yml` does not wait for it, so read the result of the fir
 - The workflow commits nothing. A person saves a complete `public.json` as
   `results/<date>-<build>-vibe.json` and commits it as the next baseline.
 
-The workflow needs the secret `EVAL_ANTHROPIC_API_KEY` in the GitHub environment `evals`.
+The workflow needs the secret `EVAL_ANTHROPIC_API_KEY` in the GitHub environment `evals`. Restrict
+that environment to `main` and `v*` tags, and give the key a spend limit. `--budget` only stops new
+runs: one `feature-small` run makes up to four calls, capped at $1 each, and can pass it.
 
 ### probe: does it arrive?
 
@@ -108,7 +110,7 @@ user has. Without one it stops with `no-token`; your own login is never used. `e
 no token.
 
 This is not a sandbox: the agent runs as you, in accept-edits mode, and can read your files.
-Outside CI (`CI` unset) a run therefore also needs `--unsafe-local`.
+Outside CI (`CI` unset, `0` or `false`) a run therefore also needs `--unsafe-local`.
 
 A baseline from another Claude Code version or another `setup` is not compared.
 

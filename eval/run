@@ -287,13 +287,14 @@ def execute(args):
         return print("\n".join(f"{c['name']:<10} must {c['must']}, {n} runs: {c['why']}" for c, n in cases))
     if not any(map(harness.os.environ.get, TOKENS)):
         raise Refused("no-token", f"no-token: set {' or '.join(TOKENS)}")
-    if not (harness.os.environ.get("CI") or args.unsafe_local):
+    if not (harness.os.environ.get("CI", "").lower() not in ("", "0", "false") or args.unsafe_local):
         raise Refused("harness", "outside CI the agent runs as you and can read your files; pass --unsafe-local")
     vibe = None if args.plain else harness.find_vibe(args.vibe)
     meta = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "arm": "vibe" if vibe else "plain",
             "vibe": harness.version(vibe) if vibe else "none", "claude": harness.version("claude")}
     folder = CACHE / "runs" / (args.name or f"{meta['arm']}-{harness.sha(vibe.read_bytes()) if vibe else 0}-{args.model}")
     folder.mkdir(parents=True, exist_ok=True)
+    (folder / "public.json").unlink(missing_ok=True)  # an upload must not take an earlier run's
     if vibe:  # a rebuild in target/ must not change a run set half way
         if not (folder / "vibe").exists():
             shutil.copy2(vibe, folder / "vibe")

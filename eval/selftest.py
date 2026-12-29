@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import types
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -69,6 +70,19 @@ def scorers(tmp):
             rejected |= failed
         check(f"{name}: has a good reference", any(not ref["rejects"] for ref in case["references"]))
         check(f"{name}: every check can fail", seen == rejected, f"never rejected: {sorted(seen - rejected)}")
+
+
+def committed_work(tmp):
+    """An agent may commit its own work; the scorer still sees the added test."""
+    case = harness.load_case("feature-small")
+    good = next(ref for ref in case["references"] if "patch" in ref and not ref["rejects"])
+    repo = tmp / "repo"
+    harness.make_repo(case, repo)
+    harness.start(case, repo)
+    git(repo, "apply", str(HERE / "cases" / case["name"] / good["patch"]))
+    harness.commit(repo, "add the feature")
+    gates, _, _ = run.judge(case, repo, "")
+    check("feature-small: committed work passes every gate", all(gates.values()), gates)
 
 
 def broken_runs(tmp):
@@ -147,6 +161,27 @@ def superpowers(tmp):
     found = error_of(lambda: fetch("absent", "0" * 40))
     check("superpowers: a commit that cannot be fetched is an error", "git fetch" in found, found or "accepted")
     check("superpowers: a failed fetch leaves no copy behind", not (tmp / "absent").exists())
+
+    real_sh, errors = harness.sh, []
+
+    def slow(command, *args, **kwargs):  # holds both fetches open at once
+        if command[1] == "checkout":
+            time.sleep(0.5)
+        return real_sh(command, *args, **kwargs)
+
+    def both():
+        errors.append(error_of(lambda: fetch("raced")))
+
+    harness.sh = slow
+    try:
+        threads = [threading.Thread(target=both) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        harness.sh = real_sh
+    check("superpowers: two runs that start together both get the copy", errors == ["", ""], errors)
 
     record = ("""mkdir -p "$HOME/.claude/plugins"; echo '{"plugins": {"superpowers@superpowers-dev": """
               """[{"version": "%s"}]}}' > "$HOME/.claude/plugins/installed_plugins.json" """)
@@ -323,6 +358,14 @@ def strict_runs(tmp):
     check("local: outside CI a run without --unsafe-local is refused",
           done.returncode == 2 and "--unsafe-local" in done.stderr and not ledger, (done.returncode, done.stderr, ledger))
 
+    done, ledger = cli("local-false", CI="false")
+    check("local: CI=false is not CI", done.returncode == 2 and "--unsafe-local" in done.stderr and not ledger,
+          (done.returncode, done.stderr, ledger))
+    (runs / "stale").mkdir(parents=True)
+    (runs / "stale" / "public.json").write_text("{}")
+    cli("stale")
+    check("public: a run removes the public.json of an earlier run", not (runs / "stale" / "public.json").exists())
+
     done, ledger = cli("good", "--unsafe-local", CI=None)
     row = ledger[0] if ledger else {}
     check("checks: recorded from the run's transcript", row.get("checks") == {"quick.fake": "fail"}, (row, done.stderr))
@@ -415,7 +458,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
+    for part in (scorers, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
                  budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)

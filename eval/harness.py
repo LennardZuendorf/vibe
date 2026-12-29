@@ -131,6 +131,9 @@ def git(repo, *args):
     return done.stdout
 
 
+SUPERPOWERS_LOCK = threading.Lock()
+
+
 def superpowers_release(cache=CACHE / "superpowers", url=SUPERPOWERS_REPO, sha=SUPERPOWERS):
     """A checkout of the pinned superpowers commit: fetched once, verified on every use."""
     def run(repo, *args):  # unlike git(), keeps the proxy variables
@@ -139,15 +142,20 @@ def superpowers_release(cache=CACHE / "superpowers", url=SUPERPOWERS_REPO, sha=S
             raise SetupError(f"superpowers: git {args[0]}: {done.stderr.strip()[-300:]}")
         return done.stdout
 
-    if not cache.is_dir():
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=cache.parent) as folder:
-            part = Path(folder) / "checkout"
-            part.mkdir()
-            run(part, "init", "-q")
-            run(part, "fetch", "-q", "--depth", "1", url, sha)
-            run(part, "checkout", "-q", "FETCH_HEAD")
-            part.rename(cache)
+    with SUPERPOWERS_LOCK:
+        if not cache.is_dir():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=cache.parent) as folder:
+                part = Path(folder) / "checkout"
+                part.mkdir()
+                run(part, "init", "-q")
+                run(part, "fetch", "-q", "--depth", "1", url, sha)
+                run(part, "checkout", "-q", "FETCH_HEAD")
+                try:
+                    part.rename(cache)
+                except OSError:
+                    if not cache.is_dir():  # else another process was first; its copy is verified below
+                        raise
     if run(cache, "rev-parse", "HEAD").strip() != sha or run(cache, "status", "--porcelain", "--ignored", "-uall"):
         raise SetupError(f"superpowers: {cache} is not the pinned commit {sha}; delete it")
     return cache
