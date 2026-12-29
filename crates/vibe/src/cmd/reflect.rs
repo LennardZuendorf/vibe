@@ -205,6 +205,15 @@ fn adopted(root: &Path) -> Option<bool> {
 struct Work {
     span: Span,
     sessions: Vec<String>,
+    opening: Option<Opening>,
+}
+
+/// The move that left `idle`, as the ledger tells it.
+struct Opening {
+    session: String,
+    state: String,
+    /// The last return to `idle` before it.
+    after: Option<String>,
 }
 
 /// The ledger's lines, the rotated file first. A line that is not JSON stays, as `null`, so
@@ -256,7 +265,19 @@ fn work(lines: &[Value]) -> Option<Work> {
             sessions.push(id.to_owned());
         }
     }
+    let opening = start.and_then(|n| {
+        Some(Opening {
+            session: lines[n]["session"].as_str()?.to_owned(),
+            state: lines[n]["to"].as_str()?.to_owned(),
+            after: lines[..n]
+                .iter()
+                .rfind(|line| to_idle(line))
+                .and_then(|line| line["ts"].as_str())
+                .map(str::to_owned),
+        })
+    });
     Some(Work {
+        opening,
         span: Span {
             from: start.and_then(ts),
             to: end.and_then(ts),
@@ -279,6 +300,29 @@ fn unknown(why: &str) -> Session {
     }
 }
 
+/// A timestamp cut to whole seconds, as the ledger writes it.
+fn second(at: &str) -> String {
+    checks::time(at).chars().take(19).collect()
+}
+
+/// The time of the call that left `idle`. The ledger is stamped when the move is made, which can
+/// be seconds after the transcript stamped the call.
+fn opening_call(sessions: &[Session], opening: &Opening, stamp: &str) -> Option<String> {
+    let after = opening.after.as_deref().map(second);
+    sessions
+        .iter()
+        .filter(|s| s.id == opening.session)
+        .flat_map(|s| &s.events)
+        .filter(|e| {
+            let at = second(&e.at);
+            at <= second(stamp)
+                && after.as_ref().is_none_or(|after| at >= *after)
+                && checks::sets_state(e, &opening.state)
+        })
+        .max_by_key(|e| checks::time(&e.at))
+        .map(|e| e.at.clone())
+}
+
 /// The time of the call that is returning the flow to `idle`, when it is the last thing any
 /// transcript holds and the current session made it. A reflect that it starts sees no more than
 /// that, while the ledger, cut to seconds, is stamped when the move is made.
@@ -289,7 +333,6 @@ fn running_wrap_up(env: &Env, sessions: &[Session], span: &Span) -> Option<Strin
         .flat_map(|s| s.events.iter().map(move |e| (s, e)))
         .max_by_key(|(_, e)| checks::time(&e.at))?;
     let at = checks::time(&last.at);
-    let second = |ts: &str| checks::time(ts).chars().take(19).collect::<String>();
     let during = span.from.as_deref().is_none_or(|f| at >= checks::time(f))
         && span
             .to
@@ -327,9 +370,11 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     let Work {
         mut span,
         sessions: mut ids,
+        opening,
     } = work.unwrap_or(Work {
         span: Span::default(),
         sessions: Vec::new(),
+        opening: None,
     });
     let from_ledger = !ids.is_empty();
     if !from_ledger && let Some(id) = current_id(env) {
@@ -337,6 +382,11 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     }
     let config = config_dir(env)?;
     let mut sessions: Vec<Session> = ids.iter().map(|id| transcript::read(&config, id)).collect();
+    if let (Some(opening), Some(stamp)) = (&opening, span.from.as_deref())
+        && let Some(at) = opening_call(&sessions, opening, stamp)
+    {
+        span.from = Some(at);
+    }
     if let Some(at) = running_wrap_up(env, &sessions, &span) {
         span.to = Some(at);
     }

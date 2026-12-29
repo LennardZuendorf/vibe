@@ -361,6 +361,38 @@ fn a_wrap_up_call_that_is_still_running_ends_the_work() {
 }
 
 #[test]
+fn work_starts_at_the_call_that_left_idle() {
+    let home = Home::new("reflect-opening");
+    let repo = repo(&home);
+    let path = session(&home, &repo, "s-one", 10);
+    call(&path, "09.400", "vibe flow state set feature.design demo");
+    let ledger = "demo/.vibe/run/flow/ledger.jsonl";
+
+    // The ledger is stamped seconds after the call: hooks, a permission prompt, a slow command.
+    home.write(ledger, &line(10, 12, "idle", "feature.design", "s-one"));
+    let report = run(&home, &repo, &["reflect"], &[]);
+    assert_eq!(
+        check(&report, "flow.superpowers")["outcome"],
+        "fail",
+        "{report:#}"
+    );
+
+    // A call of the work before, which has returned, does not open this one.
+    home.write(
+        ledger,
+        &(line(10, 9, "idle", "feature.design", "s-one")
+            + &line(10, 10, "feature.design", "idle", "s-one")
+            + &line(10, 12, "idle", "feature.design", "s-one")),
+    );
+    let report = run(&home, &repo, &["reflect"], &[]);
+    let rows = report["checks"].as_array().unwrap();
+    assert!(
+        rows.iter().all(|c| c["id"] != "flow.superpowers"),
+        "{report:#}"
+    );
+}
+
+#[test]
 fn a_session_id_with_a_path_is_ignored() {
     let home = Home::new("reflect-unsafe");
     let repo = repo(&home);

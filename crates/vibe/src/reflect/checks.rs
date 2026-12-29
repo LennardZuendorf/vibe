@@ -334,6 +334,19 @@ pub(crate) fn wraps_up(event: &Event) -> bool {
     })
 }
 
+/// Whether this is a call that sets `state`.
+pub(crate) fn sets_state(event: &Event, state: &str) -> bool {
+    let What::Tool { name, input } = &event.what else {
+        return false;
+    };
+    let command = input["command"].as_str().filter(|_| name == "Bash");
+    command.is_some_and(|command| {
+        shell::simple_commands(command)
+            .iter()
+            .any(|c| state_set(c) == Some(state))
+    })
+}
+
 fn state_set(command: &[String]) -> Option<&str> {
     match vibe_args(command)?[..] {
         ["flow", "state", "set", ref rest @ ..] => {
@@ -367,10 +380,8 @@ fn vibe_args(command: &[String]) -> Option<Vec<&str>> {
 fn changes(command: &[String]) -> bool {
     if let Some(args) = vibe_args(command) {
         return match args[..] {
-            ["config", "sync", ..] => !args.contains(&"--dry-run"),
-            ["install" | "uninstall", ..]
-            | ["task", "start" | "remove" | "archive", ..]
-            | ["flow", "compound", ..] => true,
+            ["config", "sync", ..] | ["flow", "compound", ..] => !args.contains(&"--dry-run"),
+            ["install" | "uninstall", ..] | ["task", "start" | "remove" | "archive", ..] => true,
             _ => state_set(command).is_some(),
         };
     }
@@ -1628,6 +1639,14 @@ mod tests {
             edit("/work/demo/a.rs"),
         ]);
         assert_eq!(outcome("quick.triage-first", &rooted), Some(Outcome::Pass));
+    }
+
+    #[test]
+    fn a_compound_preview_changes_nothing() {
+        let dry = main(vec![sh("vibe flow compound --dry-run")]);
+        assert_eq!(outcome("vibe.first", &dry), None);
+        let real = main(vec![sh("vibe flow compound")]);
+        assert_eq!(outcome("vibe.first", &real), Some(Outcome::Fail));
     }
 
     fn run_all(sessions: &[Session], span: &Span, repo: Option<bool>) -> (Vec<Answer>, usize) {
