@@ -21,9 +21,9 @@ merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
 - *Records what happened.* `vibe task` keeps goal, approval, notes and overruled findings. Each
   command is one event. The record is local and no proof.
 - *Works in every Git repository.* Design and plan always live in
-  `docs/superpowers/` of the checkout, a guest repository included, because agents do not
-  reliably put Superpowers files elsewhere. They are committed on the task branch, and the last
-  commit removes them ([D61](d61-a-guest-leaves-no-trace.md)).
+  `docs/superpowers/` of the checkout, because agents do not reliably put Superpowers
+  files elsewhere. An adopted repository commits them on the task branch, and the last commit
+  removes them. In any other one they are never committed ([D61](d61-a-guest-leaves-no-trace.md)).
 - *Size.* One builder works at a time. Work that could run in parallel becomes separate tasks.
 - *One approval.* You approve the plan once, or waive it in the brief. That covers commits,
   pushing the task branch, a pull request, answering its comments and the wrap-up. The task

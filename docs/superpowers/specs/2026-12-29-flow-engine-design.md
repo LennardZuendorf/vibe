@@ -48,10 +48,10 @@ If a repository has `docs/superpowers/` but no spec root, these commands work: `
 
 ### 2. Plans always live in `docs/superpowers/` (Task 2)
 
-The design and the plan live in `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write, and nothing redirects them.
+The design and the plan live in `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write, and nothing redirects them. In a repository that adopted vibe they are committed. In a guest they are local files and never committed; the [task design](2026-12-28-task-end-to-end-design.md#in-a-repository-without-vibe) says how.
 
 - **A project already registered in the private store** is looked up in the checkout first. The store is asked only when the checkout does not have the feature. Plans that are in the store today can still be read, ticked and closed.
-- **Closed plans can still be read.** `promote --done` deletes the design and the plan. `feature status` and `feature read` then answer from history, marked `closed`, for a feature that was closed on this branch. A review of a late fix finds its requirements without restoring files. A closed plan cannot be ticked.
+- **Closed plans can still be read.** `promote --done` deletes the design and the plan. `feature status` and `feature read` then answer from history, marked `closed`, for a feature that was closed on this branch. A guest needs no history, because its files stay on disk. A review of a late fix finds its requirements without restoring files. A closed plan cannot be ticked.
 - If history cannot be read, the answer is `unknown`, never "no plan".
 
 ### 3. Run files outside guest repositories (Task 3)
@@ -158,7 +158,7 @@ Each leaves `main` working. The engine can be released alone. Tasks 1 and 2 touc
 
 ## Calls made
 
-The maintainer decided that designs and plans always live in `docs/superpowers/` of the checkout, because telling an agent to use Superpowers but to put the files elsewhere does not work well. The rest are mine; tell me if one is wrong:
+The maintainer decided that designs and plans always live in `docs/superpowers/` of the checkout, because telling an agent to use Superpowers but to put the files elsewhere does not work well, and that they are never committed in a repository without vibe. The rest are mine; tell me if one is wrong:
 
 1. Closed plans are read from history. Nobody restores files for a late fix.
 2. A checkout keeps its run files where they started, also after it adopts vibe.

@@ -49,4 +49,4 @@ flowchart LR
 
 The chart leaves out the ways back: when a step is unticked or the approval is gone, the facts lead a task back to building or planning. New code in `task.pr` needs another review before `vibe task pr` lets it out.
 
-**Closing.** Quick work ends with `vibe flow compound`: it checks everything before the first write, records the lesson or why there is none, renders the active rules and returns to `idle`. A task ends with [`vibe task finish`](../../../tech/cli/cli-task.md#finish), which also removes the design and the plan. Neither pushes or merges.
+**Closing.** Quick work ends with `vibe flow compound`: it checks everything before the first write, records the lesson or why there is none, renders the active rules and returns to `idle`. A task ends with [`vibe task finish`](../../../tech/cli/cli-task.md#finish), which in an adopted repository also removes the design and the plan. Neither pushes or merges.

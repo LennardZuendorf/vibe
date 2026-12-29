@@ -81,7 +81,7 @@ The first line that matches wins:
 ### Planning
 
 - Explorers answer: what exists, which spec rules apply, what the brief contradicts, what is missing. They return assumptions with evidence, and you correct them instead of answering an interview.
-- Design and plan go to `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write; nothing is redirected. Both are committed on the task branch.
+- Design and plan go to `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write; nothing is redirected. Both are committed on the task branch, except in a repository without vibe (below).
 - A choice that can be undone is taken and noted. A choice that cannot, or one about what the product should do, is asked: one short list, plain words, a recommendation each.
 - The plan reviewer checks that every requirement and decision reaches a task, nothing was dropped quietly, each task has a check that can fail, names match, and no step needs a guess.
 - If parts could be built side by side, the planner proposes separate tasks, each with its own branch and PR.
@@ -112,10 +112,15 @@ The first line that matches wins:
 - A comment is a claim to check. It never widens the task. A bot's thread is answered and resolved. A person's thread that the agent rejects is answered and stays open.
 - vibe cannot tell a comment fix from a merge of the base branch. So the skill counts rounds here: after 3 fixes for the same problem it asks you.
 - **Wrap-up** comes after the feedback, as the last commit: declared spec changes, a lesson if there is one, then `vibe task finish`. Lessons and declared spec files may be written in this phase.
-- **In a repository without specs** `finish` works the same way. It removes both documents in the last commit, so the final diff of the PR holds none of them.
-- **If Git ignores `docs/superpowers/`,** vibe uses the files as they are. `finish` leaves them, says so and goes on. It never refuses because of that.
-- **Ready** means: the last commit is green, the last review is clear, and no thread is open except rejected ones of people. Then the draft is marked ready. A repository without checks counts as green, and the report says so.
-- **Without GitHub** the same commands run, with no push. The report says `no pull request possible` and names the reviewed branch.
+
+### In a repository without vibe
+
+The design and the plan are local files there and are never committed. "Without vibe" is what the engine design calls a guest.
+
+- `vibe task start` adds `/docs/superpowers/` to `.git/info/exclude`. That file belongs to your clone and is never shared, so nobody commits the documents by accident.
+- `vibe task pr` warns if a commit of the branch contains them.
+- `finish` leaves the files where they are and says so. The PR holds only the change itself.
+- A late fix reads them from disk.
 
 **After the approval the task stops only for** something that cannot be undone, a change of scope, three fix rounds without success, or a review without a clear pass that the agent cannot settle with a reason.
 
@@ -130,7 +135,7 @@ The first line that matches wins:
 | `vibe task review [--host <id>]` | this code was reviewed. Findings get numbers | not approved, default branch, a 4th fix round |
 | `vibe task overrule <n> "<why>"` | a finding does not count | unknown number, no reason |
 | `vibe task pr` | this code goes to the PR. Prints the PR text | the review is not clear for this code |
-| `vibe task finish` | first run: design and plan are closed. Second run: the task has ended | the review is not clear for this code |
+| `vibe task finish` | first run: design and plan are closed (removed, or left on disk without vibe). Second run: the task has ended | the review is not clear for this code |
 | `vibe task drop "<why>"` | you gave up. Branch and plan stay | no reason |
 
 - **Exit codes:** 0 done, 1 refused or findings, 2 usage, 3 could not tell.
@@ -164,6 +169,8 @@ next: vibe task review
 ```
 
 ### One task, from brief to merge
+
+This repository has adopted vibe, so both documents are committed and `finish` removes them.
 
 ```bash
 git switch -c task/csv-export
@@ -212,7 +219,7 @@ Then you merge.
 | Review before approval | `vibe task approve` with your words |
 | A 4th fix round | your words, or overrule what is left with reasons |
 | `pr` or `finish` without a clear review | review again, overrule, or your words |
-| `finish`: documents not committed (ignored ones do not count), or a shallow clone | commit them; `git fetch --unshallow` |
+| `finish`: documents not committed, or a shallow clone. Neither applies without vibe | commit them; `git fetch --unshallow` |
 | Setting `task.*` with `vibe flow state set` | `vibe task` |
 
 Everything else only warns, and unsettled points show in the PR text: open steps, a missing simplify pass, uncommitted files.
@@ -223,7 +230,7 @@ Everything else only warns, and unsettled points show in the PR text: open steps
 - *Review and fix.* It ends with a clear review, with overruled findings, or with your words. Overruling the last finding clears the review without another run.
 - *Reviewer cannot run.* Try again, then your words let the task go on.
 - *Base branch merged in.* New code makes the review old. One new review follows, and no fix round, because the last one was clear.
-- *Late fix after closing.* Red CI or a late comment: fix, `vibe task review`, `vibe task pr`, push. The review reads the closed design from history. Nothing is restored and nothing is closed twice.
+- *Late fix after closing.* Red CI or a late comment: fix, `vibe task review`, `vibe task pr`, push. The review reads the closed design from history, or from disk without vibe. Nothing is restored and nothing is closed twice.
 - *Late comment after the end.* `vibe task start <slug>` on the same branch opens the task again.
 - *A repository whose CI fails while planning documents remain.* That one failure is expected before the wrap-up and goes away with it.
 
@@ -231,7 +238,7 @@ Everything else only warns, and unsettled points show in the PR text: open steps
 
 - **The cursor** says that a task is active and holds its phase. **The facts file** `task/<slug>.json` beside it holds goal, branch, approval, notes, overruled findings, accepted words, the PR mark, the closing and the end. Ticks and reviews stay where they are.
 - Both are local and ignored by Git. A facts file that Git tracks is refused, so a change cannot bring its own approval.
-- **A lost container** loses the facts. Plan and ticks survive in Git once they are pushed; ignored ones are lost. `start` finds the plan, also a closed one, and you approve once more. The review runs again.
+- **A lost container** loses the facts. Plan and ticks survive in Git once they are pushed. Without vibe they are lost too, and the plan is written again. `start` finds the plan, also a closed one, and you approve once more. The review runs again.
 - It is a record, not proof. An agent could write words you never said.
 - **One task per checkout.** For a second one use another worktree.
 - **One reminder line** per prompt: `task csv-export · building 3/6 · run: vibe task`.
@@ -309,7 +316,7 @@ From [ponytail](https://github.com/DietrichGebert/ponytail) (MIT) come the one c
 
 - Facts show the next action, not intent. "Reviewing" looks the same whether the agent works or is stuck.
 - On a host without the write hook, nothing stops code before the approval until `vibe task review`. Shell writes only warn everywhere.
-- The planning documents leave the final diff, but earlier commits of the branch still show them. A squash merge drops them.
+- In a repository without vibe, a lost container also loses the design and the plan.
 - vibe does not check CI. A second `finish` that comes too early ends the task early; `start` opens it again.
 - The spec already describes the target, so the wrap-up cannot notice a status line that nobody removed.
 - A review shows at most 4,000 lines of a diff. The planner keeps a task below that, or says why not.
@@ -318,16 +325,17 @@ From [ponytail](https://github.com/DietrichGebert/ponytail) (MIT) come the one c
 
 ## Calls made
 
-The maintainer decided that design and plan always live in `docs/superpowers/` of the checkout, because telling an agent to use Superpowers but to put the files elsewhere does not work well. The rest are mine; tell me if one is wrong.
+The maintainer decided that design and plan always live in `docs/superpowers/` of the checkout, because telling an agent to use Superpowers but to put the files elsewhere does not work well, and that they are never committed in a repository without vibe. The rest are mine; tell me if one is wrong.
 
 1. `finish` needs a clear review, like `pr`.
 2. vibe counts failed reviews in a row. Rounds after PR comments are counted by the skill.
 3. `finish` closes the documents even with gaps, and reports them.
-4. A late fix reads the design from history. Nothing is restored.
+4. A late fix reads the design from history, or from disk without vibe. Nothing is restored.
 5. A task that has ended is opened again with `start`, not with `review`.
 6. A lost container costs one more approval.
 7. "Only a plan" is a task that you stop after the plan.
 8. The paid eval is defined but not run.
+9. `start` writes the line into `.git/info/exclude`, and it stays there after `finish`.
 
 ## Shape changes
 

@@ -40,4 +40,4 @@ The concerns of [D52](../decisions/d52-one-product-four-concerns.md) say who own
 
 Core, Contracts and Hosts serve all four: root resolution, atomic writes and marker grammar; versioned formats; adapters, plugin manifests and the installer. A concern reads another through a narrow interface and never writes its files.
 
-In an adopted repository the Memory row lives in the repository. In a guest repository it lives in the user store ([D61](../decisions/d61-a-guest-leaves-no-trace.md), planned for M2), except the design and plan of a task, which lie in the checkout until it closes.
+In an adopted repository the Memory row lives in the repository. In a guest repository it lives in the user store ([D61](../decisions/d61-a-guest-leaves-no-trace.md), planned for M2), except the design and plan of a task, which are local, uncommitted files in the checkout.

@@ -46,8 +46,9 @@ binds them to a feature by topic slug, and deletes them only through
 `promote <feature> --done`, which `vibe task finish` runs for a task.
 
 **Where a task's plan goes** ([D65](../../decisions/d65-task-runs-end-to-end.md)): always `docs/superpowers/{specs,plans}`
-of the checkout, in every Git repository, with or without a spec root. It is committed on the task
-branch, and `vibe task finish` removes it. If Git ignores the folder, vibe uses the files as they
-are and `finish` leaves them. For a project registered in your private store, vibe looks in the
+of the checkout, in every Git repository, with or without a spec root. An adopted
+repository commits it on the task branch, and `vibe task finish` removes it. In any other one it is
+never committed: `vibe task start` adds `/docs/superpowers/` to the clone's `.git/info/exclude`,
+which is never shared, and `finish` leaves the files. The same holds if Git already ignores the folder. For a project registered in your private store, vibe looks in the
 checkout first, and in the store only when the feature is not there.
-After closing, `feature status` and `feature read` answer from history, marked `closed`.
+After `finish` removed them, `feature status` and `feature read` answer from history, marked `closed`.
