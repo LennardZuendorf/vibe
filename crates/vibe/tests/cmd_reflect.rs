@@ -236,6 +236,62 @@ fn work_spans_two_sessions_and_a_rotated_ledger() {
     assert_eq!(report["sessions"], json!(["s-one", "s-two"]));
 }
 
+/// The checks that fail only because a step is not there.
+fn failed(report: &Value) -> Vec<&str> {
+    report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["outcome"] == "fail")
+        .filter_map(|c| c["id"].as_str())
+        .collect()
+}
+
+#[test]
+fn a_transcript_that_ends_before_the_work_fails_no_missing_step() {
+    let home = Home::new("reflect-tail");
+    let repo = repo(&home);
+    session(&home, &repo, "s-one", 10);
+    let ledger = "demo/.vibe/run/flow/ledger.jsonl";
+    let start = line(10, 0, "idle", "quick.triage", "s-one");
+
+    // The return is written a moment after the last line: the steps that are missing are missing.
+    home.write(
+        ledger,
+        &(start.clone() + &line(10, 7, "quick.triage", "idle", "s-one")),
+    );
+    let report = run(&home, &repo, &["reflect"], &[]);
+    let whole = failed(&report);
+
+    // An hour after the last line, those steps may be in the part that is not there.
+    home.write(
+        ledger,
+        &(start + &line(11, 0, "quick.triage", "idle", "s-one")),
+    );
+    let report = run(&home, &repo, &["reflect"], &[]);
+    let cut = failed(&report);
+    assert!(cut.len() < whole.len(), "{whole:?} {cut:?}");
+    for id in whole.iter().filter(|id| !cut.contains(id)) {
+        assert_eq!(check(&report, id)["outcome"], "unclear", "{report:#}");
+    }
+
+    // The same when the ledger names no session and the whole transcript is older than the work.
+    home.write(
+        ledger,
+        &(json!({"ts": "2026-01-01T11:00:00Z", "from": "idle", "to": "quick.triage"}).to_string()
+            + "\n"
+            + &json!({"ts": "2026-01-01T11:30:00Z", "from": "quick.triage", "to": "idle"})
+                .to_string()
+            + "\n"),
+    );
+    let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+    assert_eq!(
+        check(&report, "vibe.first")["outcome"],
+        "unclear",
+        "{report:#}"
+    );
+}
+
 #[test]
 fn a_session_id_with_a_path_is_ignored() {
     let home = Home::new("reflect-unsafe");

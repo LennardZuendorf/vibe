@@ -258,14 +258,6 @@ fn work(lines: &[Value]) -> Option<Work> {
     })
 }
 
-fn last_event(sessions: &[Session]) -> Option<&str> {
-    sessions
-        .iter()
-        .flat_map(|s| &s.events)
-        .map(|e| e.at.as_str())
-        .max_by_key(|at| checks::time(at))
-}
-
 fn within(session: &Session, span: &Span) -> bool {
     let from = span.from.as_deref().map(checks::time);
     let to = span.to.as_deref().map(checks::time);
@@ -305,19 +297,16 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     }
     let config = config_dir(env)?;
     let mut sessions: Vec<Session> = ids.iter().map(|id| transcript::read(&config, id)).collect();
-    // The current session may have had nothing to do with the work in the ledger.
-    if !from_ledger && sessions.iter().all(|s| !within(s, &span)) {
+    // The current session may have had nothing to do with the work in the ledger. One that only
+    // ends before that work may be cut short: the span stays, so nothing missing can fail.
+    let cut_short = span.to.as_deref().is_some_and(|to| {
+        sessions
+            .iter()
+            .flat_map(|s| &s.events)
+            .all(|e| checks::time(&e.at) < checks::time(to))
+    });
+    if !from_ledger && !cut_short && sessions.iter().all(|s| !within(s, &span)) {
         span = Span::default();
-    }
-    // A line of the ledger can be written after the last line of the transcript.
-    if let (Some(to), Some(last)) = (&span.to, last_event(&sessions))
-        && checks::time(last) < checks::time(to)
-        && span
-            .from
-            .as_ref()
-            .is_none_or(|from| checks::time(from) <= checks::time(last))
-    {
-        span.to = Some(last.to_owned());
     }
     if let Some(problem) = problem {
         sessions.push(unknown(&problem));
