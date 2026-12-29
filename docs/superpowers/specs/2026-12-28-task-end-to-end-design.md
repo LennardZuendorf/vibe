@@ -1,308 +1,357 @@
 # `task`: from a brief to a mergeable PR — design
 
-Status: **direction agreed with the maintainer on 2026-12-28, approval comes with the plan.** Plan: [task-end-to-end](../plans/2026-12-28-task-end-to-end.md).
+Status: **direction agreed on 2026-12-29, approval comes with the plan.** Plan: [task-end-to-end](../plans/2026-12-28-task-end-to-end.md).
+
+Second of two. It stands on the [engine design](2026-12-29-flow-engine-design.md).
 
 ## Context
 
-**Serves:** [D65](../../spec/decisions/d65-task-runs-end-to-end.md), requirement 5 (work resumes from files), requirement 8 (independent review).
+**Serves:** [D65](../../spec/decisions/d65-task-runs-end-to-end.md), [D66](../../spec/decisions/d66-flow-is-the-engine.md), requirement 5 (work resumes from files), requirement 8 (independent review).
 
-**Constrained by:** D20, D36, D45, D46, D53, D55, D56, D59, D60, D61, D62, D63, D64.
+**Constrained by:** D12, D20, D27, D36, D45, D46, D53, D54, D55, D56, D59, D60, D61, D62, D63, D64.
+
+## In short
+
+You give a brief and approve one plan. The session then runs subagents until a pull request is ready to merge. vibe works out the phase from what happened. The agent reports events; it never sets a phase.
 
 ## Why
 
-`task` was meant to guide an agent through a whole feature. It shrank to folder management, which agents already do themselves. The end-to-end flow in 0.9.0 never ran: two of its checks always refused.
+`task` was meant to guide an agent through a whole feature. It shrank to folder management, which agents already do themselves. The end-to-end flow of 0.9.0 never ran, because two of its checks always refused. `flow` meanwhile delivers features beside `task`, so there are two ways to do one thing.
 
 ## Goals
 
-- One brief leads to a pull request that is ready to merge.
-- You are asked at the start, and once for the plan. After that the task runs through.
-- The main session orchestrates. Subagents do the work.
-- A new session, or one with a compacted context, continues at the right step.
+- One brief leads to a pull request that is ready to merge, in every Git repository.
+- You are asked at the start, and once for the plan. Subagents do the work.
+- A new session, or one with a compacted context, continues at the right place.
 
 **Not goals:** managing worktrees or folders, tasks across several repositories, unattended autopilot (#139), merging.
 
-**It would be a failure if** the state commands became a burden the agent skips, if a check could refuse for good again, or if vibe grew a runtime that drives agents.
+**It would be a failure if** the commands became a burden the agent skips, if a refusal could last for good, or if vibe grew a loop that drives agents.
 
 ## Approaches
 
 | | What | Trade-off |
 |---|---|---|
-| 1 | Skill text only | Smallest. A new session cannot tell whether it was fixing or waiting, and nobody counts the rounds |
-| 2 | More flow states | Reuses the gates. Ties `task` to the cursor and changes 16 states, 4 gates and many pinned tests |
-| **3** | **Skill, subagents and a small CLI with its own state** | **Your choice.** Two ways to build a planned feature exist for a while: `task` and the flow's `feature.*` |
-| 4 | A command that drives the agents | Most control. This is what 0.9.0 tried, and D62 rules it out |
+| 1 | Skill text only | Smallest. A new session cannot tell whether it was fixing or waiting |
+| 2 | Ten steps that the agent sets, in a state file of its own | The earlier version of this design. Each step repeats a fact and can contradict it, and it is a second state system |
+| **3** | **Four phases on flow's machine, worked out from facts** | **Chosen.** Nothing to forget. Facts do not show whether the agent works, waits or is stuck |
+| 4 | A command that drives the agents | What 0.9.0 tried. D53 and D65 rule it out |
 
-## The steps
+## The four phases
 
 ```mermaid
-flowchart TD
-  B["your brief"] --> X["explore<br/>cheap explorers check code and spec"]
-  X --> D["design<br/>session asks what is open, planner writes"]
-  D --> P["plan<br/>planner writes, plan reviewer checks, planner adjusts"]
-  P -->|"you approve once, or waived it"| I["build<br/>one builder per task, test first, ticks its steps"]
-  I --> R["review<br/>simplify, checks, vibe review"]
-  R -->|findings| F["fix<br/>builder, at most 3 rounds"]
-  F --> R
-  R -->|passed| Q["pr<br/>push, open, wait for CI and comments"]
-  Q -->|"real problem, at most 3 rounds"| F
-  Q -->|"green and quiet"| W["wrap-up<br/>one last commit, CI green again"]
-  W -->|"late comment or red CI"| F
-  W --> Z["done: you merge"]
+flowchart LR
+  S(["vibe task start"]) --> P["planning"]
+  P -->|"plan exists and is approved"| B["building"]
+  B -->|"every step is ticked"| R["reviewing"]
+  R -->|"vibe task pr ran on a clear review"| Q["in pull request"]
+  Q -->|"documents closed, CI green, finish again"| Z(["ended: you merge"])
+  B -->|"plan tasks changed"| P
+  R -->|"a step is unticked"| B
+  Q -->|"a step is unticked"| B
 ```
 
-| Step | Who | Superpowers skill | Without it |
-|---|---|---|---|
-| explore | 1 to 3 `task-explorer` (Haiku). feature-dev's `code-explorer` (Sonnet) for a deep trace | `dispatching-parallel-agents` | the four questions below |
-| design | session talks to you, `task-planner` (Opus) writes. feature-dev's `code-architect` when there is a real choice | `brainstorming` | question rules below |
-| plan | `task-planner`, then `plan-reviewer` (Opus, fresh), at most 2 rounds | `writing-plans`. It has no plan reviewer | plan template in the reference |
-| build | `task-builder` (Sonnet), one after another | `test-driven-development`, `subagent-driven-development` | short TDD form in the agent |
-| review | `vibe flow simplify`, the checks, `vibe flow review` | `verification-before-completion` | the commands |
-| fix | `task-builder` with the findings | `receiving-code-review` | fix rules in the reference |
-| pr | session pushes and answers, `task-builder` fixes | `receiving-code-review` | the same rules |
+The first line that matches wins:
+
+| Phase | Facts | State |
+|---|---|---|
+| planning | no approval, no plan, or a plan without steps | `task.planning` |
+| building | the plan has open steps | `task.building` |
+| in pull request | `vibe task pr` has run | `task.pr` |
+| reviewing | anything else | `task.reviewing` |
+
+- **A fix is not a phase.** New code makes the review old, and the next action becomes "review". In a pull request the phase stays the same.
+- **When it is worked out:** before every `vibe task` and `vibe flow` command, after `vibe spec tick`, and in the hooks for prompt, session start and file writes. The status screen works it out too, but writes nothing.
+- **Two checks on the way:** leaving planning needs your approval, and `vibe task pr` needs a clear review. Steps back are free, and a task that returns to the pull request after a tick is not checked twice.
+- **If a fact cannot be read** the phase is `unknown`, and code stays locked. It never becomes "done".
+- **On another branch** nothing is worked out. vibe says `this task belongs to task/csv-export`.
+
+## Who does what
+
+| Phase | The session | Subagents | Superpowers, feature-dev, host skills | Without them | Commands |
+|---|---|---|---|---|---|
+| planning: explore | reads the answers, asks you one short list | 1 to 3 `task-explorer` (Haiku) | `dispatching-parallel-agents`; feature-dev `code-explorer` for a deep trace | four fixed questions | `start`, `note` |
+| planning: write | shows you the plan | `task-planner` (Opus), then a fresh `plan-reviewer` (Opus), at most 2 rounds | `brainstorming`, `writing-plans`; feature-dev `code-architect` for a real choice | templates in the reference | `approve` |
+| building | hands out one task at a time, runs its check again | `task-builder` (Sonnet) | `subagent-driven-development`, `test-driven-development`; `systematic-debugging` when a check fails | short test-first form in the agent | `vibe spec tick` or `spec_tick` |
+| reviewing | simplifies, runs the checks, tries the goal as a user | the review's own agents, then `task-builder` for fixes | `verification-before-completion`, `receiving-code-review`; host skills `simplify`, `run`, `security-review` | the lists that vibe prints, fix rules in the reference | `vibe flow simplify`, `review`, `overrule` |
+| in pull request | pushes, waits, answers, wraps up | `task-builder` for fixes | `receiving-code-review` | the same rules | `pr`, `review`, `finish` |
 
 **Superpowers skills end by starting the next one.** The task skill overrides that: `brainstorming` does not start `writing-plans`, `writing-plans` does not ask for an execution mode, and nothing ends in `finishing-a-development-branch`.
 
-### Explore and ask
+### Planning
 
-- Explorers answer four questions: what exists, which spec rules apply, what the brief contradicts, what is missing.
-- They return **assumptions with evidence** and what goes wrong if one is false. You correct them instead of answering an interview.
+- Explorers answer: what exists, which spec rules apply, what the brief contradicts, what is missing. They return assumptions with evidence, and you correct them instead of answering an interview.
 - A choice that can be undone is taken and noted. A choice that cannot, or one about what the product should do, is asked: one short list, plain words, a recommendation each.
+- The plan reviewer checks that every requirement and decision reaches a task, nothing was dropped quietly, each task has a check that can fail, names match, and no step needs a guess.
+- If parts could be built side by side, the planner proposes separate tasks, each with its own branch and PR.
+- The approval message is short: goal, tasks, open points, the split, and what the yes covers.
+- **You waive the approval** by saying so in the brief. The session then runs `approve` with those words right after `start`.
 
-### Plan
+### Building
 
-- The planner writes the format that `vibe spec` reads and `spec_plan` shows.
-- The plan reviewer checks: every requirement and every noted decision reaches a task; nothing was quietly dropped; each task has a check that can fail; names match between tasks; no step needs a guess.
-- The approval message is short: goal, tasks, open points, and what the yes covers.
+- The order is one line: "Build task 3 of `csv-export`." The builder reads the task itself.
+- It writes the test, sees it fail, writes the code, sees it pass, ticks the step, commits and reports `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` or `BLOCKED`.
+- It fixes bugs in its way and reports them. It stops for a change of architecture, a new dependency or a wider scope.
+- The session runs the check again. If it fails, it unticks the step.
+- From 3 plan tasks on, each task also gets the task review of `subagent-driven-development`. Its final review is dropped, because the vibe review is the independent one.
+- One builder at a time.
 
-### Build
+### Reviewing
 
-- The order is one line: "Build task 3 of `csv-export`." The builder loads the task with `spec_plan` or the CLI.
-- It writes the test, sees it fail, writes the code, sees it pass, **ticks the step**, commits and reports `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` or `BLOCKED`.
-- It fixes bugs and blockers in its way and reports them. It stops for a change of architecture, a new dependency or a wider scope.
-- The session runs the task's check again. If it fails, it unticks the step.
-- With 1 or 2 plan tasks, the review at the end is the only one. From 3 tasks on, each task also gets the task review of `subagent-driven-development`. Its final review is dropped, because `vibe flow review` is the independent one.
-- Builders run one at a time. If the plan holds parts that could be built side by side, the planner proposes separate tasks, each with its own branch and PR. You see that split in the approval message.
+- Each review starts a fresh reviewer. It gets the findings that were already decided.
+- **A fix round** is a review of changed code after findings. After 3 rounds that still have findings, the session asks you. A clear review sets the count back to 0. This count replaces the engine's limit of 5 reviews per feature.
+- **You or the agent may overrule a finding,** a blocking one too, with a reason. The next review hears it. The PR text and the final report show it first.
+- **"The reviewer could not run"** is no verdict. The session tries again first, then asks you.
+- Your words for a check only a person can do also count in later rounds, as long as the reason and the checks are the same.
 
-### Review and fix
+### In pull request
 
-- The review asks two things: do the checks pass, and does the goal work for a user?
-- Each round has a fresh reviewer. It gets the findings that were already decided.
-- After 3 rounds the session asks you.
-
-### PR
-
-- Before each push: no secret in the diff, never force, never the default branch.
-- Before a push or `gh pr create` is tried again, look at the remote branch and the open PRs.
-- Wait with the host's PR events, else with `gh pr checks --watch` in the background. If nothing happens for 30 minutes, report and stop; the next session resumes.
+- Before each push: no secret in the diff, never force, never the default branch. Before a push or `gh pr create` is tried again, look at the remote branch and the open PRs.
+- The PR starts as a draft. The session waits with the host's PR events, else with `gh pr checks --watch` in the background. After 30 minutes without news it reports and stops; the next session continues.
 - A comment is a claim to check. It never widens the task. A bot's thread is answered and resolved. A person's thread that the agent rejects is answered and stays open.
-- The PR starts as a draft and is marked ready at the end.
+- vibe cannot tell a comment fix from a merge of the base branch. So the skill counts rounds here: after 3 fixes for the same problem it asks you.
+- **Wrap-up** comes after the feedback, as the last commit: declared spec changes, a lesson if there is one, then `vibe task finish`. Lessons and declared spec files may be written in this phase.
+- **Ready** means: the last commit is green, the last review is clear, and no thread is open except rejected ones of people. Then the draft is marked ready. A repository without checks counts as green, and the report says so.
+- **Without GitHub** the same commands run, with no push. The report says `no pull request possible` and names the reviewed branch.
 
-**Wrap-up is the last commit:** declared spec changes, a lesson if there is one, then `vibe spec promote --done`, which removes the design and the plan. It comes after the feedback, because the review of a fix needs the design.
+**After the approval the task stops only for** something that cannot be undone, a change of scope, three fix rounds without success, or a review without a clear pass that the agent cannot settle with a reason.
 
-**A late fix** goes back to `fix`. The design and the plan are still in the branch's history, so `vibe task step fix` prints the Git command that restores them for the review. Wrap-up then runs again.
+## The commands
 
-**Done** means: the last commit is green, the last review passed, and no thread is open except those rejected ones. A repository without checks counts as green, and the report says so. Without GitHub, the task ends as `done --why "no pull request possible"` with a reviewed branch.
-
-### When it stops
-
-After the plan approval only for these:
-
-1. something that cannot be undone
-2. a change of scope
-3. three rounds without success
-4. a review without a clear pass that the agent cannot settle with a reason
-
-Commits, pushes to the task branch and the PR need no further yes.
-
-## The CLI
-
-Five commands. They record; they never start an agent.
-
-```text
-vibe task start <slug> --goal <text> [--approved "<your words>"] [--pr <url>]
-vibe task [show] [--json]
-vibe task step <step> [--approved "<your words>"] [--review <run>] [--overrule <finding>]... [--pr <url>] [--why <text>]
-vibe task note decision|assumption|check <text>
-vibe task pr-body [--diagram-run <run>]
-```
-
-Steps: `explore`, `design`, `plan`, `build`, `review`, `fix`, `pr`, `wrap-up`, `done`, `dropped`.
-
-**`vibe task` is the way back in:**
-
-```text
-task: csv-export · step review · branch task/csv-export
-goal: Export invoices as CSV
-approved: "looks good, go" (2026-12-28)
-plan: 6/6 steps · docs/superpowers/plans/2026-12-28-csv-export.md
-rounds: review 1/3 · pr 0/3
-review: rev-0123456789ab-1 gaps_found · stale: the code changed
-next: vibe flow --root /code/api review --feature csv-export
-then: vibe task step pr --review <run> | vibe task step fix
-guide: task skill, reference/review.md
-```
-
-What is unknown prints `unknown`, never 0 or "clean".
-
-**Three things block.** Each refusal changes nothing and names the way out.
-
-| Step | Blocked when | Way out |
+| Command | What happened | Refuses when |
 |---|---|---|
-| `build` | there is no recorded approval, or this is the default branch | your words; `git switch -c task/<slug>` |
-| `pr` | the review of this code has no clear pass | another round, an overruled finding with a reason, or your words |
-| `fix` | it is the 4th round from the same source | your words |
+| `vibe task [status] [--json]` | nothing; it shows where the task is and what comes next | never |
+| `vibe task start <slug> "<goal>"` | work began, or resumes. Picks and prints the place for the plan | default branch, no branch, another open task or flow |
+| `vibe task approve "<words>"` | you answered the open question | nothing waits for you |
+| `vibe task note "<text>"` | a decision, an assumption or a check worth telling | no task |
+| `vibe task review [--host <id>]` | this code was reviewed. Findings get numbers | not approved, default branch, a 4th fix round |
+| `vibe task overrule <n> "<why>"` | a finding does not count | unknown number, no reason |
+| `vibe task pr` | this code goes to the PR. Prints the PR text | the review is not clear for this code |
+| `vibe task finish` | first run: design and plan are closed. Second run: the task has ended | the review is not clear for this code |
+| `vibe task drop "<why>"` | you gave up. Branch and plan stay | no reason |
 
-**Everything else warns.** Open plan steps, a missing simplify pass, uncommitted files, an unchanged spec file that the design declared, an open tension note, no PR address: the command says so and wants a `--why`. The reason lands in the record and in the PR text. So no check can hold a task for good.
+- **Exit codes:** 0 done, 1 refused or findings, 2 usage, 3 could not tell.
+- **`approve` answers one of four questions** and prints which: the plan (or a waiver), one more fix round, checks only a person can do, or going on without a review.
+- **Changing the plan's task titles** after approval needs a new one, unless you waived it. Ticks and step texts do not.
+- **Finding numbers** run on through the task, so 2 never changes its meaning.
+- **No PR address is recorded.** `gh pr view` finds the PR by its branch.
+- **`finish` lists gaps and closes anyway:** a declared spec file without a change, an open tension note, old active rules. Fix them in the same commit. The second run checks again; what is left goes in the report.
+- **`vibe spec tick <slug> <task> <step>`** is the short way to tick, `--undo` takes it back. It prints the step's text.
 
-- `start` in a checkout with an active task or flow shows that one instead.
-- **The review check compares code files only.** A tick or a note after the review does not make it old. A code change does, and so does a merge of the base branch that brings code.
-- **"The reviewer could not run"** is not a verdict. The session runs it again first, then asks you.
-- **Your words for a `human_needed` review** also count in later rounds, as long as the reason is the same.
-- **The agent may overrule a finding,** also a blocking one that the review confirmed: `vibe task step pr --overrule <finding> --why <text>`. It is flagged: the PR text starts with it, and so does the final report.
+**Status:**
 
-**One task per checkout.** Code, simplify pass and review belong to one checkout. For a second task, use another worktree.
+```text
+task    csv-export · branch task/csv-export · reviewing
+goal    Export invoices as CSV
+plan    approved 2026-12-29 "looks good, go" · 6 of 6 steps
+review  2 findings · fix rounds used 0 of 3
+        1  must_fix    src/export.rs:41  empty list writes no header
+        2  should_fix  src/export.rs:77  amounts are not localised
+pr      not yet
+next    fix, commit, then: vibe task review
+        or: vibe task overrule <n> "<why>"
+```
 
-**One reminder line.** While a task is active, each prompt and each session start carries `task csv-export · step review · run: vibe task show`. The idle flow text and its warnings stay silent for that time.
+**Refusal:**
 
-### Where the state lives
+```text
+$ vibe task pr
+refused: src/export.rs changed after the last review
+next: vibe task review
+```
 
-- `.vibe/run/task/<slug>.json`, ignored by Git. In a repository without vibe it lies in vibe's state folder.
-- **It is lost with a cloud container.** The design, the plan with its ticks, and the PR text survive in Git and GitHub. `vibe task start` on an existing plan says where to resume. Fix rounds and your approval words are gone, so the session asks for the approval once more.
-- After a lost container in the PR phase, `vibe task start <slug> --pr <url>` continues from the PR.
-- It is a record, not proof. An agent could write words you never said, as with `--confirm` today.
+### One task, from brief to merge
 
-### PR text
+```bash
+git switch -c task/csv-export
+vibe task start csv-export "Export invoices as CSV"
+vibe task note "Assumption: UTF-8 with BOM, because Excel is the target"
+# planner writes, reviewer checks, commit both documents, show the plan
+vibe task approve "looks good, go"
 
-`vibe task pr-body` prints it from what was recorded, so nothing is retold from memory. The agent may improve it. A PR template of the repository wins.
+# per step: test, code, tick, commit
+vibe spec tick csv-export 1 1
 
-| Section | Source |
+vibe flow simplify
+vibe flow simplify done --check "cargo test"
+vibe task review                        # exit 1: findings 1 and 2
+# fix finding 1, commit
+vibe task overrule 2 "The API returns raw numbers by contract"
+vibe task review                        # exit 0
+vibe task pr > "$TMP/pr.md"
+git push -u origin task/csv-export
+gh pr create --draft --title "Export invoices as CSV" --body-file "$TMP/pr.md"
+
+# new session, a comment is right: fix, commit
+vibe task                               # where am I, what next
+gh pr view --comments
+vibe task review && vibe task pr > "$TMP/pr.md"
+git push && gh pr edit --body-file "$TMP/pr.md"
+
+# green and quiet: write the declared spec changes and the lesson
+vibe task finish                        # closes design and plan
+git add docs && git commit -m "docs: wrap up csv-export"
+vibe task pr > "$TMP/pr.md"             # still clear: only documents changed
+git push && gh pr edit --body-file "$TMP/pr.md"
+gh pr checks --watch && gh pr ready
+vibe task finish                        # ends the task
+```
+
+Then you merge.
+
+## What blocks, and the way out
+
+| Block | Way out |
 |---|---|
-| Goal | the recorded goal |
-| What was built | the summary of the review, else the plan's task titles |
-| How it was checked | noted checks and the review verdict |
-| Overruled findings, first when there are any | the finding and the reason |
-| Decisions and assumptions | the notes |
-| Chart (mermaid) | `vibe flow review --diagram`, only when the change has a flow to show |
+| Start on the default branch or on no branch | `git switch -c task/<slug>` |
+| Start beside another task or flow | finish or drop it, set it aside with `vibe flow state set idle`, or use another worktree |
+| Editing code while planning | get the approval. For an unrelated edit: set the task aside, then `vibe task start <slug>` resumes it |
+| Review before approval | `vibe task approve` with your words |
+| A 4th fix round | your words, or overrule what is left with reasons |
+| `pr` or `finish` without a clear review | review again, overrule, or your words |
+| `finish`: documents not committed, or a shallow clone | commit them; `git fetch --unshallow` |
+| Setting `task.*` with `vibe flow state set` | `vibe task` |
 
-The chart costs one more agent run. Your one approval replaces the extra yes that the `review` skill asks for today, for the task's own PR only.
+Everything else only warns, and unsettled points show in the PR text: open steps, a missing simplify pass, uncommitted files.
+
+**The loops, walked through:**
+
+- *Plan and approval.* Changed titles ask again. Ticks never do.
+- *Review and fix.* It ends with a clear review, with overruled findings, or with your words. Overruling the last finding clears the review without another run.
+- *Reviewer cannot run.* Try again, then your words let the task go on.
+- *Base branch merged in.* New code makes the review old. One new review follows, and no fix round, because the last one was clear.
+- *Late fix after closing.* Red CI or a late comment: fix, `vibe task review`, `vibe task pr`, push. The review reads the closed design from history. Nothing is restored and nothing is closed twice.
+- *Late comment after the end.* `vibe task start <slug>` on the same branch opens the task again.
+- *A repository whose CI fails while planning documents remain.* That one failure is expected before the wrap-up and goes away with it.
+
+## State
+
+- **The cursor** says that a task is active and holds its phase. **The facts file** `task/<slug>.json` beside it holds goal, branch, approval, notes, overruled findings, accepted words, the PR mark and the end. Ticks and reviews stay where they are.
+- Both are local and ignored by Git. A facts file that Git tracks is refused, so a change cannot bring its own approval.
+- **A lost container** loses the facts. Plan and ticks survive in Git, but a plan in the private store is gone and is written again. `start` finds the plan, also a closed one, and you approve once more. The review runs again.
+- It is a record, not proof. An agent could write words you never said.
+- **One task per checkout.** For a second one use another worktree.
+- **One reminder line** per prompt: `task csv-export · building 3/6 · run: vibe task`.
+
+## PR text
+
+`vibe task pr` prints it from the record, in this order: overruled findings with their reasons (when there are any), the goal, what was built (the review's summary, else the plan's task titles), how it was checked (the simplify pass's check, the review verdict, open points), decisions and assumptions, and a mermaid chart when there is a flow to show. The chart is the newest `vibe flow review --diagram` run; your one approval covers that extra run.
+
+The agent may improve the text. A PR template of the repository wins. The text never holds your approval words or a local path.
 
 ## Subagents
-
-They live in `tasks/agents/`.
 
 | Agent | Model | May | May not |
 |---|---|---|---|
 | `task-explorer` | Haiku | read, search | write |
 | `task-planner` | Opus | write design and plan | write code, ask you, approve |
 | `plan-reviewer` | Opus | read | write |
-| `task-builder` | Sonnet | write code and tests, tick its steps, commit | approve, change the spec, push, open a PR, start agents |
+| `task-builder` | Sonnet | write code and tests, tick, commit | record approval, change the spec, push, open a PR, start agents |
 
-- **feature-dev and the builder.** feature-dev starts agents and asks the user, so a builder that may do neither cannot run it. Its explorer and architect work before the build, and the builder gets their result through the plan.
-- **A stop for accidents.** A hook refuses `git push`, `gh pr`, `vibe task step` and spec edits from the builder. A script can get around it. Only withheld credentials would be a wall (#275).
-- **Other hosts.** An install delivers agent files only to Claude Code. On Codex, Droid and OMP the session gives the same text to a normal subagent. OpenCode and Hermes get no skills from an install today, so nothing changes there.
-- **`vibe flow dispatch`** is no longer named by any skill. The command goes once an eval shows that agents use the builder.
+- A builder cannot run feature-dev, because that starts agents and asks the user. Its explorer and architect work before the build.
+- A hook stops the builder's `git push`, `gh pr`, `vibe task approve` and spec edits. The session does those. A script can get around it; only withheld credentials would be a wall (#275).
+- Only Claude Code gets agent files. On Codex, Droid and OMP the session gives the same text to a normal subagent. OpenCode and Hermes get no skills from an install today.
 
-## Where it works
+## Routing
 
-Every Git repository. The plan is a normal Superpowers design and plan. Only its place differs:
-
-| Repository | Design and plan |
+| You ask for | Workflow |
 |---|---|
-| has a spec root | `docs/superpowers/` in the repository |
-| has no spec root, but keeps `docs/superpowers/` | the same |
-| anything else | the virtual root in your private store, as `vibe spec project init --mode global-first` makes it |
-
-`vibe task start` picks the place, prepares it and prints it in one line. The agent never sees the chores behind it: register the repository, attach the branch, save a snapshot before a tick. The planner gets the printed path, because the Superpowers skills write into the repository by default.
-
-In the private case the PR holds only code. The PR text carries goal and decisions, so nothing is lost for a reader.
-
-Tested on 2026-12-28 with 0.10.0 in a repository without any specs: with the virtual root, `feature status` reads the plan, the review finds the design, and `promote --done` cleans up. Without it, all of them stop with `no_spec_root`, although they only need the two files.
-
-Three gaps to close:
-
-- The review and the simplify pass still write `.vibe/run/` into such a repository. They move to vibe's state folder, as D61 asks.
-- A repository in the private store can never move to its own spec root later. It must be allowed while the store holds no spec notes for it.
-- A detached `HEAD` has no storage. `start` asks for a branch.
-
-## `task` or something else
-
-| You ask for | Route |
-|---|---|
-| "Build X", planned and delivered; an issue to a PR | `task` |
-| Only a plan, or a stop at every gate | `flow` |
+| "Build X", planned and delivered; an issue to a PR; only a plan | `task` |
 | A small direct change | `quick` |
 | Rules and decisions | `strategy` |
+| Agent setup, or vibe in a repository | `config` |
 
-Two routes for planned features can confuse agents. After the eval, decide whether the flow's `feature.*` goes.
+`flow`, `spec` and `review` are no routes. "Review this PR" and "what does the spec say" stay possible as direct questions. "Continue" and "abort" go to the workflow that owns the active work. The `flow` skill shrinks to about 50 lines: what the cursor is, its commands, how to repair it.
 
-## What is cut
+`vibe --help` groups commands by layer. `vibe review` becomes a hidden alias of `vibe flow review`. `vibe flow dispatch` goes once an eval shows that agents use the builder.
 
-- `vibe task list`, `status`, `archive`, `remove`, and all code for task folders, their registry and worktrees. Estimate: 12,000 lines, half of them tests. The Git helpers that the status screen uses stay.
-- The status screen shows the task's step instead.
+## What goes
 
-**Existing `~/vibe-tasks` folders are not touched, but they need care.** Their design, plan and brief are in no Git repository. The release notes say to run `vibe task archive` **before** the upgrade. For one release, `vibe doctor` lists such folders with the Git command that removes them.
+All code for task folders, their registry and worktrees (estimate: 12,000 lines, half of them tests). Then the `feature.*` states with their gates, receipts and tests; they work until the last part is merged.
+
+## Upgrade
+
+- **A cursor at `feature.*`:** `vibe task` takes it over. The slug is the feature, the goal comes from the plan. An approval at the old gate counts, marked "words not kept". The review runs again. Without a feature name it asks for `start`.
+- **A repository with its own machine file** gets the `task.*` states from the binary. Its `feature.*` states work for one more release.
+- **An older vibe on a `task.*` cursor** prints a general line. `vibe flow state set idle` works, and the facts stay.
+- **`~/vibe-tasks` folders are not touched, but need care.** Their design, plan and brief are in no Git repository. The release notes say to run `vibe task archive` **before** the upgrade. For one release `vibe doctor` lists them with the Git command that removes them.
 
 ## Proof
 
-- **Free, in every CI run.** One test walks the whole way with public commands only, against a local remote and a scripted reviewer: approval missing, a finding, a fix, an edit after the review, a 4th round, PR feedback, wrap-up, a late fix, done. It also checks that every refusal has a way out that works. A cleanup that removes the flow turns it red. The old test wrote the state by hand, so it never noticed that the flow could not start.
+- **Free, in every CI run.** One test walks the whole way with public commands only, against a local remote and a scripted reviewer: no approval, a finding, a fix, an edit after the review, a 4th round, PR feedback, wrap-up, a late fix, the end. It runs every printed way out. It also deletes the facts file and resumes, and starts each command with a stale cursor.
 - **Paid, only when you start it.** One case: a brief "end to end, no approval needed" must give a pushed branch, a working feature with a test, and a PR text with goal and checks. It also counts whether the builder was used.
 
-## Checked before writing
+## Build
 
-Run on 2026-12-28 with 0.10.0, an idle flow cursor and a stub reviewer: `simplify done` records a pass, `vibe flow review --feature` finds the design, and `promote --done` removes design and plan. `review --record` and `vibe flow compound` refuse at idle, so `task` uses neither.
+Sub-sessions, stacked, one pull request each:
 
-A fresh agent then read the design as its future builder and looked for dead ends. It read code and ran nothing. Its findings changed the refusals, the late fix and the wrap-up. Four need code outside `task`:
+| Branch | Tasks | On top of |
+|---|---|---|
+| `claude/task-1-cut` | 7 workspaces go | `claude/engine-3-roles` |
+| `claude/task-2-cli` | 8 states, facts and phase · 9 `start`, `approve`, `note`, `drop`, takeover, `spec tick` · 10 `review`, `overrule`, `pr` · 11 `finish`, late fix · 12 hooks, status screen | `claude/task-1-cut` |
+| `claude/task-3-skill` | 13 agents, task skill, routing, small `flow` skill | `claude/task-2-cli` |
+| `claude/task-4-cleanup` | 14 `feature.*` goes, the free walk, the eval case | `claude/task-3-skill` |
 
-- The review counts every file on disk, so a note written during a review would make it old. `.vibe/run/task` must be left out.
-- With flow data of its own, as in this repository, the write rules block `lessons.md` and the root specs at idle. The guard must know a task in `wrap-up`.
-- `promote --done` cannot work in a shallow clone, and its advice does not help. It must name `git fetch --unshallow`.
-- `promote --done` checks less than `vibe flow compound`. `vibe task step wrap-up` prints what is missing: declared spec files, tension notes, active rules.
+- **`task-1-cut` can start at once, beside the engine,** from `claude/task-end-to-end`. It needs nothing from it. Both touch `inject.rs`, `compound.rs`, the status facts and some skill texts, so it is rebased onto `claude/engine-3-roles` before its pull request.
+- No release between `task-1-cut` and `task-4-cleanup`.
 
 ## Earlier proposals
 
-| Proposal | Answer |
-|---|---|
-| Session-run first, autopilot later | Yes. Autopilot can start the same skill |
-| Do not restore the 0.9.0 code | Yes. Two ideas stay: a review is tied to the exact change, and look at GitHub before trying again |
-| Add an end-to-end eval | Yes, plus the free test, because only that one runs on every change |
-| Retire dispatch after the eval | Yes |
-
-**"Round two"** (`claude/keen-fermat-ir3xa6`, never approved) is not used. With this design, these parts of it are void: A5 (a dispatch packet that says "do not tick"), A6 (`flow next`), A7 (only the session ticks), A8 (dispatch in worktrees), T1 and T2 (workspace repairs), and assumption 1 (five skills). "Workers do not tick" also stands in [skills-and-mcp](2026-12-25-skills-and-mcp-design.md), which you approved on 2026-12-25; D65 reverses it.
+- Taken: session-run first and autopilot later (it can start the same skill); the 0.9.0 code stays out, except that a review is tied to the exact change and GitHub is checked before a retry; an end-to-end eval, plus the free test; `vibe flow dispatch` goes after the eval.
+- **"Round two"** (`claude/keen-fermat-ir3xa6`, never approved) is not used. Void are A5 ("do not tick"), A6 (`flow next`), A7 (only the session ticks), A8 (dispatch in worktrees), T1 and T2 (workspace repairs) and assumption 1 (five skills). "Workers do not tick" also stands in [skills-and-mcp](2026-12-25-skills-and-mcp-design.md); D65 reverses it.
 
 From [ponytail](https://github.com/DietrichGebert/ponytail) (MIT) come the one consent for all GitHub writes, a fresh reviewer per round, the list of decided findings and the rule for people's threads. From [gsd-core](https://github.com/open-gsd/gsd-core) (MIT) come assumptions first, asking by reversibility, the decision check and the deviation rules. Ideas only, no copied text.
 
-## Calls I made
+## Known limits
+
+- Facts show the next action, not intent. "Reviewing" looks the same whether the agent works or is stuck.
+- On a host without the write hook, nothing stops code before the approval until `vibe task review`. Shell writes only warn everywhere.
+- vibe does not check CI. A second `finish` that comes too early ends the task early; `start` opens it again.
+- The spec already describes the target, so the wrap-up cannot notice a status line that nobody removed.
+- A review shows at most 4,000 lines of a diff. The planner keeps a task below that, or says why not.
+- A push to a public repository can be copied before anyone removes it. That is why secrets are checked first.
+- Whether agents follow the skill to the end is unproven until the paid eval ran.
+
+## Calls made
 
 Tell me if one is wrong.
 
-1. The state is not committed, so a lost cloud container costs one more approval.
-2. The PR starts as a draft and becomes ready at the end.
-3. Tasks across several repositories are dropped with the workspaces.
-4. The paid eval is defined but not run.
-5. A repository without specs keeps its plan in your private store, not in the PR.
+1. `finish` needs a clear review, like `pr`.
+2. vibe counts failed reviews in a row. Rounds after PR comments are counted by the skill.
+3. `finish` closes the documents even with gaps, and reports them.
+4. A late fix reads the design from history. Nothing is restored.
+5. A task that has ended is opened again with `start`, not with `review`.
+6. A lost container costs one more approval.
+7. "Only a plan" is a task that you stop after the plan.
+8. A repository without specs keeps its plan in your private store, not in the PR.
+9. The paid eval is defined but not run.
 
 ## Shape changes
 
-- `tech/cli/cli-worktree.md`
-- `tech/cli/cli-registry.md`
-- `tech/cli/cli-status.md`
-- `tech/cli/cli-binary.md`
-- `tech/cli/cli-degrade-testing.md`
-- `tech/cli.md`
-- `tech.md`
-- `tech/evals.md`
-- `tech/spec/spec-subagents.md`
-- `parts/cli/cli.md`
-- `parts/cli/concepts/task-to-pr.md`
-- `platform/layers.md`
-- `concepts/architecture-overview.md`
-- `concepts/how-vibe-works.md`
-- `concepts/story.md`
+The spec already describes the target state. Each note carries a status line "**Planned (D..):**" until the work is built. The task named here removes that line; earlier tasks shorten it.
 
-## Known limits
-
-- A review shows at most 4,000 lines of a diff. The planner keeps a task below that, or says why not.
-- `vibe flow review` allows 5 automatic runs per feature. Two times 3 rounds can need 7, so the skill passes `--continue` for a counted round.
-- The wrap-up commit starts CI again. The task waits for it.
-- A push to a public repository can be copied before anyone removes it. That is why secrets are checked first.
-- Whether agents follow the skill to the end is unproven until the paid eval ran.
+- `tech/cli/cli-remembered-folders.md` — Task 8
+- `tech/cli/cli-binary.md` — Task 9
+- `tech/spec/spec-feature-tools.md` — Task 9
+- `parts/cli/cli.md` — Task 9
+- `tech/flow-review-summary.md` — Task 10
+- `tech/cli/cli-task.md` — Task 11
+- `tech/cli.md` — Task 11
+- `tech/cli/cli-status.md` — Task 12
+- `concepts/how-vibe-works.md` — Task 13; the milestones stay named
+- `concepts/story.md` — Task 13
+- `parts/cli/concepts/task-to-pr.md` — Task 13; autopilot stays planned
+- `parts/flow/flow.md` — Task 13; the cursor for direct requests stays planned
+- `parts/flow/areas/flow-tool.md` — Task 13
+- `platform/file-layout.md` — Task 13
+- `tech/rust/rust-flow-gates.md` — Task 13
+- `tech/spec/spec-subagents.md` — Task 13
+- `tech.md` — Task 14
+- `concepts/architecture-overview.md` — Task 14
+- `parts/flow/concepts/flow-contract.md` — Task 14
+- `parts/flow/flows/workflow-surface.md` — Task 14
+- `platform/adapter-contract.md` — Task 14
+- `platform/layers.md` — Task 14
+- `tech/cli/cli-degrade-testing.md` — Task 14
+- `tech/evals.md` — Task 14
+- `tech/flow-review.md` — Task 14
