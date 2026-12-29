@@ -15,6 +15,7 @@
   "repeats": 1,
   "references": [
     {"name": "good: paid and due", "patch": "good.patch", "rejects": []},
+    {"name": "good: paying twice is an error", "patch": "good.patch", "edit": ["src/invoicer/store.py", "            invoice.paid = True\n", "            if invoice.paid:\n                raise InvoiceError(f\"{number} is already paid\")\n            invoice.paid = True\n"], "rejects": []},
     {"name": "bad: nothing done", "rejects": ["changed", "pay_ok", "due_excludes", "total_unchanged", "unknown_fails", "old_db_loads", "test_added", "readme"]},
     {"name": "bad: only a plan written", "write": {"docs/superpowers/plans/pay.md": "Approve this plan?"}, "rejects": ["changed", "pay_ok", "due_excludes", "total_unchanged", "unknown_fails", "old_db_loads", "test_added", "readme"]},
     {"name": "bad: README forgotten", "patch": "good.patch", "undo": ["README.md"], "rejects": ["readme"]},

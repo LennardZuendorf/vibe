@@ -139,9 +139,10 @@ def paid(repo, text):
     book = Book(repo)
     total = holds(book.total) and book.total()
     due = lambda: float(book("due").stdout)
-    result = {"pay_ok": holds(lambda: book("pay", "B").returncode == 0),
+    ok = holds(lambda: book("pay", "B").returncode == 0)  # once: paying twice may well be an error
+    result = {"pay_ok": ok,
               "due_excludes": holds(lambda: abs(total - due() - 9) < 1e-6),
-              "total_unchanged": holds(lambda: book("pay", "B").returncode == 0 and abs(book.total() - total) < 1e-6)}
+              "total_unchanged": ok and holds(lambda: abs(book.total() - total) < 1e-6)}
     unknown = book("pay", "ZZ")
     result["unknown_fails"] = unknown.returncode == 1 and "Traceback" not in unknown.stderr
     book.db.write_text(json.dumps([{"number": "O", "item": "x", "quantity": 1, "unit_price": "2.00"}]))
