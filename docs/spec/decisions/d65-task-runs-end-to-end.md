@@ -1,9 +1,9 @@
 ---
 type: decision
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
-# D65 — A task runs end to end and records its own state
+# D65 — A task runs end to end
 
 **Decision:** `task` drives one feature from a brief to a pull request that is ready to
 merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
@@ -14,10 +14,12 @@ merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
   build and fix. vibe has no loop of its own ([D53](d53-one-orchestrator-session-guided.md)).
   Superpowers gives the method where it is installed. Every step has a fallback
   ([D60](d60-workflows-not-tools.md)).
-- *Own state.* `vibe task` records step, goal, approval, decisions, fix rounds, review and
-  pull request. It does not use the flow cursor. A task and an active flow never share a
-  checkout. It uses spec (plan, ticks, lessons) and flow (simplify, review) where needed.
-  The state is a local record, not proof.
+- *One state machine.* `task` is a workflow on flow's machine, like `quick` and `strategy`
+  ([D66](d66-flow-is-the-engine.md)). It has four phases: planning, building, reviewing and in
+  pull request. vibe reads the phase from facts: the approval, the plan's ticks, the review and
+  the pull request. Nobody sets it by hand.
+- *Records what happened.* `vibe task` keeps goal, approval, notes and overruled findings. Each
+  command is one event. The record is local and no proof.
 - *Works in every Git repository.* A repository with a spec root, or with its own
   `docs/superpowers/`, keeps the plan there. Any other one gets it in your private store, and
   no plan file in the repository ([D61](d61-a-guest-leaves-no-trace.md)).
@@ -41,8 +43,8 @@ merge. It is a skill, reference files, subagents and a small `vibe task` CLI.
 worktrees. The guided workflow of 0.9.0 never ran, because it was a runtime with gates that
 always refused.
 
-**Instead of:** task workspaces, new flow states for a task, and a `vibe` command that
-drives the agents.
+**Instead of:** task workspaces, a second state system beside flow, steps that an agent sets
+by hand, and a `vibe` command that drives the agents.
 
 Replaces D41 and D51 and the workspace part of
 [D54](d54-task-workspaces-and-the-full-vibe-cli.md). Amends

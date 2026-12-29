@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Decisions
@@ -46,7 +46,8 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D62 — Autopilot on a leash](d62-autopilot-on-a-leash.md)
 - [D63 — Behaviour is proven by evals](d63-behaviour-is-proven-by-evals.md)
 - [D64 — One status screen](d64-one-status-screen.md)
-- [D65 — A task runs end to end and records its own state](d65-task-runs-end-to-end.md)
+- [D65 — A task runs end to end](d65-task-runs-end-to-end.md)
+- [D66 — Flow is the engine, workflows stand on it](d66-flow-is-the-engine.md)
 
 ## Retired
 
