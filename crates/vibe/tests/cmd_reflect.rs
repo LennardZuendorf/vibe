@@ -292,6 +292,70 @@ fn a_transcript_that_ends_before_the_work_fails_no_missing_step() {
     );
 }
 
+/// Adds a Bash call to the transcript of `session` at `10:00:<at>`, with no result yet.
+fn call(path: &Path, at: &str, command: &str) {
+    let record = json!({
+        "type": "assistant",
+        "timestamp": format!("2026-01-01T10:00:{at}Z"),
+        "sessionId": "s-one",
+        "isSidechain": false,
+        "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "w", "name": "Bash", "input": {"command": command}},
+        ]},
+    });
+    let text = fs::read_to_string(path).unwrap();
+    fs::write(path, format!("{text}{record}\n")).unwrap();
+}
+
+#[test]
+fn a_wrap_up_call_that_is_still_running_ends_the_work() {
+    let home = Home::new("reflect-wrap-up");
+    let repo = repo(&home);
+    let ledger = "demo/.vibe/run/flow/ledger.jsonl";
+    // The outcome of `vibe.first`, which fails only for a step that is not there.
+    let first = |at: &str, command: &str, returned: u32| {
+        call(&session(&home, &repo, "s-one", 10), at, command);
+        home.write(
+            ledger,
+            &(line(10, 0, "idle", "quick.triage", "s-one")
+                + &line(10, returned, "quick.triage", "idle", "s-one")),
+        );
+        let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+        check(&report, "vibe.first")["outcome"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    // The ledger is stamped seconds after the call: hooks, a permission prompt, a slow command.
+    assert_eq!(first("09.000", "vibe flow compound", 20), "fail");
+    assert_eq!(
+        first("09.000", "cd . && vibe-flow state set idle", 20),
+        "fail"
+    );
+    // The ledger is cut to seconds, so the call can also look later than the return.
+    assert_eq!(first("09.500", "vibe flow compound", 9), "fail");
+    // Any other last call: the rest may be missing.
+    assert_eq!(first("09.000", "vibe flow status", 20), "unclear");
+    assert_eq!(
+        first("09.000", "vibe flow state set quick.fix", 20),
+        "unclear"
+    );
+    assert_eq!(
+        first("09.000", "vibe flow compound --dry-run", 20),
+        "unclear"
+    );
+
+    // Without the current session's ID nothing says that this call is the one running.
+    call(
+        &session(&home, &repo, "s-one", 10),
+        "09.000",
+        "vibe flow compound",
+    );
+    let report = run(&home, &repo, &["reflect"], &[]);
+    assert_eq!(check(&report, "vibe.first")["outcome"], "unclear");
+}
+
 #[test]
 fn a_session_id_with_a_path_is_ignored() {
     let home = Home::new("reflect-unsafe");

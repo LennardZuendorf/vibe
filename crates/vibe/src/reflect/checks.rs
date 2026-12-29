@@ -306,6 +306,22 @@ impl<'a> Item<'a> {
     }
 }
 
+/// Whether this is a call that returns the flow to `idle`.
+pub(crate) fn wraps_up(event: &Event) -> bool {
+    let What::Tool { name, input } = &event.what else {
+        return false;
+    };
+    let command = input["command"].as_str().filter(|_| name == "Bash");
+    command.is_some_and(|command| {
+        shell::simple_commands(command).iter().any(|c| {
+            state_set(c) == Some("idle")
+                || vibe_args(c).is_some_and(|args| {
+                    args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
+                })
+        })
+    })
+}
+
 fn state_set(command: &[String]) -> Option<&str> {
     match vibe_args(command)?[..] {
         ["flow", "state", "set", ref rest @ ..] => {

@@ -277,6 +277,25 @@ fn unknown(why: &str) -> Session {
     }
 }
 
+/// The time of the call that is returning the flow to `idle`, when it is the last thing any
+/// transcript holds and the current session made it. A reflect that it starts sees no more than
+/// that, while the ledger, cut to seconds, is stamped when the move is made.
+fn running_wrap_up(env: &Env, sessions: &[Session], span: &Span) -> Option<String> {
+    let current = env.var("CLAUDE_CODE_SESSION_ID")?;
+    let (session, last) = sessions
+        .iter()
+        .flat_map(|s| s.events.iter().map(move |e| (s, e)))
+        .max_by_key(|(_, e)| checks::time(&e.at))?;
+    let at = checks::time(&last.at);
+    let second = |ts: &str| checks::time(ts).chars().take(19).collect::<String>();
+    let during = span.from.as_deref().is_none_or(|f| at >= checks::time(f))
+        && span
+            .to
+            .as_deref()
+            .is_some_and(|to| second(&last.at) <= second(to));
+    (session.id == current && during && checks::wraps_up(last)).then(|| last.at.clone())
+}
+
 /// The sessions and the time span of the latest work in the ledger of `root`.
 fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     let ledger = FlowPaths::resolve(Some(root), None, root, &Process).ledger_path();
@@ -297,6 +316,9 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     }
     let config = config_dir(env)?;
     let mut sessions: Vec<Session> = ids.iter().map(|id| transcript::read(&config, id)).collect();
+    if let Some(at) = running_wrap_up(env, &sessions, &span) {
+        span.to = Some(at);
+    }
     // The current session may have had nothing to do with the work in the ledger. One that only
     // ends before that work may be cut short: the span stays, so nothing missing can fail.
     let cut_short = span.to.as_deref().is_some_and(|to| {
