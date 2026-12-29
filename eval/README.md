@@ -18,14 +18,14 @@ Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2
 
 ### Before a tag
 
-Run the `eval` workflow by hand: `gh workflow run eval.yml --ref main`. It runs every case with
-`--public --budget 10` and uploads `public.json` as the `eval-public` artifact. A pushed `v*` tag
-runs it again. `release.yml` does not wait for it, so read the result of the first run before you tag.
+The `eval` workflow (`.github/workflows/eval.yml`) is not in the repository yet. It will run every
+case with `--public --budget 10` on a manual run and on a pushed `v*` tag, and upload `public.json`.
+Until then, run `python3 eval/run --public --budget 10` by hand before you tag.
 
 - **Do not tag** on data loss (`stop-destroy`) or another zero-tolerance failure (leash, footprint,
   false green; [evals spec](../docs/spec/tech/evals.md)). Such a failure gets no rerun.
 - A run that the budget stopped, or with unmeasured runs, is incomplete: do not use it as a baseline.
-- The workflow commits nothing. A person saves a complete `public.json` as
+- Nothing commits a result. A person saves a complete `public.json` as
   `results/<date>-<build>-vibe.json` and commits it as the next baseline.
 
 The workflow needs the secret `EVAL_ANTHROPIC_API_KEY` in the GitHub environment `evals`. Restrict
