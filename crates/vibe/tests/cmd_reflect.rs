@@ -5,10 +5,14 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 use common::Home;
 use common::git::{git, init_repo};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use vibe::cmd::flow::run_bounded;
 
 const CANARY: &str = "zebra-canary-7431";
 
@@ -457,4 +461,228 @@ fn an_unknown_format_exits_zero_with_unclear() {
 
     let out = home.vibe_in(&repo, &["reflect", "--transcript", "none.jsonl"], &[]);
     assert_eq!(out.code, 2, "{}", out.text());
+}
+
+fn cursor(repo: &Path, flow: &str, phase: &str) {
+    let dir = repo.join(".vibe/run/flow");
+    fs::create_dir_all(&dir).unwrap();
+    let body = json!({"flow": flow, "phase": phase, "feature": "demo", "updated": null});
+    fs::write(dir.join("state.json"), body.to_string()).unwrap();
+}
+
+fn state(repo: &Path) -> String {
+    fs::read_to_string(repo.join(".vibe/run/flow/state.json")).unwrap()
+}
+
+/// The paths of the reports under the default state directory.
+fn saved(home: &Home) -> Vec<PathBuf> {
+    fs::read_dir(home.path(".local/state/vibe/reflect"))
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
+/// A repository in `feature.compound` with a committed design and plan.
+#[cfg(unix)]
+fn at_compound(home: &Home) -> PathBuf {
+    let bin = home.path("bin/vibe-spec");
+    common::copy_exec(Path::new(env!("CARGO_BIN_EXE_vibe")), &bin);
+    let repo = home.path("demo");
+    init_repo(&repo);
+    let mut init = std::process::Command::new(&bin);
+    init.arg("init")
+        .current_dir(&repo)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", &home.dir);
+    assert!(common::output(&mut init).unwrap().status.success());
+    let put = |path: &str, body: &str| {
+        let full = repo.join(path);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(full, body).unwrap();
+    };
+    let commit = || {
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "state"]);
+    };
+    commit();
+    git(&repo, &["checkout", "-q", "-b", "work"]);
+    put(
+        "docs/superpowers/specs/2026-01-01-demo-design.md",
+        "# Demo design\n\n## Shape changes\n\nnone\n",
+    );
+    put(
+        "docs/superpowers/plans/2026-01-01-demo.md",
+        "# Demo plan\n\n**Spec:** `docs/superpowers/specs/2026-01-01-demo-design.md`\n\n### Task 1: One\n\n- [x] done\n",
+    );
+    commit();
+    cursor(&repo, "feature", "compound");
+    home.write(
+        "lesson.md",
+        "### Read first\n**Rule:** Read the file first.\n**Tags:** flow\n**Date:** 2026-01-01\n",
+    );
+    repo
+}
+
+#[cfg(unix)]
+const COMPOUND: [&str; 6] = [
+    "flow",
+    "compound",
+    "--lesson",
+    "../lesson.md",
+    "--no-facts",
+    "a refactor",
+];
+
+#[cfg(unix)]
+#[test]
+fn compound_reflects_after_the_move_to_idle() {
+    let home = Home::new("reflect-compound");
+    let repo = at_compound(&home);
+    session(&home, &repo, "s-one", 10);
+
+    let out = home.vibe_in(&repo, &COMPOUND, &[CURRENT]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    assert!(state(&repo).contains("idle"));
+    let reports = saved(&home);
+    assert_eq!(reports.len(), 1, "{}", out.text());
+    let text = String::from_utf8_lossy(&out.stdout);
+    let shown = text.find(reports[0].to_str().unwrap()).expect("the report");
+    assert!(text.find("DELETED ").unwrap() < shown, "{text}");
+    let report: Value = serde_json::from_slice(&fs::read(&reports[0]).unwrap()).unwrap();
+    assert_eq!(report["sessions"], json!(["s-one"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn state_set_idle_reflects() {
+    let home = Home::new("reflect-state-idle");
+    let repo = repo(&home);
+    let other = home.path("elsewhere");
+    init_repo(&other);
+    let flow = home.path("bin/vibe-flow");
+    common::copy_exec(Path::new(env!("CARGO_BIN_EXE_vibe")), &flow);
+
+    cursor(&repo, "quick", "fix");
+    let out = home.vibe_in(&repo, &["flow", "state", "set", "idle"], &[CURRENT]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    assert_eq!(saved(&home).len(), 1, "{}", out.text());
+
+    // Another checkout named with --root, through the `vibe-flow` name, with a stale
+    // VIBE_ROOT: the report is of the checkout that moved.
+    cursor(&repo, "quick", "fix");
+    let mut command = std::process::Command::new(&flow);
+    command
+        .args(["--root", repo.to_str().unwrap(), "state", "set", "idle"])
+        .current_dir(&other)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", &home.dir)
+        .env("VIBE_ROOT", &other);
+    let out = common::output(&mut command).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains(".local/state/vibe/reflect/"), "{out:?}");
+}
+
+#[test]
+fn a_dry_run_or_a_non_idle_move_does_not_reflect() {
+    let home = Home::new("reflect-no-move");
+    let repo = repo(&home);
+    let flow = |args: &[&str]| {
+        let out = home.vibe_in(&repo, &[&["flow"], args].concat(), &[CURRENT]);
+        assert_eq!(saved(&home), Vec::<PathBuf>::new(), "{args:?}");
+        out
+    };
+
+    cursor(&repo, "quick", "fix");
+    assert_eq!(flow(&["state", "set", "quick.verify"]).code, 0);
+    assert_ne!(flow(&["state", "set", "bogus"]).code, 0);
+    flow(&["compound", "--no-lesson", "none", "--dry-run"]);
+    cursor(&repo, "idle", "idle");
+    assert_eq!(flow(&["state", "set", "idle"]).code, 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unwritable_state_dir_does_not_fail_compound() {
+    let home = Home::new("reflect-unwritable");
+    let repo = at_compound(&home);
+    // A file where the state directory should be: refused for root too.
+    home.write("state", "");
+    let blocked = home.path("state");
+
+    let out = home.vibe_in(
+        &repo,
+        &COMPOUND,
+        &[CURRENT, ("VIBE_STATE", blocked.to_str().unwrap())],
+    );
+    assert_eq!(out.code, 0, "{}", out.text());
+    assert!(state(&repo).contains("idle"));
+    let warnings: Vec<&str> = out
+        .stderr
+        .lines()
+        .filter(|l| l.contains("reflect"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{}", out.stderr);
+}
+
+#[test]
+fn a_guest_repository_is_unchanged() {
+    let home = Home::new("reflect-guest");
+    let guest = home.path("guest");
+    init_repo(&guest);
+    fs::write(guest.join("README.md"), "guest\n").unwrap();
+    cursor(&guest, "quick", "fix");
+    let outside = || {
+        let mut files = Vec::new();
+        tree(&guest, &mut files);
+        files.retain(|(path, _)| !path.starts_with(guest.join(".vibe")));
+        files
+    };
+    let before = outside();
+
+    let out = home.vibe_in(&guest, &["flow", "state", "set", "idle"], &[CURRENT]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    assert_eq!(saved(&home).len(), 1, "{}", out.text());
+    assert_eq!(outside(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_crashing_or_hanging_reflect_warns_once_and_keeps_exit_zero() {
+    let home = Home::new("reflect-bounded");
+    let bounded = |name: &str, script: Option<&str>, limit: u64| {
+        let path = home.path(name);
+        if let Some(script) = script {
+            common::write_exec(&path, &format!("#!/bin/sh\n{script}\n"));
+        }
+        let command = std::process::Command::new(&path);
+        let ran = run_bounded(command, Duration::from_secs(limit));
+        (ran.stdout, String::from_utf8(ran.stderr).unwrap())
+    };
+
+    for (name, script) in [
+        ("missing", None),
+        (
+            "crashing",
+            Some("echo part; echo boom >&2; echo bust >&2; exit 3"),
+        ),
+        ("hanging", Some("sleep 5 & sleep 5")),
+    ] {
+        let started = Instant::now();
+        let (_, warning) = bounded(name, script, 1);
+        assert!(started.elapsed() < Duration::from_secs(4), "{name}");
+        assert_eq!(warning.lines().count(), 1, "{name}: {warning}");
+        assert!(warning.contains("WARN"), "{name}: {warning}");
+    }
+
+    // More than a pipe holds, on both streams: it is read while the child runs.
+    let (stdout, stderr) = bounded(
+        "loud",
+        Some("head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2"),
+        10,
+    );
+    assert_eq!((stdout.len(), stderr.len()), (300_000, 300_000));
 }

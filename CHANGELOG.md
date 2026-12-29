@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sessions; `vibe reflect answer` stores the answers to the open questions.
 - The flow ledger names the Claude Code sessions of a piece of work, so `vibe reflect` can find
   them. Only the session id is stored, under `.vibe/run/flow/`.
+- `vibe flow compound` and `vibe flow state set idle` run `vibe reflect` after the flow returns to
+  `idle`, for at most 15 seconds. A crash or a hang gives one warning and keeps the exit code.
+  The `config` skill ends with `vibe reflect`.
 
 ## [0.10.0] — 2026-12-27
 

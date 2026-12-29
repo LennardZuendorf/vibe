@@ -119,6 +119,8 @@ After ship approval, write only the shape changes that the design declared, then
 
 It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. Finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges. `quick` ends with the same command from `quick.verify`.
 
+`compound`, and `state set idle` after other work, then run `vibe reflect`. Give its open questions to one small subagent, so that you do not grade yourself, and store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.
+
 ## Other skills that help
 
 | When | Skill of your host | Without it |
@@ -179,7 +181,7 @@ skill=vibe · delegate verification-before-completion · vibe flow review --reco
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
-skill=vibe · write declared shape changes only · tensions resolved or carried to PR · vibe flow compound --lesson <file> | --no-lesson <why> (rules, cleanup, → idle) · then finishing-a-development-branch (opus) · accept: cursor idle
+skill=vibe · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> (→ idle) · reflect → subagent · then finishing-a-development-branch (opus) · accept: cursor idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->
@@ -187,9 +189,9 @@ skill=vibe · root? read lessons.md by tag · defect → superpowers:systematic-
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.fix -->
-skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle
+skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · no root spec writes · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why> | gaps → vibe flow state set quick.fix
+skill=vibe · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why>, reflect | gaps → vibe flow state set quick.fix
 <!-- /vibe:orders -->
