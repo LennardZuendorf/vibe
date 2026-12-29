@@ -15,7 +15,7 @@ updated: 2026-12-29
 | Command | Effect |
 |---|---|
 | `vibe task [--json]` | Shows goal, phase, plan, review and the next action. Records nothing |
-| `start <slug> "<goal>"` | Records slug, goal and branch, picks the place of the plan and prints it. The same slug again resumes |
+| `start <slug> "<goal>"` | Records slug, goal and branch. The same slug again resumes |
 | `approve "<words>"` | Records your words for the one open question it names: the plan, one more fix round, a check only a person can do, or going on without a review |
 | `note "<text>"` | Records a decision, an assumption or a check for the pull request text |
 | `review` | Runs [flow's review](../flow-review.md) for this task, numbers the findings and counts the round |
@@ -28,7 +28,7 @@ Exit 0 done, 1 refused or findings, 2 usage; `review` also exits 3 when it is in
 
 ## Facts and phase
 
-`<run folder>/task/<slug>.json` holds goal, branch, approval, notes, overruled findings, accepted words, the pull request mark, the plan folder and the end. It is local and no proof. [Flow runtime](../rust/rust-flow-runtime.md) says where the run folder is.
+`<run folder>/task/<slug>.json` holds goal, branch, approval, notes, overruled findings, accepted words, the pull request mark and the end. Design and plan are in `docs/superpowers/` of the checkout, [in every repository](../spec/spec-root-discovery.md). It is local and no proof. [Flow runtime](../rust/rust-flow-runtime.md) says where the run folder is.
 
 The phase is computed, first match wins: no approval, no plan or a plan without steps is `task.planning`; open plan steps are `task.building`; a pull request mark is `task.pr`; anything else is `task.reviewing`.
 
@@ -46,10 +46,10 @@ The phase is computed, first match wins: no approval, no plan or a plan without 
 | Code edits and `review` before the plan is approved | `approve` with your words |
 | `pr` or `finish` without a clear review of this code | review again, `overrule`, or your words |
 | `review` for a 4th fix round | your words, or `overrule` what is left |
-| `finish` with design or plan not in Git, or in a shallow clone | commit them; `git fetch --unshallow` |
+| `finish` with an uncommitted design or plan, or in a shallow clone | commit them; `git fetch --unshallow` |
 
 The edit block acts on edit tools; shell writes only warn. A round is a review of changed code after findings. A clear review or your words start the count again. Everything else warns and goes into the pull request text as an open point: open steps, a missing simplify pass, uncommitted files.
 
 ## Finish
 
-The first run removes the design and the plan and lists gaps: a declared shape change that is missing, an open tension note, old active rules. It closes anyway, and the task stays in `task.pr`. After the push and green CI, the second run ends the task and sets `idle`; vibe does not check CI itself. For a late fix in between, the review reads the closed design from history. After the end, `start` opens the task again.
+The first run removes the design and the plan, for the last commit, and lists gaps: a declared shape change that is missing, an open tension note, old active rules. If Git ignores `docs/superpowers/`, it leaves both files where they are. It closes anyway, and the task stays in `task.pr`. After the push and green CI, the second run ends the task and sets `idle`; vibe does not check CI itself. For a late fix in between, the review reads the closed design from history. After the end, `start` opens the task again.

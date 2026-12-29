@@ -46,20 +46,13 @@ If a repository has `docs/superpowers/` but no spec root, these commands work: `
 
 `promote --done` in a shallow clone names the real way out: `git fetch --unshallow`.
 
-### 2. A home for every plan (Task 2)
+### 2. Plans always live in `docs/superpowers/` (Task 2)
 
-| Repository | Design and plan |
-|---|---|
-| has a spec root | `docs/superpowers/` in the repository |
-| has only `docs/superpowers/` | the same |
-| anything else | your private store |
-| already registered with the private store | stays there |
+The design and the plan live in `docs/superpowers/specs/` and `docs/superpowers/plans/` of the checkout, in every repository. That is where the Superpowers skills write, and nothing redirects them.
 
-- One function picks the place, prepares it and returns the path. In the private store it registers the repository, attaches the branch and saves a snapshot before a tick.
-- A plan written on `main` follows to a new branch.
+- **A project already registered in the private store** is looked up in the checkout first. The store is asked only when the checkout does not have the feature. Plans that are in the store today can still be read, ticked and closed.
 - **Closed plans can still be read.** `promote --done` deletes the design and the plan. `feature status` and `feature read` then answer from history, marked `closed`, for a feature that was closed on this branch. A review of a late fix finds its requirements without restoring files. A closed plan cannot be ticked.
 - If history cannot be read, the answer is `unknown`, never "no plan".
-- A private project that is still empty may move into its repository. One with notes or plans may not; the refusal names them.
 
 ### 3. Run files outside guest repositories (Task 3)
 
@@ -122,17 +115,16 @@ The machine already links each state to a skill, so only the link and the text m
 | Refusal | Way out |
 |---|---|
 | Moving a driven state by hand | the command it names, or `vibe flow state set idle` |
-| No branch (detached `HEAD`), private store | `git switch -c <name>` |
 | Closing in a shallow clone | `git fetch --unshallow` |
 | Closing a plan that Git does not hold | commit it, then repeat |
 | A review that no longer counts | run the review again |
-| Moving a private project that has notes | move the named files by hand, then repeat |
 
 None leads back to itself: each way out changes the fact that caused the refusal. All existing gates of `quick`, `strategy` and `feature` stay.
 
 ## Upgrade
 
 - **Cursors** at any state of today keep working. No state is renamed or removed here.
+- **Plans in the private store** stay there and keep working. New ones go to the checkout.
 - **Repositories with their own machine file** lack `role`. The compatibility table fills it in for the known names, for one release.
 - **Guests that already have `.vibe/run/`:** a cursor there keeps the checkout as it is. Without a cursor, new files go to the state folder and the old folder is left alone.
 - **Task workspaces** are not touched here.
@@ -141,7 +133,8 @@ None leads back to itself: each way out changes the fact that caused the refusal
 ## Proof
 
 - **Freeze first.** Before Task 5, record today's answers of the write guard and the Stop gate for every state and a list of paths. The new code must give the same ones.
-- A guest test compares the full file list and `.git/info/exclude` before and after a plan, a tick, a simplify pass and a review.
+- A guest test compares the full file list and `.git/info/exclude` before and after a simplify pass and a review.
+- A feature that is in the checkout and in the private store is read from the checkout. One that is only in the store is still found.
 - A test repository with an old machine file runs `quick` and `strategy` with the new binary.
 - Every refusal above has a test that runs the printed way out.
 
@@ -165,7 +158,7 @@ Each leaves `main` working. The engine can be released alone. Tasks 1 and 2 touc
 
 ## Calls made
 
-Tell me if one is wrong.
+The maintainer decided that designs and plans always live in `docs/superpowers/` of the checkout, because telling an agent to use Superpowers but to put the files elsewhere does not work well. The rest are mine; tell me if one is wrong:
 
 1. Closed plans are read from history. Nobody restores files for a late fix.
 2. A checkout keeps its run files where they started, also after it adopts vibe.

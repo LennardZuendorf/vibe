@@ -22,7 +22,7 @@ vibe has two layers ([D66](../decisions/d66-flow-is-the-engine.md)). A workflow 
 | `flow` | Cursor, transitions, write rules, orders, simplify |
 | `review` | An independent verdict on a change |
 | Hooks and MCP | The way into each host: guards, reminders, plan tools |
-| Store and run files | Shared instructions and private plans; the local state of one checkout |
+| Store and run files | Shared instructions and private notes; the local state of one checkout |
 
 - The `vibe` skill routes to workflows only. A review or a question about the spec may be asked for directly.
 - Workflows call infrastructure. Infrastructure never names a workflow in code: the machine data gives each state its role and its driver.
@@ -40,4 +40,4 @@ The concerns of [D52](../decisions/d52-one-product-four-concerns.md) say who own
 
 Core, Contracts and Hosts serve all four: root resolution, atomic writes and marker grammar; versioned formats; adapters, plugin manifests and the installer. A concern reads another through a narrow interface and never writes its files.
 
-In an adopted repository the Memory row lives in the repository. In a guest repository it lives in the user store ([D61](../decisions/d61-a-guest-leaves-no-trace.md), planned for M2).
+In an adopted repository the Memory row lives in the repository. In a guest repository it lives in the user store ([D61](../decisions/d61-a-guest-leaves-no-trace.md), planned for M2), except the design and plan of a task, which lie in the checkout until it closes.

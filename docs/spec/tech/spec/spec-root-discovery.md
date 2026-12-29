@@ -10,7 +10,7 @@ updated: 2026-12-29
 
 # Root and discovery
 
-**Planned (D65):** without a spec root, plans, ticks and closing refuse with `no_spec_root` today, also beside a `docs/superpowers/` folder.
+**Planned (D65):** without a spec root, plans, ticks and closing refuse with `no_spec_root` today, also beside a `docs/superpowers/` folder. For a project registered in the private store, only the store is read.
 
 Default root `docs/spec/`; `.spec/` is legacy and stays supported. <!-- literal -->
 Discovery, first hit wins:
@@ -45,7 +45,9 @@ uses its selected external artifact root. Both read
 binds them to a feature by topic slug, and deletes them only through
 `promote <feature> --done`, which `vibe task finish` runs for a task.
 
-**Where a task's plan goes** ([D65](../../decisions/d65-task-runs-end-to-end.md)): a repository with a
-spec root, or with its own `docs/superpowers/`, keeps it there. Any other Git repository gets it in
-your private store, as a global-first project. `vibe task start` prepares the place and prints it.
+**Where a task's plan goes** ([D65](../../decisions/d65-task-runs-end-to-end.md)): always `docs/superpowers/{specs,plans}`
+of the checkout, in every Git repository, with or without a spec root. It is committed on the task
+branch, and `vibe task finish` removes it. If Git ignores the folder, vibe uses the files as they
+are and `finish` leaves them. For a project registered in your private store, vibe looks in the
+checkout first, and in the store only when the feature is not there.
 After closing, `feature status` and `feature read` answer from history, marked `closed`.

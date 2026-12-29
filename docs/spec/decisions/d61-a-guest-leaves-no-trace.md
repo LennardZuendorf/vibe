@@ -32,4 +32,4 @@ Amends [D56](d56-the-spec-is-context.md): a missing spec root means guest mode.
 **Status:** planned for M2, memory and resume for M3. Today `vibe review` and the cursor
 still write `.vibe/run/` into the repository.
 
-**Amended by [D65](d65-task-runs-end-to-end.md):** a repository that keeps its own `docs/superpowers/` gets the design and plan of a task there until the task closes, also as a guest.
+**Amended by [D65](d65-task-runs-end-to-end.md):** the one exception, decided by the maintainer and temporary: the design and plan of a task live in `docs/superpowers/` on the task branch. `vibe task finish` removes them, so the final diff of the pull request holds none of them.

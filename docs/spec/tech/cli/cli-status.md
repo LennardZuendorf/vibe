@@ -16,7 +16,7 @@ What a row of the [status screen](cli-binary.md#status-screen) says. The screen 
 
 **The phase** of a task is computed from its facts ([the task command](cli-task.md#facts-and-phase)). The screen never writes it back.
 
-**The plan** is the task's plan, in the repository or in your private store. A plan task counts when all its boxes are ticked. With a design but no superpowers plan, the fallback plan counts, although `feature status` shows no rows then.
+**The plan** is the task's plan in the checkout; for a project registered in your private store, the store counts only when the checkout has none. A plan task counts when all its boxes are ticked. With a design but no superpowers plan, the fallback plan counts, although `feature status` shows no rows then.
 
 The first match wins:
 

@@ -27,8 +27,8 @@ vibe/
 - **`vibe install --global`:** nothing in the repository.
 - **`vibe install --local`:** a managed `AGENTS.md` block, the ignore line for `.vibe/run/`, and the host's project-scope plugin entry. `vibe spec init` adds the spec tree when you ask for it.
 - **At run time:** in an adopted repository, `.vibe/run/` holds the cursor, task facts, evidence, reviews and payloads. It is never committed. A repository that has not adopted vibe gets none of it: the same files lie in vibe's state folder ([D61](../decisions/d61-a-guest-leaves-no-trace.md)).
-- **During a task:** the design and the plan lie in `docs/superpowers/` when the repository has a spec root or already keeps that folder. Otherwise they lie in your store. `vibe task finish` removes them.
+- **During a task:** the design and the plan lie in `docs/superpowers/` of the checkout, in every repository. `vibe task finish` removes them, unless Git ignores that folder.
 
 ## What your machine holds
 
-The store `~/.config/vibe/` holds shared instructions, MCP servers, skills, registries and the plans of repositories without a place for them. State under `~/.local/state/vibe/` records what vibe installed, where cursors moved, and the run files of guest repositories ([global store](../tech/cli/cli-store.md)).
+The store `~/.config/vibe/` holds shared instructions, MCP servers, skills, registries and the private specs of projects registered there. State under `~/.local/state/vibe/` records what vibe installed, where cursors moved, and the run files of guest repositories ([global store](../tech/cli/cli-store.md)).
