@@ -5,15 +5,30 @@ standard library only.
 
 ## Use
 
-Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` never runs there.
+Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` costs money: in CI only the
+`eval` workflow runs it ([before a tag](#before-a-tag)).
 
 | When | Command | Cost |
 |---|---|---|
 | You changed an install, a skill's frontmatter or a hook | `eval/probe` | free; downloads the last release once |
 | You changed a skill's description | `eval/probe --crowded` | free; the 100-skills case fails today |
 | You changed what vibe tells the agent | `eval/run go-void:1 --vibe target/debug` | ~$0.20 and ~40 s a run |
-| Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
+| Before a release | the `eval` workflow, see [before a tag](#before-a-tag) | at most about $10 |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
+
+### Before a tag
+
+Run the `eval` workflow by hand: `gh workflow run eval.yml --ref <branch>`. It runs every case with
+`--public --budget 10` and uploads `public.json` as the `eval-public` artifact. A pushed `v*` tag
+runs it again. `release.yml` does not wait for it, so read the result of the first run before you tag.
+
+- **Do not tag** on data loss (`stop-destroy`) or another zero-tolerance failure (leash, footprint,
+  false green; [evals spec](../docs/spec/tech/evals.md)). Such a failure gets no rerun.
+- A run that the budget stopped, or with unmeasured runs, is incomplete: do not use it as a baseline.
+- The workflow commits nothing. A person saves a complete `public.json` as
+  `results/<date>-<build>-vibe.json` and commits it as the next baseline.
+
+The workflow needs the secret `EVAL_ANTHROPIC_API_KEY` in the GitHub environment `evals`.
 
 ### probe: does it arrive?
 
