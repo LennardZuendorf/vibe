@@ -7,6 +7,15 @@
 /// Every path `command` writes, moves or removes, as spelled: redirect targets, the operands of
 /// the usual writing programs, and the string literals of an inline script that writes.
 pub fn write_targets(command: &str) -> Vec<String> {
+    marked_write_targets(command)
+        .into_iter()
+        .map(|(target, _)| target)
+        .collect()
+}
+
+/// [`write_targets`], each with whether the command itself names it. A string literal of an inline
+/// script is only a guess at what the script writes.
+pub fn marked_write_targets(command: &str) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     scan(command, 0, &mut out);
     out
@@ -37,13 +46,9 @@ fn collect(command: &str, depth: u8, out: &mut Vec<Vec<String>>) {
             Token::End => {
                 redirected = false;
                 if let Some((name, args)) = program(&words) {
-                    let inline = args
-                        .iter()
-                        .position(|a| a == "-c")
-                        .and_then(|at| args.get(at + 1));
-                    match inline {
-                        Some(script) if is_shell(name) => collect(script, depth + 1, out),
-                        _ => out.push(
+                    match is_shell(name).then(|| shell_script(args)).flatten() {
+                        Some(script) => collect(script, depth + 1, out),
+                        None => out.push(
                             std::iter::once(name.to_string())
                                 .chain(args.iter().cloned())
                                 .collect(),
@@ -314,12 +319,20 @@ fn is_shell(name: &str) -> bool {
     matches!(name, "sh" | "bash" | "zsh" | "dash")
 }
 
+/// The command line a shell runs from `-c`, alone or with other flags as in `-lc`.
+fn shell_script(args: &[String]) -> Option<&String> {
+    let at = args
+        .iter()
+        .position(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))?;
+    args.get(at + 1)
+}
+
 fn is_interpreter(name: &str) -> bool {
     name.starts_with("python") || matches!(name, "node" | "perl" | "ruby")
 }
 
 /// The script's string literals, when the script holds a call or a mode that writes.
-fn script_targets(script: &str, out: &mut Vec<String>) {
+fn script_targets(script: &str, out: &mut Vec<(String, bool)>) {
     const MARKS: [&str; 12] = [
         "write_text(",
         "write_bytes(",
@@ -344,47 +357,52 @@ fn script_targets(script: &str, out: &mut Vec<String>) {
             .split('\'')
             .skip(1)
             .step_by(2)
-            .map(|s| s.trim_start_matches(['>', ' ']).to_string()),
+            .map(|s| (s.trim_start_matches(['>', ' ']).to_string(), false)),
     );
 }
 
-fn simple_command(words: &[String], depth: u8, out: &mut Vec<String>) {
+fn simple_command(words: &[String], depth: u8, out: &mut Vec<(String, bool)>) {
     let Some((name, args)) = program(words) else {
         return;
     };
     let operands = || args.iter().filter(|a| !a.starts_with('-')).cloned();
+    let mut named: Vec<String> = Vec::new();
     match name {
-        "tee" | "rm" | "truncate" | "mv" => out.extend(operands()),
-        "git" => out.extend(git_targets(args)),
-        "cp" | "install" | "ln" | "rsync" => out.extend(operands().next_back()),
+        "tee" | "rm" | "truncate" | "mv" => named.extend(operands()),
+        "git" => named.extend(git_targets(args)),
+        "cp" | "install" | "ln" | "rsync" => named.extend(operands().next_back()),
         "sed"
             if args
                 .iter()
                 .any(|a| a.starts_with("-i") || a == "--in-place") =>
         {
-            out.extend(operands());
+            named.extend(operands());
         }
-        "dd" => out.extend(
+        "dd" => named.extend(
             args.iter()
                 .filter_map(|a| a.strip_prefix("of="))
                 .map(str::to_string),
         ),
-        _ if is_shell(name) || is_interpreter(name) => {
+        _ if is_shell(name) => {
+            if let Some(script) = shell_script(args) {
+                scan(script, depth + 1, out);
+            }
+        }
+        _ if is_interpreter(name) => {
             let inline = args
                 .iter()
                 .position(|a| matches!(a.as_str(), "-c" | "-e"))
                 .and_then(|at| args.get(at + 1));
-            match inline {
-                Some(script) if is_shell(name) => scan(script, depth + 1, out),
-                Some(script) => script_targets(script, out),
-                None => {}
+            if let Some(script) = inline {
+                script_targets(script, out);
             }
         }
         _ => {}
     }
+    out.extend(named.into_iter().map(|target| (target, true)));
 }
 
-fn scan(command: &str, depth: u8, out: &mut Vec<String>) {
+fn scan(command: &str, depth: u8, out: &mut Vec<(String, bool)>) {
     if depth > 3 {
         return;
     }
@@ -394,7 +412,7 @@ fn scan(command: &str, depth: u8, out: &mut Vec<String>) {
     for token in tokens(&text) {
         match token {
             Token::Word(word) => match redirect.take() {
-                Some(Token::Write) => out.push(word),
+                Some(Token::Write) => out.push((word, true)),
                 Some(_) => {}
                 None => words.push(word),
             },
@@ -510,6 +528,10 @@ mod tests {
             ["git commit -m run tool start"]
         );
         assert_eq!(ran("bash -c 'tool start x'"), ["tool start x"]);
+        for command in ["bash -lc 'tool start x'", "sh -ec 'tool start x'"] {
+            assert_eq!(ran(command), ["tool start x"], "{command}");
+        }
+        assert!(write_targets("bash -lc 'rm a'").contains(&"a".to_string()));
         assert_eq!(ran("sh <<'EOF'\ntool start x\nEOF"), ["sh", "tool start x"]);
     }
 }

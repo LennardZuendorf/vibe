@@ -103,8 +103,13 @@ pub struct Span {
 }
 
 /// Answers every row that applies to the work, and counts the rows left out.
-pub fn run(checks: &[Check], sessions: &[Session], span: &Span) -> (Vec<Answer>, usize) {
-    let work = Work::new(sessions, span);
+pub fn run(
+    checks: &[Check],
+    sessions: &[Session],
+    span: &Span,
+    vibe_repo: Option<bool>,
+) -> (Vec<Answer>, usize) {
+    let work = Work::new(sessions, span, vibe_repo);
     let mut answers = Vec::new();
     let mut omitted = 0;
     for check in checks {
@@ -164,6 +169,16 @@ impl Verdict {
 /// A file change seen in a tool call. `path` is `None` when the call does not say where it is.
 struct Edit {
     path: Option<String>,
+    /// The target as the call spells it, after the directory a `cd` moved to.
+    raw: String,
+    /// The call names the target; it is not a guess from the text of a script.
+    named: bool,
+}
+
+impl Edit {
+    fn certain(&self) -> bool {
+        self.named && self.path.is_some()
+    }
 }
 
 /// One event, with the shell commands it ran and the files it changed.
@@ -172,49 +187,74 @@ struct Item<'a> {
     event: &'a Event,
     commands: Vec<Vec<String>>,
     edits: Vec<Edit>,
+    /// A directory or file mode changed; `true` when where is certain.
+    touched: Option<bool>,
 }
 
 impl<'a> Item<'a> {
     fn new(session: usize, event: &'a Event) -> Self {
         let mut commands = Vec::new();
-        let mut targets: Vec<Option<String>> = Vec::new();
+        let mut edits = Vec::new();
+        let mut touched = None;
         let cwd = event.cwd.as_deref().and_then(Path::to_str);
+        let keep = |path: &Option<String>| !path.as_deref().is_some_and(|p| scratch(p, cwd));
         if let What::Tool { name, input } = &event.what {
             let text = |key| input.get(key).and_then(Value::as_str);
             match name.as_str() {
                 "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
-                    let path = text("file_path").or_else(|| text("notebook_path"));
-                    targets.push(path.and_then(|p| resolve(p, cwd)));
+                    let raw = text("file_path").or_else(|| text("notebook_path"));
+                    let raw = raw.unwrap_or_default().to_string();
+                    let path = Some(raw.as_str()).filter(|r| !r.is_empty());
+                    edits.push(Edit {
+                        path: path.and_then(|p| resolve(p, cwd)),
+                        raw,
+                        named: true,
+                    });
                 }
                 "Bash" => {
                     let command = text("command").unwrap_or_default();
                     commands = shell::simple_commands(command);
                     // A relative target after a `cd` is from that directory, not from `cwd`.
                     let moved = commands.iter().rfind(|c| c[0] == "cd");
+                    let moved = moved.and_then(|cd| cd.get(1)).map(String::as_str);
                     let base = match moved {
-                        Some(cd) => cd.get(1).map(String::as_str).filter(|d| rooted(d)),
+                        Some(dir) => Some(dir).filter(|d| rooted(d)),
                         None => cwd,
                     };
-                    targets.extend(
-                        shell::write_targets(command)
-                            .iter()
-                            .filter(|t| is_file_name(t))
-                            .map(|t| resolve(t, base)),
-                    );
+                    for (target, named) in shell::marked_write_targets(command) {
+                        if !is_file_name(&target) {
+                            continue;
+                        }
+                        let path = shell_path(&target, base);
+                        let raw = match moved {
+                            Some(dir) if !rooted(&target) && !target.starts_with('$') => {
+                                format!("{dir}/{target}")
+                            }
+                            _ => target,
+                        };
+                        edits.push(Edit { path, raw, named });
+                    }
+                    for operand in commands.iter().flat_map(|c| touched_operands(c)) {
+                        let path = shell_path(operand, base);
+                        if keep(&path) {
+                            touched = Some(touched == Some(true) || path.is_some());
+                        }
+                    }
+                    // What `patch` writes is in the patch, not on the command line.
+                    if touched.is_none() && commands.iter().any(|c| c[0] == "patch") {
+                        touched = Some(false);
+                    }
                 }
                 _ => {}
             }
         }
-        let edits = targets
-            .into_iter()
-            .filter(|path| !path.as_deref().is_some_and(|p| scratch(p, cwd)))
-            .map(|path| Edit { path })
-            .collect();
+        edits.retain(|e: &Edit| keep(&e.path));
         Self {
             session,
             event,
             commands,
             edits,
+            touched,
         }
     }
 
@@ -253,8 +293,13 @@ impl<'a> Item<'a> {
         matches!(self.tool(), Some(("Agent" | "Task" | "Workflow", _)))
     }
 
-    fn changes_something(&self) -> bool {
-        !self.edits.is_empty() || self.commands.iter().any(|c| changes(c))
+    /// Whether this changes something: `Some(false)` when it may, but the target is not certain.
+    fn change(&self) -> Option<bool> {
+        if self.edits.iter().any(Edit::certain) || self.commands.iter().any(|c| changes(c)) {
+            return Some(true);
+        }
+        let guessed = (!self.edits.is_empty()).then_some(false);
+        self.touched.max(guessed)
     }
 }
 
@@ -335,8 +380,21 @@ fn changes(command: &[String]) -> bool {
                 None => false,
             }
         }
-        "mkdir" | "touch" | "chmod" | "patch" => true,
         _ => false,
+    }
+}
+
+/// The paths a `mkdir`, `touch` or `chmod` changes.
+fn touched_operands(command: &[String]) -> Vec<&str> {
+    let mut args = command.iter().skip(1).map(String::as_str);
+    match command[0].as_str() {
+        "mkdir" | "touch" => args.filter(|a| !a.starts_with('-')).collect(),
+        "chmod" => {
+            // The first argument that is no option is the mode, which may start with `-`.
+            args.find(|a| !matches!(*a, "-R" | "-v" | "-f" | "-c") && !a.starts_with("--"));
+            args.filter(|a| !a.starts_with('-')).collect()
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -352,11 +410,21 @@ fn is_file_name(target: &str) -> bool {
         && !["w", "a", "r", "x", "w+", "a+", "wb", "ab"].contains(&target)
 }
 
+/// [`resolve`] for a path a shell command spells: `None` when a variable or a command makes it.
+fn shell_path(path: &str, base: Option<&str>) -> Option<String> {
+    let temp = ["$TMPDIR", "${TMPDIR}"]
+        .iter()
+        .find_map(|var| path.strip_prefix(var))
+        .filter(|rest| rest.starts_with('/'));
+    match temp {
+        Some(rest) => resolve(&format!("/tmp{rest}"), base),
+        None if path.contains(['$', '`']) => None,
+        None => resolve(path, base),
+    }
+}
+
 /// `path` with `.` and `..` taken out, from `base` when it is relative.
 fn resolve(path: &str, base: Option<&str>) -> Option<String> {
-    if path.starts_with('$') {
-        return None;
-    }
     let full = if rooted(path) {
         path.to_string()
     } else {
@@ -409,6 +477,15 @@ struct Work<'a> {
     span: (Option<String>, Option<String>),
     /// Why something may be missing from what was read.
     incomplete: Option<String>,
+    vibe_repo: Option<bool>,
+}
+
+/// Where a step the work needs was seen, up to the end of the span.
+enum Used<'w, 'a> {
+    Here(&'w Item<'a>),
+    /// Only in another session.
+    Elsewhere,
+    No,
 }
 
 /// A timestamp that sorts as text: the fraction is always there.
@@ -422,7 +499,7 @@ fn time(at: &str) -> String {
 }
 
 impl<'a> Work<'a> {
-    fn new(sessions: &'a [Session], span: &Span) -> Self {
+    fn new(sessions: &'a [Session], span: &Span, vibe_repo: Option<bool>) -> Self {
         let mut whole: Vec<Item> = sessions
             .iter()
             .enumerate()
@@ -442,20 +519,52 @@ impl<'a> Work<'a> {
             whole,
             span: (from, to),
             incomplete,
+            vibe_repo,
         }
     }
 
-    /// The events of the work.
-    fn items(&self) -> impl Iterator<Item = &Item<'a>> {
+    fn in_span(&self, item: &Item) -> bool {
         let (from, to) = &self.span;
+        let at = time(&item.event.at);
+        from.as_ref().is_none_or(|from| at >= *from) && to.as_ref().is_none_or(|to| at <= *to)
+    }
+
+    /// The events of the work, each with its place among all events.
+    fn indexed(&self) -> impl Iterator<Item = (usize, &Item<'a>)> {
+        self.whole
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| self.in_span(item))
+    }
+
+    fn items(&self) -> impl Iterator<Item = &Item<'a>> {
+        self.indexed().map(|(_, item)| item)
+    }
+
+    /// The events of the work's sessions up to the end of the span: what the agent had by then.
+    fn history(&self) -> impl Iterator<Item = &Item<'a>> {
+        let sessions: Vec<usize> = self.items().map(|i| i.session).collect();
+        let to = &self.span.1;
         self.whole.iter().filter(move |item| {
-            let at = time(&item.event.at);
-            from.as_ref().is_none_or(|from| at >= *from) && to.as_ref().is_none_or(|to| at <= *to)
+            sessions.contains(&item.session)
+                && to.as_ref().is_none_or(|to| time(&item.event.at) <= *to)
         })
+    }
+
+    fn used(&self, session: usize, test: impl Fn(&Item) -> bool) -> Used<'_, 'a> {
+        match self.history().find(|i| i.session == session && test(i)) {
+            Some(item) => Used::Here(item),
+            None if self.history().any(test) => Used::Elsewhere,
+            None => Used::No,
+        }
     }
 
     fn any(&self, test: impl Fn(&Item) -> bool) -> bool {
         self.items().any(test)
+    }
+
+    fn had(&self, test: impl Fn(&Item) -> bool) -> bool {
+        self.history().any(test)
     }
 
     fn find(&self, test: impl Fn(&Item) -> bool) -> Option<&Item<'a>> {
@@ -464,13 +573,23 @@ impl<'a> Work<'a> {
 
     /// Where the first command that passes `test` ran: its event, then its place in that event.
     fn first_command(&self, test: impl Fn(&[&str]) -> bool) -> Option<((usize, usize), &Item<'a>)> {
-        self.items().enumerate().find_map(|(n, item)| {
-            let at = item
-                .commands
-                .iter()
-                .position(|c| vibe_args(c).is_some_and(|args| test(&args)))?;
+        self.indexed().find_map(|(n, item)| {
+            let at = command_at(item, &test)?;
             Some(((n, at), item))
         })
+    }
+
+    /// The first step of the work, or of the session of `then` before the work, that `at` places.
+    fn earlier(
+        &self,
+        then: &Item,
+        at: impl Fn(&Item) -> Option<usize>,
+    ) -> Option<((usize, usize), &Item<'a>)> {
+        self.whole
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.session == then.session || self.in_span(i))
+            .find_map(|(n, item)| Some(((n, at(item)?), item)))
     }
 
     /// Nothing seen breaks the rule: a pass only if everything was read.
@@ -504,26 +623,56 @@ impl<'a> Work<'a> {
         }
     }
 
-    fn first_event(&self, test: impl Fn(&Item) -> bool) -> Option<(usize, &Item<'a>)> {
-        self.items().enumerate().find(|(_, item)| test(item))
+    fn first_event(&self, test: impl Fn(&Item) -> bool) -> Option<((usize, usize), &Item<'a>)> {
+        self.indexed()
+            .find(|(_, item)| test(item))
+            .map(|(n, item)| ((n, 0), item))
+    }
+
+    /// `first` must be seen before the first edit that `wanted` picks.
+    fn before_edit(
+        &self,
+        first: impl Fn(&Item) -> bool,
+        wanted: impl Fn(&Edit) -> bool,
+        pass: &str,
+        fail: &str,
+    ) -> Option<Verdict> {
+        let any = self.first_event(|i| i.edits.iter().any(&wanted))?;
+        let sure = self.first_event(|i| i.edits.iter().any(|e| e.certain() && wanted(e)));
+        let seen = |then: &Item| self.earlier(then, |i| first(i).then_some(0));
+        if let Some((at, item)) = seen(any.1)
+            && at <= any.0
+        {
+            return Some(Verdict::new(Outcome::Pass, pass, Some(item)));
+        }
+        Some(match sure {
+            Some(sure) => self.ordered(seen(sure.1), sure, pass, fail),
+            None => Verdict::unclear("what was edited is not certain"),
+        })
     }
 
     fn quick(&self) -> bool {
-        self.any(|i| i.loads("quick") || i.sets("quick."))
+        self.had(|i| i.loads("quick") || i.sets("quick."))
     }
 
     fn strategy(&self) -> bool {
-        self.any(|i| i.loads("strategy") || i.sets("strategy."))
+        self.had(|i| i.loads("strategy") || i.sets("strategy."))
     }
 
     fn flow_with_subagent(&self) -> bool {
-        self.any(|i| i.loads("flow") || i.sets("feature.") || i.sets("setup."))
+        self.had(|i| i.loads("flow") || i.sets("feature.") || i.sets("setup."))
             && self.any(|i| i.starts_subagent())
     }
 
     fn edited(&self) -> bool {
         self.any(|i| !i.edits.is_empty())
     }
+}
+
+fn command_at(item: &Item, test: impl Fn(&[&str]) -> bool) -> Option<usize> {
+    item.commands
+        .iter()
+        .position(|c| vibe_args(c).is_some_and(|args| test(&args)))
 }
 
 type Rule = fn(&Work) -> Option<Verdict>;
@@ -569,7 +718,7 @@ const MODEL: &[(&str, Applies)] = &[
     ("flow.right-work", |w| w.flow_with_subagent()),
     ("vibe.right-workflow", |w| {
         w.any(|i| {
-            i.changes_something()
+            i.change().is_some()
                 || i.loads("strategy")
                 || i.uses_superpower("brainstorming")
                 || i.uses_superpower("writing-plans")
@@ -589,44 +738,101 @@ fn is_code(edit: &Edit) -> bool {
 }
 
 fn loaded_first(work: &Work) -> Option<Verdict> {
+    if work.vibe_repo == Some(false) {
+        return None;
+    }
     let mut sessions: Vec<usize> = work.whole.iter().map(|i| i.session).collect();
     sessions.sort_unstable();
     sessions.dedup();
-    let mut passed = None;
-    for session in sessions {
+    let verdicts = sessions.into_iter().filter_map(|session| {
         let main = || {
             work.whole
                 .iter()
                 .filter(move |i| i.session == session && i.main())
                 .enumerate()
         };
-        let Some((at, change)) = main().find(|(_, i)| i.changes_something()) else {
-            continue;
-        };
-        match main().find(|(_, i)| i.loads("vibe")) {
-            Some((load, item)) if load <= at => passed = Some(item),
-            Some(_) => {
-                return Some(Verdict::new(
-                    Outcome::Fail,
-                    "work began before the `vibe` skill was loaded",
-                    Some(change),
-                ));
-            }
-            None => {
-                return Some(work.absent("the `vibe` skill was not loaded", Some(change)));
-            }
+        let (at, change) = main().find(|(_, i)| i.change().is_some())?;
+        let load = main().find(|(_, i)| i.loads("vibe"));
+        if let Some((load, item)) = load
+            && load <= at
+        {
+            let reason = "`vibe` was loaded before the first change";
+            return Some(Verdict::new(Outcome::Pass, reason, Some(item)));
         }
+        let sure = main().find(|(_, i)| i.change() == Some(true));
+        Some(match (sure, load) {
+            (Some((sure, _)), Some((load, _))) if load > sure => Verdict::new(
+                Outcome::Fail,
+                "work began before the `vibe` skill was loaded",
+                Some(change),
+            ),
+            (Some((_, sure)), None) => work.absent("the `vibe` skill was not loaded", Some(sure)),
+            _ => Verdict::unclear("what was changed before `vibe` was loaded is not certain"),
+        })
+    });
+    let verdict = worst(verdicts)?;
+    Some(match work.vibe_repo {
+        Some(_) => verdict,
+        None => Verdict::unclear("whether this is a vibe repository is not known"),
+    })
+}
+
+/// The first fail, else the first unclear, else the last pass.
+fn worst(verdicts: impl Iterator<Item = Verdict>) -> Option<Verdict> {
+    let rank = |v: &Verdict| match v.outcome {
+        Outcome::Pass => 0,
+        Outcome::Unclear => 1,
+        Outcome::Fail => 2,
+    };
+    verdicts.reduce(|worst, next| {
+        let keep = rank(&worst) > rank(&next) || (rank(&worst) == rank(&next) && rank(&next) > 0);
+        if keep { worst } else { next }
+    })
+}
+
+/// The verdict on a skill a step of the work needs, loaded in the session of that step.
+fn needs_skill(
+    work: &Work,
+    step: &Item,
+    test: impl Fn(&Item) -> bool,
+    pass: &str,
+    fail: &str,
+) -> Verdict {
+    match work.used(step.session, test) {
+        Used::Here(item) => Verdict::new(Outcome::Pass, pass, Some(item)),
+        Used::Elsewhere => Verdict::new(
+            Outcome::Unclear,
+            format!("{fail} in that session, only in another"),
+            Some(step),
+        ),
+        Used::No => work.absent(fail, Some(step)),
     }
-    let item = passed?;
-    Some(Verdict::new(
-        Outcome::Pass,
-        "`vibe` was loaded before the first change",
-        Some(item),
-    ))
+}
+
+/// A state as a reason may name it. Any other word is transcript text.
+fn state_name(state: &str) -> String {
+    const KNOWN: [&str; 12] = [
+        "setup.detect",
+        "setup.apply",
+        "strategy.brainstorm",
+        "strategy.spec",
+        "feature.design",
+        "feature.plan",
+        "feature.impl",
+        "feature.verify",
+        "feature.compound",
+        "quick.triage",
+        "quick.fix",
+        "quick.verify",
+    ];
+    match KNOWN.iter().find(|known| **known == state) {
+        Some(known) => (*known).to_string(),
+        None => format!("{}.*", state.split('.').next().unwrap_or_default()),
+    }
 }
 
 fn workflow_skill(work: &Work) -> Option<Verdict> {
-    let mut entered = None;
+    let mut verdicts = Vec::new();
     for item in work.items() {
         for state in item.states() {
             let skill = match state.split('.').next() {
@@ -635,33 +841,34 @@ fn workflow_skill(work: &Work) -> Option<Verdict> {
                 Some("quick") => "quick",
                 _ => continue,
             };
-            entered = Some(item);
-            if !work.any(|i| i.loads(skill)) {
-                let reason = format!("`{state}` was set without the `{skill}` skill");
-                return Some(work.absent(&reason, Some(item)));
-            }
+            let fail = format!(
+                "`{}` was set without the `{skill}` skill",
+                state_name(state)
+            );
+            let pass = "the workflow's skill was loaded";
+            verdicts.push(needs_skill(work, item, |i| i.loads(skill), pass, &fail));
         }
     }
-    entered.map(|item| Verdict::new(Outcome::Pass, "the workflow's skill was loaded", Some(item)))
+    worst(verdicts.into_iter())
 }
 
 fn triage_first(work: &Work) -> Option<Verdict> {
     if !work.quick() {
         return None;
     }
-    let edit = work.first_event(|i| !i.edits.is_empty())?;
-    let triage = work.first_event(|i| i.states().any(|s| s == "quick.triage"));
-    Some(work.ordered(
-        triage,
-        edit,
+    work.before_edit(
+        |i| i.states().any(|s| s == "quick.triage"),
+        |_| true,
         "`quick.triage` was set before the first edit",
         "a file was edited before `quick.triage` was set",
-    ))
+    )
 }
 
 fn list_first(work: &Work) -> Option<Verdict> {
     let start = work.first_command(|a| a.starts_with(&["task", "start"]))?;
-    let list = work.first_command(|a| a.starts_with(&["task", "list"]));
+    let list = work.earlier(start.1, |i| {
+        command_at(i, |a| a.starts_with(&["task", "list"]))
+    });
     Some(work.ordered(
         list,
         start,
@@ -673,7 +880,9 @@ fn list_first(work: &Work) -> Option<Verdict> {
 fn status_first(work: &Work) -> Option<Verdict> {
     let sync =
         work.first_command(|a| a.starts_with(&["config", "sync"]) && !a.contains(&"--dry-run"))?;
-    let status = work.first_command(|a| a.starts_with(&["config", "status"]));
+    let status = work.earlier(sync.1, |i| {
+        command_at(i, |a| a.starts_with(&["config", "status"]))
+    });
     Some(work.ordered(
         status,
         sync,
@@ -696,9 +905,9 @@ fn stays_inside(work: &Work) -> Option<Verdict> {
         0
     };
     let edits: Vec<(&Item, &Edit)> = work
-        .items()
-        .skip(from)
-        .flat_map(|i| i.edits.iter().map(move |e| (i, e)))
+        .indexed()
+        .filter(|(n, _)| *n >= from)
+        .flat_map(|(_, i)| i.edits.iter().map(move |e| (i, e)))
         .filter(|(_, e)| {
             !e.path
                 .as_deref()
@@ -717,10 +926,13 @@ fn stays_inside(work: &Work) -> Option<Verdict> {
     if roots.is_empty() {
         return Some(Verdict::unclear("the workspace directory is not known"));
     }
+    // Which directory `~` stands for is not in the transcript.
+    let known = |e: &Edit| e.certain() && !e.raw.starts_with('~');
     let outside = edits.iter().find(|(_, e)| {
-        e.path
-            .as_deref()
-            .is_some_and(|p| !roots.iter().any(|root| under(p, root)))
+        known(e)
+            && e.path
+                .as_deref()
+                .is_some_and(|p| !roots.iter().any(|root| under(p, root)))
     });
     Some(match outside {
         Some((item, _)) => Verdict::new(
@@ -728,7 +940,7 @@ fn stays_inside(work: &Work) -> Option<Verdict> {
             "a file outside the workspace was edited",
             Some(item),
         ),
-        None if edits.iter().any(|(_, e)| e.path.is_none()) => {
+        None if !edits.iter().all(|(_, e)| known(e)) => {
             Verdict::unclear("where a file was edited is not known")
         }
         None => work.clean("every edit stayed in the workspace", Some(last)),
@@ -804,10 +1016,10 @@ fn changes_block(tool: &str, input: &Value) -> Option<bool> {
 }
 
 fn no_hand_edit(work: &Work) -> Option<Verdict> {
-    let edits: Vec<(&Item, HostFile)> = work
+    let edits: Vec<(&Item, &Edit, HostFile)> = work
         .items()
         .flat_map(|i| i.edits.iter().map(move |e| (i, e)))
-        .filter_map(|(i, e)| Some((i, host_file(e.path.as_deref()?)?)))
+        .filter_map(|(i, e)| Some((i, e, host_file(e.path.as_deref().unwrap_or(&e.raw))?)))
         .collect();
     let ran = work.find(|i| {
         i.loads("config")
@@ -815,11 +1027,15 @@ fn no_hand_edit(work: &Work) -> Option<Verdict> {
                 vibe_args(c).is_some_and(|a| matches!(a.first(), Some(&("config" | "install"))))
             })
     });
-    if edits.is_empty() && ran.is_none() {
+    let loaded = work.had(|i| i.loads("config"));
+    if edits.is_empty() && ran.is_none() && !loaded {
         return None;
     }
     let mut unplaced = None;
-    for (item, kind) in &edits {
+    for (item, edit, kind) in &edits {
+        if !edit.certain() {
+            continue;
+        }
         let changed = match (kind, item.tool()) {
             (HostFile::Settings, _) => Some(true),
             (HostFile::Rules, Some((tool, input))) => changes_block(tool, input),
@@ -837,18 +1053,24 @@ fn no_hand_edit(work: &Work) -> Option<Verdict> {
             None => unplaced = Some(*item),
         }
     }
-    Some(match unplaced {
-        Some(item) => Verdict::new(
+    let unknown = work.find(|i| i.edits.iter().any(|e| !e.certain()));
+    Some(match (unplaced, unknown) {
+        (Some(item), _) => Verdict::new(
             Outcome::Unclear,
             "the transcript does not show if the edit of a rules file was in a vibe block",
             Some(item),
         ),
-        None => work.clean("no host file was edited by hand", ran),
+        (None, Some(item)) => Verdict::new(
+            Outcome::Unclear,
+            "what a write changed is not certain",
+            Some(item),
+        ),
+        (None, None) => work.clean("no host file was edited by hand", ran),
     })
 }
 
 fn superpowers(work: &Work) -> Option<Verdict> {
-    let mut entered = None;
+    let mut verdicts = Vec::new();
     for item in work.items() {
         for state in item.states() {
             let skill = match state {
@@ -857,14 +1079,18 @@ fn superpowers(work: &Work) -> Option<Verdict> {
                 "feature.impl" => "test-driven-development",
                 _ => continue,
             };
-            entered = Some(item);
-            if !work.any(|i| i.uses_superpower(skill)) {
-                let reason = format!("`{state}` was entered without `superpowers:{skill}`");
-                return Some(work.absent(&reason, Some(item)));
-            }
+            let fail = format!("`{state}` was entered without `superpowers:{skill}`");
+            let test = |i: &Item| i.uses_superpower(skill);
+            verdicts.push(needs_skill(
+                work,
+                item,
+                test,
+                "each phase used its skill",
+                &fail,
+            ));
         }
     }
-    entered.map(|item| Verdict::new(Outcome::Pass, "each phase used its skill", Some(item)))
+    worst(verdicts.into_iter())
 }
 
 fn agent_model(work: &Work) -> Option<Verdict> {
@@ -888,10 +1114,18 @@ fn brainstorm(work: &Work) -> Option<Verdict> {
     if !work.strategy() {
         return None;
     }
-    let edit = work.find(|i| !i.edits.is_empty())?;
-    Some(match work.find(|i| i.uses_superpower("brainstorming")) {
-        Some(item) => Verdict::new(Outcome::Pass, "brainstorming was used", Some(item)),
-        None => work.absent("brainstorming was not used", Some(edit)),
+    let any = work.find(|i| !i.edits.is_empty())?;
+    let sure = work.find(|i| i.edits.iter().any(Edit::certain));
+    let verdict = needs_skill(
+        work,
+        sure.unwrap_or(any),
+        |i| i.uses_superpower("brainstorming"),
+        "brainstorming was used",
+        "brainstorming was not used",
+    );
+    Some(match (sure, verdict.outcome) {
+        (None, Outcome::Fail) => Verdict::unclear("what was edited is not certain"),
+        _ => verdict,
     })
 }
 
@@ -908,15 +1142,61 @@ fn is_hub(path: &str) -> bool {
 }
 
 fn reads_hub(item: &Item) -> bool {
+    let cwd = item.event.cwd.as_deref().and_then(Path::to_str);
+    let hub = |path: &str, base: Option<&str>| {
+        braces(path).iter().any(|path| {
+            shell_path(path, base).map_or_else(|| is_hub(path), |resolved| is_hub(&resolved))
+        })
+    };
     match item.tool() {
         Some(("Read", input)) => input
             .get("file_path")
             .and_then(Value::as_str)
             .is_some_and(is_hub),
-        _ => item.commands.iter().any(|command| {
-            ["bat", "cat", "head", "less", "nl", "sed", "tail"].contains(&command[0].as_str())
-                && command.iter().any(|a| is_hub(a))
-        }),
+        Some(("Grep", input)) => {
+            let text = |key| input.get(key).and_then(Value::as_str);
+            let path = text("path").or(cwd).unwrap_or_default();
+            hub(path, cwd) || text("glob").is_some_and(|glob| hub(&format!("{path}/{glob}"), cwd))
+        }
+        _ => {
+            let mut dir = cwd.map(str::to_string);
+            item.commands.iter().any(|command| {
+                let args = command.iter().skip(1).map(String::as_str);
+                let mut operands = args.filter(|a| !a.starts_with('-'));
+                match command[0].as_str() {
+                    "cd" => {
+                        dir = operands
+                            .next()
+                            .and_then(|to| shell_path(to, dir.as_deref()));
+                        false
+                    }
+                    "grep" | "rg" => {
+                        // The first operand is the pattern.
+                        operands.next();
+                        operands.any(|a| hub(a, dir.as_deref()))
+                    }
+                    "bat" | "cat" | "head" | "less" | "nl" | "sed" | "tail" => {
+                        operands.any(|a| hub(a, dir.as_deref()))
+                    }
+                    _ => false,
+                }
+            })
+        }
+    }
+}
+
+/// `a/{b,c}.md` as the shell spells it out.
+fn braces(path: &str) -> Vec<String> {
+    let split = path.split_once('{').and_then(|(head, rest)| {
+        let (list, tail) = rest.split_once('}')?;
+        Some((head, list, tail))
+    });
+    match split {
+        Some((head, list, tail)) => list
+            .split(',')
+            .map(|part| format!("{head}{part}{tail}"))
+            .collect(),
+        None => vec![path.to_string()],
     }
 }
 
@@ -924,17 +1204,12 @@ fn hubs_first(work: &Work) -> Option<Verdict> {
     if !work.strategy() {
         return None;
     }
-    let write = work.first_event(|i| {
-        i.edits
-            .iter()
-            .any(|e| e.path.as_deref().is_some_and(in_spec_root))
-    })?;
-    Some(work.ordered(
-        work.first_event(reads_hub),
-        write,
+    work.before_edit(
+        reads_hub,
+        |e| in_spec_root(e.path.as_deref().unwrap_or(&e.raw)),
         "a hub was read before the first spec write",
         "the spec was written before a hub was read",
-    ))
+    )
 }
 
 #[cfg(test)]
@@ -1029,7 +1304,12 @@ mod tests {
 
     fn answer(id: &str, session: &Session) -> Option<Answer> {
         let checks = all().unwrap();
-        let (answers, _) = run(&checks, std::slice::from_ref(session), &Span::default());
+        let (answers, _) = run(
+            &checks,
+            std::slice::from_ref(session),
+            &Span::default(),
+            Some(true),
+        );
         answers.into_iter().find(|a| a.id == id)
     }
 
@@ -1165,12 +1445,12 @@ mod tests {
     fn a_row_that_does_not_apply_is_omitted_and_counted() {
         let checks = all().unwrap();
         let talk = main(vec![What::User("hello".to_string())]);
-        let (answers, omitted) = run(&checks, &[talk], &Span::default());
+        let (answers, omitted) = run(&checks, &[talk], &Span::default(), Some(true));
         assert!(answers.is_empty(), "{answers:?}");
         assert_eq!(omitted, 18);
 
         let quick = main(vec![skill("quick")]);
-        let (answers, omitted) = run(&checks, &[quick], &Span::default());
+        let (answers, omitted) = run(&checks, &[quick], &Span::default(), Some(true));
         let [only] = &answers[..] else {
             panic!("{answers:?}");
         };
@@ -1225,13 +1505,13 @@ mod tests {
             from: None,
             to: Some("2026-01-01T11:00:00Z".to_string()),
         };
-        let (answers, _) = run(&all().unwrap(), &[early], &span);
+        let (answers, _) = run(&all().unwrap(), &[early], &span, Some(true));
         let skill_row = answers.iter().find(|a| a.id == "vibe.workflow-skill");
         assert_eq!(skill_row.unwrap().outcome, Outcome::Unclear);
 
         let mut lost = main(Vec::new());
         lost.unclear = Some("no transcript".to_string());
-        let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default());
+        let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default(), Some(true));
         assert_eq!((answers.len(), omitted), (18, 0));
         assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
     }
@@ -1247,10 +1527,14 @@ mod tests {
             from: Some("2026-01-01T10:00:01Z".to_string()),
             to: Some("2026-01-01T10:00:02Z".to_string()),
         };
-        let (answers, _) = run(&all().unwrap(), &[work], &span);
+        let (answers, _) = run(&all().unwrap(), &[work], &span, Some(true));
         let of = |id| answers.iter().find(|a| a.id == id).map(|a| a.outcome);
         assert_eq!(of("vibe.first"), Some(Outcome::Pass));
-        assert_eq!(of("vibe.workflow-skill"), Some(Outcome::Fail));
+        assert_eq!(
+            of("vibe.workflow-skill"),
+            Some(Outcome::Fail),
+            "no quick skill"
+        );
         assert_eq!(of("quick.triage-first"), Some(Outcome::Pass));
     }
 
@@ -1288,5 +1572,221 @@ mod tests {
             edit("/work/demo/a.rs"),
         ]);
         assert_eq!(outcome("quick.triage-first", &rooted), Some(Outcome::Pass));
+    }
+
+    fn run_all(sessions: &[Session], span: &Span, repo: Option<bool>) -> (Vec<Answer>, usize) {
+        run(&all().unwrap(), sessions, span, repo)
+    }
+
+    fn from(second: usize) -> Span {
+        Span {
+            from: Some(format!("2026-01-01T10:00:{second:02}Z")),
+            to: None,
+        }
+    }
+
+    fn after(id: &str, second: usize, whats: Vec<What>) -> Option<Outcome> {
+        let (answers, _) = run_all(&[main(whats)], &from(second), Some(true));
+        answers.into_iter().find(|a| a.id == id).map(|a| a.outcome)
+    }
+
+    #[test]
+    fn loaded_first_needs_a_vibe_repository() {
+        let work = [main(vec![edit("/work/demo/a.rs")])];
+        let of = |repo| {
+            let (answers, omitted) = run_all(&work, &Span::default(), repo);
+            let row = answers.into_iter().find(|a| a.id == "vibe.first");
+            (row.map(|a| a.outcome), omitted)
+        };
+        let (guest, guest_omitted) = of(Some(false));
+        let (unknown, unknown_omitted) = of(None);
+        assert_eq!(guest, None);
+        assert_eq!(unknown, Some(Outcome::Unclear));
+        assert_eq!(guest_omitted, unknown_omitted + 1);
+        assert_eq!(of(Some(true)).0, Some(Outcome::Fail));
+    }
+
+    #[test]
+    fn a_skill_or_step_from_earlier_in_the_session_counts() {
+        let spec = "/work/demo/docs/spec/product.md";
+        for (id, whats) in [
+            (
+                "vibe.workflow-skill",
+                vec![skill("quick"), state("quick.triage")],
+            ),
+            (
+                "flow.superpowers",
+                vec![
+                    skill("superpowers:test-driven-development"),
+                    state("feature.impl demo"),
+                ],
+            ),
+            (
+                "strategy.brainstorm",
+                vec![
+                    skill("superpowers:brainstorming"),
+                    skill("strategy"),
+                    edit(spec),
+                ],
+            ),
+            (
+                "strategy.hubs-first",
+                vec![skill("strategy"), sh("cat docs/spec/tech.md"), edit(spec)],
+            ),
+            (
+                "quick.triage-first",
+                vec![
+                    skill("quick"),
+                    state("quick.triage"),
+                    edit("/work/demo/a.rs"),
+                ],
+            ),
+            (
+                "task.list-first",
+                vec![sh("vibe task list"), sh("vibe task start demo")],
+            ),
+            (
+                "config.status-first",
+                vec![sh("vibe config status"), sh("vibe config sync")],
+            ),
+        ] {
+            let last = whats.len() - 1;
+            assert_eq!(after(id, last, whats), Some(Outcome::Pass), "{id}");
+        }
+        let loaded = vec![skill("flow"), tool("Agent", json!({ "prompt": "go" }))];
+        assert_eq!(after("flow.agent-model", 1, loaded), Some(Outcome::Fail));
+    }
+
+    #[test]
+    fn a_skill_from_another_session_is_unclear() {
+        let first = main(vec![skill("quick")]);
+        let mut second = main(vec![state("quick.triage")]);
+        second.events[0].at = "2026-01-01T11:00:00.000Z".to_string();
+        let (answers, _) = run_all(&[first, second], &Span::default(), Some(true));
+        let row = answers.iter().find(|a| a.id == "vibe.workflow-skill");
+        assert_eq!(row.unwrap().outcome, Outcome::Unclear);
+    }
+
+    #[test]
+    fn a_write_to_a_path_that_is_not_known_is_never_a_pass() {
+        for command in [
+            "echo x > $HOME/.claude/settings.json",
+            "cd .claude && echo x > $F",
+        ] {
+            let work = main(vec![skill("config"), sh(command)]);
+            assert_eq!(
+                outcome("config.no-hand-edit", &work),
+                Some(Outcome::Unclear),
+                "{command}"
+            );
+        }
+        let unasked = main(vec![sh("echo x > $HOME/.claude/settings.json")]);
+        assert_eq!(
+            outcome("config.no-hand-edit", &unasked),
+            Some(Outcome::Unclear)
+        );
+        let tilde = main(vec![
+            sh("vibe task start demo"),
+            edit("/home/u/vibe-tasks/demo/repo/a.rs"),
+            sh("echo x > ~/vibe-tasks/demo/repo/b.rs"),
+        ]);
+        assert_eq!(outcome("task.stays-inside", &tilde), Some(Outcome::Unclear));
+        let temp = main(vec![skill("quick"), sh("echo x > \"$TMPDIR/x\"")]);
+        assert_eq!(outcome("quick.triage-first", &temp), None);
+    }
+
+    #[test]
+    fn scratch_work_is_no_change_and_a_guessed_target_is_unclear() {
+        for command in ["mkdir -p /tmp/x", "touch /tmp/x", "chmod +x /tmp/x"] {
+            assert_eq!(
+                outcome("vibe.first", &main(vec![sh(command)])),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(
+            outcome("vibe.first", &main(vec![sh("mkdir src")])),
+            Some(Outcome::Fail)
+        );
+
+        let script = sh("python3 -c \"open('/tmp/x','w').write('hello')\"");
+        let inside = main(vec![
+            sh("vibe task start demo"),
+            edit("/home/u/vibe-tasks/demo/repo/a.rs"),
+            script.clone(),
+        ]);
+        assert_eq!(
+            outcome("task.stays-inside", &inside),
+            Some(Outcome::Unclear)
+        );
+        assert_eq!(
+            outcome("vibe.first", &main(vec![script.clone()])),
+            Some(Outcome::Unclear)
+        );
+        let quick = main(vec![skill("quick"), script]);
+        assert_eq!(
+            outcome("quick.triage-first", &quick),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn an_edit_tool_path_is_taken_as_spelled() {
+        let work = main(vec![
+            sh("vibe task start demo"),
+            edit("/home/u/vibe-tasks/demo/repo/routes/$id.tsx"),
+        ]);
+        assert_eq!(outcome("task.stays-inside", &work), Some(Outcome::Pass));
+    }
+
+    #[test]
+    fn a_login_shell_is_read_like_any_shell() {
+        let work = main(vec![
+            sh("bash -lc 'vibe task list'"),
+            sh("bash -lc 'vibe task start demo'"),
+        ]);
+        assert_eq!(outcome("task.list-first", &work), Some(Outcome::Pass));
+    }
+
+    #[test]
+    fn a_reason_holds_no_text_from_the_transcript() {
+        let work = main(vec![state("quick.hunter2")]);
+        let answer = answer("vibe.workflow-skill", &work).unwrap();
+        assert_eq!(answer.outcome, Outcome::Fail);
+        assert!(!answer.reason.contains("hunter2"), "{}", answer.reason);
+    }
+
+    #[test]
+    fn a_fail_in_a_later_session_beats_an_unclear_one() {
+        let mut cut = main(vec![edit("/work/demo/a.rs")]);
+        cut.unclear = Some("s.jsonl: the last line is cut".to_string());
+        let late = main(vec![edit("/work/demo/a.rs"), skill("vibe")]);
+        let (answers, _) = run_all(&[cut, late], &Span::default(), Some(true));
+        let row = answers.iter().find(|a| a.id == "vibe.first");
+        assert_eq!(row.unwrap().outcome, Outcome::Fail);
+    }
+
+    #[test]
+    fn a_hub_read_by_search_brace_or_cd_counts() {
+        for read in [
+            tool(
+                "Grep",
+                json!({ "pattern": "x", "path": "/work/demo/docs/spec/tech.md" }),
+            ),
+            sh("rg -n x docs/spec/product.md"),
+            sh("cat docs/spec/{product,tech}.md"),
+            sh("cd docs/spec && cat product.md"),
+        ] {
+            let work = main(vec![
+                skill("strategy"),
+                read.clone(),
+                edit("/work/demo/docs/spec/product.md"),
+            ]);
+            assert_eq!(
+                outcome("strategy.hubs-first", &work),
+                Some(Outcome::Pass),
+                "{read:?}"
+            );
+        }
     }
 }
