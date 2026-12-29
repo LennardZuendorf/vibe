@@ -77,7 +77,7 @@ The first line that matches wins:
 | reviewing | simplifies, runs the checks, tries the goal as a user | the review's own agents, then `task-builder` for fixes | `verification-before-completion`, `receiving-code-review`; host skills `simplify`, `run`, `security-review` | the lists that vibe prints, fix rules in the reference | `vibe flow simplify`, `review`, `overrule` |
 | in pull request | pushes, waits, answers, wraps up | `task-builder` for fixes | `receiving-code-review` | the same rules | `pr`, `review`, `finish` |
 
-**Superpowers skills end by starting the next one.** The task skill overrides that: `brainstorming` does not start `writing-plans`, `writing-plans` does not ask for an execution mode, and nothing ends in `finishing-a-development-branch`.
+**Superpowers skills end by starting the next one.** The task skill overrides that: `brainstorming` does not start `writing-plans` and asks for no approval of its own, `writing-plans` does not ask for an execution mode, `subagent-driven-development` creates no worktree and uses `task-builder`, and nothing ends in `finishing-a-development-branch`.
 
 ### Planning
 
@@ -222,9 +222,11 @@ Then you merge.
 | Start beside another task or flow | finish or drop it, set it aside with `vibe flow state set idle`, or use another worktree |
 | Editing code while planning | get the approval. For an unrelated edit: set the task aside, then `vibe task start <slug>` resumes it |
 | Review before approval | `vibe task approve` with your words |
-| A 4th fix round | your words, or overrule what is left with reasons |
+| A 4th fix round | your words, for one more round each time, or overrule what is left with reasons |
 | `pr` or `finish` without a clear review | review again, overrule, or your words |
 | `finish` without a lesson option | `--lesson <file>` or `--no-lesson "<why>"` |
+| `finish` with an invalid spec | fix the errors it lists |
+| `finish` when the branch base is unknown | `git remote set-head origin -a` |
 | `finish`: documents not committed, or a shallow clone. Neither applies without vibe | commit them; `git fetch --unshallow` |
 | Setting `task.*` with `vibe flow state set` | `vibe task` |
 
@@ -303,12 +305,13 @@ Sub-sessions, stacked, one pull request each:
 | Branch | Tasks | On top of |
 |---|---|---|
 | `claude/task-1-cut` | 7 workspaces go | `claude/engine-3-roles` |
-| `claude/task-2-cli` | 8 states, facts and phase · 9 `start`, `approve`, `note`, `drop`, takeover, `spec tick` · 10 `review`, `overrule`, `pr` · 11 `finish`, lesson, reopening · 12 hooks, status screen | `claude/task-1-cut` |
-| `claude/task-3-skill` | 13 agents, task skill, routing, small `flow` skill | `claude/task-2-cli` |
-| `claude/task-4-cleanup` | 14 `feature.*` goes, the free walk, the eval case | `claude/task-3-skill` |
+| `claude/task-2-state` | 8 states, facts and phase · 9 `start`, `approve`, `note`, `drop`, takeover, `spec tick` | `claude/task-1-cut` |
+| `claude/task-3-review` | 10 `review`, `overrule`, `pr` · 11 `finish`, lesson, reopening · 12 hooks, status screen | `claude/task-2-state` |
+| `claude/task-4-skill` | 13 agents, task skill, routing, small `flow` skill | `claude/task-3-review` |
+| `claude/task-5-cleanup` | 14 `feature.*` goes, the free walk, the eval case | `claude/task-4-skill` |
 
-- **`task-1-cut` can start at once, beside the engine,** from `claude/task-end-to-end`. It needs nothing from it. Both touch `inject.rs`, `compound.rs`, the status facts and some skill texts, so it is rebased onto `claude/engine-3-roles` before its pull request.
-- No release between `task-1-cut` and `task-4-cleanup`.
+- **`task-1-cut` can start at once, beside the engine,** from `claude/task-end-to-end`. It needs nothing from it. Both touch `inject.rs`, `compound.rs`, the status facts and some skill texts, so `claude/engine-3-roles` is merged into it before its pull request.
+- No release between `task-1-cut` and `task-5-cleanup`.
 
 ## Earlier proposals
 

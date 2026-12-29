@@ -46,9 +46,9 @@ The phase is computed, first match wins: no approval, no plan or a plan without 
 | Code edits and `review` before the plan is approved | `approve` with your words |
 | `pr` or `finish` without a clear review of this code | review again, `overrule`, or your words |
 | `review` for a 4th fix round | your words, or `overrule` what is left |
-| `finish` in an adopted repository with an uncommitted design or plan, or in a shallow clone | commit them; `git fetch --unshallow` |
+| `finish` in an adopted repository: uncommitted design or plan, shallow clone, unknown branch base, invalid spec | commit them; `git fetch --unshallow`; `git remote set-head origin -a`; fix the listed errors |
 
-The edit block acts on edit tools; shell writes only warn. A round is a review of changed code after findings. A clear review or your words start the count again. Everything else warns and goes into the pull request text as an open point: open steps, a missing simplify pass, uncommitted files.
+The edit block acts on edit tools; shell writes only warn. A round is a review of changed code after findings. A clear review starts the count again. Your words allow one more round each time. Everything else warns and goes into the pull request text as an open point: open steps, a missing simplify pass, uncommitted files.
 
 ## Finish
 
