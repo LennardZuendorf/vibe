@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A release cut can no longer drop the changelog's `## [Unreleased]` heading.** v0.7.0 and v0.9.0
+  both shipped without it, each leaving a `[Unreleased]:` compare ref against a tag four releases
+  old, so the next PR that needed an entry had nowhere to write one until somebody read the file.
+  Three invariants are tests now (`crates/vibe/tests/changelog.rs`): the heading is the file's first
+  section, the ref compares the newest release to HEAD, and every version section has its link
+  definition. A `CHANGELOG.md` edit now runs the `docs` suite that carries them (vibe#255).
+
 ## [0.10.0] — 2026-12-27
 
 This is the first release since v0.9.0. It carries the entries below and everything in the
@@ -76,13 +85,6 @@ Known limits: review reads every ignored file and embeds the whole diff; a repos
 or with an unreadable ignored file, can be asked for a review that fails.
 
 ### Added
-
-- **A release cut can no longer drop the changelog's `## [Unreleased]` heading.** v0.7.0 and v0.9.0
-  both shipped without it, each leaving a `[Unreleased]:` compare ref against a tag four releases
-  old, so the next PR that needed an entry had nowhere to write one until somebody read the file.
-  Three invariants are tests now (`crates/vibe/tests/changelog.rs`): the heading is the file's first
-  section, the ref compares the newest release to HEAD, and every version section has its link
-  definition. A `CHANGELOG.md` edit now runs the `docs` suite that carries them (vibe#255).
 
 - **The `ci` verdict gate has a test that can fail.** Its jq program lived inline in `ci.yml` and nothing
   had ever run it against a red verdict, so a permissive edit — a dropped `passed(...)` clause, or a job
