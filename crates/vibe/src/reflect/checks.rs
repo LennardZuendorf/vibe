@@ -230,7 +230,7 @@ impl<'a> Item<'a> {
                         _ => dir.and_then(|d| shell_path(d, None)),
                     };
                     let base = base.as_deref();
-                    for (target, named) in shell::marked_write_targets(command) {
+                    for (target, named) in write_targets(command, &commands) {
                         if !is_file_name(&target) {
                             continue;
                         }
@@ -425,6 +425,135 @@ fn changes(command: &[String]) -> bool {
             }
         }
         _ => false,
+    }
+}
+
+/// The shell's write targets, less what `commands` show is no file, and with each `git -C` path
+/// spelled from its directory.
+fn write_targets(command: &str, commands: &[Vec<String>]) -> Vec<(String, bool)> {
+    let mut targets = shell::marked_write_targets(command);
+    for words in commands {
+        let Some((name, args)) = words.split_first() else {
+            continue;
+        };
+        let changed: Vec<(&String, Option<String>)> = match name.as_str() {
+            "sed" => sed_values(args).into_iter().map(|v| (v, None)).collect(),
+            "truncate" => truncate_values(args)
+                .into_iter()
+                .map(|v| (v, None))
+                .collect(),
+            "git" => git_paths(args)
+                .into_iter()
+                .map(|(spelled, placed)| (spelled, Some(placed)))
+                .collect(),
+            _ => Vec::new(),
+        };
+        // A target already placed is not matched again by a later command.
+        let mut done = vec![false; targets.len()];
+        for (spelled, placed) in changed {
+            let Some(at) = (0..targets.len())
+                .find(|&at| !done[at] && targets[at].1 && targets[at].0 == *spelled)
+            else {
+                continue;
+            };
+            match placed {
+                Some(placed) => {
+                    targets[at].0 = placed;
+                    done[at] = true;
+                }
+                None => {
+                    targets.remove(at);
+                    done.remove(at);
+                }
+            }
+        }
+    }
+    targets
+}
+
+/// The arguments of `sed -i` that are no file: the script, the values of options, and the empty
+/// suffix of BSD `sed -i ''`.
+fn sed_values(args: &[String]) -> Vec<&String> {
+    let mut values = Vec::new();
+    let mut script = None;
+    let mut scripted = false;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if matches!(arg.as_str(), "--expression" | "--file") {
+            scripted = true;
+            values.extend(rest.next());
+        } else if arg.starts_with("--") {
+            scripted |= arg.starts_with("--expression=") || arg.starts_with("--file=");
+        } else if let Some(flags) = arg.strip_prefix('-') {
+            // `-e`, `-f` and `-l` take the rest of the group, or the next argument; `-i` takes
+            // only the rest of the group, as a suffix.
+            if let Some(at) = flags.find(['e', 'f', 'l', 'i']) {
+                let flag = &flags[at..=at];
+                if flag != "i" {
+                    scripted |= flag != "l";
+                    if at + 1 == flags.len() {
+                        values.extend(rest.next());
+                    }
+                }
+            }
+        } else if arg.is_empty() {
+            values.push(arg);
+        } else {
+            script.get_or_insert(arg);
+        }
+    }
+    values.extend(script.filter(|_| !scripted));
+    values
+}
+
+/// The values of the size and reference options of `truncate`.
+fn truncate_values(args: &[String]) -> Vec<&String> {
+    let mut values = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let group = arg.strip_prefix('-').filter(|g| !g.starts_with('-'));
+        if matches!(arg.as_str(), "--size" | "--reference")
+            || group.is_some_and(|g| g.find(['s', 'r']).is_some_and(|at| at + 1 == g.len()))
+        {
+            values.extend(rest.next());
+        }
+    }
+    values
+}
+
+/// Each path of `git -C <dir> rm|mv`, as spelled and as seen from outside `<dir>`.
+fn git_paths(args: &[String]) -> Vec<(&String, String)> {
+    let mut dir = String::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-C" => {
+                if let Some(next) = rest.next() {
+                    dir = from_dir(&dir, next);
+                }
+            }
+            "-c" => {
+                rest.next();
+            }
+            "rm" | "mv" => {
+                return rest
+                    .filter(|a| !a.starts_with('-'))
+                    .map(|a| (a, from_dir(&dir, a)))
+                    .collect();
+            }
+            a if a.starts_with('-') => {}
+            _ => break,
+        }
+    }
+    Vec::new()
+}
+
+/// `path`, spelled in the directory `dir`, as seen from outside it.
+fn from_dir(dir: &str, path: &str) -> String {
+    if matches!(dir, "" | ".") || rooted(path) || path.starts_with('$') {
+        path.to_string()
+    } else {
+        format!("{}/{path}", dir.trim_end_matches('/'))
     }
 }
 
@@ -1943,7 +2072,17 @@ mod tests {
 
     #[test]
     fn the_script_of_sed_is_not_a_file_it_writes() {
-        for command in ["sed -i 's/a/b/' /tmp/x", "truncate -s 0 /tmp/x"] {
+        for command in [
+            "sed -i 's/a/b/' /tmp/x",
+            "sed -i '' 's/a/b/' /tmp/x",
+            "sed -i -e 's/a/b/' -e s/c/d/ /tmp/x",
+            "sed -i -nf fix.sed /tmp/x",
+            "sed -i --expression=s/a/b/ /tmp/x",
+            "bash -c \"sed -i 's/a/b/' /tmp/x\"",
+            "perl -i -pe 's/a/b/' /tmp/x",
+            "truncate -s 0 /tmp/x",
+            "truncate -r other /tmp/x",
+        ] {
             assert_eq!(
                 outcome("vibe.first", &main(vec![sh(command)])),
                 None,
