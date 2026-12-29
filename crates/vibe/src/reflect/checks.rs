@@ -187,15 +187,15 @@ struct Item<'a> {
     event: &'a Event,
     commands: Vec<Vec<String>>,
     edits: Vec<Edit>,
-    /// A directory or file mode changed; `true` when where is certain.
-    touched: Option<bool>,
+    /// Where a directory or a file mode changed; `None` when that is not known.
+    touched: Vec<Option<String>>,
 }
 
 impl<'a> Item<'a> {
     fn new(session: usize, event: &'a Event) -> Self {
         let mut commands = Vec::new();
         let mut edits = Vec::new();
-        let mut touched = None;
+        let mut touched = Vec::new();
         let cwd = event.cwd.as_deref().and_then(Path::to_str);
         let keep = |path: &Option<String>| !path.as_deref().is_some_and(|p| scratch(p, cwd));
         if let What::Tool { name, input } = &event.what {
@@ -216,17 +216,19 @@ impl<'a> Item<'a> {
                     commands = shell::simple_commands(command);
                     // A relative target after a `cd` is from that directory, not from `cwd`.
                     let moved = commands.iter().rfind(|c| c[0] == "cd");
-                    let moved = moved.and_then(|cd| cd.get(1)).map(String::as_str);
+                    let dir = moved.and_then(|cd| cd.get(1)).map(String::as_str);
+                    // A `cd` with no directory goes home, which the transcript does not name.
                     let base = match moved {
-                        Some(dir) => Some(dir).filter(|d| rooted(d)),
-                        None => cwd,
+                        Some(_) => dir.and_then(|d| shell_path(d, None)),
+                        None => cwd.map(str::to_string),
                     };
+                    let base = base.as_deref();
                     for (target, named) in shell::marked_write_targets(command) {
                         if !is_file_name(&target) {
                             continue;
                         }
                         let path = shell_path(&target, base);
-                        let raw = match moved {
+                        let raw = match dir {
                             Some(dir) if !rooted(&target) && !target.starts_with('$') => {
                                 format!("{dir}/{target}")
                             }
@@ -237,12 +239,12 @@ impl<'a> Item<'a> {
                     for operand in commands.iter().flat_map(|c| touched_operands(c)) {
                         let path = shell_path(operand, base);
                         if keep(&path) {
-                            touched = Some(touched == Some(true) || path.is_some());
+                            touched.push(path);
                         }
                     }
                     // What `patch` writes is in the patch, not on the command line.
-                    if touched.is_none() && commands.iter().any(|c| c[0] == "patch") {
-                        touched = Some(false);
+                    if commands.iter().any(|c| c[0] == "patch") {
+                        touched.push(None);
                     }
                 }
                 _ => {}
@@ -299,7 +301,8 @@ impl<'a> Item<'a> {
             return Some(true);
         }
         let guessed = (!self.edits.is_empty()).then_some(false);
-        self.touched.max(guessed)
+        let touched = (!self.touched.is_empty()).then(|| self.touched.iter().any(Option::is_some));
+        touched.max(guessed)
     }
 }
 
@@ -934,13 +937,20 @@ fn stays_inside(work: &Work) -> Option<Verdict> {
                 .as_deref()
                 .is_some_and(|p| !roots.iter().any(|root| under(p, root)))
     });
+    // A new directory or mode is no edit of a file, so elsewhere it is no fail either.
+    let inside = |p: &String| !p.starts_with('~') && roots.iter().any(|root| under(p, root));
+    let touched_elsewhere = work
+        .indexed()
+        .filter(|(n, _)| *n >= from)
+        .flat_map(|(_, i)| &i.touched)
+        .any(|path| !path.as_ref().is_some_and(inside));
     Some(match outside {
         Some((item, _)) => Verdict::new(
             Outcome::Fail,
             "a file outside the workspace was edited",
             Some(item),
         ),
-        None if !edits.iter().all(|(_, e)| known(e)) => {
+        None if touched_elsewhere || !edits.iter().all(|(_, e)| known(e)) => {
             Verdict::unclear("where a file was edited is not known")
         }
         None => work.clean("every edit stayed in the workspace", Some(last)),
@@ -1737,6 +1747,34 @@ mod tests {
             edit("/home/u/vibe-tasks/demo/repo/routes/$id.tsx"),
         ]);
         assert_eq!(outcome("task.stays-inside", &work), Some(Outcome::Pass));
+    }
+
+    #[test]
+    fn a_write_after_a_cd_to_an_unknown_place_is_unclear() {
+        let work = main(vec![
+            skill("config"),
+            sh("cd /work/$D && echo x > settings.json"),
+        ]);
+        assert_eq!(
+            outcome("config.no-hand-edit", &work),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn a_bare_cd_leaves_the_place_of_later_writes_unknown() {
+        for command in ["cd && echo x > notes", "cd && touch notes"] {
+            let work = main(vec![
+                sh("vibe task start demo"),
+                edit("/home/u/vibe-tasks/demo/repo/a.rs"),
+                sh(command),
+            ]);
+            assert_eq!(
+                outcome("task.stays-inside", &work),
+                Some(Outcome::Unclear),
+                "{command}"
+            );
+        }
     }
 
     #[test]

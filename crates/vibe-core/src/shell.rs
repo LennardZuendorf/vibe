@@ -321,9 +321,13 @@ fn is_shell(name: &str) -> bool {
 
 /// The command line a shell runs from `-c`, alone or with other flags as in `-lc`.
 fn shell_script(args: &[String]) -> Option<&String> {
-    let at = args
-        .iter()
-        .position(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))?;
+    let at = args.iter().position(|a| {
+        // `-norc` and `-rcfile` are long options that bash takes with one dash.
+        !matches!(a.as_str(), "-norc" | "-rcfile")
+            && a.strip_prefix('-').is_some_and(|flags| {
+                flags.contains('c') && flags.chars().all(|f| f.is_ascii_alphabetic())
+            })
+    })?;
     args.get(at + 1)
 }
 
@@ -487,6 +491,16 @@ mod tests {
             "perl -e 'open F, \">>data/notes.md\"'",
         ] {
             assert!(writes(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_long_option_with_one_dash_is_not_the_command_flag() {
+        for command in [
+            "bash -norc -c 'rm data/notes.md'",
+            "bash -rcfile x -c 'rm data/notes.md'",
+        ] {
+            assert!(writes(command), "{command}: {:?}", write_targets(command));
         }
     }
 
