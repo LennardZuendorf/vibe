@@ -12,6 +12,56 @@ pub fn write_targets(command: &str) -> Vec<String> {
     out
 }
 
+/// Every simple command `command` runs, as its program name then its arguments, past wrappers and
+/// into shell scripts. Redirects are left out, and a quoted command line stays one argument.
+pub fn simple_commands(command: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    collect(command, 0, &mut out);
+    out
+}
+
+fn collect(command: &str, depth: u8, out: &mut Vec<Vec<String>>) {
+    if depth > 3 {
+        return;
+    }
+    let (text, docs) = split_heredocs(command);
+    let mut words: Vec<String> = Vec::new();
+    let mut redirected = false;
+    for token in tokens(&text).into_iter().chain([Token::End]) {
+        match token {
+            Token::Word(word) => {
+                if !std::mem::take(&mut redirected) {
+                    words.push(word);
+                }
+            }
+            Token::End => {
+                redirected = false;
+                if let Some((name, args)) = program(&words) {
+                    let inline = args
+                        .iter()
+                        .position(|a| a == "-c")
+                        .and_then(|at| args.get(at + 1));
+                    match inline {
+                        Some(script) if is_shell(name) => collect(script, depth + 1, out),
+                        _ => out.push(
+                            std::iter::once(name.to_string())
+                                .chain(args.iter().cloned())
+                                .collect(),
+                        ),
+                    }
+                }
+                words.clear();
+            }
+            Token::Write | Token::Read => redirected = true,
+        }
+    }
+    for doc in docs {
+        if doc.opener.split_whitespace().any(is_shell) {
+            collect(&doc.body, depth + 1, out);
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Token {
     Word(String),
@@ -375,7 +425,7 @@ fn scan(command: &str, depth: u8, out: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::write_targets;
+    use super::{simple_commands, write_targets};
 
     const L: &str = "data/notes.md";
 
@@ -441,5 +491,25 @@ mod tests {
         ] {
             assert!(!writes(command), "{command}: {:?}", write_targets(command));
         }
+    }
+
+    #[test]
+    fn a_command_is_split_into_what_it_runs_not_what_it_mentions() {
+        let ran = |command: &str| {
+            simple_commands(command)
+                .iter()
+                .map(|words| words.join(" "))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ran("cd a && timeout 5 /usr/bin/tool list > out; tool start x"),
+            ["cd a", "tool list", "tool start x"]
+        );
+        assert_eq!(
+            ran("git commit -m 'run tool start'"),
+            ["git commit -m run tool start"]
+        );
+        assert_eq!(ran("bash -c 'tool start x'"), ["tool start x"]);
+        assert_eq!(ran("sh <<'EOF'\ntool start x\nEOF"), ["sh", "tool start x"]);
     }
 }

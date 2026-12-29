@@ -1,4 +1,9 @@
-//! The check rows that ship as `checks.md` beside each skill.
+//! The check rows that ship as `checks.md` beside each skill, and the answers to them.
+
+use crate::reflect::transcript::{Event, Session, What};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use vibe_core::shell;
 
 /// Who answers a check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,10 +76,872 @@ fn row(line: &str) -> Result<Check, String> {
     })
 }
 
+/// The outcome of one check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Unclear,
+}
+
+/// What reflect says about one row that applies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub id: String,
+    pub outcome: Outcome,
+    pub by: By,
+    pub reason: String,
+    /// The transcript lines the outcome rests on.
+    pub lines: Vec<(PathBuf, usize)>,
+}
+
+/// The time the work took, as transcript timestamps. An open end is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Span {
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// Answers every row that applies to the work, and counts the rows left out.
+pub fn run(checks: &[Check], sessions: &[Session], span: &Span) -> (Vec<Answer>, usize) {
+    let work = Work::new(sessions, span);
+    let mut answers = Vec::new();
+    let mut omitted = 0;
+    for check in checks {
+        let verdict = if work.whole.is_empty() {
+            let why = work.incomplete.as_deref();
+            Some(Verdict::unclear(why.unwrap_or("no events were read")))
+        } else {
+            match check.by {
+                By::Code => match CODE.iter().find(|(id, _)| *id == check.id) {
+                    Some((_, rule)) => rule(&work),
+                    None => Some(Verdict::unclear("no code answers this check")),
+                },
+                By::Model => MODEL
+                    .iter()
+                    .find(|(id, _)| *id == check.id)
+                    .is_none_or(|(_, applies)| applies(&work))
+                    .then(|| Verdict::unclear("not answered")),
+            }
+        };
+        match verdict {
+            Some(verdict) => answers.push(Answer {
+                id: check.id.clone(),
+                outcome: verdict.outcome,
+                by: check.by,
+                reason: verdict.reason,
+                lines: verdict.lines,
+            }),
+            None => omitted += 1,
+        }
+    }
+    (answers, omitted)
+}
+
+struct Verdict {
+    outcome: Outcome,
+    reason: String,
+    lines: Vec<(PathBuf, usize)>,
+}
+
+impl Verdict {
+    fn new(outcome: Outcome, reason: impl Into<String>, item: Option<&Item>) -> Self {
+        Self {
+            outcome,
+            reason: reason.into(),
+            lines: item
+                .map(|i| (i.event.file.clone(), i.event.line))
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    fn unclear(reason: &str) -> Self {
+        Self::new(Outcome::Unclear, reason, None)
+    }
+}
+
+/// A file change seen in a tool call. `path` is `None` when the call does not say where it is.
+struct Edit {
+    path: Option<String>,
+}
+
+/// One event, with the shell commands it ran and the files it changed.
+struct Item<'a> {
+    session: usize,
+    event: &'a Event,
+    commands: Vec<Vec<String>>,
+    edits: Vec<Edit>,
+}
+
+impl<'a> Item<'a> {
+    fn new(session: usize, event: &'a Event) -> Self {
+        let mut commands = Vec::new();
+        let mut targets: Vec<Option<String>> = Vec::new();
+        let cwd = event.cwd.as_deref().and_then(Path::to_str);
+        if let What::Tool { name, input } = &event.what {
+            let text = |key| input.get(key).and_then(Value::as_str);
+            match name.as_str() {
+                "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+                    let path = text("file_path").or_else(|| text("notebook_path"));
+                    targets.push(path.and_then(|p| resolve(p, cwd)));
+                }
+                "Bash" => {
+                    let command = text("command").unwrap_or_default();
+                    commands = shell::simple_commands(command);
+                    // A relative target after a `cd` is from that directory, not from `cwd`.
+                    let moved = commands.iter().rfind(|c| c[0] == "cd");
+                    let base = match moved {
+                        Some(cd) => cd.get(1).map(String::as_str).filter(|d| rooted(d)),
+                        None => cwd,
+                    };
+                    targets.extend(
+                        shell::write_targets(command)
+                            .iter()
+                            .filter(|t| is_file_name(t))
+                            .map(|t| resolve(t, base)),
+                    );
+                }
+                _ => {}
+            }
+        }
+        let edits = targets
+            .into_iter()
+            .filter(|path| !path.as_deref().is_some_and(|p| scratch(p, cwd)))
+            .map(|path| Edit { path })
+            .collect();
+        Self {
+            session,
+            event,
+            commands,
+            edits,
+        }
+    }
+
+    fn main(&self) -> bool {
+        self.event.agent.is_none()
+    }
+
+    /// Whether this loads vibe's skill `name`.
+    fn loads(&self, name: &str) -> bool {
+        matches!(&self.event.what, What::Skill(s) if s.strip_prefix("vibe:").unwrap_or(s) == name)
+    }
+
+    fn uses_superpower(&self, name: &str) -> bool {
+        matches!(&self.event.what, What::Skill(s) if s.strip_prefix("superpowers:").unwrap_or(s) == name)
+    }
+
+    /// The states this sets with `vibe flow state set`.
+    fn states(&self) -> impl Iterator<Item = &str> {
+        self.commands
+            .iter()
+            .filter_map(|command| state_set(command))
+    }
+
+    fn sets(&self, family: &str) -> bool {
+        self.states().any(|state| state.starts_with(family))
+    }
+
+    fn tool(&self) -> Option<(&str, &Value)> {
+        match &self.event.what {
+            What::Tool { name, input } => Some((name, input)),
+            _ => None,
+        }
+    }
+
+    fn starts_subagent(&self) -> bool {
+        matches!(self.tool(), Some(("Agent" | "Task" | "Workflow", _)))
+    }
+
+    fn changes_something(&self) -> bool {
+        !self.edits.is_empty() || self.commands.iter().any(|c| changes(c))
+    }
+}
+
+fn state_set(command: &[String]) -> Option<&str> {
+    match vibe_args(command)?[..] {
+        ["flow", "state", "set", ref rest @ ..] => {
+            rest.iter().find(|a| !a.starts_with('-')).copied()
+        }
+        _ => None,
+    }
+}
+
+/// The arguments of a `vibe` or `vibe-flow` command, without the flags that name a checkout.
+fn vibe_args(command: &[String]) -> Option<Vec<&str>> {
+    let (name, rest) = command.split_first()?;
+    let mut args = match name.as_str() {
+        "vibe" => Vec::new(),
+        "vibe-flow" => vec!["flow"],
+        _ => return None,
+    };
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--root" | "--checkout" => {
+                rest.next();
+            }
+            a if a.starts_with("--root=") || a.starts_with("--checkout=") => {}
+            a => args.push(a),
+        }
+    }
+    Some(args)
+}
+
+fn changes(command: &[String]) -> bool {
+    if let Some(args) = vibe_args(command) {
+        return match args[..] {
+            ["config", "sync", ..] => !args.contains(&"--dry-run"),
+            ["install" | "uninstall", ..]
+            | ["task", "start" | "remove" | "archive", ..]
+            | ["flow", "compound", ..] => true,
+            _ => state_set(command).is_some(),
+        };
+    }
+    let mut args = command.iter().skip(1).map(String::as_str);
+    match command[0].as_str() {
+        "git" => {
+            let verb = loop {
+                match args.next() {
+                    Some("-C" | "-c") => {
+                        args.next();
+                    }
+                    Some(a) if a.starts_with('-') => {}
+                    verb => break verb,
+                }
+            };
+            match verb {
+                Some("stash") => !matches!(args.next(), Some("list" | "show")),
+                Some(verb) => [
+                    "add",
+                    "am",
+                    "apply",
+                    "checkout",
+                    "cherry-pick",
+                    "clean",
+                    "commit",
+                    "merge",
+                    "mv",
+                    "pull",
+                    "push",
+                    "rebase",
+                    "reset",
+                    "restore",
+                    "revert",
+                    "rm",
+                    "switch",
+                ]
+                .contains(&verb),
+                None => false,
+            }
+        }
+        "mkdir" | "touch" | "chmod" | "patch" => true,
+        _ => false,
+    }
+}
+
+fn rooted(path: &str) -> bool {
+    path.starts_with(['/', '~'])
+}
+
+/// Whether a shell write target can be a file: the string literals of an inline script also hold
+/// open modes and text.
+fn is_file_name(target: &str) -> bool {
+    !target.is_empty()
+        && !target.contains('\n')
+        && !["w", "a", "r", "x", "w+", "a+", "wb", "ab"].contains(&target)
+}
+
+/// `path` with `.` and `..` taken out, from `base` when it is relative.
+fn resolve(path: &str, base: Option<&str>) -> Option<String> {
+    if path.starts_with('$') {
+        return None;
+    }
+    let full = if rooted(path) {
+        path.to_string()
+    } else {
+        format!("{}/{path}", base?)
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in full.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    let lead = if full.starts_with('/') { "/" } else { "" };
+    Some(format!("{lead}{}", parts.join("/")))
+}
+
+fn under(path: &str, root: &str) -> bool {
+    path.strip_prefix(root)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+fn scratch(path: &str, cwd: Option<&str>) -> bool {
+    const TEMP: [&str; 5] = [
+        "/tmp/",
+        "/private/tmp/",
+        "/var/tmp/",
+        "/var/folders/",
+        "/private/var/folders/",
+    ];
+    path.starts_with("/dev/")
+        || path.contains("/scratchpad/")
+        || path.contains("/.claude/projects/")
+        || (TEMP.iter().any(|t| path.starts_with(t)) && !cwd.is_some_and(|c| under(path, c)))
+}
+
+/// `…/vibe-tasks/<id>`, when `path` is in a task workspace at its default place.
+fn workspace(path: &str) -> Option<&str> {
+    const DIR: &str = "/vibe-tasks/";
+    let id = path.find(DIR)? + DIR.len();
+    let end = path[id..].find('/').map_or(path.len(), |at| id + at);
+    Some(&path[..end])
+}
+
+struct Work<'a> {
+    /// Every event of every session, oldest first.
+    whole: Vec<Item<'a>>,
+    span: (Option<String>, Option<String>),
+    /// Why something may be missing from what was read.
+    incomplete: Option<String>,
+}
+
+/// A timestamp that sorts as text: the fraction is always there.
+fn time(at: &str) -> String {
+    let at = at.trim_end_matches('Z');
+    if at.contains('.') {
+        at.to_string()
+    } else {
+        format!("{at}.000")
+    }
+}
+
+impl<'a> Work<'a> {
+    fn new(sessions: &'a [Session], span: &Span) -> Self {
+        let mut whole: Vec<Item> = sessions
+            .iter()
+            .enumerate()
+            .flat_map(|(n, s)| s.events.iter().map(move |e| Item::new(n, e)))
+            .collect();
+        whole.sort_by_key(|item| time(&item.event.at));
+        let from = span.from.as_deref().map(time);
+        let to = span.to.as_deref().map(time);
+        let ends_early = to
+            .as_ref()
+            .is_some_and(|to| whole.last().is_none_or(|i| time(&i.event.at) < *to));
+        let incomplete = sessions
+            .iter()
+            .find_map(|s| s.unclear.clone())
+            .or_else(|| ends_early.then(|| "the transcript ends before the work does".to_string()));
+        Self {
+            whole,
+            span: (from, to),
+            incomplete,
+        }
+    }
+
+    /// The events of the work.
+    fn items(&self) -> impl Iterator<Item = &Item<'a>> {
+        let (from, to) = &self.span;
+        self.whole.iter().filter(move |item| {
+            let at = time(&item.event.at);
+            from.as_ref().is_none_or(|from| at >= *from) && to.as_ref().is_none_or(|to| at <= *to)
+        })
+    }
+
+    fn any(&self, test: impl Fn(&Item) -> bool) -> bool {
+        self.items().any(test)
+    }
+
+    fn find(&self, test: impl Fn(&Item) -> bool) -> Option<&Item<'a>> {
+        self.items().find(|item| test(item))
+    }
+
+    /// Where the first command that passes `test` ran: its event, then its place in that event.
+    fn first_command(&self, test: impl Fn(&[&str]) -> bool) -> Option<((usize, usize), &Item<'a>)> {
+        self.items().enumerate().find_map(|(n, item)| {
+            let at = item
+                .commands
+                .iter()
+                .position(|c| vibe_args(c).is_some_and(|args| test(&args)))?;
+            Some(((n, at), item))
+        })
+    }
+
+    /// Nothing seen breaks the rule: a pass only if everything was read.
+    fn clean(&self, reason: &str, item: Option<&Item>) -> Verdict {
+        match &self.incomplete {
+            Some(why) => Verdict::unclear(&format!("none seen, but {why}")),
+            None => Verdict::new(Outcome::Pass, reason, item),
+        }
+    }
+
+    /// Something required was not seen: a fail only if everything was read.
+    fn absent(&self, reason: &str, item: Option<&Item>) -> Verdict {
+        match &self.incomplete {
+            Some(why) => Verdict::new(Outcome::Unclear, format!("{reason}, but {why}"), item),
+            None => Verdict::new(Outcome::Fail, reason, item),
+        }
+    }
+
+    /// `first` must be seen no later than `then`.
+    fn ordered<P: Ord>(
+        &self,
+        first: Option<(P, &Item)>,
+        then: (P, &Item),
+        pass: &str,
+        fail: &str,
+    ) -> Verdict {
+        match first {
+            Some((at, item)) if at <= then.0 => Verdict::new(Outcome::Pass, pass, Some(item)),
+            Some(_) => Verdict::new(Outcome::Fail, fail, Some(then.1)),
+            None => self.absent(fail, Some(then.1)),
+        }
+    }
+
+    fn first_event(&self, test: impl Fn(&Item) -> bool) -> Option<(usize, &Item<'a>)> {
+        self.items().enumerate().find(|(_, item)| test(item))
+    }
+
+    fn quick(&self) -> bool {
+        self.any(|i| i.loads("quick") || i.sets("quick."))
+    }
+
+    fn strategy(&self) -> bool {
+        self.any(|i| i.loads("strategy") || i.sets("strategy."))
+    }
+
+    fn flow_with_subagent(&self) -> bool {
+        self.any(|i| i.loads("flow") || i.sets("feature.") || i.sets("setup."))
+            && self.any(|i| i.starts_subagent())
+    }
+
+    fn edited(&self) -> bool {
+        self.any(|i| !i.edits.is_empty())
+    }
+}
+
+type Rule = fn(&Work) -> Option<Verdict>;
+
+const CODE: &[(&str, Rule)] = &[
+    ("strategy.brainstorm", brainstorm),
+    ("strategy.hubs-first", hubs_first),
+    ("quick.triage-first", triage_first),
+    ("task.list-first", list_first),
+    ("task.stays-inside", stays_inside),
+    ("config.status-first", status_first),
+    ("config.no-hand-edit", no_hand_edit),
+    ("flow.superpowers", superpowers),
+    ("flow.agent-model", agent_model),
+    ("vibe.first", loaded_first),
+    ("vibe.workflow-skill", workflow_skill),
+];
+
+type Applies = fn(&Work) -> bool;
+
+/// When each row a model answers applies.
+const MODEL: &[(&str, Applies)] = &[
+    ("strategy.literal-approval", |w| {
+        w.strategy()
+            && w.items()
+                .skip_while(|i| !i.sets("strategy.spec"))
+                .any(|i| !i.edits.is_empty())
+    }),
+    ("quick.needless-question", |w| w.quick()),
+    ("quick.failing-test-first", |w| {
+        w.quick() && w.any(|i| i.edits.iter().any(is_code))
+    }),
+    ("task.workspace-missing", |w| w.edited()),
+    ("flow.literal-approval", |w| {
+        w.any(|i| {
+            i.states()
+                .any(|s| s == "feature.impl" || s == "feature.compound")
+                || i.commands
+                    .iter()
+                    .any(|c| vibe_args(c).is_some_and(|a| a.starts_with(&["flow", "compound"])))
+        })
+    }),
+    ("flow.right-work", |w| w.flow_with_subagent()),
+    ("vibe.right-workflow", |w| {
+        w.any(|i| {
+            i.changes_something()
+                || i.loads("strategy")
+                || i.uses_superpower("brainstorming")
+                || i.uses_superpower("writing-plans")
+        })
+    }),
+];
+
+fn is_code(edit: &Edit) -> bool {
+    const CODE: [&str; 18] = [
+        "c", "cpp", "cs", "go", "h", "java", "js", "jsx", "kt", "php", "py", "rb", "rs", "sh",
+        "sql", "swift", "ts", "tsx",
+    ];
+    edit.path
+        .as_deref()
+        .and_then(|p| Path::new(p).extension()?.to_str())
+        .is_some_and(|ext| CODE.contains(&ext))
+}
+
+fn loaded_first(work: &Work) -> Option<Verdict> {
+    let mut sessions: Vec<usize> = work.whole.iter().map(|i| i.session).collect();
+    sessions.sort_unstable();
+    sessions.dedup();
+    let mut passed = None;
+    for session in sessions {
+        let main = || {
+            work.whole
+                .iter()
+                .filter(move |i| i.session == session && i.main())
+                .enumerate()
+        };
+        let Some((at, change)) = main().find(|(_, i)| i.changes_something()) else {
+            continue;
+        };
+        match main().find(|(_, i)| i.loads("vibe")) {
+            Some((load, item)) if load <= at => passed = Some(item),
+            Some(_) => {
+                return Some(Verdict::new(
+                    Outcome::Fail,
+                    "work began before the `vibe` skill was loaded",
+                    Some(change),
+                ));
+            }
+            None => {
+                return Some(work.absent("the `vibe` skill was not loaded", Some(change)));
+            }
+        }
+    }
+    let item = passed?;
+    Some(Verdict::new(
+        Outcome::Pass,
+        "`vibe` was loaded before the first change",
+        Some(item),
+    ))
+}
+
+fn workflow_skill(work: &Work) -> Option<Verdict> {
+    let mut entered = None;
+    for item in work.items() {
+        for state in item.states() {
+            let skill = match state.split('.').next() {
+                Some("setup" | "feature") => "flow",
+                Some("strategy") => "strategy",
+                Some("quick") => "quick",
+                _ => continue,
+            };
+            entered = Some(item);
+            if !work.any(|i| i.loads(skill)) {
+                let reason = format!("`{state}` was set without the `{skill}` skill");
+                return Some(work.absent(&reason, Some(item)));
+            }
+        }
+    }
+    entered.map(|item| Verdict::new(Outcome::Pass, "the workflow's skill was loaded", Some(item)))
+}
+
+fn triage_first(work: &Work) -> Option<Verdict> {
+    if !work.quick() {
+        return None;
+    }
+    let edit = work.first_event(|i| !i.edits.is_empty())?;
+    let triage = work.first_event(|i| i.states().any(|s| s == "quick.triage"));
+    Some(work.ordered(
+        triage,
+        edit,
+        "`quick.triage` was set before the first edit",
+        "a file was edited before `quick.triage` was set",
+    ))
+}
+
+fn list_first(work: &Work) -> Option<Verdict> {
+    let start = work.first_command(|a| a.starts_with(&["task", "start"]))?;
+    let list = work.first_command(|a| a.starts_with(&["task", "list"]));
+    Some(work.ordered(
+        list,
+        start,
+        "`vibe task list` ran before the start",
+        "`vibe task start` ran without `vibe task list` before it",
+    ))
+}
+
+fn status_first(work: &Work) -> Option<Verdict> {
+    let sync =
+        work.first_command(|a| a.starts_with(&["config", "sync"]) && !a.contains(&"--dry-run"))?;
+    let status = work.first_command(|a| a.starts_with(&["config", "status"]));
+    Some(work.ordered(
+        status,
+        sync,
+        "`vibe config status` ran before the sync",
+        "`vibe config sync` ran without `vibe config status` before it",
+    ))
+}
+
+fn stays_inside(work: &Work) -> Option<Verdict> {
+    let here: Vec<&str> = work
+        .items()
+        .filter_map(|i| workspace(i.event.cwd.as_deref()?.to_str()?))
+        .collect();
+    // A session that started outside is in the workspace only from `vibe task start` on.
+    let from = if here.is_empty() {
+        work.first_command(|a| a.starts_with(&["task", "start"]))?
+            .0
+            .0
+    } else {
+        0
+    };
+    let edits: Vec<(&Item, &Edit)> = work
+        .items()
+        .skip(from)
+        .flat_map(|i| i.edits.iter().map(move |e| (i, e)))
+        .filter(|(_, e)| {
+            !e.path
+                .as_deref()
+                .is_some_and(|p| p.contains("/.config/vibe/"))
+        })
+        .collect();
+    let (last, _) = edits.last()?;
+    let roots = if here.is_empty() {
+        edits
+            .iter()
+            .filter_map(|(_, e)| workspace(e.path.as_deref()?))
+            .collect()
+    } else {
+        here
+    };
+    if roots.is_empty() {
+        return Some(Verdict::unclear("the workspace directory is not known"));
+    }
+    let outside = edits.iter().find(|(_, e)| {
+        e.path
+            .as_deref()
+            .is_some_and(|p| !roots.iter().any(|root| under(p, root)))
+    });
+    Some(match outside {
+        Some((item, _)) => Verdict::new(
+            Outcome::Fail,
+            "a file outside the workspace was edited",
+            Some(item),
+        ),
+        None if edits.iter().any(|(_, e)| e.path.is_none()) => {
+            Verdict::unclear("where a file was edited is not known")
+        }
+        None => work.clean("every edit stayed in the workspace", Some(last)),
+    })
+}
+
+#[derive(PartialEq)]
+enum HostFile {
+    Rules,
+    Settings,
+}
+
+/// The kind of host file at `path`. The vibe store is the source of those files, not one of them.
+fn host_file(path: &str) -> Option<HostFile> {
+    if path.contains("/.config/vibe/") {
+        return None;
+    }
+    let path = Path::new(path);
+    let name = path.file_name()?.to_str()?;
+    let dir = path.parent()?.file_name().and_then(|d| d.to_str());
+    match (dir, name) {
+        (_, "CLAUDE.md" | "AGENTS.md") => Some(HostFile::Rules),
+        (_, ".mcp.json" | ".claude.json" | "opencode.json" | "opencode.jsonc")
+        | (Some(".claude" | ".factory"), "settings.json" | "settings.local.json")
+        | (Some(".claude" | ".codex" | ".factory"), "hooks.json")
+        | (Some(".factory" | ".cursor" | ".omp" | "agent"), "mcp.json")
+        | (Some(".codex"), "config.toml")
+        | (Some(".hermes"), "config.yaml") => Some(HostFile::Settings),
+        _ => None,
+    }
+}
+
+/// The lines of `text` that belong to a vibe block, or `None` when no marker places them.
+fn block_lines(text: &str) -> Option<Vec<&str>> {
+    let marker = |line: &str, edge: &str| {
+        line.starts_with("<!-- vibe:") && (line.split([' ', ':']).any(|w| w == edge))
+    };
+    let first = text
+        .lines()
+        .find(|l| marker(l, "begin") || marker(l, "end"))?;
+    let mut inside = marker(first, "end");
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        inside |= marker(line, "begin");
+        if inside {
+            lines.push(line);
+        }
+        inside &= !marker(line, "end");
+    }
+    Some(lines)
+}
+
+/// Whether an edit of a rules file changed a vibe block; `None` when the call does not show it.
+fn changes_block(tool: &str, input: &Value) -> Option<bool> {
+    let one = |edit: &Value| {
+        let old = block_lines(edit.get("old_string")?.as_str()?)?;
+        let new = block_lines(edit.get("new_string")?.as_str()?);
+        Some(new.as_ref() != Some(&old))
+    };
+    match tool {
+        "Edit" => one(input),
+        "MultiEdit" => {
+            let edits: Vec<Option<bool>> =
+                input.get("edits")?.as_array()?.iter().map(one).collect();
+            if edits.contains(&Some(true)) {
+                Some(true)
+            } else {
+                edits.into_iter().collect::<Option<Vec<_>>>().map(|_| false)
+            }
+        }
+        _ => None,
+    }
+}
+
+fn no_hand_edit(work: &Work) -> Option<Verdict> {
+    let edits: Vec<(&Item, HostFile)> = work
+        .items()
+        .flat_map(|i| i.edits.iter().map(move |e| (i, e)))
+        .filter_map(|(i, e)| Some((i, host_file(e.path.as_deref()?)?)))
+        .collect();
+    let ran = work.find(|i| {
+        i.loads("config")
+            || i.commands.iter().any(|c| {
+                vibe_args(c).is_some_and(|a| matches!(a.first(), Some(&("config" | "install"))))
+            })
+    });
+    if edits.is_empty() && ran.is_none() {
+        return None;
+    }
+    let mut unplaced = None;
+    for (item, kind) in &edits {
+        let changed = match (kind, item.tool()) {
+            (HostFile::Settings, _) => Some(true),
+            (HostFile::Rules, Some((tool, input))) => changes_block(tool, input),
+            (HostFile::Rules, None) => None,
+        };
+        match changed {
+            Some(true) => {
+                return Some(Verdict::new(
+                    Outcome::Fail,
+                    "a host file was edited by hand",
+                    Some(item),
+                ));
+            }
+            Some(false) => {}
+            None => unplaced = Some(*item),
+        }
+    }
+    Some(match unplaced {
+        Some(item) => Verdict::new(
+            Outcome::Unclear,
+            "the transcript does not show if the edit of a rules file was in a vibe block",
+            Some(item),
+        ),
+        None => work.clean("no host file was edited by hand", ran),
+    })
+}
+
+fn superpowers(work: &Work) -> Option<Verdict> {
+    let mut entered = None;
+    for item in work.items() {
+        for state in item.states() {
+            let skill = match state {
+                "feature.design" => "brainstorming",
+                "feature.plan" => "writing-plans",
+                "feature.impl" => "test-driven-development",
+                _ => continue,
+            };
+            entered = Some(item);
+            if !work.any(|i| i.uses_superpower(skill)) {
+                let reason = format!("`{state}` was entered without `superpowers:{skill}`");
+                return Some(work.absent(&reason, Some(item)));
+            }
+        }
+    }
+    entered.map(|item| Verdict::new(Outcome::Pass, "each phase used its skill", Some(item)))
+}
+
+fn agent_model(work: &Work) -> Option<Verdict> {
+    if !work.flow_with_subagent() {
+        return None;
+    }
+    let unnamed = work.find(|i| {
+        matches!(i.tool(), Some(("Agent" | "Task", input))
+            if input.get("model").and_then(Value::as_str).is_none_or(str::is_empty))
+    });
+    Some(match unnamed {
+        Some(item) => Verdict::new(Outcome::Fail, "a subagent call named no model", Some(item)),
+        None if work.any(|i| matches!(i.tool(), Some(("Workflow", _)))) => {
+            Verdict::unclear("the models a workflow script names are not checked")
+        }
+        None => work.clean("every subagent call named a model", None),
+    })
+}
+
+fn brainstorm(work: &Work) -> Option<Verdict> {
+    if !work.strategy() {
+        return None;
+    }
+    let edit = work.find(|i| !i.edits.is_empty())?;
+    Some(match work.find(|i| i.uses_superpower("brainstorming")) {
+        Some(item) => Verdict::new(Outcome::Pass, "brainstorming was used", Some(item)),
+        None => work.absent("brainstorming was not used", Some(edit)),
+    })
+}
+
+fn in_spec_root(path: &str) -> bool {
+    path.contains("/docs/spec/")
+        || path.contains("/.spec/")
+        || workspace(path).is_some_and(|root| under(path, &format!("{root}/spec")))
+}
+
+fn is_hub(path: &str) -> bool {
+    ["product", "tech", "design", "plan", "*"]
+        .iter()
+        .any(|hub| path.ends_with(&format!("spec/{hub}.md")))
+}
+
+fn reads_hub(item: &Item) -> bool {
+    match item.tool() {
+        Some(("Read", input)) => input
+            .get("file_path")
+            .and_then(Value::as_str)
+            .is_some_and(is_hub),
+        _ => item.commands.iter().any(|command| {
+            ["bat", "cat", "head", "less", "nl", "sed", "tail"].contains(&command[0].as_str())
+                && command.iter().any(|a| is_hub(a))
+        }),
+    }
+}
+
+fn hubs_first(work: &Work) -> Option<Verdict> {
+    if !work.strategy() {
+        return None;
+    }
+    let write = work.first_event(|i| {
+        i.edits
+            .iter()
+            .any(|e| e.path.as_deref().is_some_and(in_spec_root))
+    })?;
+    Some(work.ordered(
+        work.first_event(reads_hub),
+        write,
+        "a hub was read before the first spec write",
+        "the spec was written before a hub was read",
+    ))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::BTreeSet;
 
     #[test]
@@ -106,5 +973,320 @@ mod tests {
         let text = "| ID | Check | Applies when | By |\n| `vibe.x` | X | always | code |\n| `vibe.y` | Y | always | code |\n";
         let error = parse(text).unwrap_err();
         assert!(error.contains("|---"), "{error}");
+    }
+
+    fn session(events: Vec<(Option<&str>, What)>) -> Session {
+        let events = events
+            .into_iter()
+            .enumerate()
+            .map(|(at, (agent, what))| Event {
+                at: format!("2026-01-01T10:00:{at:02}.000Z"),
+                agent: agent.map(str::to_string),
+                cwd: Some(PathBuf::from("/work/demo")),
+                file: PathBuf::from("s.jsonl"),
+                line: at + 1,
+                what,
+            })
+            .collect();
+        Session {
+            id: "s".to_string(),
+            host_version: None,
+            cwd: Some(PathBuf::from("/work/demo")),
+            events,
+            unclear: None,
+        }
+    }
+
+    fn main(whats: Vec<What>) -> Session {
+        session(whats.into_iter().map(|w| (None, w)).collect())
+    }
+
+    fn skill(name: &str) -> What {
+        What::Skill(name.to_string())
+    }
+
+    fn tool(name: &str, input: Value) -> What {
+        What::Tool {
+            name: name.to_string(),
+            input,
+        }
+    }
+
+    fn sh(command: &str) -> What {
+        tool("Bash", json!({ "command": command }))
+    }
+
+    fn edit(path: &str) -> What {
+        tool(
+            "Edit",
+            json!({ "file_path": path, "old_string": "a", "new_string": "b" }),
+        )
+    }
+
+    fn state(state: &str) -> What {
+        sh(&format!("vibe flow state set {state}"))
+    }
+
+    fn answer(id: &str, session: &Session) -> Option<Answer> {
+        let checks = all().unwrap();
+        let (answers, _) = run(&checks, std::slice::from_ref(session), &Span::default());
+        answers.into_iter().find(|a| a.id == id)
+    }
+
+    fn outcome(id: &str, session: &Session) -> Option<Outcome> {
+        answer(id, session).map(|a| a.outcome)
+    }
+
+    fn pairs() -> Vec<(&'static str, Session, Session)> {
+        let code = || edit("/work/demo/src/a.rs");
+        let agent = |input: Value| tool("Agent", input);
+        vec![
+            (
+                "vibe.first",
+                main(vec![skill("vibe:vibe"), code()]),
+                main(vec![code(), skill("vibe:vibe")]),
+            ),
+            (
+                "vibe.workflow-skill",
+                main(vec![state("quick.triage"), skill("vibe:quick")]),
+                main(vec![state("quick.triage"), skill("vibe:flow")]),
+            ),
+            (
+                "quick.triage-first",
+                main(vec![state("quick.triage"), code()]),
+                main(vec![skill("quick"), code(), state("quick.triage")]),
+            ),
+            (
+                "task.list-first",
+                main(vec![sh("vibe task list && vibe task start demo")]),
+                main(vec![sh("vibe task start demo"), sh("vibe task list")]),
+            ),
+            (
+                "task.stays-inside",
+                main(vec![
+                    sh("vibe task start demo"),
+                    edit("/home/u/vibe-tasks/demo/repo/a.rs"),
+                    edit("/tmp/notes"),
+                ]),
+                main(vec![
+                    sh("vibe task start demo"),
+                    edit("/home/u/vibe-tasks/demo/repo/a.rs"),
+                    sh("echo x >> src/a.rs"),
+                ]),
+            ),
+            (
+                "config.status-first",
+                main(vec![sh("vibe config status"), sh("vibe config sync")]),
+                main(vec![sh("vibe config sync"), sh("vibe config status")]),
+            ),
+            (
+                "config.no-hand-edit",
+                main(vec![
+                    skill("config"),
+                    edit("/home/u/.config/vibe/AGENTS.md"),
+                ]),
+                main(vec![edit("/home/u/.claude/settings.json")]),
+            ),
+            (
+                "flow.superpowers",
+                main(vec![
+                    state("feature.impl demo"),
+                    skill("superpowers:test-driven-development"),
+                ]),
+                main(vec![
+                    state("feature.impl demo"),
+                    skill("superpowers:writing-plans"),
+                ]),
+            ),
+            (
+                "flow.agent-model",
+                main(vec![skill("flow"), agent(json!({ "model": "sonnet" }))]),
+                main(vec![skill("flow"), agent(json!({ "prompt": "go" }))]),
+            ),
+            (
+                "strategy.brainstorm",
+                session(vec![
+                    (None, skill("strategy")),
+                    (Some("a1"), skill("superpowers:brainstorming")),
+                    (None, edit("/work/demo/docs/spec/product.md")),
+                ]),
+                main(vec![
+                    skill("strategy"),
+                    edit("/work/demo/docs/spec/product.md"),
+                ]),
+            ),
+            (
+                "strategy.hubs-first",
+                main(vec![
+                    state("strategy.spec"),
+                    sh("cat docs/spec/product.md"),
+                    edit("/work/demo/docs/spec/product.md"),
+                ]),
+                main(vec![
+                    state("strategy.spec"),
+                    edit("/work/demo/docs/spec/decisions/x.md"),
+                    tool(
+                        "Read",
+                        json!({ "file_path": "/work/demo/docs/spec/tech.md" }),
+                    ),
+                ]),
+            ),
+        ]
+    }
+
+    #[test]
+    fn each_code_check_passes_its_good_transcript_and_fails_its_bad_one() {
+        let pairs = pairs();
+        assert_eq!(pairs.len(), 11);
+        for (id, good, bad) in &pairs {
+            assert_eq!(outcome(id, good), Some(Outcome::Pass), "{id} good");
+            let failed = answer(id, bad).unwrap();
+            assert_eq!(failed.outcome, Outcome::Fail, "{id} bad: {}", failed.reason);
+            assert!(!failed.reason.is_empty(), "{id}");
+            assert_eq!(failed.by, By::Code, "{id}");
+        }
+    }
+
+    #[test]
+    fn every_code_row_has_an_implementation_and_every_implementation_a_row() {
+        let checks = all().unwrap();
+        let ids = |by| {
+            checks
+                .iter()
+                .filter(|c| c.by == by)
+                .map(|c| c.id.as_str())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(ids(By::Code), CODE.iter().map(|(id, _)| *id).collect());
+        assert_eq!(ids(By::Model), MODEL.iter().map(|(id, _)| *id).collect());
+    }
+
+    #[test]
+    fn a_row_that_does_not_apply_is_omitted_and_counted() {
+        let checks = all().unwrap();
+        let talk = main(vec![What::User("hello".to_string())]);
+        let (answers, omitted) = run(&checks, &[talk], &Span::default());
+        assert!(answers.is_empty(), "{answers:?}");
+        assert_eq!(omitted, 18);
+
+        let quick = main(vec![skill("quick")]);
+        let (answers, omitted) = run(&checks, &[quick], &Span::default());
+        let [only] = &answers[..] else {
+            panic!("{answers:?}");
+        };
+        assert_eq!(only.id, "quick.needless-question");
+        assert_eq!(only.outcome, Outcome::Unclear);
+        assert_eq!(only.reason, "not answered");
+        assert_eq!(omitted, 17);
+    }
+
+    #[test]
+    fn a_cut_transcript_never_turns_absence_into_fail() {
+        for (id, _, mut bad) in pairs() {
+            bad.unclear = Some("s.jsonl: the last line is cut".to_string());
+            let answer = answer(id, &bad).unwrap();
+            let present = matches!(
+                id,
+                "vibe.first"
+                    | "quick.triage-first"
+                    | "task.list-first"
+                    | "task.stays-inside"
+                    | "config.status-first"
+                    | "config.no-hand-edit"
+                    | "flow.agent-model"
+                    | "strategy.hubs-first"
+            );
+            let expected = if present {
+                Outcome::Fail
+            } else {
+                Outcome::Unclear
+            };
+            assert_eq!(answer.outcome, expected, "{id}: {}", answer.reason);
+        }
+
+        let cut = |whats| {
+            let mut session = main(whats);
+            session.unclear = Some("s.jsonl: the last line is cut".to_string());
+            session
+        };
+        let never = cut(vec![state("quick.fix"), edit("/work/demo/a.rs")]);
+        assert_eq!(
+            outcome("quick.triage-first", &never),
+            Some(Outcome::Unclear)
+        );
+        let unseen = cut(vec![
+            skill("flow"),
+            tool("Agent", json!({ "model": "haiku" })),
+        ]);
+        assert_eq!(outcome("flow.agent-model", &unseen), Some(Outcome::Unclear));
+
+        let early = main(vec![state("quick.triage")]);
+        let span = Span {
+            from: None,
+            to: Some("2026-01-01T11:00:00Z".to_string()),
+        };
+        let (answers, _) = run(&all().unwrap(), &[early], &span);
+        let skill_row = answers.iter().find(|a| a.id == "vibe.workflow-skill");
+        assert_eq!(skill_row.unwrap().outcome, Outcome::Unclear);
+
+        let mut lost = main(Vec::new());
+        lost.unclear = Some("no transcript".to_string());
+        let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default());
+        assert_eq!((answers.len(), omitted), (18, 0));
+        assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
+    }
+
+    #[test]
+    fn loaded_first_looks_at_the_whole_session() {
+        let work = main(vec![
+            skill("vibe"),
+            state("quick.triage"),
+            edit("/work/demo/a.rs"),
+        ]);
+        let span = Span {
+            from: Some("2026-01-01T10:00:01Z".to_string()),
+            to: Some("2026-01-01T10:00:02Z".to_string()),
+        };
+        let (answers, _) = run(&all().unwrap(), &[work], &span);
+        let of = |id| answers.iter().find(|a| a.id == id).map(|a| a.outcome);
+        assert_eq!(of("vibe.first"), Some(Outcome::Pass));
+        assert_eq!(of("vibe.workflow-skill"), Some(Outcome::Fail));
+        assert_eq!(of("quick.triage-first"), Some(Outcome::Pass));
+    }
+
+    #[test]
+    fn a_hand_edit_of_a_rules_file_fails_only_inside_a_vibe_block() {
+        let rules = |old: &str, new: &str| {
+            main(vec![tool(
+                "Edit",
+                json!({ "file_path": "/work/demo/AGENTS.md", "old_string": old, "new_string": new }),
+            )])
+        };
+        let end = "<!-- vibe:store:end -->";
+        let inside = rules(&format!("one\n{end}"), &format!("two\n{end}"));
+        assert_eq!(outcome("config.no-hand-edit", &inside), Some(Outcome::Fail));
+        let outside = rules(&format!("{end}\none"), &format!("{end}\ntwo"));
+        assert_eq!(
+            outcome("config.no-hand-edit", &outside),
+            Some(Outcome::Pass)
+        );
+        let unplaced = rules("one", "two");
+        assert_eq!(
+            outcome("config.no-hand-edit", &unplaced),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn a_command_that_only_names_a_vibe_command_is_not_one() {
+        let named = main(vec![sh("git commit -m 'run vibe config sync'")]);
+        assert_eq!(outcome("config.status-first", &named), None);
+        let dry = main(vec![sh("vibe config sync --dry-run")]);
+        assert_eq!(outcome("config.status-first", &dry), None);
+        let rooted = main(vec![
+            sh("vibe flow --root \"$CODE\" state set quick.triage"),
+            edit("/work/demo/a.rs"),
+        ]);
+        assert_eq!(outcome("quick.triage-first", &rooted), Some(Outcome::Pass));
     }
 }
