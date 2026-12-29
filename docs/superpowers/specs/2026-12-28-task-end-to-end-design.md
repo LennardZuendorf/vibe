@@ -226,7 +226,7 @@ Then you merge.
 | `pr` or `finish` without a clear review | review again, overrule, or your words |
 | `finish` without a lesson option | `--lesson <file>` or `--no-lesson "<why>"` |
 | `finish` with an invalid spec | fix the errors it lists |
-| `finish` when the branch base is unknown | `git remote set-head origin -a` |
+| `finish` when the branch base is unknown | `git remote set-head origin -a`; without a remote `git branch main <your default branch>` |
 | `finish`: documents not committed, or a shallow clone. Neither applies without vibe | commit them; `git fetch --unshallow` |
 | Setting `task.*` with `vibe flow state set` | `vibe task` |
 
@@ -307,7 +307,7 @@ Sub-sessions, stacked, one pull request each:
 | `claude/task-1-cut` | 7 workspaces go | `claude/engine-3-roles` |
 | `claude/task-2-state` | 8 states, facts and phase · 9 `start`, `approve`, `note`, `drop`, takeover, `spec tick` | `claude/task-1-cut` |
 | `claude/task-3-review` | 10 `review`, `overrule`, `pr` · 11 `finish`, lesson, reopening · 12 hooks, status screen | `claude/task-2-state` |
-| `claude/task-4-skill` | 13 agents, task skill, routing, small `flow` skill | `claude/task-3-review` |
+| `claude/task-4-skill` | 13 agents, task skill, routing, small `flow` skill; the takeover of old cursors goes live | `claude/task-3-review` |
 | `claude/task-5-cleanup` | 14 `feature.*` goes, the free walk, the eval case | `claude/task-4-skill` |
 
 - **`task-1-cut` can start at once, beside the engine,** from `claude/task-end-to-end`. It needs nothing from it. Both touch `inject.rs`, `compound.rs`, the status facts and some skill texts, so `claude/engine-3-roles` is merged into it before its pull request.
