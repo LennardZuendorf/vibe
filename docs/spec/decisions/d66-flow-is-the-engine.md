@@ -26,6 +26,7 @@ state, answers a question or enforces a rule, whoever asks.
 **Instead of:** flow as a workflow of its own, and a state system per workflow.
 
 Amends [D12](d12-orders-in-the-skill.md): the linked skill is the workflow's own. Amends
-[D27](d27-the-writer-is-the-gate.md): a workflow's command may be the only writer of its states.
+[D27](d27-the-writer-is-the-gate.md): a workflow's command may be the only writer of its states. Amends
+[D60](d60-workflows-not-tools.md): a kind of work leads to one of the four workflows.
 
 **Status:** approved as direction on 2026-12-29. Not built.

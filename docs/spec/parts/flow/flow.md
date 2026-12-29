@@ -1,11 +1,13 @@
 ---
 type: hub
-updated: 2026-12-22
+updated: 2026-12-29
 ---
 
 # Part: flow
 
-An optional cursor for planned features and strategy, with write guards, evidence and independent review. Direct requests do not need it ([D59](../../decisions/d59-the-request-is-the-approval.md)); until M2 changes the shipped text, the cursor still leads all work. Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md).
+**Planned (D66):** flow is still a route of its own today, with a feature and a setup arc in its skill. Direct requests without a cursor come with M2.
+
+The state machine and its CLI: cursor, transitions, write rules, orders, simplify and independent review. Flow owns no workflow; `task`, `quick`, `strategy` and `config` stand on it ([D66](../../decisions/d66-flow-is-the-engine.md)). Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md).
 
 ## Areas
 
@@ -13,7 +15,7 @@ An optional cursor for planned features and strategy, with write guards, evidenc
 
 ## Flows
 
-- [Workflow Surface](flows/workflow-surface.md) — the states, the gates and what each stage is for
+- [Workflow Surface](flows/workflow-surface.md) — the states of every workflow, the gates and who moves them
 
 ## Concepts
 
@@ -22,5 +24,5 @@ An optional cursor for planned features and strategy, with write guards, evidenc
 
 ## Tech
 
-- [Independent review](../../tech/flow-review.md) — `vibe review`
+- [Independent review](../../tech/flow-review.md) — `vibe flow review`
 - [Rust Workspace — Tech](../../tech/rust.md) — transition check, ledger, behaviour tests

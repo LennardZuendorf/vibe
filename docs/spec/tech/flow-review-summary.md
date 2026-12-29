@@ -1,9 +1,10 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/src/review/summary.rs", "crates/vibe-flow/src/review/pr.rs"]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Review summary and pull request diagram
+**Planned (D65):** `vibe task pr` is not built; today every posting needs your yes to the exact text.
 Parent: [tech](../tech.md). Related: [flow review](flow-review.md).
 
 A review says what the change does and, on request, draws how it flows. None of this changes a finding, a stage, the verdict or the exit code.
@@ -30,4 +31,4 @@ A review says what the change does and, on request, draws how it flows. None of 
 - Limits: a generated section quoted in an HTML comment or `<pre>` counts as real, and one appended after an unclosed `<!--` or `<pre>` does not render.
 
 ## Posting
-The agent posts, with the user's own `gh`, only when asked for that pull request and after the user's own yes to the exact text. The steps are in the `review` skill. Escaping cannot stop a reviewer from writing something false, or something it read on the machine, into a name or a message: the user's look at the section is the guard.
+The agent posts, with the user's own `gh`, only when asked for that pull request and after the user's own yes to the exact text. The steps are in the `review` skill. For the pull request of a task, the plan approval is that yes, and `vibe task pr` prints the text, with the diagram when there is a flow to show. Escaping cannot stop a reviewer from writing something false, or something it read on the machine, into a name or a message: the user's look at the section is the guard.

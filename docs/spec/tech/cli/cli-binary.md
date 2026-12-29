@@ -3,10 +3,12 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 
 # The vibe binary
+
+**Planned (D65):** `vibe task` as described here is not built; today it manages task workspaces. `vibe review` still stands in the help.
 
 `crates/vibe`, bin `vibe`, embeds the shared `vibe-spec` and `vibe-flow` libraries.
 These are the only tool-crate edges, enforced by the workspace graph test (`check_graph` allows exactly them; [D54](../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)), and
@@ -23,7 +25,7 @@ keeps `install`, `uninstall` and `doctor` at the top level (D48 amended); `confi
 install|uninstall|doctor`, `store` and bare `sync` do not exist and exit 2 before effects.
 Bare `vibe config` shows usage and exits 2 without effects.
 
-`vibe review <args>` forwards the whole tail (help and `--` included) to `vibe-flow review`, preferring the sibling binary and relaying its exit code; with neither on `PATH` it exits 1.
+`vibe review <args>` is a hidden alias of `vibe flow review`. It forwards the whole tail (help and `--` included) to `vibe-flow review`, preferring the sibling binary and relaying its exit code; with neither on `PATH` it exits 1.
 Review adds no crate edge: `vibe` already links `vibe-spec` and `vibe-flow`.
 
 Embedded `vibe spec`
@@ -52,8 +54,6 @@ Files are read every 2 s and Git every 10 s, off the key loop. Keys come from st
 - Hermes Stop (`pre_verify`) fires only after edits, and the hook cwd may differ.
 - Hermes and OpenCode show guard warnings only through the relay.
 
-## Task workspaces
+## Task and flow
 
-`vibe task start|list|status|remove|archive` and `vibe flow ...` (a raw
-passthrough to `vibe_flow::cli::run`, beside `vibe spec ...`) are implemented:
-see [task workspaces](cli-worktree.md) and [Projects and MCP](../spec/spec-projects-mcp.md).
+`vibe task` records one feature and settles its phase ([the task command](cli-task.md)); its code lives in this crate. `vibe flow ...` is a raw passthrough to `vibe_flow::cli::run`, as `vibe spec ...` is ([Projects and MCP](../spec/spec-projects-mcp.md)).

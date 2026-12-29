@@ -1,7 +1,7 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/**", "crates/vibe/**", ".vibe/run/flow/**"]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 # Headless independent review
 Status: not built as written. A different engine shipped, with its own finding format; [independent review](flow-review.md) records what exists. Retiring this note belongs to strategy.
@@ -14,14 +14,14 @@ One adapter per host: `dispatch(prompt, cwd, scope) -> exit + output`. The promp
 The default reviewer host differs from the implementer's host when two hosts are configured. That is a recommendation, not an enforced rule: one host can review its own work in a fresh session.
 ## Findings
 The reviewer returns JSON on stdout: a list of `{severity, file, line, claim, evidence}`, `severity` is `blocking` or `advisory`. The producer parses it against a `review-findings` schema.
-- Any `blocking` finding makes the verdict `gaps_found` and the default route `feature.impl` (or `quick.fix`). The ship gate shows the finding; crossing it anyway needs an explicit human waiver, recorded in the approval and bound to the receipt.
+- Any `blocking` finding makes the verdict `gaps_found` and sends quick work back to `quick.fix`; a task stays in `task.reviewing`. In a task the agent may overrule a finding with a reason, which the pull request shows first ([D65](../decisions/d65-task-runs-end-to-end.md)).
 - Unparseable output, a spawn failure or a timeout is `inconclusive`, a refusal, never a pass.
 - Findings are data. They are shown to the human and the implementer and never injected as orders.
 ## Binding and tasks
-The review receipt binds the same candidate, plan, scope and revision as the verification receipt, and its `receipt_id` joins the ship approval. A candidate change invalidates both.
-For a task with several repo members, `vibe task review <name>` reviews each member candidate in its own worktree. Ship readiness needs a current independent review for every member, and the group result lists each failure.
+The review receipt binds the same candidate, plan, scope and revision as the verification receipt, and its `receipt_id` joins the approval that closes the work. A candidate change invalidates both.
+`vibe task review` reviews the one checkout of the task. A task across several repositories is not supported.
 ## Decided
-- Findings inform and the human decides: a blocking finding can be waived explicitly at the ship gate, and the waiver is recorded.
+- Findings inform. Whoever sets one aside, you or the agent in a task, gives a reason, and it is recorded.
 - Independent means a separate, fresh process the writer spawns. A different host is the default recommendation, not a rule.
 - The findings schema is versioned with the receipt schema.
 

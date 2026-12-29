@@ -2,7 +2,7 @@
 type: hub
 scope: product
 children: [concepts/story.md, concepts/how-vibe-works.md, concepts/carrier-model.md, concepts/requirements.md, concepts/product-principles.md, concepts/target-user.md, concepts/non-goals.md, parts/spec/spec.md, parts/flow/flow.md, parts/cli/cli.md, areas/contracts-schemas.md, areas/installer.md]
-updated: 2026-12-22
+updated: 2026-12-29
 ---
 
 # vibe — Product
@@ -22,7 +22,7 @@ say what arrives when, and 1.0 is one task on autopilot.
 ## Concepts
 
 - [Story](concepts/story.md) — the promise and the four wants
-- [How vibe works](concepts/how-vibe-works.md) — kinds of work, guest, adopted and autopilot, trust
+- [How vibe works](concepts/how-vibe-works.md) — the two layers, kinds of work, guest, adopted and autopilot, trust
 - [Requirements](concepts/requirements.md) — what 1.0 must meet
 - [Product Principles](concepts/product-principles.md) — how choices are made
 - [Carriers and hosts](concepts/carrier-model.md) — files, verbs and hooks; supported hosts
@@ -34,8 +34,8 @@ say what arrives when, and 1.0 is one task on autopilot.
 Parts keep their folder names and map to concerns ([D52](decisions/d52-one-product-four-concerns.md)). Steering has no part folder: it is the global store and its projection.
 
 - [spec](parts/spec/spec.md) — Memory: durable planning memory
-- [flow](parts/flow/flow.md) — Flow: the cursor for planned features and strategy
-- [cli](parts/cli/cli.md) — Tasks, shared configuration, autopilot
+- [flow](parts/flow/flow.md) — Flow: the state machine every workflow stands on
+- [cli](parts/cli/cli.md) — the task command, shared configuration, autopilot
 
 ## Areas
 

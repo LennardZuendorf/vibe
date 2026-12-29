@@ -48,10 +48,12 @@ by hand, and a `vibe` command that drives the agents.
 
 Replaces D41 and D51 and the workspace part of
 [D54](d54-task-workspaces-and-the-full-vibe-cli.md). Amends
-[D27](d27-the-writer-is-the-gate.md), [D40](d40-the-vibe-cli-is-the-front.md),
+[D27](d27-the-writer-is-the-gate.md),
+[D36](d36-spec-subagents-are-real-platform-agents.md), [D40](d40-the-vibe-cli-is-the-front.md),
 [D42](d42-global-spec-space-v0-5.md), [D46](d46-promote-then-delete.md),
 [D53](d53-one-orchestrator-session-guided.md), [D56](d56-the-spec-is-context.md),
-[D59](d59-the-request-is-the-approval.md) and [D62](d62-autopilot-on-a-leash.md).
+[D59](d59-the-request-is-the-approval.md),
+[D61](d61-a-guest-leaves-no-trace.md) and [D62](d62-autopilot-on-a-leash.md).
 
 **Status:** approved as direction on 2026-12-28. Not built. Until then the shipped
 `vibe task` still manages workspaces.

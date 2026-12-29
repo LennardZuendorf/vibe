@@ -5,7 +5,7 @@ code:
   - "crates/vibe/src/cmd/doctor.rs"
   - "crates/vibe/src/localstate.rs"
   - "crates/vibe/src/legacy.rs"
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 
 # Installer lifecycle
@@ -19,7 +19,7 @@ Part of [Installer](installer.md).
 - `<repo>/.vibe/run/install-state.json`: pointer records `plugin`, `file`, `config` (actions
   live in global state), `block`, `lines`, `cursor`.
 - `vibe uninstall` reverses recorded actions, and removes one thing that no record lists: the status
-  screen's [folder notes](../tech/cli/cli-registry.md#remembered-folders), with the last host's records
+  screen's [folder notes](../tech/cli/cli-remembered-folders.md), with the last host's records
   or when nothing is installed. Files vibe did not write stay. A pointer with no global record exits 1
   with a recovery hint (remove by hand, delete the record file). A missing host CLI drops
   the record with a Note, exit 0. Codex `--local` uninstall keeps the user plugin; the

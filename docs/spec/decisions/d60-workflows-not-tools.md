@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-29
 ---
 
 # D60 — Workflows, not tools
@@ -28,3 +28,5 @@ filler of the slots, not a requirement. Amends [D47](d47-router-tooth.md): loadi
 skill is no longer a precondition for an edit.
 
 **Status:** planned for M2.
+
+**Amended by [D66](d66-flow-is-the-engine.md):** the kind of work leads to one of four workflows, `task`, `quick`, `strategy` or `config`; a review or a question is answered directly.
