@@ -393,6 +393,26 @@ fn work_starts_at_the_call_that_left_idle() {
 }
 
 #[test]
+fn an_edit_before_the_call_that_left_idle_fails_triage_first() {
+    let home = Home::new("reflect-early-edit");
+    let repo = repo(&home);
+    // The session loads `quick`, edits, and only then triages.
+    let path = session(&home, &repo, "s-one", 10);
+    call(&path, "08.000", "vibe flow state set quick.triage");
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(10, 9, "idle", "quick.triage", "s-one")
+            + &line(10, 9, "quick.triage", "idle", "s-one")),
+    );
+    let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+    assert_eq!(
+        check(&report, "quick.triage-first")["outcome"],
+        "fail",
+        "{report:#}"
+    );
+}
+
+#[test]
 fn a_session_id_with_a_path_is_ignored() {
     let home = Home::new("reflect-unsafe");
     let repo = repo(&home);

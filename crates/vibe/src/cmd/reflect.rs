@@ -10,7 +10,7 @@ use vibe_core::dirs::{Env, Kind};
 use vibe_core::exit;
 use vibe_flow::paths::{FlowPaths, Process};
 
-use crate::reflect::checks::{self, Span};
+use crate::reflect::checks::{self, Opened, Span};
 use crate::reflect::report::{self, Report};
 use crate::reflect::transcript::{self, Session};
 
@@ -277,11 +277,15 @@ fn work(lines: &[Value]) -> Option<Work> {
         })
     });
     Some(Work {
-        opening,
         span: Span {
             from: start.and_then(ts),
             to: end.and_then(ts),
+            opening: opening.as_ref().map(|o| Opened {
+                session: o.session.clone(),
+                after: o.after.clone(),
+            }),
         },
+        opening,
         sessions,
     })
 }

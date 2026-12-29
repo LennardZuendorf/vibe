@@ -93,6 +93,15 @@ pub struct Answer {
 pub struct Span {
     pub from: Option<String>,
     pub to: Option<String>,
+    /// How the ledger says the work was opened.
+    pub opening: Option<Opened>,
+}
+
+/// The session that left `idle`, and the last return to `idle` before that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub session: String,
+    pub after: Option<String>,
 }
 
 impl Span {
@@ -666,6 +675,8 @@ struct Work<'a> {
     /// Why something may be missing from what was read.
     incomplete: Option<String>,
     vibe_repo: Option<bool>,
+    /// The place of the session that opened the work.
+    opener: Option<usize>,
 }
 
 /// Where a step the work needs was seen, up to the end of the span.
@@ -703,7 +714,12 @@ impl<'a> Work<'a> {
             .iter()
             .find_map(|s| s.unclear.clone())
             .or_else(|| ends_early.then(|| "the transcript ends before the work does".to_string()));
+        let opener = span
+            .opening
+            .as_ref()
+            .and_then(|o| sessions.iter().position(|s| s.id == o.session));
         Self {
+            opener,
             whole,
             span: span.clone(),
             incomplete,
@@ -833,17 +849,70 @@ impl<'a> Work<'a> {
         })
     }
 
+    /// Whether the work is of the workflow of `skill`, which sets the states of `families`. The
+    /// states set in the work tell; without one, the skills loaded in it; without those, the
+    /// skills loaded before it.
+    fn workflow(&self, skill: &str, families: &[&str]) -> bool {
+        let sets = |i: &Item, families: &[&str]| families.iter().any(|f| i.sets(f));
+        if self.any(|i| sets(i, &["quick.", "strategy.", "feature.", "setup."])) {
+            return self.any(|i| sets(i, families));
+        }
+        if self.any(|i| ["quick", "strategy", "flow"].iter().any(|s| i.loads(s))) {
+            return self.any(|i| i.loads(skill));
+        }
+        self.had(|i| i.loads(skill))
+    }
+
     fn quick(&self) -> bool {
-        self.had(|i| i.loads("quick") || i.sets("quick."))
+        self.workflow("quick", &["quick."])
     }
 
     fn strategy(&self) -> bool {
-        self.had(|i| i.loads("strategy") || i.sets("strategy."))
+        self.workflow("strategy", &["strategy."])
     }
 
     fn flow_with_subagent(&self) -> bool {
-        self.had(|i| i.loads("flow") || i.sets("feature.") || i.sets("setup."))
-            && self.any(|i| i.starts_subagent())
+        self.workflow("flow", &["feature.", "setup."]) && self.any(|i| i.starts_subagent())
+    }
+
+    /// The verdict on an edit the opening session made while the flow was idle, between the last
+    /// return and the start of the work. The work's span does not hold it.
+    fn edit_before_triage(&self) -> Option<Verdict> {
+        let opening = self.span.opening.as_ref()?;
+        let session = self.opener?;
+        let from = time(self.span.from.as_deref()?);
+        let returned = opening.after.as_deref().map(time);
+        let idle: Vec<&Item> = self
+            .whole
+            .iter()
+            .filter(|i| {
+                let at = time(&i.event.at);
+                // The ledger is cut to seconds, which sorts before every time in that second.
+                i.session == session && at < from && returned.as_ref().is_none_or(|r| at >= *r)
+            })
+            .collect();
+        let sure = idle.iter().position(|i| i.edits.iter().any(Edit::certain));
+        let at = sure.or_else(|| idle.iter().position(|i| !i.edits.is_empty()))?;
+        let before = &idle[..=at];
+        // It is of this work when the skill was loaded for it, no other state came between, and
+        // the triage call is seen, so that the edit is known to be before it.
+        let ours = sure.is_some()
+            && before.iter().any(|i| i.loads("quick"))
+            && !before.iter().any(|i| i.states().any(|s| s != "idle"))
+            && self.any(|i| i.states().any(|s| s == "quick.triage"));
+        Some(if ours {
+            Verdict::new(
+                Outcome::Fail,
+                "a file was edited before `quick.triage` was set",
+                Some(idle[at]),
+            )
+        } else {
+            Verdict::new(
+                Outcome::Unclear,
+                "a file was edited before this work, and it is not known if it belongs to it",
+                Some(idle[at]),
+            )
+        })
     }
 
     fn edited(&self) -> bool {
@@ -1043,6 +1112,9 @@ fn triage_first(work: &Work) -> Option<Verdict> {
     if !work.quick() {
         return None;
     }
+    if let Some(verdict) = work.edit_before_triage() {
+        return Some(verdict);
+    }
     work.before_edit(
         |i| i.states().any(|s| s == "quick.triage"),
         |_| true,
@@ -1169,20 +1241,21 @@ fn host_file(path: &str) -> Option<HostFile> {
 
 /// The lines of `text` that belong to a vibe block, or `None` when no marker places them.
 fn block_lines(text: &str) -> Option<Vec<&str>> {
-    let marker = |line: &str, edge: &str| {
-        line.starts_with("<!-- vibe:") && (line.split([' ', ':']).any(|w| w == edge))
+    let marker = |line: &str, edges: &[&str]| {
+        line.starts_with("<!-- vibe:") && line.split([' ', ':']).any(|w| edges.contains(&w))
     };
+    let (open, close) = (["begin", "start"], ["end"]);
     let first = text
         .lines()
-        .find(|l| marker(l, "begin") || marker(l, "end"))?;
-    let mut inside = marker(first, "end");
+        .find(|l| marker(l, &open) || marker(l, &close))?;
+    let mut inside = marker(first, &close);
     let mut lines = Vec::new();
     for line in text.lines() {
-        inside |= marker(line, "begin");
+        inside |= marker(line, &open);
         if inside {
             lines.push(line);
         }
-        inside &= !marker(line, "end");
+        inside &= !marker(line, &close);
     }
     Some(lines)
 }
@@ -1700,8 +1773,8 @@ mod tests {
 
         let early = main(vec![state("quick.triage")]);
         let span = Span {
-            from: None,
             to: Some("2026-01-01T11:00:00Z".to_string()),
+            ..Span::default()
         };
         let (answers, _) = run(&all().unwrap(), &[early], &span, Some(true));
         let skill_row = answers.iter().find(|a| a.id == "vibe.workflow-skill");
@@ -1724,6 +1797,7 @@ mod tests {
         let span = Span {
             from: Some("2026-01-01T10:00:01Z".to_string()),
             to: Some("2026-01-01T10:00:02Z".to_string()),
+            ..Span::default()
         };
         let (answers, _) = run(&all().unwrap(), &[work], &span, Some(true));
         let of = |id| answers.iter().find(|a| a.id == id).map(|a| a.outcome);
@@ -1760,6 +1834,126 @@ mod tests {
     }
 
     #[test]
+    fn the_markers_vibe_writes_open_a_block() {
+        let rules = |old: &str, new: &str| {
+            let input = json!({ "file_path": "/work/demo/AGENTS.md", "old_string": old, "new_string": new });
+            outcome("config.no-hand-edit", &main(vec![tool("Edit", input)]))
+        };
+        let start = "<!-- vibe:instructions:start -->";
+        let end = "<!-- vibe:instructions:end -->";
+        assert_eq!(
+            rules(&format!("{start}\none"), &format!("{start}\ntwo")),
+            Some(Outcome::Fail)
+        );
+        let block = format!("{start}\nkept\n{end}");
+        assert_eq!(
+            rules(&format!("one\n{block}"), &format!("two\n{block}")),
+            Some(Outcome::Pass)
+        );
+        let second = |line: &str| format!("{end}\nmine\n<!-- vibe:active-rules:start -->\n{line}");
+        assert_eq!(rules(&second("one"), &second("two")), Some(Outcome::Fail));
+    }
+
+    #[test]
+    fn earlier_work_of_another_workflow_switches_no_row_on() {
+        let agent = || tool("Agent", json!({ "prompt": "go" }));
+        let spec = || edit("/work/demo/docs/spec/product.md");
+        let code = || edit("/work/demo/src/a.rs");
+        let idle = || state("idle");
+        // The first piece of work, the second, and the rows of the first.
+        let cases = [
+            (
+                vec![skill("flow"), state("feature.impl demo"), idle()],
+                vec![skill("quick"), state("quick.triage"), code(), agent()],
+                "flow.",
+            ),
+            (
+                vec![skill("quick"), state("quick.triage"), code(), idle()],
+                vec![skill("flow"), state("feature.impl demo"), code(), agent()],
+                "quick.",
+            ),
+            (
+                vec![skill("strategy"), state("strategy.spec"), spec(), idle()],
+                vec![state("quick.triage"), spec()],
+                "strategy.",
+            ),
+            (
+                vec![skill("strategy"), state("strategy.spec"), spec(), idle()],
+                vec![skill("quick"), spec()],
+                "strategy.",
+            ),
+        ];
+        for (first, second, family) in cases {
+            let at = first.len();
+            let work = main(first.into_iter().chain(second).collect());
+            let (answers, _) = run_all(&[work], &from(at), Some(true));
+            let leaked: Vec<&str> = answers
+                .iter()
+                .map(|a| a.id.as_str())
+                .filter(|id| id.starts_with(family) && *id != "flow.superpowers")
+                .collect();
+            assert!(leaked.is_empty(), "{family} {leaked:?}");
+        }
+    }
+
+    #[test]
+    fn a_skill_loaded_earlier_names_the_work_that_sets_no_state() {
+        let work = || vec![skill("quick"), edit("/work/demo/src/a.rs")];
+        assert_eq!(
+            after("quick.failing-test-first", 1, work()),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn an_edit_between_the_last_return_and_triage_is_not_passed() {
+        let code = || edit("/work/demo/src/a.rs");
+        let triage = || state("quick.triage");
+        // The work starts at its triage call; the edit before it is at second 1.
+        let of = |first: What, span_from: usize, rest: Vec<What>, returned: Option<&str>| {
+            let mut whats = vec![first, code()];
+            whats.extend(rest);
+            let span = Span {
+                opening: Some(Opened {
+                    session: "s".to_string(),
+                    after: returned.map(str::to_string),
+                }),
+                ..from(span_from)
+            };
+            let (answers, _) = run_all(&[main(whats)], &span, Some(true));
+            let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
+            found.map(|a| a.outcome)
+        };
+        let after_edit = || vec![triage(), code()];
+        assert_eq!(
+            of(skill("quick"), 2, after_edit(), None),
+            Some(Outcome::Fail)
+        );
+        assert_eq!(
+            of(skill("quick"), 2, vec![triage()], None),
+            Some(Outcome::Fail)
+        );
+        // Nothing says that the edit was part of this work.
+        let talk = What::User("hi".to_string());
+        assert_eq!(of(talk, 2, after_edit(), None), Some(Outcome::Unclear));
+        // The triage call is not in the transcript, so the edit may be after it.
+        assert_eq!(
+            of(skill("quick"), 2, vec![code()], None),
+            Some(Outcome::Unclear)
+        );
+        // An edit before the last return is of the work before.
+        assert_eq!(
+            of(
+                skill("quick"),
+                2,
+                after_edit(),
+                Some("2026-01-01T10:00:02Z")
+            ),
+            Some(Outcome::Pass)
+        );
+    }
+
+    #[test]
     fn a_command_that_only_names_a_vibe_command_is_not_one() {
         let named = main(vec![sh("git commit -m 'run vibe config sync'")]);
         assert_eq!(outcome("config.status-first", &named), None);
@@ -1787,7 +1981,7 @@ mod tests {
     fn from(second: usize) -> Span {
         Span {
             from: Some(format!("2026-01-01T10:00:{second:02}Z")),
-            to: None,
+            ..Span::default()
         }
     }
 
