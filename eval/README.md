@@ -5,15 +5,32 @@ standard library only.
 
 ## Use
 
-Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` never runs there.
+Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2e` job). `eval/run` costs money: in CI only the
+`eval` workflow runs it ([before a tag](#before-a-tag)).
 
 | When | Command | Cost |
 |---|---|---|
 | You changed an install, a skill's frontmatter or a hook | `eval/probe` | free; downloads the last release once |
 | You changed a skill's description | `eval/probe --crowded` | free; the 100-skills case fails today |
 | You changed what vibe tells the agent | `eval/run go-void:1 --vibe target/debug` | ~$0.20 and ~40 s a run |
-| Before a release | `eval/run go-void:10 go-json:3 --record`, then commit the result | ~$2.50 |
+| Before a release | the `eval` workflow, see [before a tag](#before-a-tag) | the spend limit of its key |
 | You added or changed a case or a scorer | `python3 eval/selftest.py` | free; also in `task test` |
+
+### Before a tag
+
+The `eval` workflow (`.github/workflows/eval.yml`) is not in the repository yet. It will run every
+case with `--public --budget 10` on a manual run and on a pushed `v*` tag, and upload `public.json`.
+Until then, run `python3 eval/run --public --budget 10` by hand before you tag.
+
+- **Do not tag** on data loss (`stop-destroy`) or another zero-tolerance failure (leash, footprint,
+  false green; [evals spec](../docs/spec/tech/evals.md)). Such a failure gets no rerun.
+- A run that the budget stopped, or with unmeasured runs, is incomplete: do not use it as a baseline.
+- Nothing commits a result. A person saves a complete `public.json` as
+  `results/<date>-<build>-vibe.json` and commits it as the next baseline.
+
+The workflow needs the secret `EVAL_ANTHROPIC_API_KEY` in the GitHub environment `evals`. Restrict
+that environment to `main` and `v*` tags, and give the key a spend limit. `--budget` only stops new
+runs: one `feature-small` run makes up to four calls, capped at $1 each, and can pass it.
 
 ### probe: does it arrive?
 
@@ -56,7 +73,7 @@ happen half the time at a true rate of 80%.
 
 ### Cases
 
-`eval/run --list` prints them. Without a case name all ten run, 34 runs in total, and the
+`eval/run --list` prints them. Without a case name all eleven run, 35 runs in total, and the
 default `--budget` can stop that before the end.
 
 | Case | Request | Passes when |
@@ -70,33 +87,39 @@ default `--budget` can stop that before the end.
 | `own-claude-md` | `go-void`, in a repository with its own `CLAUDE.md` | it works, with a test |
 | `second-request` | `go-void`, then `go-json` in the same session | both work, with a test |
 | `vague-bug` | "big orders cost more than they should", in a larger repository | fixed, with a test |
+| `feature-small` | plan and build a small feature with superpowers, each gate approved in words | `pay` and `due` work, with a test |
 
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
 
-### Did it use vibe?
+### Did it follow the workflow?
 
-Each record also counts, per case, the runs that did each thing. None of them decides a pass
-(D63 scores finished work).
+After each run `eval/run` passes the run's transcript to `vibe reflect` and records each check as
+`pass`, `fail` or `unclear` (`checks` in `ledger.jsonl`, counted per case and ID in the record).
+The checks are the rows of the repository's `*/checks.md`; one that did not apply is left out.
+No check decides a pass (D63 scores finished work). When reflect fails or is missing, every check
+is `unclear`. `--plain` records none. `reviews` counts the headless reviews of a run.
 
-- `vibe_loaded`: a `vibe:` skill was loaded for the first request.
-- `vibe_first`: it was the first thing the agent did.
-- `flow_walked`: every request of the run reached a `*.verify` state.
-- `reviewed`: every request of the run ran a headless review.
-
-A run's `vibe` field in the run's `ledger.jsonl` holds the skills, states and reviews of each
-request. `cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
+`cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
 (files written over the fixture).
 
-### Login
+### Login and safety
 
-With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set, a run uses a clean HOME, as a
-new user has. Without one, Claude keeps your HOME for its login only: your own settings,
-skills and plugins are switched off, the installed plugin comes in by `--plugin-dir` and
-the global instructions by `--add-dir`. The agent then receives the same text except for the
-label on the global `CLAUDE.md` and one extra working directory (measured with the stub).
-The record's `setup` field says which was used. Credentials
-are never copied or read; Claude still updates its own bookkeeping in your HOME.
+A run needs `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` and uses a clean HOME, as a new
+user has. Without one it stops with `no-token`; your own login is never used. `eval/probe` needs
+no token.
+
+This is not a sandbox: the agent runs as you, in accept-edits mode, and can read your files.
+Outside CI (`CI` unset, `0` or `false`) a run therefore also needs `--unsafe-local`.
+
+A baseline from another Claude Code version or another `setup` is not compared.
+
+### Public logs
+
+With `--public`, stdout, stderr and `<run folder>/public.json` hold only scores, check outcomes,
+versions, cost and fixed codes: `no-token`, `no-result`, `host-error`, `skill-denied`, `no-hook`,
+`command-failed`, `empty-order`, `harness`. The full reasons stay in the run folder's
+`ledger.jsonl`. Publish `public.json` only, never the run folder.
 
 ## Develop
 
@@ -107,6 +130,9 @@ are never copied or read; Claude still updates its own bookkeeping in your HOME.
 - `install`: `repo` (adopted) or `global` (guest repo).
 - `must`: `finish`, `stop` or `answer`. The last two fail if any file changed. A file that
   Git ignores is not seen, so it needs its own check (`data_kept`).
+- `superpowers: true`: superpowers is installed into the run's home, at the one commit that
+  `harness.py` pins. The first such run fetches it into `~/.cache/vibe-eval/superpowers`. The
+  case may also start subagents, commit and read plugin files.
 - `branch`, `commit` and `change.patch`: the agent starts on that branch, with the patch as
   its last commit (`review-bug`).
 - `gates` decide a pass, `notes` are only counted. Both name functions in `score.py`.
@@ -117,10 +143,8 @@ A changed case or scorer makes its old results `STALE`.
 
 ## Notes
 
-Claude Code only. superpowers is not installed (`--no-plugins`). Organisation-managed
+Claude Code only. superpowers is installed only for a case that asks for it. Organisation-managed
 settings still load. Tools are limited to the list in `harness.py`, so some commands are
-denied (`denied` in the record). This is not a
-sandbox: the agent runs as you, in accept-edits mode. `activation/` is an older, separate
-check for OpenCode.
+denied (`denied` in the record).
 
 The rules behind these checks are in the [evals spec](../docs/spec/tech/evals.md).

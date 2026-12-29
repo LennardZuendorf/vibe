@@ -1,9 +1,11 @@
 //! The transition ledger (D28's append side).
 //!
 //! One JSONL line per accepted `state set`, appended to
-//! `.vibe/run/flow/ledger.jsonl`. Append-only: the writer never reads the file
-//! back, never rewrites it and never truncates it, so a ledger written by an
-//! older build stays readable. When the live file reaches [`ROTATE_AT`] it is
+//! `.vibe/run/flow/ledger.jsonl`, naming the Claude Code session when the
+//! environment does. The prompt hook adds one `hook` line when another session
+//! takes up active work ([`record_session`]). Append-only: the file is never
+//! rewritten or truncated, so a ledger written by an older build stays
+//! readable. When the live file reaches [`ROTATE_AT`] it is
 //! renamed to `ledger.jsonl.1` — replacing any older generation, one is kept —
 //! and a fresh file starts. The rotated bytes are moved, never dropped: a
 //! rotation that cannot complete returns an error instead of appending.
@@ -23,6 +25,10 @@ pub const TRANSITION: &str = "transition";
 /// Rotation threshold: the live ledger is rotated once it reaches 5 MB
 /// (5 × 1024 × 1024 bytes). Read once per append, so tests inject their own.
 pub const ROTATE_AT: u64 = 5 * 1024 * 1024;
+
+/// The kind of the line that only names a session. It has no `from` or `to`,
+/// so a reader of moves skips it.
+const HOOK: &str = "hook";
 
 /// The one retained generation beside the live file.
 const ROTATED_SUFFIX: &str = ".1";
@@ -52,7 +58,8 @@ pub fn append_transition_at(
     confirm: Option<bool>,
     rotate_at: u64,
 ) -> Result<(), String> {
-    append(paths, &event_line(from, to, feature, confirm)?, rotate_at)
+    let body = event_line(from, to, feature, confirm, paths.session())?;
+    append(paths, &body, rotate_at)
 }
 
 /// [`append_transition`] with the record of a wrap-up on the event.
@@ -64,12 +71,47 @@ pub(crate) fn append_wrap_up(
     confirm: Option<bool>,
     compound: Option<&Value>,
 ) -> Result<(), String> {
-    let mut body = event_line(from, to, feature, confirm)?;
+    let mut body = event_line(from, to, feature, confirm, paths.session())?;
     if let Some(compound) = compound {
         body.truncate(body.len() - "}\n".len());
         body.push_str(&format!(",\"compound\":{compound}}}\n"));
     }
     append(paths, &body, ROTATE_AT)
+}
+
+/// Names `session` on the current work, once. The work starts at the last move
+/// that left `idle`; a line since then that already names the session is enough.
+///
+/// Only the live file is read, and it is never rotated here: that would take the
+/// start of the work away from the readers that look for it. A link or a
+/// non-regular file is left alone, so the caller, a hook, cannot block on it.
+pub(crate) fn record_session(paths: &FlowPaths, session: &str) -> Result<(), String> {
+    let path = paths.ledger_path();
+    let text = match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {
+            std::fs::read(&path).map_err(|err| format!("cannot read {}: {err}", path.display()))?
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        _ => return Err(format!("{} is not a regular file", path.display())),
+    };
+    for line in String::from_utf8_lossy(&text).lines().rev() {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if event["session"] == session {
+            return Ok(());
+        }
+        if event["from"] == "idle" && event["to"].as_str().is_some_and(|to| to != "idle") {
+            break;
+        }
+    }
+    let body = format!(
+        "{{\"ts\":{},\"kind\":{},\"session\":{}}}\n",
+        json_string(&now_utc_seconds()),
+        json_string(HOOK),
+        json_string(session),
+    );
+    append(paths, &body, u64::MAX)
 }
 
 fn append(paths: &FlowPaths, body: &str, rotate_at: u64) -> Result<(), String> {
@@ -181,6 +223,7 @@ fn event_line(
     to: &str,
     feature: &Value,
     confirm: Option<bool>,
+    session: Option<&str>,
 ) -> Result<String, String> {
     let feature = serde_json::to_string(feature)
         .map_err(|err| format!("cannot encode the ledger feature: {err}"))?;
@@ -197,6 +240,9 @@ fn event_line(
         } else {
             ",\"confirm\":false"
         });
+    }
+    if let Some(session) = session {
+        line.push_str(&format!(",\"session\":{}", json_string(session)));
     }
     line.push_str("}\n");
     Ok(line)
@@ -247,7 +293,7 @@ mod tests {
 
     #[test]
     fn an_ungated_event_carries_no_confirm_key() {
-        let line = event_line("idle", "quick.triage", &json!(null), None).expect("line");
+        let line = event_line("idle", "quick.triage", &json!(null), None, None).expect("line");
         assert_eq!(
             line.len() - 1,
             line.trim_end().len(),
@@ -265,13 +311,25 @@ mod tests {
 
     #[test]
     fn a_gated_event_names_its_confirmation() {
-        let line =
-            event_line("feature.plan", "feature.impl", &json!("auth"), Some(true)).expect("line");
+        let line = event_line(
+            "feature.plan",
+            "feature.impl",
+            &json!("auth"),
+            Some(true),
+            None,
+        )
+        .expect("line");
         let parsed: Value = serde_json::from_str(line.trim_end()).expect("json");
         assert_eq!(parsed["confirm"], json!(true));
         assert_eq!(parsed["feature"], json!("auth"));
-        let line =
-            event_line("feature.plan", "feature.impl", &json!(null), Some(false)).expect("line");
+        let line = event_line(
+            "feature.plan",
+            "feature.impl",
+            &json!(null),
+            Some(false),
+            None,
+        )
+        .expect("line");
         assert!(line.contains(",\"confirm\":false}\n"), "{line}");
     }
 

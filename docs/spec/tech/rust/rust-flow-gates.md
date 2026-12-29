@@ -24,6 +24,14 @@ not re-implement the check; `/flow` only prints the status. When the live ledger
 file starts. Rotation runs before the cursor is written, so an append that
 cannot be recorded, rotated or not, leaves the cursor where it was.
 
+The ledger also names the Claude Code sessions of a piece of work, for
+`vibe reflect`. A `transition` line carries `session` when
+`CLAUDE_CODE_SESSION_ID` holds only letters, digits and `-`. The prompt hook
+takes the payload's `session_id`, else the variable. While the flow is not
+`idle`, it adds one `{ts, kind: "hook", session}` line for a session that no
+line since the last move out of `idle` names. That line has no `from` or `to`,
+the hook never rotates the ledger, and a failed write is silent.
+
 ## Pending F7 remainder
 
 Still pending in F7: executable GSD aliases. The alias table is data, not
@@ -32,8 +40,8 @@ executable command support. Its feature aliases point at `vibe task`.
 ## Ledger contract
 
 `.vibe/run/flow/ledger.jsonl`, `O_APPEND`, rotates to `ledger.jsonl.1` at 5 MB
-retaining one generation; kinds `transition | hook | signal` (only
-`transition` is emitted today).
+retaining one generation; kinds `transition | hook | signal` (`transition`
+and `hook` are emitted today).
 
 ## Pending signals
 

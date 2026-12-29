@@ -61,6 +61,14 @@ pub struct FlowPaths {
     /// `$VIBE_SPEC_ROOT` as resolved against the project root: the spec half's
     /// explicit root, kept so flow's spec-less check sees the same authority.
     spec_root: Option<PathBuf>,
+    /// `$CLAUDE_CODE_SESSION_ID`, kept only when it is a safe session id.
+    session: Option<String>,
+}
+
+/// True for a session id the ledger may hold: ASCII letters, digits and `-`,
+/// so a recorded id can never name a path.
+pub fn is_session_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 impl FlowPaths {
@@ -101,7 +109,15 @@ impl FlowPaths {
             pinned: vibe_dir_override.is_some(),
             embedded: None,
             spec_root,
+            session: env
+                .get("CLAUDE_CODE_SESSION_ID")
+                .filter(|id| is_session_id(id)),
         }
+    }
+
+    /// The Claude Code session this process runs in, when the environment names one.
+    pub fn session(&self) -> Option<&str> {
+        self.session.as_deref()
     }
 
     /// `$VIBE_SPEC_ROOT` resolved against the project root, when set.
