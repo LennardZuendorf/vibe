@@ -70,15 +70,19 @@ const NOT_MESSAGES: &[&str] = &[
     "worktree-state",
 ];
 
+/// Whether `id` is a plain file name.
+pub fn safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// The session `session` under the Claude config directory `config`. An id that
 /// is not a plain file name opens nothing.
 pub fn read(config: &Path, session: &str) -> Session {
     let mut reader = Reader::new(session);
-    let safe = !session.is_empty()
-        && session
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if !safe {
+    if !safe_id(session) {
         reader.doubt("unsafe session id".to_owned());
         return reader.finish();
     }

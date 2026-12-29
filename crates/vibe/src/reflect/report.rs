@@ -91,8 +91,6 @@ fn excerpts(sessions: &[Session], span: &Span, answers: &[Answer]) -> (Vec<Excer
         .filter(|a| a.outcome == Outcome::Fail)
         .flat_map(|a| &a.lines)
         .collect();
-    let from = span.from.as_deref().map(checks::time);
-    let to = span.to.as_deref().map(checks::time);
     let mut all: Vec<(u8, String, Excerpt)> = sessions
         .iter()
         .flat_map(|s| &s.events)
@@ -101,9 +99,7 @@ fn excerpts(sessions: &[Session], span: &Span, answers: &[Answer]) -> (Vec<Excer
             let cited = cited
                 .iter()
                 .any(|(file, line)| *file == event.file && *line == event.line);
-            let inside = from.as_ref().is_none_or(|from| at >= *from)
-                && to.as_ref().is_none_or(|to| at <= *to);
-            if !cited && !inside {
+            if !cited && !span.holds(&event.at) {
                 return None;
             }
             let rank = match (cited, &event.what) {
@@ -119,10 +115,6 @@ fn excerpts(sessions: &[Session], span: &Span, answers: &[Answer]) -> (Vec<Excer
     all.truncate(MAX_EXCERPTS);
     all.sort_by(|a, b| a.1.cmp(&b.1));
     (all.into_iter().map(|(_, _, e)| e).collect(), left_out)
-}
-
-fn line_ref(file: &Path, line: usize) -> Value {
-    json!({"file": file, "line": line})
 }
 
 impl Report {
@@ -161,7 +153,7 @@ impl Report {
                     "outcome": word(a.outcome),
                     "by": match a.by { By::Code => "code", By::Model => "model" },
                     "reason": a.reason,
-                    "lines": a.lines.iter().map(|(f, l)| line_ref(f, *l)).collect::<Vec<_>>(),
+                    "lines": a.lines.iter().map(|(file, line)| json!({"file": file, "line": line})).collect::<Vec<_>>(),
                 })
             })
             .collect();

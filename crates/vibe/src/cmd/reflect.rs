@@ -189,14 +189,6 @@ fn adopted(root: &Path) -> Option<bool> {
     }
 }
 
-/// A session id that cannot name a path.
-fn safe(id: &str) -> bool {
-    !id.is_empty()
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
 struct Work {
     span: Span,
     sessions: Vec<String>,
@@ -245,7 +237,7 @@ fn work(lines: &[Value]) -> Option<Work> {
     let ts = |n: usize| lines[n]["ts"].as_str().map(str::to_owned);
     let mut sessions: Vec<String> = Vec::new();
     for id in lines_of_work.iter().filter_map(|l| l["session"].as_str()) {
-        if safe(id) && !sessions.iter().any(|s| s == id) {
+        if transcript::safe_id(id) && !sessions.iter().any(|s| s == id) {
             sessions.push(id.to_owned());
         }
     }
@@ -259,12 +251,7 @@ fn work(lines: &[Value]) -> Option<Work> {
 }
 
 fn within(session: &Session, span: &Span) -> bool {
-    let from = span.from.as_deref().map(checks::time);
-    let to = span.to.as_deref().map(checks::time);
-    session.events.iter().any(|e| {
-        let at = checks::time(&e.at);
-        from.as_ref().is_none_or(|from| at >= *from) && to.as_ref().is_none_or(|to| at <= *to)
-    })
+    session.events.iter().any(|e| span.holds(&e.at))
 }
 
 fn unknown(why: &str) -> Session {
@@ -311,7 +298,11 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
         sessions: Vec::new(),
     });
     let from_ledger = !ids.is_empty();
-    if !from_ledger && let Some(id) = env.var("CLAUDE_CODE_SESSION_ID").filter(|id| safe(id)) {
+    if !from_ledger
+        && let Some(id) = env
+            .var("CLAUDE_CODE_SESSION_ID")
+            .filter(|id| transcript::safe_id(id))
+    {
         ids.push(id.to_owned());
     }
     let config = config_dir(env)?;

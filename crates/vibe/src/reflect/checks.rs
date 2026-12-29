@@ -20,20 +20,13 @@ pub struct Check {
     pub by: By,
 }
 
-/// The skills that carry a `checks.md`, with the ID prefix of their rows.
-const FILES: &[(&str, &str)] = &[
-    ("strategy", "strategy."),
-    ("quick", "quick."),
-    ("task", "task."),
-    ("config", "config."),
-    ("flow", "flow."),
-    ("vibe", "vibe."),
-];
+/// The skills that carry a `checks.md`. A row's ID starts with its skill's name.
+const FILES: &[&str] = &["strategy", "quick", "task", "config", "flow", "vibe"];
 
 /// Every row of every embedded check file.
 pub fn all() -> Result<Vec<Check>, String> {
     let mut checks = Vec::new();
-    for (skill, _) in FILES {
+    for skill in FILES {
         checks.extend(load(skill)?);
     }
     Ok(checks)
@@ -100,6 +93,15 @@ pub struct Answer {
 pub struct Span {
     pub from: Option<String>,
     pub to: Option<String>,
+}
+
+impl Span {
+    /// Whether the timestamp `at` is inside, both ends included.
+    pub(crate) fn holds(&self, at: &str) -> bool {
+        let at = time(at);
+        self.from.as_deref().is_none_or(|from| at >= time(from))
+            && self.to.as_deref().is_none_or(|to| at <= time(to))
+    }
 }
 
 /// Answers every row that applies to the work, and counts the rows left out.
@@ -266,11 +268,16 @@ impl<'a> Item<'a> {
 
     /// Whether this loads vibe's skill `name`.
     fn loads(&self, name: &str) -> bool {
-        matches!(&self.event.what, What::Skill(s) if s.strip_prefix("vibe:").unwrap_or(s) == name)
+        self.skill_in("vibe:", name)
     }
 
     fn uses_superpower(&self, name: &str) -> bool {
-        matches!(&self.event.what, What::Skill(s) if s.strip_prefix("superpowers:").unwrap_or(s) == name)
+        self.skill_in("superpowers:", name)
+    }
+
+    /// Whether this loads the skill `name`, with or without its plugin's `prefix`.
+    fn skill_in(&self, prefix: &str, name: &str) -> bool {
+        matches!(&self.event.what, What::Skill(s) if s.strip_prefix(prefix).unwrap_or(s) == name)
     }
 
     /// The states this sets with `vibe flow state set`.
@@ -493,7 +500,7 @@ fn workspace(path: &str) -> Option<&str> {
 struct Work<'a> {
     /// Every event of every session, oldest first.
     whole: Vec<Item<'a>>,
-    span: (Option<String>, Option<String>),
+    span: Span,
     /// Why something may be missing from what was read.
     incomplete: Option<String>,
     vibe_repo: Option<bool>,
@@ -525,27 +532,21 @@ impl<'a> Work<'a> {
             .flat_map(|(n, s)| s.events.iter().map(move |e| Item::new(n, e)))
             .collect();
         whole.sort_by_key(|item| time(&item.event.at));
-        let from = span.from.as_deref().map(time);
-        let to = span.to.as_deref().map(time);
-        let ends_early = to
-            .as_ref()
-            .is_some_and(|to| whole.last().is_none_or(|i| time(&i.event.at) < *to));
+        let ends_early = span
+            .to
+            .as_deref()
+            .map(time)
+            .is_some_and(|to| whole.last().is_none_or(|i| time(&i.event.at) < to));
         let incomplete = sessions
             .iter()
             .find_map(|s| s.unclear.clone())
             .or_else(|| ends_early.then(|| "the transcript ends before the work does".to_string()));
         Self {
             whole,
-            span: (from, to),
+            span: span.clone(),
             incomplete,
             vibe_repo,
         }
-    }
-
-    fn in_span(&self, item: &Item) -> bool {
-        let (from, to) = &self.span;
-        let at = time(&item.event.at);
-        from.as_ref().is_none_or(|from| at >= *from) && to.as_ref().is_none_or(|to| at <= *to)
     }
 
     /// The events of the work, each with its place among all events.
@@ -553,7 +554,7 @@ impl<'a> Work<'a> {
         self.whole
             .iter()
             .enumerate()
-            .filter(|(_, item)| self.in_span(item))
+            .filter(|(_, item)| self.span.holds(&item.event.at))
     }
 
     fn items(&self) -> impl Iterator<Item = &Item<'a>> {
@@ -563,7 +564,7 @@ impl<'a> Work<'a> {
     /// The events of the work's sessions up to the end of the span: what the agent had by then.
     fn history(&self) -> impl Iterator<Item = &Item<'a>> {
         let sessions: Vec<usize> = self.items().map(|i| i.session).collect();
-        let to = &self.span.1;
+        let to = self.span.to.as_deref().map(time);
         self.whole.iter().filter(move |item| {
             sessions.contains(&item.session)
                 && to.as_ref().is_none_or(|to| time(&item.event.at) <= *to)
@@ -607,7 +608,7 @@ impl<'a> Work<'a> {
         self.whole
             .iter()
             .enumerate()
-            .filter(|(_, i)| i.session == then.session || self.in_span(i))
+            .filter(|(_, i)| i.session == then.session || self.span.holds(&i.event.at))
             .find_map(|(n, item)| Some(((n, at(item)?), item)))
     }
 
@@ -1253,11 +1254,15 @@ mod tests {
         assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 7);
         let ids: BTreeSet<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), checks.len());
-        for (skill, prefix) in FILES {
+        for skill in FILES {
             let rows = load(skill).unwrap();
             assert!(!rows.is_empty(), "{skill}");
             for row in rows {
-                assert!(row.id.starts_with(prefix), "{skill}: {}", row.id);
+                assert!(
+                    row.id.starts_with(&format!("{skill}.")),
+                    "{skill}: {}",
+                    row.id
+                );
             }
         }
     }
