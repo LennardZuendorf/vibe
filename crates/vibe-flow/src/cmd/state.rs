@@ -667,4 +667,41 @@ mod tests {
             out.stderr
         );
     }
+
+    struct SessionEnv(&'static str);
+
+    impl Env for SessionEnv {
+        fn get(&self, key: &str) -> Option<String> {
+            (key == "CLAUDE_CODE_SESSION_ID" && !self.0.is_empty()).then(|| self.0.to_string())
+        }
+    }
+
+    /// The last ledger line after one `state set` run under `session`.
+    fn set_under(name: &str, session: &'static str) -> String {
+        let (root, _) = root_with_machine(name);
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &SessionEnv(session));
+        assert_eq!(run_set(&paths, Some("quick.triage"), None, false).code, 0);
+        let ledger = fs::read_to_string(paths.ledger_path()).expect("ledger");
+        ledger.lines().last().expect("a ledger line").to_string()
+    }
+
+    #[test]
+    fn a_state_set_records_the_session() {
+        let line = set_under("set-session", "0f3a-9B");
+        assert!(line.ends_with(",\"session\":\"0f3a-9B\"}"), "{line}");
+    }
+
+    #[test]
+    fn no_or_unsafe_session_id_records_none() {
+        for (name, id) in [
+            ("set-no-session", ""),
+            ("set-session-path", "../x"),
+            ("set-session-slash", "a/b"),
+            ("set-session-quote", "a\"b"),
+            ("set-session-under", "a_b"),
+        ] {
+            let line = set_under(name, id);
+            assert!(!line.contains("session"), "{id}: {line}");
+        }
+    }
 }

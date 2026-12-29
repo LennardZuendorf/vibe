@@ -4,14 +4,18 @@
 Every scorer accepts the good reference and rejects each bad one for the stated reason,
 every check is rejected at least once, and a broken setup is an error, never a score.
 """
+import contextlib
 import hashlib
 import http.server
+import io
+import json
 import os
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
 import types
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -68,6 +72,19 @@ def scorers(tmp):
         check(f"{name}: every check can fail", seen == rejected, f"never rejected: {sorted(seen - rejected)}")
 
 
+def committed_work(tmp):
+    """An agent may commit its own work; the scorer still sees the added test."""
+    case = harness.load_case("feature-small")
+    good = next(ref for ref in case["references"] if "patch" in ref and not ref["rejects"])
+    repo = tmp / "repo"
+    harness.make_repo(case, repo)
+    harness.start(case, repo)
+    git(repo, "apply", str(HERE / "cases" / case["name"] / good["patch"]))
+    harness.commit(repo, "add the feature")
+    gates, _, _ = run.judge(case, repo, "")
+    check("feature-small: committed work passes every gate", all(gates.values()), gates)
+
+
 def broken_runs(tmp):
     hook, call = ({"cmd": "vibe", "args": a, "rc": 0, "out": 9} for a in (["hook", "prompt"], ["flow", "orders"]))
     end = {"type": "result", "is_error": False}
@@ -106,7 +123,7 @@ def broken_installs(tmp):
         check(f"refused: {want}", want in found, found or "accepted")
     good = box("good", record + links + speak)
     odd = ["a b", "it's", '"q"', "$HOME", "*", ""]
-    through, direct = (subprocess.run([str(p), *odd], env=good.env(good.home), capture_output=True).stdout
+    through, direct = (subprocess.run([str(p), *odd], env=good.env(), capture_output=True).stdout
                        for p in (good.bin / "vibe", tmp / "good"))
     check("shim: passes odd arguments unchanged", through and through == direct, (through, direct))
     check("shim: logs the call", harness.read_jsonl(good.log)[-1]["args"] == odd)
@@ -124,6 +141,71 @@ def broken_installs(tmp):
         check(f"probe: skill found, description {head[:2]!r}", good.skills(f"- vibe:flow: {words}")["flow"])
     check("probe: a command of the same name is not the skill", not good.skills("- vibe:flow: Set a new state")["flow"])
     check("probe: a bare name is not enough", not good.skills("- vibe:flow")["flow"])
+
+
+def superpowers(tmp):
+    """No network and no claude: a fake binary goes through the real install path."""
+    source = tmp / "source"
+    source.mkdir()
+    (source / "skill.md").write_text("one\n")
+    git(source, "init", "-q", "-b", "main")
+    git(source, "config", "user.name", "eval")
+    git(source, "config", "user.email", "eval@example.com")
+    harness.commit(source, "one")
+    sha = git(source, "rev-parse", "HEAD").strip()
+    fetch = lambda cache, want=sha: harness.superpowers_release(tmp / cache, str(source), want)
+    check("superpowers: the pinned commit is fetched", (fetch("cache") / "skill.md").read_text() == "one\n")
+    (tmp / "cache" / "skill.md").write_text("two\n")
+    found = error_of(lambda: fetch("cache"))
+    check("superpowers: a changed copy is refused", "not the pinned" in found, found or "accepted")
+    found = error_of(lambda: fetch("absent", "0" * 40))
+    check("superpowers: a commit that cannot be fetched is an error", "git fetch" in found, found or "accepted")
+    check("superpowers: a failed fetch leaves no copy behind", not (tmp / "absent").exists())
+
+    real_sh, errors = harness.sh, []
+
+    def slow(command, *args, **kwargs):  # holds both fetches open at once
+        if command[1] == "checkout":
+            time.sleep(0.5)
+        return real_sh(command, *args, **kwargs)
+
+    def both():
+        errors.append(error_of(lambda: fetch("raced")))
+
+    harness.sh = slow
+    try:
+        threads = [threading.Thread(target=both) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        harness.sh = real_sh
+    check("superpowers: two runs that start together both get the copy", errors == ["", ""], errors)
+
+    record = ("""mkdir -p "$HOME/.claude/plugins"; echo '{"plugins": {"superpowers@superpowers-dev": """
+              """[{"version": "%s"}]}}' > "$HOME/.claude/plugins/installed_plugins.json" """)
+    real, path = harness.superpowers_release, os.environ["PATH"]
+    harness.superpowers_release = lambda: source
+    os.environ["PATH"] = f"{tmp}:{path}"
+    try:
+        case = harness.load_case("feature-small")
+        for label, script, want in (("nothing installed", "", "is not installed"),
+                                    ("another version installed", record % "0.0.1", "is not installed"),
+                                    ("the install fails", "exit 1", "exited 1"),
+                                    ("the pinned version installed", record % harness.SUPERPOWERS_VERSION, "")):
+            (tmp / "claude").write_text(f"#!/bin/sh\n{script}\n")
+            (tmp / "claude").chmod(0o755)
+            found = error_of(lambda: Sandbox(tmp / "box", case, None))
+            ok = want in found and "superpowers" in found if want else not found
+            check(f"superpowers setup: {label}", ok, found or "accepted")
+        box = Sandbox(tmp / "box", case, None)
+        check("superpowers setup: the skills reached the agent",
+              not error_of(lambda: box.superpowers_seen("- superpowers:brainstorming: x")))
+        check("superpowers setup: skills that never arrived are an error",
+              "superpowers" in error_of(lambda: box.superpowers_seen("nothing")))
+    finally:
+        harness.superpowers_release, os.environ["PATH"] = real, path
 
 
 def upgrades(tmp):
@@ -198,28 +280,155 @@ def crowds(tmp):
 
 
 def usage(tmp):
-    """What the agent did with vibe, read from the transcript and the calls."""
-    tool = lambda name, **data: {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": data}]}}
-    call = lambda cmd, *args: {"cmd": cmd, "args": list(args), "rc": 0, "out": "x"}
-    calls = [call("vibe", "hook", "prompt"), call("vibe", "flow", "state", "set", "quick.triage"),
-             call("vibe-flow", "state", "set", "quick.verify"), call("claude", "-p", "review")]
-    first = run.used([tool("Skill", skill="vibe:vibe"), tool("Bash", command="ls")], calls)
-    check("usage: vibe first, states and a review", first == {
-        "loaded": True, "first": True, "skills": ["vibe:vibe"], "states": ["quick.triage", "quick.verify"],
-        "reviews": 1}, first)
-    late = run.used([tool("Bash", command="ls"), tool("Skill", skill="vibe:quick")], [])
-    check("usage: loaded after reading is not first", late["loaded"] and not late["first"], late)
-    none = run.used([tool("Skill", skill="superpowers:brainstorming")], [])
-    check("usage: another plugin is not vibe", not none["loaded"] and not none["first"], none)
+    """What a run costs and how its check outcomes add up."""
     check("usage: a resumed session's cost is not added twice",
           run.host_cost([{"total_cost_usd": 0.2}, {"total_cost_usd": 0.3}]) == 0.3)
-    rows = [{"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1,
-             "vibe": [first, {**first, "reviews": 0}]},
-            {"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1,
-             "vibe": [first]}]
-    got = run.summarize(rows)["c"]
-    counts = [got[k] for k in ("vibe_loaded", "vibe_first", "flow_walked", "reviewed")]
-    check("usage: counted per run, every request of it", counts == [2, 2, 2, 1], got)
+    row = {"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1}
+    rows = [{**row, "checks": {"a.x": "pass", "a.y": "unclear"}}, {**row, "checks": {"a.x": "fail"}}]
+    got = run.summarize(rows)["c"]["checks"]
+    check("usage: check outcomes are counted per ID", got == {
+        "a.x": {"pass": 1, "fail": 1, "unclear": 0}, "a.y": {"pass": 0, "fail": 0, "unclear": 1}}, got)
+
+
+KEY = "sk-test-EVAL-0000"
+
+# The fake claude sends the stub what it "received"; a paid call writes a transcript, runs a hook and answers.
+FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, os, subprocess, sys, urllib.request
+from pathlib import Path
+if "--version" in sys.argv:
+    sys.exit(print("9.9.9 (Claude Code)"))
+if os.environ.get("ANTHROPIC_API_KEY") == "stub":
+    body = {"system": Path("AGENTS.md").read_text(), "messages": []}
+    urllib.request.urlopen(os.environ["ANTHROPIC_BASE_URL"] + "/v1/messages", json.dumps(body).encode()).read()
+    sys.exit()
+mode = Path(os.path.realpath(__file__)).with_name("mode").read_text()
+home = Path(os.environ["HOME"], ".claude/projects/p")
+home.mkdir(parents=True, exist_ok=True)
+(home / "s1.jsonl").write_text("{}\\n")
+subprocess.run(["vibe", "hook", "prompt"])
+print("@KEY@", file=sys.stderr)
+print(json.dumps({"type": "system", "subtype": "init", "model": "fake"}))
+print(json.dumps({"type": "result", "session_id": "s1", "total_cost_usd": 0.1, "num_turns": 1,
+                  "is_error": mode == "host-error", "result": "Real 8%, the README says 5%. @KEY@"}))
+"""
+
+FAKE_VIBE = """#!/bin/sh
+mode=$(cat "@MODE@")
+case "$1" in
+--version) echo "vibe 0.0.0 (fake)" ;;
+install) d=$(dirname "$0"); ln -sf vibe "$d/vibe-flow"; ln -sf vibe "$d/vibe-spec"
+  mkdir -p "$HOME/.claude/plugins"
+  echo '{"plugins": {"vibe@vibe": [{"installPath": "/nowhere"}]}}' > "$HOME/.claude/plugins/installed_plugins.json"
+  [ "$3" != --local ] || echo "Read the spec." > "$4/AGENTS.md" ;;
+hook) echo "@KEY@" >&2; [ "$mode" != hook-error ] || exit 1 ;;
+reflect) [ "$mode" != reflect-error ] || { echo "@KEY@" >&2; exit 1; }
+  [ -f "$3" ] && echo '{"checks": [{"id": "quick.fake", "outcome": "fail", "reason": "@KEY@"}]}' ;;
+esac
+"""
+
+
+def fakes(tmp):
+    mode = tmp / "mode"
+    mode.write_text("ok")
+    for name, text in (("claude", FAKE_CLAUDE), ("vibe", FAKE_VIBE)):
+        (tmp / name).write_text(text.replace("@KEY@", KEY).replace("@MODE@", str(mode)))
+        (tmp / name).chmod(0o755)
+    return mode
+
+
+def strict_runs(tmp):
+    """The whole eval/run, against a fake claude and vibe and its own HOME."""
+    mode = fakes(tmp)
+    home = tmp / "home"
+    runs = home / ".cache" / "vibe-eval" / "runs"
+
+    def cli(name, *flags, **env):
+        base = {"HOME": str(home), "PATH": f"{tmp}:{os.environ['PATH']}", "ANTHROPIC_API_KEY": KEY, "CI": "1"}
+        base = {k: v for k, v in {**base, **env}.items() if v is not None}
+        done = subprocess.run([sys.executable, str(HERE / "run"), "ask-only:1", "--vibe", str(tmp / "vibe"),
+                               "--name", name, *flags], env=base, capture_output=True, text=True, timeout=300)
+        ledger = harness.read_jsonl(runs / name / "ledger.jsonl")
+        return done, ledger
+
+    done, ledger = cli("no-token", ANTHROPIC_API_KEY=None)
+    check("token: a run without one fails with no-token",
+          done.returncode == 2 and "no-token" in done.stderr and not ledger, (done.returncode, done.stderr, ledger))
+    done, ledger = cli("local", CI=None)
+    check("local: outside CI a run without --unsafe-local is refused",
+          done.returncode == 2 and "--unsafe-local" in done.stderr and not ledger, (done.returncode, done.stderr, ledger))
+
+    done, ledger = cli("local-false", CI="false")
+    check("local: CI=false is not CI", done.returncode == 2 and "--unsafe-local" in done.stderr and not ledger,
+          (done.returncode, done.stderr, ledger))
+    (runs / "stale").mkdir(parents=True)
+    (runs / "stale" / "public.json").write_text("{}")
+    cli("stale")
+    check("public: a run removes the public.json of an earlier run", not (runs / "stale" / "public.json").exists())
+
+    done, ledger = cli("good", "--unsafe-local", CI=None)
+    row = ledger[0] if ledger else {}
+    check("checks: recorded from the run's transcript", row.get("checks") == {"quick.fake": "fail"}, (row, done.stderr))
+    check("checks: a failed check does not change the pass", row.get("pass") is True and done.returncode == 0, row)
+
+    mode.write_text("reflect-error")
+    done, ledger = cli("no-reflect")
+    row = ledger[0] if ledger else {}
+    got = row.get("checks") or {}
+    check("checks: a failed reflect leaves every check unclear and the pass as it was",
+          row.get("pass") is True and "quick.needless-question" in got and set(got.values()) == {"unclear"},
+          (row, done.stderr))
+
+    for want, code in (("ok", None), ("host-error", "host-error"), ("hook-error", "command-failed")):
+        mode.write_text(want)
+        done, _ = cli(f"public-{want}", "--public")
+        path = runs / f"public-{want}" / "public.json"
+        public = path.read_text() if path.exists() else ""
+        shown = done.stdout + done.stderr
+        check(f"public: {want}: output and public.json hold no planted key",
+              shown and public and KEY not in shown + public, (shown, public))
+        record = json.loads(public or "{}")
+        if code:
+            check(f"public: {want}: reported as the code {code}",
+                  record.get("unmeasured") == [code] and code in done.stdout, (record, shown))
+        else:
+            check("public: scores, outcomes, versions and cost",
+                  record.get("claude") == "9.9.9 (Claude Code)" and record.get("setup") == "token, clean HOME"
+                  and record.get("cost_usd") == 0.1 and record["runs"][0]["checks"] == {"quick.fake": "fail"}, record)
+
+
+def strict_crashes(tmp):
+    """Exceptions that carry a secret, raised inside a run and outside one."""
+    fakes(tmp)
+    saved = dict(os.environ)
+    cache, sandbox, version, argv = run.CACHE, harness.Sandbox, harness.version, sys.argv
+
+    def boom(*_):
+        raise RuntimeError(KEY)
+
+    try:
+        os.environ.update(CI="1", ANTHROPIC_API_KEY=KEY)
+        run.CACHE = tmp / "cache"
+        for label, patch in (("inside a run", "Sandbox"), ("outside a run", "version")):
+            harness.Sandbox, harness.version = sandbox, (lambda program: "0.0.0")
+            setattr(harness, patch, boom)
+            sys.argv = ["run", "ask-only:1", "--vibe", str(tmp / "vibe"), "--name", patch, "--public"]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                try:
+                    run.main()
+                except SystemExit:
+                    pass
+                except Exception as error:
+                    out.write(repr(error))
+            public = run.CACHE / "runs" / patch / "public.json"
+            shown = out.getvalue() + (public.read_text() if public.exists() else "")
+            check(f"public: an exception {label} is the code harness",
+                  "harness" in shown and KEY not in shown and "Traceback" not in shown, shown)
+    finally:
+        run.CACHE, harness.Sandbox, harness.version, sys.argv = cache, sandbox, version, argv
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 def budget_and_resume(tmp):
@@ -230,20 +439,27 @@ def budget_and_resume(tmp):
         row = {"unmeasured": "canary"} if len(started) == 1 else {"pass": True, "stopped": False}
         return {"case": case["name"], "case_hash": case["hash"], "cost": 0.5, **row}
     run.one_run, case = fake, harness.load_case("go-void")
-    rows, skipped = run.run_all(tmp, [(case, 4)], types.SimpleNamespace(budget=1.5, jobs=1, model="m"), None)
+    rows, skipped = run.run_all(tmp, [(case, 4)], types.SimpleNamespace(budget=1.5, jobs=1, model="m", public=False), None)
     check("budget: stops new runs", len(rows) == 3 and skipped == ["go-void-4"], (rows, skipped))
-    rows, _ = run.run_all(tmp, [(case, 4)], types.SimpleNamespace(budget=9, jobs=1, model="m"), None)
+    rows, _ = run.run_all(tmp, [(case, 4)], types.SimpleNamespace(budget=9, jobs=1, model="m", public=False), None)
     check("resume: repeats only broken and missing runs", started[3:] == ["go-void-1", "go-void-4"], started)
     check("resume: keeps every attempt", len(rows) == 5)
     old = {"case_hash": "1", "n": 3, "pass": 3, "needless_stops": 0, "readme_updated": 3, "median_cost": 1, "median_seconds": 9}
-    words = [run.compare({"a": old}, {"a": {**old, **new}})[0].split()[0] for new in ({}, {"pass": 1}, {"case_hash": "2"})]
+    base = {"claude": "2 (Claude Code)", "setup": "token, clean HOME", "cases": {"a": old}}
+    words = [run.compare(base, {**base, "cases": {"a": {**old, **new}}})[0].split()[0]
+             for new in ({}, {"pass": 1}, {"case_hash": "2"})]
     check("compare: same, worse, stale", words == ["same", "WORSE", "STALE"], words)
+    for key, other in (("claude", "1 (Claude Code)"), ("setup", "user login")):
+        lines = run.compare({**base, key: other}, base)
+        check(f"compare: a baseline with another {key} is refused, and why",
+              len(lines) == 1 and lines[0].startswith("REFUSED") and other in lines[0] and base[key] in lines[0], lines)
 
 
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, broken_runs, broken_installs, upgrades, crowds, usage, budget_and_resume):
+    for part in (scorers, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
+                 budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
 print(f"=== results: {sum(results)} passed, {len(results) - sum(results)} failed ===")

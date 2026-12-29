@@ -76,21 +76,27 @@ fn matches(skill: &str, names: &[&str]) -> bool {
 }
 
 fn record_loads(record: &Value, names: &[&str]) -> bool {
+    loads_in(record).iter().any(|s| matches(s, names))
+}
+
+/// The skills one transcript record loads, in record order, as written.
+pub fn loads_in(record: &Value) -> Vec<String> {
     let content = &record["message"]["content"];
     match record["type"].as_str() {
-        Some("assistant") => content.as_array().is_some_and(|items| {
-            items.iter().any(|item| {
-                item["type"] == "tool_use"
-                    && item["name"] == "Skill"
-                    && item["input"]["skill"]
-                        .as_str()
-                        .is_some_and(|s| matches(s, names))
-            })
-        }),
+        Some("assistant") => content
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["type"] == "tool_use" && item["name"] == "Skill")
+            .filter_map(|item| item["input"]["skill"].as_str().map(str::to_owned))
+            .collect(),
         Some("user") => content
             .as_str()
-            .is_some_and(|s| command_names(s).any(|c| matches(c, names))),
-        _ => false,
+            .into_iter()
+            .flat_map(command_names)
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

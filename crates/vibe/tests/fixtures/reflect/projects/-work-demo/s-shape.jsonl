@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-01-01T10:00:01.000Z","cwd":"/work/demo","version":"9.9.9","sessionId":"s-main","isSidechain":false,"message":{"role":"user","content":"hello"}}
+{"type":"assistant","timestamp":"2026-01-01T10:00:02.000Z","parts":[]}

@@ -89,6 +89,29 @@ vibe never scans the disk. It knows the task workspaces, the registered projects
 a flow moved since you installed this version, the folder you are in, and the other worktrees of those repositories. It cannot know
 whether an agent is running: an age is the time since the last change. From this version on, `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
 
+### Reflect — `vibe reflect`
+
+`vibe reflect` checks how a piece of work followed its workflow. It reads the Claude Code session
+transcripts and writes a report of `pass`, `fail` and `unclear` results. It never blocks anything,
+sends nothing and writes nothing in the repository.
+
+```bash
+vibe reflect                              # the latest work in the flow ledger, else this session
+vibe reflect --current                    # all of the session this runs in
+vibe reflect --transcript session.jsonl   # one transcript
+vibe reflect --recent 5                   # the last 5 sessions of this repository, one report each
+vibe reflect answer <report> --file answers.json   # store the answers to the open questions
+```
+
+`--json` prints the report as JSON. Some checks need judgment: the text output lists them as open
+questions, with numbered excerpts of the session. Give them to one small subagent and store its
+answers, a list of `{"id","outcome","excerpt","reason"}`. Add `--self` if the agent that did the
+work answers. An answer that is missing or cites no listed excerpt stays `unclear`.
+
+Reports are saved under `~/.local/state/vibe/reflect` (`VIBE_STATE` moves it), readable by you only.
+A report holds outcomes, short reasons and line references, not the text of the session. The
+excerpts are printed and not saved. The exit code is 0 whatever the results are.
+
 ## What ships
 
 - `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope where the host has both.
@@ -97,6 +120,7 @@ whether an agent is running: an age is the time since the last change. From this
 - `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
 - `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe status` — one screen of the tasks vibe knows on this machine.
+- `vibe reflect` — checks of how a piece of work followed its workflow, from the session transcripts.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
 
 ## Instruction delivery

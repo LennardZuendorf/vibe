@@ -41,6 +41,8 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 pub fn init_repo(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
+    // Background maintenance writes into .git while a test compares the tree.
+    git(dir, &["config", "maintenance.auto", "false"]);
     fs::write(dir.join("README.md"), "# fixture\n").unwrap();
     commit_all(dir, "init");
 }

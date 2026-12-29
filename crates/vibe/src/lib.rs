@@ -12,6 +12,7 @@ pub mod localstate;
 pub mod paths;
 pub mod payload;
 pub mod plan;
+pub mod reflect;
 pub mod repoinit;
 pub mod state;
 pub mod store;
