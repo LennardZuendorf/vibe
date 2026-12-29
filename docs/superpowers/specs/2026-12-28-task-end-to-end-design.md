@@ -115,6 +115,7 @@ The first line that matches wins:
 - vibe cannot tell a comment fix from a merge of the base branch. So the skill counts rounds here: after 3 fixes for the same problem it asks you.
 - **Wrap-up** comes once, at the very end, when CI is green and no comment is open. The session writes the declared spec changes, then runs `vibe task finish`. It checks, saves the lesson, renders the active rules, closes the documents and ends the task. The session commits, pushes and waits for green CI again.
 - **The lesson** is a rule that will help the next task, with tags. Without one, the session says why. It goes to the spec root's `lessons.md`, or to your private store when there is no spec root.
+- **Reflect.** `finish` ends as `vibe flow compound` does: `vibe reflect` compares the session with the checks of the `task` skill, and one small subagent answers its open questions. It reports and never blocks. `tasks/checks.md` gets rows for the new workflow; the rows about workspaces go.
 - **Ready** means: the task is finished, the last commit is green, the last review is clear, and no thread is open except rejected ones of people. Then the draft is marked ready. A repository without checks counts as green, and the report says so.
 - **Without GitHub** the same commands run, with no push. The report says `no pull request possible` and names the reviewed branch.
 

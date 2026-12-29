@@ -55,6 +55,6 @@ The edit block acts on edit tools; shell writes only warn. A round is a review o
 Run it once, at the very end: CI is green, no thread is open, and the declared shape changes are written. It ends the task and sets `idle`. vibe does not check CI itself.
 
 - **Lesson.** `--lesson <file>` or `--no-lesson "<why>"`, one is required, as for `vibe flow compound`. The lesson goes to `lessons.md` of the spec root. Without one it goes to the lessons library in your private store, never into the repository.
-- **Gaps.** It lists a declared shape change that is missing and an open tension note, and closes anyway. It renders the active rules in an adopted repository.
+- **Gaps.** It lists a declared shape change that is missing and an open tension note, and closes anyway. It renders the active rules in an adopted repository. At the end it runs `vibe reflect` with the checks in `tasks/checks.md`, as `vibe flow compound` does; that reports and blocks nothing.
 - **Documents.** With a spec root it removes the design and the plan; you commit and push that as the last commit. In a guest repository, or if Git ignores `docs/superpowers/`, it leaves both files, which are in no commit.
 - **Late work.** If CI turns red or a comment comes late, `vibe task start <slug>` reopens the task. The review then reads the closed design from history, or from the local file.
