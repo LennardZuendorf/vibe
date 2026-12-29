@@ -1,7 +1,7 @@
 class VibeKit < Formula
   desc "Spec-first workflow kit for coding agents"
   homepage "https://github.com/{{RELEASE_REPOSITORY}}"
-  license "MIT"
+  license "Apache-2.0"
 
   on_macos do
     on_arm do

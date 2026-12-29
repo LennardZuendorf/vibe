@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-27
+
+This is the first release since v0.9.0. It carries the entries below and everything in the
+0.9.1 section that follows them — 0.9.1 was merged on 2026-12-26 and never tagged.
+
 ### Added
 
 - **A status screen.** `vibe` in a terminal lists the tasks vibe knows on this machine with their
@@ -1191,7 +1196,8 @@ First public release of vibe — a self-hosting bash/Markdown/JSON workflow harn
 - **Install tooling** — `install.sh` with `--only`, `--dry-run`, and
   `--uninstall`, a `doctor.sh` health check, and a `deps.json` manifest.
 
-[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/LennardZuendorf/vibe/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.10.0
 [0.9.1]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.1
 [0.9.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.9.0
 [0.8.0]: https://github.com/LennardZuendorf/vibe/releases/tag/v0.8.0
