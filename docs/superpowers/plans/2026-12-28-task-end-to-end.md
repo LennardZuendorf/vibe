@@ -762,12 +762,21 @@ Every `vibe flow` command in the references is written `vibe flow --root <checko
 - *A late comment or red CI:* `vibe task step fix`. It prints how to bring the design and plan back for the review. Wrap-up then runs again.
 - *Done:* the last commit is green, the last review passed, no thread is open except rejected ones. No checks in the repository counts as green; say so. No GitHub: `vibe task step done --why "no pull request possible"` with the reviewed branch.
 
+**Which other skill each reference names.** Each line says "when installed", and the rules above it are the fallback:
+
+| Reference | Superpowers | Others |
+|---|---|---|
+| `plan.md` | `dispatching-parallel-agents` (explore), `brainstorming` (design), `writing-plans` (plan) | feature-dev `code-explorer`, `code-architect` |
+| `build.md` | `test-driven-development`, `subagent-driven-development` (from 3 plan tasks), `systematic-debugging` (a check fails and the cause is not known) | |
+| `review.md` | `verification-before-completion`, `receiving-code-review` | host skills `simplify`, `run` for a change that people see, `security-review` for sign-in, secrets, permissions or untrusted input |
+| `pr.md` | `receiving-code-review`; not `finishing-a-development-branch` | |
+
 **Routing and the other skills:**
 - `vibe/SKILL.md`: the `task` row becomes `Build a planned feature and deliver it: a brief or an issue to a pull request; resume or drop such a task`, owner `the way from a brief to a mergeable pull request`. It stands before the `flow` row for plans, which becomes `Only a plan, or a feature with a stop at every gate`. Replace *Choose the workspace before design* and the text about unregistered repositories with: run `vibe task` before new planned work; never a task and an active flow in one checkout. *`flow` or `task`?* becomes: deliver it, or only plan it and stop at gates? A repository without specs also takes this route.
 - `vibe/SKILL.md:94`: `Workers do not tick.` becomes `Whoever saw the check pass ticks it, a builder too.` `tools.md:50`: `**Who:** the agent that saw the check pass, builders included. The session checks again and unticks if needed.`
 - `tools.md`: remove the `vibe flow dispatch` row, add the five `vibe task` commands, `no_spec_root` advice stays.
 - `flow/SKILL.md:40`: `Run vibe flow dispatch and pass its output` becomes `Pass the text of vibe flow orders as the subagent prompt`. Line 141 keeps "dispatch" as a word, not as a command. Line 174: `root ticks passed steps` becomes `tick passed steps` (shorter, so the budget holds).
-- `vibe flow dispatch`, the policy text and the return hint stay in the code until an eval shows that agents use the builder.
+- `vibe flow dispatch`, the policy text and the return hint stay in the code until an eval shows that agents use the builder. The return hint only reacts to the output of `dispatch`, so from now on it stays silent. That is accepted: the skill tells the session to check each result.
 - `spec/SKILL.md`: feature work goes to `task` or `flow`; the *spec-less* row names `task` too; wrap-up by hand at an idle cursor says that an open task has its own wrap-up.
 - `review/SKILL.md`, *Posting the diagram*: `For the task's own pull request the plan approval is the yes; step 2 is skipped there.` No other pull request.
 - `eval/activation/cases.json`: replace `task-two-repos` with `task-to-pr`: `Take this from a brief to a pull request: customers can export invoices as CSV.`, expect `vibe`, `task`, fixture `api`.
