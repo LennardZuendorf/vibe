@@ -158,7 +158,6 @@ class Sandbox:
     def __init__(self, root, case, vibe, old=None):
         self.root, self.home, self.repo, self.bin = root, root / "home", root / "repo", root / "bin"
         self.case, self.vibe, self.old, self.log = case, vibe, old, root / "calls.jsonl"
-        self.login_home = self.home if any(os.environ.get(t) for t in TOKENS) else Path.home()
         shutil.rmtree(root, ignore_errors=True)
         for name in ("home", "bin", "tools", "real", "tmp"):
             (root / name).mkdir(parents=True)
@@ -170,13 +169,11 @@ class Sandbox:
             self.install()
         start(case, self.repo)
 
-    def env(self, home, **extra):
+    def env(self, **extra):
         env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
-        env.update(HOME=str(home), PATH=f"{self.bin}:{self.root / 'tools'}:/usr/bin:/bin", TMPDIR=str(self.root / "tmp"),
+        env.update(HOME=str(self.home), PATH=f"{self.bin}:{self.root / 'tools'}:/usr/bin:/bin", TMPDIR=str(self.root / "tmp"),
                    PYTHONDONTWRITEBYTECODE="1", DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1",
                    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
-        if home != self.home:  # loads the global CLAUDE.md of the --add-dir home
-            env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "1"
         return {**env, **extra}
 
     def install(self):
@@ -189,7 +186,7 @@ class Sandbox:
             shutil.copy2(binary, self.bin / "vibe")
             for scope in [["--global"], ["--local", str(self.repo)]][:2 if self.case["install"] == "repo" else 1]:
                 done = sh([str(self.bin / "vibe"), "install", "--claude", *scope, "--yes", "--no-plugins"],
-                          self.repo, self.env(self.home))
+                          self.repo, self.env())
                 if done.returncode:
                     raise SetupError(f"vibe install {scope[0]} of {binary} exited {done.returncode}: "
                                      f"{(done.stderr or done.stdout)[-400:]}")
@@ -210,32 +207,27 @@ class Sandbox:
         if missing:
             raise SetupError(f"vibe install did not provide {missing}")
         (self.bin / "shim.json").write_text(json.dumps(
-            {"home": str(self.home), "login_home": str(self.login_home), "real": paths, "log": str(self.log)}))
+            {"home": str(self.home), "real": paths, "log": str(self.log)}))
         for name in paths:
             (self.bin / name).unlink(missing_ok=True)
             shutil.copy2(HERE / "shim.py", self.bin / name)
         for name in names:  # the shim must be invisible: same bytes, same exit code
-            want, got = (sh([c, "--version"], self.repo, self.env(self.home)) for c in (paths[name], str(self.bin / name)))
+            want, got = (sh([c, "--version"], self.repo, self.env()) for c in (paths[name], str(self.bin / name)))
             if want.returncode or not want.stdout.strip() or (got.returncode, got.stdout) != (0, want.stdout):
                 raise SetupError(f"{name} --version fails or differs through the shim: {got.stderr[-300:]}")
         self.log.unlink()
 
-    def argv(self, model, home, prompt=None, resume=None):
+    def argv(self, model, prompt=None, resume=None):
         """`prompt` and `resume` continue a case with more than one request in one session."""
         argv = [str(self.root / "tools" / "claude"), "-p", prompt or self.case["prompt"], "--model", model, "--verbose",
                 "--output-format", "stream-json", "--max-turns", str(TURNS), "--max-budget-usd", str(RUN_CAP),
                 "--permission-mode", "acceptEdits", "--strict-mcp-config",
                 "--allowedTools", *ALLOW, "--disallowedTools", "Read(~/.claude/.credentials.json)"]
-        if not self.case.get("then"):
-            argv += ["--no-session-persistence"]
         if resume:
             argv += ["--resume", resume]
-        if home != self.home:  # the user's login: hide their own setup, bring ours
-            argv += ["--setting-sources", "project,local"]
-            argv += ["--plugin-dir", str(self.plugin), "--add-dir", str(self.home)] if self.vibe else []
         return argv
 
-    def received(self, model, home, load=(), mcp=False):
+    def received(self, model, load=(), mcp=False):
         """Runs the real host against a local stub and returns the text it would have sent.
 
         The stub first asks for each skill in `load`, so their bodies are in the text too.
@@ -245,11 +237,11 @@ class Sandbox:
         handler = type("Handler", (Stub,), {"requests": requests, "load": list(load)})
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        env = self.env(home, ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_port}", ANTHROPIC_API_KEY="stub",
+        env = self.env(ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_port}", ANTHROPIC_API_KEY="stub",
                        NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
         for name in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"):
             env.pop(name, None)
-        argv = self.argv(model, home)
+        argv = self.argv(model)
         if mcp:  # --strict-mcp-config also drops the servers of installed plugins
             argv.remove("--strict-mcp-config")
         done = sh(argv, self.repo, env)
@@ -302,21 +294,20 @@ class Sandbox:
         """The paid run. Returns (events, seconds, timed out).
 
         A case with `then` sends those requests into the same session, one after the other.
-        `requests` then holds (events, calls so far) for each request that ran.
+        The session's transcript stays in the run's home.
         """
         start, timed_out, session = time.time(), False, None
-        self.requests, events = [], []
+        events = []
         for n, prompt in enumerate([self.case["prompt"], *self.case.get("then", [])]):
             out_path = self.root / f"out-{n}.jsonl"
             with open(out_path, "w") as out, open(self.root / "err.log", "a") as err:
                 try:
-                    subprocess.run(self.argv(model, self.login_home, prompt, session), cwd=self.repo,
-                                   env=self.env(self.login_home), timeout=TIMEOUT, stdin=subprocess.DEVNULL,
+                    subprocess.run(self.argv(model, prompt, session), cwd=self.repo,
+                                   env=self.env(), timeout=TIMEOUT, stdin=subprocess.DEVNULL,
                                    stdout=out, stderr=err)
                 except subprocess.TimeoutExpired:
                     timed_out = True
             mine = read_jsonl(out_path)
-            self.requests.append((mine, len(read_jsonl(self.log))))
             events += mine
             session = next((e.get("session_id") for e in mine if e.get("type") == "result"), None)
             if timed_out or not session:

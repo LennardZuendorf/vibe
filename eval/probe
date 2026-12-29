@@ -21,7 +21,7 @@ import harness  # noqa: E402
 def probe(label, install, vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": install, "prompt": "Fix the typo in the README."}
     box = harness.Sandbox(harness.CACHE / "probe" / install, case, vibe)
-    text = box.received("sonnet", box.home, mcp=True)
+    text = box.received("sonnet", mcp=True)
     if show:
         print(text)
     tools = sorted(re.findall(r"mcp__plugin_vibe_vibe__(spec_\w+)", text))
@@ -48,7 +48,7 @@ def own_claude_md(vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README.",
             "files": {"CLAUDE.md": mine}}
     box = harness.Sandbox(harness.CACHE / "probe" / "own-claude-md", case, vibe)
-    text = box.received("sonnet", box.home)
+    text = box.received("sonnet")
     if show:
         print(text)
     agents = [line.strip() for line in (box.repo / "AGENTS.md").read_text().splitlines()]
@@ -62,12 +62,11 @@ def reflected(vibe, show):
     """The transcript format is the host's own, so `vibe reflect` is run on one it has just written."""
     case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README."}
     box = harness.Sandbox(harness.CACHE / "probe" / "reflect", case, vibe)
-    box.case["then"] = ["unused"]  # the harness keeps the session only for a case that goes on
-    box.received("sonnet", box.home, load=["quick"])  # a workflow, so that checks apply
+    box.received("sonnet", load=["quick"])  # a workflow, so that checks apply
     written = sorted(box.home.glob(".claude/projects/*/*.jsonl"))
     if not written:
         raise harness.SetupError("reflect: claude wrote no transcript")
-    env = box.env(box.home, VIBE_STATE=str(box.root / "tmp" / "state"))
+    env = box.env(VIBE_STATE=str(box.root / "tmp" / "state"))
     done = harness.sh([str(vibe), "reflect", "--transcript", str(written[-1]), "--json"], box.repo, env)
     if show:
         print(done.stdout)
@@ -87,7 +86,7 @@ def upgraded(vibe, old, show):
     fresh = harness.Sandbox(harness.CACHE / "probe" / "fresh", case, vibe)
     box = harness.Sandbox(harness.CACHE / "probe" / "upgrade", case, vibe, old)
     names = sorted(path.parent.name for path in fresh.plugin.glob("skills/*/SKILL.md"))
-    text = box.received("sonnet", box.home, load=names)
+    text = box.received("sonnet", load=names)
     if show:
         print(text)
     box.canary(text)
@@ -98,7 +97,7 @@ def upgraded(vibe, old, show):
         ok &= bool(seen) and not bad
         print(f"{'PASS' if seen and not bad else 'FAIL'}  after upgrade: {len(seen) - len(bad)} of {len(seen)} skills "
               f"{what}{'; missing: ' + ', '.join(bad) if bad else ''}")
-    page = harness.rules_page(fresh.received("sonnet", fresh.home))
+    page = harness.rules_page(fresh.received("sonnet"))
     same = bool(page) and harness.rules_page(text) == page
     print(f"{'PASS' if same else 'FAIL'}  after upgrade: the house rules are those of a fresh install")
     return ok and same
@@ -109,7 +108,7 @@ def crowded(label, model, count, vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": "global", "prompt": "Fix the typo in the README."}
     box = harness.Sandbox(harness.CACHE / "probe" / f"crowded-{count}", case, vibe)
     harness.crowd(box.home, count)
-    text = box.received(model, box.home)
+    text = box.received(model)
     if show:
         print(text)
     listed, described = harness.others(text)

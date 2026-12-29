@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `idle`, for at most 15 seconds. A crash or a hang gives one warning and keeps the exit code.
   The `config` skill ends with `vibe reflect`.
 
+### Changed
+
+- `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
+  outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
+  `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
+
+### Removed
+
+- `eval/activation/`, the older activation check for OpenCode.
+
 ## [0.10.0] — 2026-12-27
 
 This is the first release since v0.9.0. It carries the entries below and everything in the

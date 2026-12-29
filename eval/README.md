@@ -74,29 +74,34 @@ default `--budget` can stop that before the end.
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
 
-### Did it use vibe?
+### Did it follow the workflow?
 
-Each record also counts, per case, the runs that did each thing. None of them decides a pass
-(D63 scores finished work).
+After each run `eval/run` passes the run's transcript to `vibe reflect` and records each check as
+`pass`, `fail` or `unclear` (`checks` in `ledger.jsonl`, counted per case and ID in the record).
+The checks are the rows of the repository's `*/checks.md`; one that did not apply is left out.
+No check decides a pass (D63 scores finished work). When reflect fails or is missing, every check
+is `unclear`. `--plain` records none. `reviews` counts the headless reviews of a run.
 
-- `vibe_loaded`: a `vibe:` skill was loaded for the first request.
-- `vibe_first`: it was the first thing the agent did.
-- `flow_walked`: every request of the run reached a `*.verify` state.
-- `reviewed`: every request of the run ran a headless review.
-
-A run's `vibe` field in the run's `ledger.jsonl` holds the skills, states and reviews of each
-request. `cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
+`cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
 (files written over the fixture).
 
-### Login
+### Login and safety
 
-With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set, a run uses a clean HOME, as a
-new user has. Without one, Claude keeps your HOME for its login only: your own settings,
-skills and plugins are switched off, the installed plugin comes in by `--plugin-dir` and
-the global instructions by `--add-dir`. The agent then receives the same text except for the
-label on the global `CLAUDE.md` and one extra working directory (measured with the stub).
-The record's `setup` field says which was used. Credentials
-are never copied or read; Claude still updates its own bookkeeping in your HOME.
+A run needs `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` and uses a clean HOME, as a new
+user has. Without one it stops with `no-token`; your own login is never used. `eval/probe` needs
+no token.
+
+This is not a sandbox: the agent runs as you, in accept-edits mode, and can read your files.
+Outside CI (`CI` unset) a run therefore also needs `--unsafe-local`.
+
+A baseline from another Claude Code version or another `setup` is not compared.
+
+### Public logs
+
+With `--public`, stdout, stderr and `<run folder>/public.json` hold only scores, check outcomes,
+versions, cost and fixed codes: `no-token`, `no-result`, `host-error`, `skill-denied`, `no-hook`,
+`command-failed`, `empty-order`, `harness`. The full reasons stay in the run folder's
+`ledger.jsonl`. Publish `public.json` only, never the run folder.
 
 ## Develop
 
@@ -119,8 +124,6 @@ A changed case or scorer makes its old results `STALE`.
 
 Claude Code only. superpowers is not installed (`--no-plugins`). Organisation-managed
 settings still load. Tools are limited to the list in `harness.py`, so some commands are
-denied (`denied` in the record). This is not a
-sandbox: the agent runs as you, in accept-edits mode. `activation/` is an older, separate
-check for OpenCode.
+denied (`denied` in the record).
 
 The rules behind these checks are in the [evals spec](../docs/spec/tech/evals.md).
