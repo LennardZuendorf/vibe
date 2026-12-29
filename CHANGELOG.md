@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
   references and no session text, and never blocks. `--transcript` and `--recent` check other
   sessions; `vibe reflect answer` stores the answers to the open questions.
+- The flow ledger names the Claude Code sessions of a piece of work, so `vibe reflect` can find
+  them. Only the session id is stored, under `.vibe/run/flow/`.
 
 ## [0.10.0] — 2026-12-27
 
