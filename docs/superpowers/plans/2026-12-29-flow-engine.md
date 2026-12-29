@@ -196,7 +196,7 @@ pub fn lessons_library(runtime: &Runtime) -> Result<PathBuf, SpecError>;
 ### Task 3: The run folder of a guest
 
 **Files:**
-- Modify: `crates/vibe-flow/src/{paths,runtime,cursor,inject,simplify,candidate,orders,status}.rs`, `cli.rs:223`, `cmd/review.rs:682`, `review/run.rs:230`, `review/brief.rs:170`, `hook.rs` (`tracked_state_check`); `crates/vibe/src/hookengine/mod.rs:329`, `hookengine/worktree.rs:25`, `board/facts.rs:131-290`, `board/screen.rs`, `cmd/doctor.rs:341`, `cmd/flow.rs`; `docs/spec/platform/file-layout.md`
+- Modify: `crates/vibe-flow/src/{paths,runtime,cursor,inject,simplify,candidate,orders,status}.rs`, `cli.rs:223`, `cmd/review.rs:682`, `review/run.rs:230`, `review/brief.rs:170`, `hook.rs` (`tracked_state_check`); `crates/vibe/src/hookengine/mod.rs:329`, `hookengine/worktree.rs:25`, `board/facts.rs:131-290`, `board/screen.rs`, `cmd/doctor.rs:341`, `cmd/flow.rs` (`mover`, `idle`), `cmd/reflect.rs` (`root`, `latest`, `adopted`); `docs/spec/platform/file-layout.md`
 - Test: `crates/vibe/tests/guest_run_files.rs` (new), `crates/vibe-flow/tests/review.rs`, `crates/vibe/tests/{hookengine,board_places}.rs`, unit tests in `paths.rs`
 
 **Interfaces — produces:**
@@ -238,6 +238,8 @@ Traps, each checked in the code:
 - `runtime::confined` and `run::store_through_link` measure against the project root. In a guest the anchor is `run_home().dir`; the link check stays as strict.
 - `constrain_cursor_path` resolves its anchor (`cursor.rs:223`), which fails while the folder is missing. The first write creates `run_home().dir` before that check.
 - `status::receipt_in` looks for the literal `.vibe/run/flow/evidence/`, and `judged` joins it to the root (`status.rs:21,175,222`). Both take the file name and look in `evidence_dir()`, else `flow status` and the status screen lose the verdict.
+- **`vibe reflect` reads the ledger too.** `cmd/reflect.rs` (`latest`) and `cmd/flow.rs` (`mover`, `idle`) use `FlowPaths::resolve`, so a guest's work would not be found and no reflect would start. They use `FlowPaths::shipped`. `adopted()` calls a repository vibe's when it only has a `.vibe/` folder; it asks `has_adopted` instead and keeps `None` for what cannot be read.
+- `inject::record_session` writes the session line only when `crosses_link(root, ledger)` is false (`inject.rs:154`). Its anchor is the run home too.
 - `relay_log` walks `.vibe`, `run`, `flow` below the root and refuses links. Do the same walk below the run home.
 - `simplify::untracked` and `tracked_state_check` pass a file to `tracked_engine_state`, which refuses one outside the project. Pass `None` for guest files; the check for tracked files in the repository stays.
 - `worktree::of` looks for the cursor by a literal path. Ask `FlowPaths::shipped(Some(top), …)`.
@@ -249,6 +251,7 @@ Traps, each checked in the code:
   - `an_adopted_repository_keeps_its_folder`, `a_cursor_in_the_repository_keeps_it_there`, `two_worktrees_do_not_share_run_files`.
   - `run_files_survive_adoption`: start as a guest, then add the vibe block, in a second case `docs/spec/`, in a third run `vibe install --local`. Cursor, review and dismissals still answer, and `flow orders quick.verify` names the folder that the Stop gate reads.
   - `a_link_in_the_state_folder_is_refused`.
+  - `reflect_finds_a_guests_work`: a prompt adds its session line to the moved ledger, `state set idle` starts `vibe reflect`, its report covers that work, and the repository has no new file.
   - `without_a_state_folder_a_guest_write_is_refused` (`HOME`, `VIBE_STATE` and the XDG variables unset): the reason is printed, the repository has no new file, the prompt hook prints nothing. `the_first_write_creates_the_folder`.
 - [ ] **Step 2: Write failing tests** `an_idle_guest_is_silent` and `an_active_guest_gets_its_orders` in `hookengine.rs`, and `a_guest_shows_its_cursor` in `board_places.rs`. In `vibe-flow/tests/review.rs`: `a_note_does_not_make_a_review_stale` (change an untracked `.vibe/run/task/x.json` while the fake reviewer runs, once ignored and once not; the verdict stays `passed`).
 - [ ] **Step 3: Run** `cargo test --locked -p vibe --test guest_run_files --test hookengine --test board_places; cargo test --locked -p vibe-flow --test review`. Expected: fail.
@@ -360,7 +363,7 @@ impl FlowPaths { #[must_use] pub fn with_cursor(self, state: &str, feature: Opti
 
 **Roles in the data:** `feature.design`, `feature.plan`, `quick.triage`: `plan`. `feature.impl`, `quick.fix`: `build`. `feature.verify`, `quick.verify`: `verify`. `feature.compound`: `close`. The others have none. No state gets a `driver` yet.
 
-**What replaces each name.** These are all the places outside tests and comments:
+**What replaces each name.** These are all the places in `vibe-flow` outside tests and comments. `crates/vibe/src/reflect/checks.rs` names states as well, because it reads transcripts and not the machine; it stays as it is here:
 
 | Place | Now | Then |
 |---|---|---|
@@ -369,8 +372,8 @@ impl FlowPaths { #[must_use] pub fn with_cursor(self, state: &str, feature: Opti
 | `hook.rs:917-925`, `requires.rs:138-157` receipt | two names, `quick.md` | role `verify` and `receipt()`; `needs_feature()` for the missing name |
 | `hook.rs:972` cycle starts | five names | role `plan` or `build` |
 | `hook.rs:1309` way back | two names | `back_to_build()` |
-| `inject.rs:311` drift nudge | five names | silent when the role is `verify`, or when the write rules allow `src/x` in this state (that covers `setup.apply`) |
-| `inject.rs:169` conduct text | `quick.fix` | the `except:` list in the front matter of `conduct.md`, which is there already; only its reader is missing |
+| `inject.rs:331` drift nudge | five names | silent when the role is `verify`, or when the write rules allow `src/x` in this state (that covers `setup.apply`) |
+| `inject.rs:189` conduct text | `quick.fix` | the `except:` list in the front matter of `conduct.md`, which is there already; only its reader is missing |
 | `machine.rs:285` approval word | three names | the word after `human approves ` in the gate text |
 | `cmd/state.rs:158,265` | `feature`, `feature.verify` | `needs_feature()`, role `verify` |
 | `status.rs:336-348` skipped wrap-up | `feature.compound` | role `close` |
@@ -379,7 +382,7 @@ impl FlowPaths { #[must_use] pub fn with_cursor(self, state: &str, feature: Opti
 
 **Messages** name states too: `compound.rs:131,136`, `requires.rs:149`, `hook.rs:925`, `review.rs:276,289`, `status.rs:348`. They take the state from the cursor or the machine, and their bytes stay.
 
-**Drivers.** `state set` on a driven state prints `refused: <state> follows from facts` and `next: <driver>`, exit 1, and changes nothing. `idle` stays legal. `drive` refuses a state whose driver is not the caller's. It takes the lock, looks for the shortest legal path from the current state (inside the target's group; from any other state it goes through `idle`), checks each gate on the path against `approved`, writes the cursor once and appends one ledger event `from` → `to`. `content::transition` and the second line of a guard block name the driver instead of `vibe flow state set`. The prompt hook prints no level line for a driven state: its driver's workflow does.
+**Drivers.** `state set` on a driven state prints `refused: <state> follows from facts` and `next: <driver>`, exit 1, and changes nothing. `idle` stays legal. `drive` refuses a state whose driver is not the caller's. It takes the lock, looks for the shortest legal path from the current state (inside the target's group; from any other state it goes through `idle`), checks each gate on the path against `approved`, writes the cursor once and appends one ledger event `from` → `to`, through `append_transition`, so it carries the `session` that `vibe reflect` looks for. `content::transition` and the second line of a guard block name the driver instead of `vibe flow state set`. The prompt hook prints no level line for a driven state: its driver's workflow does.
 
 **`@code`** is a pattern beside literals and globs. It matches a path inside the checkout for which `simplify::is_code` is true; an absolute path outside never matches. It is read in the glob pass, in file order. Unlike other rules, a `@code` rule without an arm for the state is skipped, and the next rule decides.
 
@@ -388,7 +391,7 @@ impl FlowPaths { #[must_use] pub fn with_cursor(self, state: &str, feature: Opti
 - [ ] **Step 1: Freeze first.** Write `frozen_answers.rs` against today's code. It records for each of the 13 states and actor root, delegate and none: the guard's exit code and stderr for `src/a.rs`, `lib/a.rs`, `tests/a.rs`, `README.md`, `AGENTS.md`, `docs/spec/{tech,lessons}.md`, `docs/spec/decisions/d1.md`, `docs/superpowers/{specs,plans}/x.md`, `.planning/x`, `.vibe/run/flow/state.json`; the Stop gate for a clean tree, only `src` changed, `src` and `tests` changed, each without a receipt and with a passed one; the drift line of the prompt. Once with the repository's own data, once with embedded data. `VIBE_WRITE_FROZEN=1` writes the fixture.
 - [ ] **Step 2: Run** `VIBE_WRITE_FROZEN=1 cargo test --locked -p vibe-flow --test frozen_answers`, then without the variable. Expected: pass. **Commit** `test(flow): freeze guard and stop answers`
 - [ ] **Step 3: Write failing tests:** `every_shipped_state_has_the_role_of_the_table`; `no_rust_source_names_a_workflow_state` (every file in `src/` but `roles.rs`, without comments and test modules: no `feature.<phase>` and no `task.<phase>`); `the_approval_word_comes_from_the_gate`.
-- [ ] **Step 4: Write failing tests** with a small machine and policy of their own (group `demo`, driver `vibe demo`): `a_driven_state_refuses_a_move_by_hand` (then `state set idle` works); `drive_checks_each_gate_on_the_way`; `drive_writes_one_event`; `drive_from_another_workflow_goes_through_idle`; `a_foreign_driver_is_refused`; `a_held_lock_is_named`; `code_outside_src_is_matched` (`lib/a.rb`, `Makefile`; not `docs/x.py`, not `README.md`; `SKILL.md` yes; not `/etc/x`); `a_code_rule_steps_aside_for_other_states`; `a_cursor_override_reaches_guard_stop_and_prompt`.
+- [ ] **Step 4: Write failing tests** with a small machine and policy of their own (group `demo`, driver `vibe demo`): `a_driven_state_refuses_a_move_by_hand` (then `state set idle` works); `drive_checks_each_gate_on_the_way`; `drive_writes_one_event` (with the session); `drive_from_another_workflow_goes_through_idle`; `a_foreign_driver_is_refused`; `a_held_lock_is_named`; `code_outside_src_is_matched` (`lib/a.rb`, `Makefile`; not `docs/x.py`, not `README.md`; `SKILL.md` yes; not `/etc/x`); `a_code_rule_steps_aside_for_other_states`; `a_cursor_override_reaches_guard_stop_and_prompt`.
 - [ ] **Step 5: Write failing tests** with `machine-0.10` as the repository's own data: `an_old_machine_still_runs_quick_and_strategy` (whole arcs with public commands); `a_missing_group_comes_whole` (remove `quick` from the copy: states, gate, `requires`, write rules and orders come from the binary, and its own `quick` texts are not mixed in); `a_group_that_is_there_is_never_touched`.
 - [ ] **Step 6: Run** `cargo test --locked -p vibe-flow`. Expected: the new tests fail, `frozen_answers` passes.
 - [ ] **Step 7: Implement** in this order, with `frozen_answers` green after each: roles and the table above, `with_cursor`, drivers and `drive`, `@code`, missing groups.
