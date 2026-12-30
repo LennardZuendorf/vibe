@@ -14,7 +14,7 @@ Status: draft, waits for your approval.
 - D61: a guest repository gets no trace of vibe.
 - D58: a hook starts no process and makes no network call.
 - D28: no gate reads the ledger. D19, D54: no new dependency or crate edge.
-- `tech/evals.md`: no real home folder, no model judges in 1.0. `tech/ci.md`: one pull request workflow.
+- `tech/evals.md`: no real home folder, a model never decides a pass; it may report a check code cannot. `tech/ci.md`: one pull request workflow.
 
 **Settled:** a model answer inside evals is reported only and never decides a pass (`docs/spec/tech/evals.md`).
 

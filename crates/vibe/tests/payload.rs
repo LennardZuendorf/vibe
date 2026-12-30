@@ -409,7 +409,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`flow`",
         ),
         (
-            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; or list, resume, archive or remove a task workspace",
+            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; start a workspace for work that needs isolation, runs in parallel, or spans repositories or sessions; or list, resume, archive or remove a task workspace",
             "`task`",
         ),
         (
@@ -447,6 +447,9 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             .any(|(work, _)| work.starts_with("Plan a feature before it is built")),
         "{routes:?}"
     );
+    assert!(root.contains(
+        "The change is `quick`, whatever its size, unless it needs isolation, runs in parallel, or spans repositories or sessions: that is `task`."
+    ));
     for required in [
         "Load `vibe` only if it is absent from the current main session.",
         "Skip it for a plain question.",
@@ -471,6 +474,35 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             readme.contains(required),
             "missing resume instruction {required}"
         );
+    }
+}
+
+/// D61: on the whole guest path the builder leaves the plan alone.
+#[test]
+fn the_task_builder_commits_only_code_on_the_guest_path() {
+    let (_home, dir) = materialized("payload-task-guest");
+    let flat = |rel: &str| {
+        let text = fs::read_to_string(dir.join(rel)).unwrap();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let builder = flat("claude/agents/task-builder.md");
+    for required in [
+        "no spec root",
+        "no `vibe:` block in `AGENTS.md` and no tracked `.vibe/`",
+        "Git excludes `docs/superpowers/`",
+        "the dispatch says guest path",
+        "run no tick command",
+        "report the steps that passed",
+        "commit only code, never `docs/superpowers/`",
+    ] {
+        assert!(builder.contains(required), "builder misses {required}");
+    }
+    let task = flat("claude/skills/task/SKILL.md");
+    for required in [
+        "no spec root, or Git excludes `docs/superpowers/`",
+        "Say \"guest path\" in the builder's dispatch",
+    ] {
+        assert!(task.contains(required), "task skill misses {required}");
     }
 }
 
