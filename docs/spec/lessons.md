@@ -421,3 +421,8 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** Before you ask for approval of a direction or a large plan, give the whole package to two agents that wrote none of it. One checks it against the user's literal words, one asks what can go or come later and how early you learn that it works.
 **Tags:** strategy.spec, feature.plan, planning, review
 **Date:** 2026-12-29
+
+### A dogfood proves only what the session loaded
+**Pattern:** After a reinstall at the same version, Claude kept the cached plugin, and an open session kept the old agent text. A dogfood of new builder rules ran the old ones.
+**Rule:** Before you count a real run as proof, check what it ran: compare the installed files with the branch, start a new session, or have the agent quote the rule under test.
+**Tags:** process, install, agents, testing
