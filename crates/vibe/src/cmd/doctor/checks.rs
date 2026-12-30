@@ -756,6 +756,33 @@ fn store_checks(c: &Inputs, h: Harness, o: &mut Out) {
     }
 }
 
+/// The shared instructions every host reads still name the skill by its old name. Reported
+/// once, at the first line that does; the file is the user's, so it is never edited.
+fn retired_name_check(c: &Inputs, o: &mut Out) {
+    const OLD: &str = "vibe-root";
+    let file = c.paths.store_agents();
+    let Ok(text) = fs::read_to_string(&file) else {
+        return;
+    };
+    let word = |ch: char| ch.is_alphanumeric() || ch == '-' || ch == '_';
+    let whole = |line: &str| {
+        line.match_indices(OLD)
+            .any(|(at, _)| !line[..at].ends_with(word) && !line[at + OLD.len()..].starts_with(word))
+    };
+    if let Some(n) = text.lines().position(whole) {
+        o.add(
+            "retired-skill-name",
+            Severity::Warning,
+            None,
+            format!(
+                "{}:{}: the skill `vibe-root` is now called `vibe` \u{2014} write `vibe` instead",
+                file.display(),
+                n + 1
+            ),
+        );
+    }
+}
+
 // --- Hermes -----------------------------------------------------------------------------
 
 /// Keys that appear twice in one mapping of a Hermes `config.yaml`: a top-level key, or a
@@ -1465,6 +1492,7 @@ pub fn check(c: &Inputs, hosts: &[Harness]) -> Vec<Finding> {
         host_checks(c, *h, &mut o);
         extras_checks(c, *h, &mut o);
     }
+    retired_name_check(c, &mut o);
     let bins = std::mem::take(&mut o.bins);
     for (h, bin) in &bins {
         bin_checks(*h, bin, &mut o);
