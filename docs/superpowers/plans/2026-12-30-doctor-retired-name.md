@@ -26,4 +26,6 @@ Check: `env -u CLAUDE_PROJECT_DIR cargo test --locked -p vibe --test cmd_doctor`
 
 ## Done when
 
-- [ ] `bash scripts/check.sh check --base origin/claude/task-end-to-end` passes.
+- [x] `bash scripts/check.sh check --base origin/claude/task-end-to-end` passes. CI runs its parts as jobs: `spec`, `lint`, `test`, `test (macos)`, `e2e` and `ci` are green on `30ebc94` (#308). On the build machine `spec` and `test` pass (3189 Rust tests, 0 failed, and every script suite). `lint` and `e2e` fail there without this change too: shellcheck 0.9.0 flags the untouched `tests/install-bootstrap.sh`, and `eval/probe` fails the same two lines with a `vibe` built from the base commit.
+
+The two shape changes are written in `feature.compound`, after the review. `vibe flow compound` checks them.
