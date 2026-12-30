@@ -3,7 +3,7 @@
   "version": "{{version}}",
   "description": "Spec-first workflow harness: the vibe, spec, flow, strategy, quick, review, task and config skills and hooks served by the vibe binary.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "homepage": "https://github.com/LennardZuendorf/vibe",
   "omp": { "extensions": ["./vibe.ts"] }
 }

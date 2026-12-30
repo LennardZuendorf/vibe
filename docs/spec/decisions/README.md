@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Decisions
@@ -48,8 +48,9 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D62 — Autopilot on a leash](d62-autopilot-on-a-leash.md)
 - [D63 — Behaviour is proven by evals](d63-behaviour-is-proven-by-evals.md)
 - [D64 — One status screen](d64-one-status-screen.md)
-- [D65 — Orchestrator first, roles from instructions](d65-orchestrator-first.md)
-- [D66 — Debug is debug-and-fix on the quick states](d66-debug-and-fix-on-quick.md)
+- [D65 — A task runs end to end](d65-task-runs-end-to-end.md)
+- [D66 — Orchestrator first, roles from instructions](d66-orchestrator-first.md)
+- [D67 — Debug is diagnosis only](d67-debug-is-diagnosis.md)
 
 ## Retired
 

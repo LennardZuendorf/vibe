@@ -470,7 +470,25 @@ pub fn render_table(rows: &[Row], detail: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_ts;
+    #![allow(clippy::expect_used)]
+
+    use super::{ledger, parse_ts};
+
+    #[test]
+    fn a_session_line_is_not_a_transition() {
+        let root = vibe_core::testscratch::scratch("vibe", "ledger-session-line");
+        let path = root.join("ledger.jsonl");
+        std::fs::write(
+            &path,
+            "{\"ts\":\"2026-01-01T00:00:00Z\",\"kind\":\"transition\",\"from\":\"idle\",\"to\":\"quick.fix\"}\n\
+             {\"ts\":\"2026-01-02T00:00:00Z\",\"kind\":\"hook\",\"session\":\"s\"}\n",
+        )
+        .expect("ledger");
+        let read = ledger(&path);
+        assert_eq!(read.transitions, ["2026-01-01T00:00:00Z idle -> quick.fix"]);
+        assert_eq!(read.last_ts, parse_ts("2026-01-01T00:00:00Z"));
+        assert_eq!(read.problem, None);
+    }
 
     #[test]
     fn parses_rfc3339_seconds() {

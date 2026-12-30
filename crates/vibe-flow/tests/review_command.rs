@@ -747,7 +747,7 @@ fn command_dismiss_a_repeat_marked_worse_is_kept_and_verified() {
     worse["worse"] = json!(true);
     fx.script("s2", &json!({"findings": [worse]}));
     assert_eq!(
-        verify_prompts_mentioning(&fx, "dismissed this finding earlier"),
+        verify_prompts_mentioning(&fx, "This finding was dismissed earlier"),
         0
     );
     let o = fx.review(&["--feature", "login", "--json"]);
@@ -756,7 +756,7 @@ fn command_dismiss_a_repeat_marked_worse_is_kept_and_verified() {
     assert_eq!(v["findings"][0]["id"], "f-block");
     assert_eq!(v["findings"][0]["verdict"], "confirmed");
     assert_eq!(
-        verify_prompts_mentioning(&fx, "dismissed this finding earlier"),
+        verify_prompts_mentioning(&fx, "This finding was dismissed earlier"),
         1,
         "the verifier is told the finding was dismissed and re-raised as worse"
     );

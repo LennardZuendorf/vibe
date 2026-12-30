@@ -1,13 +1,13 @@
 ---
 type: flow
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Workflow Surface
 
 The five kinds of work are in [how vibe works](../../../concepts/how-vibe-works.md). This note is about the cursor behind planned features and strategy.
 
-**Today** the shipped machine also has `setup` and `quick` flows, and the instructions send every change through a flow. [D59](../../../decisions/d59-the-request-is-the-approval.md) and [D60](../../../decisions/d60-workflows-not-tools.md) replace that for direct requests; the change is planned for M2.
+**Today** the shipped machine also has `setup` and `quick` flows, and the instructions send every change through a flow. [D59](../../../decisions/d59-the-request-is-the-approval.md) and [D60](../../../decisions/d60-workflows-not-tools.md) replace that for direct requests; the change is planned for M2. Until then `quick` is the one workflow for direct changes. [D67](../../../decisions/d67-debug-is-diagnosis.md) adds a `debug` skill that finds a cause in `quick.triage`; it is not built and adds no state.
 
 States, delegates, write surfaces and legal edges are **data** in `flow/state-machine.json`. This table says only what a stage is *for*.
 
@@ -19,7 +19,7 @@ States, delegates, write surfaces and legal edges are **data** in `flow/state-ma
 | `feature.design`, `feature.plan` | Write a design, then a task plan with a check per task. |
 | `feature.impl`, `feature.verify` | Execute the plan test-first, then collect evidence and a review. |
 | `feature.compound` | Write the declared shape changes, then `vibe flow compound` records the lesson, removes the design and plan and returns to `idle`. |
-| `quick.triage`, `quick.fix`, `quick.verify` | Restore intended behaviour: find the cause, fix it test-first, prove the fix. |
+| `quick.triage`, `quick.fix`, `quick.verify` | A direct change: name the scope or find the cause, make the change test-first, prove it. |
 
 Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate.
 
@@ -52,7 +52,7 @@ flowchart LR
         verify -->|"drift"| plan
     end
     idle(("idle")):::key --> detect & brainstorm & triage & design
-    triage -->|"new behaviour or redesign"| design
+    triage -->|"needs a plan: task"| design
     apply & spec & check & compound --> done(("idle"))
     classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
 ```

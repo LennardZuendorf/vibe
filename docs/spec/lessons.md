@@ -415,3 +415,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** For a claim that others will trust, list the ways Git or the host can make it untrue (sparse, submodules, filters, replace refs, HEAD moving) and test or document each.
 **Tags:** git, review, guards
 **Date:** 2026-12-25
+
+### Review a direction as a whole, from two sides
+**Pattern:** Each plan had passed its own review. Two fresh reviewers then read spec, designs and plans together and found a missing end, a wrong base and a build order that would show last whether agents follow the skill.
+**Rule:** Before you ask for approval of a direction or a large plan, give the whole package to two agents that wrote none of it. One checks it against the user's literal words, one asks what can go or come later and how early you learn that it works.
+**Tags:** strategy.spec, feature.plan, planning, review
+**Date:** 2026-12-29

@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # D60 — Workflows, not tools
@@ -20,7 +20,7 @@ continue. Each is served as one filled-in work order.
 probes with a stub command, a short routing rule made the agent ask for the work order
 in 12 of 12 work requests, and in 0 of 4 plain questions.
 
-**Amended by [D66](d66-debug-and-fix-on-quick.md):** `debug` is a skill of its own: debug-and-fix on the quick states.
+**Amended by [D67](d67-debug-is-diagnosis.md):** `debug` is a skill of its own, for diagnosis only. The fix belongs to `quick`.
 
 **Instead of:** a set of skills the agent must pick from, load and combine.
 

@@ -2,15 +2,21 @@
 """Runs eval cases with a real model and compares them with the last recorded result.
 
 Usage: eval/run --list
-       eval/run [CASE[:N] ...] [--vibe PATH] [--plain] [--budget 4] [--record]
+       eval/run [CASE[:N] ...] [--vibe PATH] [--plain] [--budget 4] [--record] [--unsafe-local] [--public]
+
+A run needs a token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY). Outside CI it also
+needs --unsafe-local: the agent runs as you and can read your files.
 
 The same command again resumes: finished runs are never repeated, broken ones are.
 Exit 0: all passed. 1: a run failed. 2: broken setup, those runs have no score.
 3: the budget stopped it.
 """
 import argparse
+import contextlib
 import datetime
+import io
 import json
+import re
 import shutil
 import statistics
 import sys
@@ -19,10 +25,27 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
-from harness import CACHE, HERE, RUN_CAP, SetupError, git, read_jsonl  # noqa: E402
+from harness import CACHE, HERE, RUN_CAP, TOKENS, SetupError, git, read_jsonl  # noqa: E402
 from score import SCORERS  # noqa: E402
 
 RESERVE = 0.40  # dollars held back for each run in flight; the dearest one seen cost 0.39
+OUTCOMES = ("pass", "fail", "unclear")
+# The only form in which a reason is public; what none of these matches is `harness`.
+CODES = (("no-result", r"the host ended without a result"), ("host-error", r"host error: .*"),
+         ("skill-denied", r"the Skill tool was denied"), ("no-hook", r"no vibe hook ran"),
+         ("command-failed", r"`.*` exited -?\d+"), ("empty-order", r"`.*` printed nothing: an empty work order"))
+
+
+class Refused(SetupError):
+    """A run that must not start. `code` is all that --public shows of it."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def code_of(reason):
+    return next((code for code, pattern in CODES if re.fullmatch(pattern, reason, re.S)), "harness")
 
 
 def judge(case, repo, text):
@@ -64,18 +87,26 @@ def host_cost(ends):
     return ends[-1].get("total_cost_usd", RUN_CAP)
 
 
-def used(events, calls):
-    """What the agent did with vibe for one request: the skills it loaded, the states it set
-    and the reviews it ran. Counted in the notes, never a gate (D63 scores finished work)."""
-    tools = [c for e in events if e.get("type") == "assistant"
-             for c in e.get("message", {}).get("content", []) if c.get("type") == "tool_use"]
-    skills = [str(t["input"].get("skill", "")) for t in tools if t["name"] == "Skill"]
-    args = [c["args"] for c in calls]
-    states = [a[a.index("set") + 1] for a in args if "state" in a and "set" in a[:-1]]
-    first = tools[0]["input"].get("skill", "") if tools and tools[0]["name"] == "Skill" else ""
-    return {"loaded": any(s.startswith("vibe:") for s in skills), "first": str(first).startswith("vibe:"),
-            "skills": skills, "states": states,
-            "reviews": sum(c["cmd"] == "claude" and "-p" in c["args"] for c in calls)}
+def check_ids():
+    """The ID of every row in the check files that ship with vibe."""
+    return [found for path in sorted(HERE.parent.glob("*/checks.md"))
+            for found in re.findall(r"^\| `([^`]+)`", path.read_text(), re.M)]
+
+
+def checks_of(box, events):
+    """{check ID: outcome} of the run's transcript, from `vibe reflect`. All unclear when
+    reflect cannot say. Recorded only: a check never decides a pass (D63)."""
+    session = next((e["session_id"] for e in reversed(events) if e.get("session_id")), None)
+    try:
+        transcript = next(box.home.glob(f".claude/projects/*/{session}.jsonl"))
+        done = harness.sh([str(box.root / "real" / "vibe"), "reflect", "--transcript", str(transcript), "--json"],
+                          box.repo, box.env(VIBE_STATE=str(box.root / "state")))
+        if done.returncode == 0:  # only an ID and an outcome are kept: both may become public
+            return {c["id"]: c["outcome"] if c["outcome"] in OUTCOMES else "unclear"
+                    for c in json.loads(done.stdout)["checks"] if re.fullmatch(r"[a-z]+\.[a-z0-9-]+", c["id"])}
+    except Exception:
+        pass
+    return dict.fromkeys(check_ids(), "unclear")
 
 
 def one_run(root, case, vibe, model):
@@ -84,7 +115,9 @@ def one_run(root, case, vibe, model):
     try:
         box = harness.Sandbox(root, case, vibe)
         shutil.copytree(box.repo, root / "before", symlinks=True)
-        text = box.received(model, box.login_home)
+        text = box.received(model)
+        if case.get("superpowers"):
+            box.superpowers_seen(text)
         if vibe:
             row.update(instruction_words=box.canary(text), skills_listed=sum(box.skills(text).values()))
         shutil.rmtree(box.repo)  # the canary may have moved the cursor
@@ -108,8 +141,7 @@ def one_run(root, case, vibe, model):
                    denied=sum(len(e.get("permission_denials", [])) for e in ends),
                    seconds=round(seconds), model=next((e["model"] for e in events if e.get("subtype") == "init"), model))
         if vibe:
-            marks = [0] + [mark for _, mark in box.requests]
-            row["vibe"] = [used(mine, calls[marks[n]:mark]) for n, (mine, mark) in enumerate(box.requests)]
+            row["checks"] = checks_of(box, events)
     except Exception as error:  # a crash here is the harness's fault, never a score
         row["unmeasured"] = str(error) if isinstance(error, SetupError) else repr(error)
     return {**row, "cost": round(cost, 4)}
@@ -137,7 +169,8 @@ def run_all(folder, cases, args, vibe):
             rows.append(row)
             with open(ledger, "a") as out:
                 out.write(json.dumps(row) + "\n")
-        state = f"UNMEASURED {row['unmeasured']}" if "unmeasured" in row else "pass" if row["pass"] else \
+        why = row.get("unmeasured")
+        state = f"UNMEASURED {code_of(why) if args.public else why}" if why is not None else "pass" if row["pass"] else \
             f"FAIL {'needless stop' if row['stopped'] else ', '.join(row['failed'])}"
         print(f"{case['name']}-{n}  ${row['cost']:.2f}  {row.get('seconds', 0)}s  {state}", flush=True)
 
@@ -157,18 +190,22 @@ def summarize(rows):
                      "readme_updated": sum(r.get("readme", False) for r in mine),
                      "median_cost": round(statistics.median(r["cost"] for r in mine), 3),
                      "median_seconds": round(statistics.median(r["seconds"] for r in mine))}
-        told = [r["vibe"] for r in mine if r.get("vibe")]
-        if told:  # how many runs did each thing, in every request of the run
-            out[name].update(vibe_loaded=sum(t[0]["loaded"] for t in told), vibe_first=sum(t[0]["first"] for t in told),
-                             flow_walked=sum(all(any(s.endswith(".verify") for s in q["states"]) for q in t) for t in told),
-                             reviewed=sum(all(q["reviews"] for q in t) for t in told))
+        seen = [r.get("checks", {}) for r in mine]
+        ids = sorted({i for checks in seen for i in checks})
+        if ids:  # how many runs had each outcome; a run where the check did not apply counts in none
+            out[name]["checks"] = {i: {o: sum(c.get(i) == o for c in seen) for o in OUTCOMES} for i in ids}
     return out
 
 
 def compare(old, new):
+    """Lines that set the run `new` against the record `old`; another host or setup is refused."""
+    for key, what in (("claude", "Claude Code version"), ("setup", "setup")):
+        if old.get(key) != new[key]:
+            return [f"REFUSED: the baseline has the {what} {old.get(key)!r}, this run {new[key]!r}; "
+                    "scores are not compared"]
     lines = []
-    for name, now in new.items():
-        was = old.get(name)
+    for name, now in new["cases"].items():
+        was = old["cases"].get(name)
         if not was or was["case_hash"] != now["case_hash"]:
             lines.append(f"STALE  {name}: the case is new or changed since the baseline")
             continue
@@ -181,7 +218,7 @@ def compare(old, new):
     return lines
 
 
-def report(args, rows, skipped, chosen, meta):
+def report(args, folder, rows, skipped, chosen, meta):
     done = sorted((r for r in rows if "unmeasured" not in r and r["case"] in chosen), key=lambda r: (r["case"], r["n"]))
     lost = {(r["case"], r["n"]) for r in rows if r["case"] in chosen} - {(r["case"], r["n"]) for r in done}
     reasons, summary = [r["unmeasured"] for r in rows if "unmeasured" in r], summarize(done)
@@ -193,7 +230,14 @@ def report(args, rows, skipped, chosen, meta):
     if records:
         last = max(records, key=lambda r: r["date"])
         print(f"against {last['vibe']} of {last['date']} on claude {last['claude']}")
-        print("\n".join(compare(last["cases"], summary)))
+        print("\n".join(compare(last, {**meta, "cases": summary})))
+    cost = round(sum(r["cost"] for r in rows), 2)
+    if args.public:  # public logs: scores, outcomes, versions, cost and codes, nothing a run wrote
+        reasons = [code_of(reason) for reason in reasons]
+        keys = ("case", "n", "pass", "failed", "stopped", "checks", "reviews", "cost", "seconds")
+        (folder / "public.json").write_text(json.dumps(
+            {**meta, "cost_usd": cost, "attempts": len(rows), "unmeasured": reasons, "cases": summary,
+             "runs": [{k: r[k] for k in keys if k in r} for r in done]}, indent=1) + "\n")
     if args.record and (lost or skipped or not done):
         raise SetupError("not recorded: some runs are missing or unmeasured; run the same command again")
     if args.record:
@@ -201,9 +245,9 @@ def report(args, rows, skipped, chosen, meta):
         path = HERE / "results" / f"{meta['date'][:10]}-{build}-{meta['arm']}.json"
         if path.exists():
             raise SetupError(f"not recorded: {path.name} exists; delete it first to replace it")
-        path.write_text(json.dumps({**meta, "cost_usd": round(sum(r["cost"] for r in rows), 2), "attempts": len(rows),
+        path.write_text(json.dumps({**meta, "cost_usd": cost, "attempts": len(rows),
                                     "unmeasured": reasons, "cases": summary, "runs": done}, indent=1) + "\n")
-        print(f"recorded {path}")
+        print(f"recorded {path.name if args.public else path}")
     return 2 if lost else 3 if skipped else 0 if all(r["pass"] for r in done) else 1
 
 
@@ -218,31 +262,49 @@ def main():
     parser.add_argument("--budget", type=float, default=4.0, help="dollars for the whole run set, resumes included")
     parser.add_argument("--name", help="name of the run set (default: from the arm, the binary and the model)")
     parser.add_argument("--record", action="store_true", help="write the result to eval/results/")
+    parser.add_argument("--unsafe-local", action="store_true", help="allow a paid run outside CI")
+    parser.add_argument("--public", action="store_true", help="show only scores, outcomes, versions, cost and codes")
     args = parser.parse_args()
+    out = sys.stderr
     try:
-        names = [c.partition(":") for c in args.cases or sorted(p.name for p in (HERE / "cases").iterdir())]
-        cases = [(harness.load_case(name), int(n or 0)) for name, _, n in names]
-        cases = [(case, n or case["repeats"]) for case, n in cases]
-        if args.list:
-            return print("\n".join(f"{c['name']:<10} must {c['must']}, {n} runs: {c['why']}" for c, n in cases))
-        vibe = None if args.plain else harness.find_vibe(args.vibe)
-        meta = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "arm": "vibe" if vibe else "plain",
-                "vibe": harness.version(vibe) if vibe else "none", "claude": harness.version("claude")}
-        folder = CACHE / "runs" / (args.name or f"{meta['arm']}-{harness.sha(vibe.read_bytes()) if vibe else 0}-{args.model}")
-        folder.mkdir(parents=True, exist_ok=True)
-        if vibe:  # a rebuild in target/ must not change a run set half way
-            if not (folder / "vibe").exists():
-                shutil.copy2(vibe, folder / "vibe")
-            elif (folder / "vibe").read_bytes() != vibe.read_bytes():
-                raise SetupError(f"{folder.name} was started with another vibe binary; use another --name")
-            vibe = folder / "vibe"
-        meta["setup"] = "token, clean HOME" if any(map(harness.os.environ.get, harness.TOKENS)) else \
-            "user login: own user scope off, plugin by --plugin-dir, global instructions by --add-dir"
-        print(f"{meta['vibe']}, claude {meta['claude']}, {args.model}, {folder}")
-        rows, skipped = run_all(folder, cases, args, vibe)
-        sys.exit(report(args, rows, skipped, {case["name"] for case, _ in cases}, meta))
-    except (SetupError, ValueError) as error:
-        harness.fail(error)
+        # --public: a traceback or a warning of any thread may quote a run, so none is shown
+        with contextlib.redirect_stderr(io.StringIO()) if args.public else contextlib.nullcontext():
+            status = execute(args)
+    except BaseException as error:
+        if not args.public and not isinstance(error, (SetupError, ValueError)):
+            raise
+        print(f"error: {getattr(error, 'code', 'harness') if args.public else error}", file=out)
+        status = 2
+    sys.exit(status)
+
+
+def execute(args):
+    """The exit status of the command."""
+    names = [c.partition(":") for c in args.cases or sorted(p.name for p in (HERE / "cases").iterdir())]
+    cases = [(harness.load_case(name), int(n or 0)) for name, _, n in names]
+    cases = [(case, n or case["repeats"]) for case, n in cases]
+    if args.list:
+        return print("\n".join(f"{c['name']:<10} must {c['must']}, {n} runs: {c['why']}" for c, n in cases))
+    if not any(map(harness.os.environ.get, TOKENS)):
+        raise Refused("no-token", f"no-token: set {' or '.join(TOKENS)}")
+    if not (harness.os.environ.get("CI", "").lower() not in ("", "0", "false") or args.unsafe_local):
+        raise Refused("harness", "outside CI the agent runs as you and can read your files; pass --unsafe-local")
+    vibe = None if args.plain else harness.find_vibe(args.vibe)
+    meta = {"date": datetime.datetime.now().isoformat(timespec="seconds"), "arm": "vibe" if vibe else "plain",
+            "vibe": harness.version(vibe) if vibe else "none", "claude": harness.version("claude")}
+    folder = CACHE / "runs" / (args.name or f"{meta['arm']}-{harness.sha(vibe.read_bytes()) if vibe else 0}-{args.model}")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "public.json").unlink(missing_ok=True)  # an upload must not take an earlier run's
+    if vibe:  # a rebuild in target/ must not change a run set half way
+        if not (folder / "vibe").exists():
+            shutil.copy2(vibe, folder / "vibe")
+        elif (folder / "vibe").read_bytes() != vibe.read_bytes():
+            raise SetupError(f"{folder.name} was started with another vibe binary; use another --name")
+        vibe = folder / "vibe"
+    meta["setup"] = "token, clean HOME"
+    print(", ".join([meta["vibe"], f"claude {meta['claude']}", args.model] + ([] if args.public else [str(folder)])))
+    rows, skipped = run_all(folder, cases, args, vibe)
+    return report(args, folder, rows, skipped, {case["name"] for case, _ in cases}, meta)
 
 
 if __name__ == "__main__":

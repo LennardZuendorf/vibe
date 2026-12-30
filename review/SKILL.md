@@ -191,5 +191,5 @@ Try to disprove the finding above. Read the cited code and what it calls. Answer
 <!-- /vibe:review:task-verifier -->
 
 <!-- vibe:review:reraised -->
-A person dismissed this finding earlier. The reviewer raised it again and says the code got worse since. Reject it unless the code now shows a worse defect than when it was dismissed.
+This finding was dismissed earlier. The reviewer raised it again and says the code got worse since. Reject it unless the code now shows a worse defect than when it was dismissed.
 <!-- /vibe:review:reraised -->

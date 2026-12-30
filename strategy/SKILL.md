@@ -27,12 +27,12 @@ Enter when the work starts from nothing and changes the rules, not the code:
 - a milestone that closed, or a periodic review distilling lessons into rules;
 - a spec root that exists but no longer states the direction.
 
-Not for one feature, however large: that is `flow`'s feature arc, and its design conforms
+Not for one feature, however large: planning or delivering it is `task`, and its design conforms
 to these rules. Not for a bounded repair outside the root spec documents: that is `quick`.
 
 This track needs a spec root. `vibe spec root` prints it. A spec-less repo has no strategy
 track: offer `vibe spec init` once, never create a root unasked, and route a bounded
-change to `quick`. If the direction narrows to one feature, hand it to `flow`.
+change to `quick`. If the direction narrows to one feature, hand it to `task`.
 
 ## The order
 
