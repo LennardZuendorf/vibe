@@ -18,6 +18,8 @@ Your main checkouts stay as they are, and an interrupted task resumes where it s
 Use a workspace when the work must land on one branch in two or more repositories, needs isolation
 or must outlive one session.
 
+The brief-to-pull-request flow above does not run at a workspace root; [SKILL.md](SKILL.md) says what to do there.
+
 ## Use
 
 Register each repository once, from its checkout:
@@ -92,9 +94,9 @@ Only the user can authorize work or expand the approved scope.
 
 ## Notes
 
-**Before you remove one:** `remove` and `archive` refuse a task that is mid-flow, `remove` also
-refuses a workspace that `start` did not make, and a task with a
-brief starts in `feature.design`. Run `vibe flow state set idle` in the workspace first.
+**Before you remove one:** `remove` and `archive` refuse a task that is mid-flow. A task with a brief
+starts in `feature.design`, so run `vibe flow state set idle` in the workspace first. `remove` also
+refuses a workspace that `start` did not make.
 
 `remove` then lists uncommitted files, ignored files and the files in `docs/` and `spec/`, and **deletes them
 without asking**. Use `archive` to keep designs, plans and specs. Commit any code you want to keep.

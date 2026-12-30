@@ -531,6 +531,36 @@ fn the_task_skill_runs_a_feature_to_a_pull_request() {
     }
 }
 
+/// The flow needs one Git checkout, so the shipped text says what to do in a workspace.
+#[test]
+fn the_task_skill_states_that_its_flow_does_not_run_at_a_workspace_root() {
+    let (_home, dir) = materialized("payload-task-workspace-limit");
+    let flat = |rel: &str| {
+        let text = fs::read_to_string(dir.join(rel)).unwrap();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let task = flat("claude/skills/task/SKILL.md");
+    for required in [
+        "covers one repository in a normal checkout",
+        "does not run at a `vibe task` workspace root",
+        "`vibe flow --root <root> orders`",
+        "commit in each repository worktree",
+        "wrap up by hand as `vibe flow compound` prints",
+    ] {
+        assert!(task.contains(required), "task skill misses {required}");
+    }
+    let readme = flat("claude/skills/task/README.md");
+    let workspaces = readme
+        .split_once("## Workspaces")
+        .and_then(|(_, rest)| rest.split_once("## Use"))
+        .map(|(section, _)| section)
+        .unwrap();
+    assert!(
+        workspaces.contains("does not run at a workspace root"),
+        "task README misses the workspace limit"
+    );
+}
+
 #[test]
 fn skills_copied_not_symlinked() {
     let (_home, dir) = materialized("payload-skills");
