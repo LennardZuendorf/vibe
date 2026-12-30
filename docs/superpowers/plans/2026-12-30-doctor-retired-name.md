@@ -6,6 +6,8 @@
 
 **Where:** branch `claude/doctor-retired-name`, made from `claude/task-end-to-end` (#307). Pass `--base origin/claude/task-end-to-end` to `simplify`, `review` and `compound`. The PR text says: merge #307 first, then point this PR at `main`.
 
+**Approved:** 2026-12-30 "get a review on the plan, do the changes based on your recommendations. When approved by the reviewer work through the full plan end to end using sol subagents and present me with a finished, reviewed and fixed PR that is green and ready to be merged" (relayed word for word by the coordinating session; the user's answer to its question about `task-flow`, whose plan contains this change as option A and one small extra PR. The plan reviewer approved this plan first. No "Sol" model exists here: the builder is Sonnet, reviewers are Opus.)
+
 **Out of scope:** other files, other retired names, an automatic fix, `docs/spec/**` (the wrap-up writes the shape changes).
 
 ### Task 1: The `retired-skill-name` warning
