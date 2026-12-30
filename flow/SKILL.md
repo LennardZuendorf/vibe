@@ -25,7 +25,7 @@ Eight skills ship together. `vibe` is the root: it routes and owns precedence. `
 spec root only. This skill, `flow`, owns the cursor once a flow starts, plus the continuation
 arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
 each with its own skill. `review` holds the severity rubric and the verdict contract. `task`
-gives isolated, resumable or multi-repo work its own workspace. `config` owns the store every host is projected from.
+takes a feature from a brief to a pull request and manages task workspaces. `config` owns the store every host is projected from.
 Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
 
 Cold start: a missing `.vibe/run/flow/state.json` means `idle`. Run `vibe flow status` to read the
@@ -33,11 +33,11 @@ cursor and `vibe flow orders` for the current state's orders. `vibe install` wir
 
 ## Contract
 
-The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is a literal reply from the user naming the gate (`approve plan`); silence, another gate or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe flow state set`; the GSD aliases are data, not executable commands yet.
+The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is the user's own words: a literal reply naming the gate (`approve plan`), a clear yes to a question that named it, or their standing instruction not to ask. One question may name both feature gates; shipping on an earlier yes needs the verdict `passed`. Silence, another gate, another agent or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe flow state set`; the GSD aliases are data, not executable commands yet.
 
 ## Delegation protocol
 
-Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word, except in `quick`. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Run `vibe flow dispatch` and pass its output as the subagent prompt; subagents receive no per-turn orders.
+Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word, except in `quick`. Pin a model tier on every dispatch: `sonnet` for implementation and trace work; `opus` for design and review. Subagents receive no per-turn orders, so their prompt carries what they need.
 
 ## The machine — infra
 
@@ -173,7 +173,7 @@ skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpow
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.impl -->
-skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD · write src/**, tests/** · freeze docs/{spec,superpowers} · root ticks passed steps · cite tasks · accept: each task test passes · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set feature.verify
+skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD · write src/**, tests/** · freeze docs/{spec,superpowers} · builder ticks its steps · cite tasks · accept: each task test passes · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set feature.verify
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.verify -->

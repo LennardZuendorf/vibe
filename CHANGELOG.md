@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
+  plan a feature now routes there. One question may approve both feature gates.
+- Builders tick their own plan steps.
 - `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
   outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
   `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.

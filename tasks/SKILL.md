@@ -1,9 +1,9 @@
 ---
 name: task
 description: >-
-  Use when work needs its own workspace (parallel, multi-repo, many sessions), or to list, resume or remove tasks.
+  Use when a feature should be planned and built up to a pull request, to continue one, or to manage task workspaces.
 user-invocable: true
-argument-hint: "[start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
+argument-hint: "[<brief|issue>|continue|start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
 compatibility: "Required: vibe. Optional: none."
 ---
 

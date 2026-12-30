@@ -409,16 +409,12 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`flow`",
         ),
         (
-            "List, resume, archive or remove a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions",
+            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; or list, resume, archive or remove a task workspace",
             "`task`",
         ),
         (
             "Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note",
             "`strategy`",
-        ),
-        (
-            "Plan a feature before it is built: a wanted plan, or a brief or issue to be planned first",
-            "`flow`",
         ),
         (
             "Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/`",
@@ -444,6 +440,13 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             .collect();
         assert_eq!(found, [capability], "{request}");
     }
+    // D65: planning a feature starts in `task`, not in the flow arc.
+    assert!(
+        !routes
+            .iter()
+            .any(|(work, _)| work.starts_with("Plan a feature before it is built")),
+        "{routes:?}"
+    );
     for required in [
         "Load `vibe` only if it is absent from the current main session.",
         "Skip it for a plain question.",
