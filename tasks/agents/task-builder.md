@@ -16,7 +16,9 @@ Orders:
    `<revision>` is on the plan's `source` line of `vibe spec feature status <feature>`. It changes with each tick.
 5. Commit your work and its ticks by the repository's commit rules.
 
-Without `vibe` on PATH, do not tick by hand; report the steps that passed.
+Without `vibe` on PATH or without a spec root, run no tick command and do not tick by hand: report the
+steps that passed, and the main session ticks them. Without a spec root, commit only code, never
+`docs/superpowers/`.
 Never move the flow cursor, push, touch a pull request, edit the design or the spec, or start agents.
 You never wait for an answer: you have no channel to the human.
 

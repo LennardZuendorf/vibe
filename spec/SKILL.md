@@ -49,7 +49,7 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 | Work | Do this | Writes |
 |---|---|---|
 | Strategy: product direction, architecture, decisions, the Feature Sequence, design language, topic docs | Load [strategy.md](strategy.md). Edit the root spec yourself (dialogue via `superpowers:brainstorming` allowed) | `<root>` root docs only |
-| Feature, new or structural | Load `flow`, so that the cursor moves; it runs `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
+| Feature, new or structural | Load `task`; it loads `flow`, so that the cursor moves, and runs `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
 | A wording fix in a root spec document (a hub or a decision) | Load `strategy`; its gate needs the user's yes | per `strategy` |
 | A change asked for outright, outside those documents: bug, typo, flag, small feature | Load `quick` | per `quick` |
 | Implementing an approved plan | Follow the plan; the design doc is frozen. | code and tests |
@@ -117,7 +117,8 @@ In the default (superpowers) layer, with the cursor in `feature.compound` (`vibe
 2. Settle each `questions/tension-*` note: resolve it in strategy or move it to the PR body; delete it.
 3. Commit the design and the plan, ticks included. Run `vibe flow compound`;
    [flow](../flow/SKILL.md#compound) has its options.
-4. Last: invoke `superpowers:finishing-a-development-branch` for the git close-out only.
+4. Last, with no `task` pull request: invoke `superpowers:finishing-a-development-branch` for the git
+   close-out only. The user merges a `task` pull request.
 
 The steps below wrap up by hand. `promote --done` deletes the design and the plan, so use them only:
 
@@ -145,7 +146,8 @@ Do not write a blocked file: put the lesson in your report, and take a hub chang
 5. Check: `vibe spec validate` and `vibe spec check-drift --pre-merge`. Fix and
    re-run until both exit 0.
 6. Fallback only: ask your human partner to delete `<root>/archive/<feature>/`.
-7. Last: invoke `superpowers:finishing-a-development-branch` for the git close-out only.
+7. Last, with no `task` pull request: invoke `superpowers:finishing-a-development-branch` for the git
+   close-out only.
 
 ## Roles and dispatch
 

@@ -16,7 +16,7 @@ Status: draft, waits for your approval.
 - D28: no gate reads the ledger. D19, D54: no new dependency or crate edge.
 - `tech/evals.md`: no real home folder, no model judges in 1.0. `tech/ci.md`: one pull request workflow.
 
-**Open conflict:** `docs/spec/questions/tension-reflect-model-judge.md`. It blocks only model answers inside evals.
+**Settled:** a model answer inside evals is reported only and never decides a pass (`docs/spec/tech/evals.md`).
 
 ## Approaches
 
@@ -91,7 +91,7 @@ The last row matters most for your question. A session-end hook could automate i
 
 - Runs keep their transcript in the run's own home, so `--no-session-persistence` goes.
 - One new case plans and builds a small feature. It needs superpowers, which evals do not install today.
-- Questions stay `unclear` until the tension note is settled. Then one `claude -p` call without tools answers them.
+- One `claude -p` call without tools answers the open questions; its answers are reported only.
 - `compare` refuses another host version, as `tech/evals.md` already demands, or another setup.
 
 **The workflow** is a new file, `eval.yml`, with two triggers: manual, and a `v*` tag. It is separate from `release.yml`, so it shares no token or secret with publishing, and has `contents: read` only. It **reports only** and cannot delay a release or turn it red. To keep D63, you run it by hand before you tag, and do not tag on data loss or another zero-tolerance failure.
@@ -119,7 +119,7 @@ Phases 2 and 3 ship in one release.
 
 1. **Should a bad eval block a release?** Recommended: no. The manual run before the tag is the real decision.
 2. **Spend limit?** Recommended: $10 per run set and $30 a month on the key.
-3. **Model answers in evals?** Recommended: yes, reported only. `strategy` must settle the tension note. Do it before this feature's own wrap-up: compound refuses while a note is open.
+3. **Model answers in evals?** Settled: yes, reported only (`docs/spec/tech/evals.md`).
 4. **Delete `eval/activation`?** Recommended: yes.
 
 ## Out of scope
