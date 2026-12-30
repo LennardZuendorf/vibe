@@ -121,6 +121,39 @@ enum Command {
     },
     /// Run the independent review (forwards to `vibe-flow review`).
     Review,
+    /// Check how a piece of work followed its workflow, from the session transcripts.
+    #[command(args_conflicts_with_subcommands = true)]
+    Reflect {
+        #[command(subcommand)]
+        action: Option<ReflectAction>,
+        /// Check this transcript file.
+        #[arg(long, value_name = "FILE", conflicts_with = "recent")]
+        transcript: Option<PathBuf>,
+        /// Check the whole of the session this runs in, not the latest work.
+        #[arg(long, conflicts_with_all = ["transcript", "recent"])]
+        current: bool,
+        /// Check the last N sessions of this repository, one report each.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
+        recent: Option<u16>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReflectAction {
+    /// Store the answers to a report's open questions.
+    Answer {
+        /// The report to complete.
+        report: PathBuf,
+        /// JSON: [{"id","outcome","excerpt","reason"}].
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+        /// The agent answered itself, not a subagent.
+        #[arg(long = "self")]
+        self_graded: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -886,5 +919,36 @@ fn main() -> ExitCode {
             code(cmd::flow::flow(&args))
         }
         Command::Review => code(cmd::review::review(&[])),
+        Command::Reflect {
+            action,
+            transcript,
+            current,
+            recent,
+            json,
+        } => code(cmd::reflect::reflect(
+            match action {
+                Some(ReflectAction::Answer {
+                    report,
+                    file,
+                    self_graded,
+                }) => cmd::reflect::Request::Answer {
+                    report,
+                    file,
+                    self_graded,
+                },
+                None => match (transcript, recent) {
+                    (Some(file), _) => cmd::reflect::Request::Transcript { file, json },
+                    (None, Some(count)) => cmd::reflect::Request::Recent {
+                        count: count.into(),
+                        json,
+                    },
+                    (None, None) if current => cmd::reflect::Request::Current { json },
+                    (None, None) => cmd::reflect::Request::Latest { json },
+                },
+            },
+            &Env::from_process(),
+            &mut io::stdout(),
+            &mut io::stderr(),
+        )),
     }
 }

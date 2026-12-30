@@ -33,7 +33,7 @@ use crate::cmd::Outcome;
 use crate::content::{self, Content, Resolver, Trigger};
 use crate::cursor::read_cursor;
 use crate::machine::Machine;
-use crate::paths::FlowPaths;
+use crate::paths::{FlowPaths, is_session_id};
 
 /// The `UserPromptSubmit` event name, as the engine spells it.
 pub const PROMPT: &str = "user-prompt-submit-inject";
@@ -83,8 +83,9 @@ fn cursor_label(paths: &FlowPaths) -> (String, String) {
 // ---------------------------------------------------------------------------
 
 /// `UserPromptSubmit`: the turn's context. Silent without flow; never blocks.
-/// The payload is not read — the turn's prompt text takes no part in it.
-pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
+/// Only `session_id` is read from the payload, for the ledger; the turn's
+/// prompt text takes no part in it.
+pub fn prompt(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
     if let Some(note) =
         crate::cursor::v2_leftover(paths).or_else(|| crate::cursor::task_member_note(paths))
     {
@@ -94,6 +95,9 @@ pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
         return silent();
     }
     let (state, feature) = cursor_label(paths);
+    if state != "idle" {
+        record_session(paths, stdin);
+    }
     let machine = Machine::load_paths(paths).ok();
     let resolver = Resolver {
         state: &state,
@@ -135,6 +139,22 @@ pub fn prompt(paths: &FlowPaths, _stdin: &[u8]) -> Outcome {
     out.push_str(&warns);
     record_marker(paths, &key);
     Outcome::new(0, out, String::new())
+}
+
+/// Puts this session on the ledger, for `vibe reflect` to find. The payload's id
+/// wins over the environment's; an unsafe one records nothing. Best-effort: a
+/// ledger that cannot be written never fails or speaks in the hook.
+fn record_session(paths: &FlowPaths, stdin: &[u8]) {
+    let payload = serde_json::from_slice::<Value>(stdin).unwrap_or(Value::Null);
+    let session = match payload["session_id"].as_str().filter(|id| !id.is_empty()) {
+        Some(id) => Some(id).filter(|id| is_session_id(id)),
+        None => paths.session(),
+    };
+    if let Some(session) = session
+        && !crosses_link(paths.root(), &paths.ledger_path())
+    {
+        let _ = crate::ledger::record_session(paths, session);
+    }
 }
 
 /// The full orders for the state the cursor just moved into: the resolved orders,

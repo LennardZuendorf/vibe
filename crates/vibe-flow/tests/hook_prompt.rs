@@ -9,8 +9,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use support::{paths_for, root, write_cursor};
+use serde_json::Value;
+use support::{MapEnv, paths_for, root, write_cursor};
 use vibe_flow::hook::{prompt, session_start};
+use vibe_flow::paths::FlowPaths;
 
 /// The shipped standing rule.
 const STYLE: &str = "style: brief technical English · answer first · one idea per sentence · active voice · cut filler and hedging · keep code, paths, commands byte-exact\n";
@@ -323,6 +325,139 @@ fn prompt_text_never_cites_the_retired_commands() {
         assert!(!out.contains("set-state.sh"), "{state}: {out}");
         assert!(!out.contains("cli.mjs"), "{state}: {out}");
     }
+}
+
+// -- the session on the ledger ------------------------------------------------
+
+const MOVE: &str = "{\"ts\":\"2026-01-01T00:00:00Z\",\"kind\":\"transition\",\"from\":\"idle\",\"to\":\"quick.fix\",\"feature\":null,\"session\":\"first\"}\n";
+
+fn ledger_file(root: &Path) -> PathBuf {
+    root.join(".vibe/run/flow/ledger.jsonl")
+}
+
+fn ledger(root: &Path) -> String {
+    fs::read_to_string(ledger_file(root)).unwrap_or_default()
+}
+
+fn turn_in(root: &Path, env: &MapEnv, payload: &str) {
+    let paths = FlowPaths::resolve(Some(root), None, root, env);
+    let out = prompt(&paths, payload.as_bytes());
+    assert_eq!((out.code, out.stderr.as_str()), (0, ""));
+}
+
+/// The sessions the hook lines name, in order.
+fn sessions(root: &Path) -> Vec<String> {
+    ledger(root)
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["kind"] == "hook")
+        .map(|line| {
+            assert!(line["from"].is_null() && line["to"].is_null(), "{line}");
+            assert_eq!(line["ts"].as_str().map(str::len), Some(20), "{line}");
+            line["session"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn a_new_session_on_active_work_is_recorded_once() {
+    let root = flow_root("prompt-session");
+    cursor(&root, "quick.fix", None);
+    fs::write(ledger_file(&root), MOVE).unwrap();
+    let env = MapEnv::new(&[("CLAUDE_CODE_SESSION_ID", "from-env")]);
+
+    // The transition line already names this one.
+    turn_in(&root, &env, r#"{"session_id":"first"}"#);
+    assert_eq!(ledger(&root), MOVE);
+
+    // The payload wins over the variable; a second turn adds nothing.
+    turn_in(&root, &env, r#"{"session_id":"second"}"#);
+    turn_in(&root, &env, r#"{"session_id":"second"}"#);
+    assert_eq!(sessions(&root), ["second"]);
+
+    // Without a payload id the variable names the session.
+    turn_in(&root, &env, "{}");
+    turn_in(&root, &env, "not json");
+    assert_eq!(sessions(&root), ["second", "from-env"]);
+}
+
+#[test]
+fn a_session_seen_only_in_earlier_work_is_recorded_again() {
+    let root = flow_root("prompt-session-cycle");
+    cursor(&root, "quick.fix", None);
+    let back = MOVE.replace(
+        r#""from":"idle","to":"quick.fix""#,
+        r#""from":"quick.fix","to":"idle""#,
+    );
+    let next = MOVE.replace("first", "other");
+    fs::write(ledger_file(&root), format!("{MOVE}{back}{next}")).unwrap();
+    turn_in(&root, &MapEnv::new(&[]), r#"{"session_id":"first"}"#);
+    assert_eq!(sessions(&root), ["first"]);
+}
+
+#[test]
+fn work_without_a_ledger_gets_the_session() {
+    let root = flow_root("prompt-session-no-ledger");
+    cursor(&root, "quick.fix", None);
+    turn_in(&root, &MapEnv::new(&[]), r#"{"session_id":"only"}"#);
+    assert_eq!(sessions(&root), ["only"]);
+}
+
+#[test]
+fn an_unsafe_session_id_adds_no_line() {
+    let root = flow_root("prompt-session-unsafe");
+    cursor(&root, "quick.fix", None);
+    let env = MapEnv::new(&[("CLAUDE_CODE_SESSION_ID", "from-env")]);
+    turn_in(&root, &env, r#"{"session_id":"../x"}"#);
+    turn_in(
+        &root,
+        &MapEnv::new(&[("CLAUDE_CODE_SESSION_ID", "a/b")]),
+        "{}",
+    );
+    turn_in(&root, &MapEnv::new(&[]), "{}");
+    assert_eq!(ledger(&root), "");
+}
+
+#[test]
+fn an_idle_or_missing_flow_records_nothing() {
+    let env = MapEnv::new(&[]);
+    let payload = r#"{"session_id":"s"}"#;
+
+    let idle = flow_root("prompt-session-idle");
+    cursor(&idle, "idle", None);
+    turn_in(&idle, &env, payload);
+    assert!(!ledger_file(&idle).exists());
+    write_cursor(&idle, "{not json");
+    turn_in(&idle, &env, payload);
+    assert!(!ledger_file(&idle).exists());
+
+    let guest = vibe_core::testscratch::scratch("vibe-flow", "prompt-session-guest");
+    turn_in(&guest, &env, payload);
+    assert!(!guest.join(".vibe").exists(), "a guest got a trace of vibe");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_session_line_is_never_written_through_a_link() {
+    let root = flow_root("prompt-session-link");
+    let outside = vibe_core::testscratch::scratch("vibe-flow", "prompt-session-link-outside");
+    let keeper = outside.join("keeper.jsonl");
+    fs::write(&keeper, "keep\n").unwrap();
+    cursor(&root, "quick.fix", None);
+    std::os::unix::fs::symlink(&keeper, ledger_file(&root)).unwrap();
+    turn_in(&root, &MapEnv::new(&[]), r#"{"session_id":"s"}"#);
+    assert_eq!(fs::read_to_string(&keeper).unwrap(), "keep\n");
+}
+
+#[test]
+fn a_session_line_never_rotates_the_ledger() {
+    let root = flow_root("prompt-session-full");
+    cursor(&root, "quick.fix", None);
+    let full = format!("{MOVE}{}\n", "x".repeat(5 * 1024 * 1024));
+    fs::write(ledger_file(&root), &full).unwrap();
+    turn_in(&root, &MapEnv::new(&[]), r#"{"session_id":"late"}"#);
+    assert!(!root.join(".vibe/run/flow/ledger.jsonl.1").exists());
+    assert!(ledger(&root).starts_with(MOVE), "the cycle start was lost");
 }
 
 // -- session start ------------------------------------------------------------

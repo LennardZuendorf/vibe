@@ -16,6 +16,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Three invariants are tests now (`crates/vibe/tests/changelog.rs`): the heading is the file's first
   section, the ref compares the newest release to HEAD, and every version section has its link
   definition. A `CHANGELOG.md` edit now runs the `docs` suite that carries them (vibe#255).
+- `vibe reflect` checks how a piece of work followed its workflow, from the Claude Code session
+  transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
+  references and no session text, and never blocks. `--current` checks the running session,
+  `--transcript` and `--recent` others; `vibe reflect answer` stores the answers to the open questions.
+- The flow ledger names the Claude Code sessions of a piece of work, so `vibe reflect` can find
+  them. Only the session id is stored, under `.vibe/run/flow/`.
+- `vibe flow compound` and `vibe flow state set idle` run `vibe reflect` after the flow returns to
+  `idle`, for at most 15 seconds. A crash or a hang gives one warning and keeps the exit code.
+  The `config` skill ends with `vibe reflect --current`.
+
+### Changed
+
+- `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
+  outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
+  `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
+
+### Removed
+
+- `eval/activation/`, the older activation check for OpenCode.
 
 ## [0.10.0] — 2026-12-27
 

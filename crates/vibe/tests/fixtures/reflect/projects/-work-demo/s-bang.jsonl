@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2026-01-01T10:00:01.000Z","cwd":"/work/demo","version":"9.9.9","sessionId":"s-main","isSidechain":false,"message":{"role":"user","content":"<bash-input>ls</bash-input>"}}
+{"type":"user","timestamp":"2026-01-01T10:00:02.000Z","cwd":"/work/demo","version":"9.9.9","sessionId":"s-main","isSidechain":false,"message":{"role":"user","content":"<bash-stdout>invented</bash-stdout><bash-stderr></bash-stderr>"}}
+{"type":"user","timestamp":"2026-01-01T10:00:03.000Z","cwd":"/work/demo","version":"9.9.9","sessionId":"s-main","isSidechain":false,"message":{"role":"user","content":"<bash-stderr>invented</bash-stderr>"}}
+{"type":"user","timestamp":"2026-01-01T10:00:04.000Z","cwd":"/work/demo","version":"9.9.9","sessionId":"s-main","isSidechain":false,"message":{"role":"user","content":"<user-memory-input>invented</user-memory-input>"}}
+{"type":"attachment","timestamp":"2026-01-01T10:00:05.000Z","cwd":"/work/demo","version":"9.9.9","sessionId":"s-main","isSidechain":false,"attachment":{"type":"queued_command","prompt":"<bash-input>ls</bash-input>","commandMode":"prompt","origin":{"kind":"human"}}}
