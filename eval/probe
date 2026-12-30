@@ -5,10 +5,12 @@ Usage: eval/probe [--vibe PATH] [--old PATH] [--crowded] [--show]
 --crowded adds two cases where Claude Code cuts descriptions to fit its skill list.
 vibe fails the 100-skills one today, so CI does not pass it.
 Exit 0: every shipped skill, the house rules and vibe's two spec tools arrive, a guest repository
-is untouched, and an upgrade from the released vibe delivers the new text.
+is untouched, an upgrade from the released vibe delivers the new text, and `vibe reflect` reads
+the transcript this Claude Code writes.
 1: something does not. 2: the setup is broken.
 """
 import argparse
+import json
 import re
 import sys
 
@@ -19,7 +21,7 @@ import harness  # noqa: E402
 def probe(label, install, vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": install, "prompt": "Fix the typo in the README."}
     box = harness.Sandbox(harness.CACHE / "probe" / install, case, vibe)
-    text = box.received("sonnet", box.home, mcp=True)
+    text = box.received("sonnet", mcp=True)
     if show:
         print(text)
     tools = sorted(re.findall(r"mcp__plugin_vibe_vibe__(spec_\w+)", text))
@@ -46,7 +48,7 @@ def own_claude_md(vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README.",
             "files": {"CLAUDE.md": mine}}
     box = harness.Sandbox(harness.CACHE / "probe" / "own-claude-md", case, vibe)
-    text = box.received("sonnet", box.home)
+    text = box.received("sonnet")
     if show:
         print(text)
     agents = [line.strip() for line in (box.repo / "AGENTS.md").read_text().splitlines()]
@@ -56,13 +58,35 @@ def own_claude_md(vibe, show):
     return ok
 
 
+def reflected(vibe, show):
+    """The transcript format is the host's own, so `vibe reflect` is run on one it has just written."""
+    case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README."}
+    box = harness.Sandbox(harness.CACHE / "probe" / "reflect", case, vibe)
+    box.received("sonnet", load=["quick"])  # a workflow, so that checks apply
+    written = sorted(box.home.glob(".claude/projects/*/*.jsonl"))
+    if not written:
+        raise harness.SetupError("reflect: claude wrote no transcript")
+    env = box.env(VIBE_STATE=str(box.root / "tmp" / "state"))
+    done = harness.sh([str(vibe), "reflect", "--transcript", str(written[-1]), "--json"], box.repo, env)
+    if show:
+        print(done.stdout)
+    report = json.loads(done.stdout) if done.returncode == 0 else {}
+    # A reason that names the file or an unknown record means the format was not understood.
+    bad = sorted({c["reason"] for c in report.get("checks", []) if re.search(r"\.jsonl|unknown \w+ ", c["reason"])})
+    ok = bool(report.get("checks") and report.get("host")) and not bad
+    why = "; ".join(bad) or done.stderr.strip() or "no checks or no host version"
+    print(f"{'PASS' if ok else 'FAIL'}  reflect: the transcript claude writes is read"
+          f"{'' if ok else ': ' + why}")
+    return ok
+
+
 def upgraded(vibe, old, show):
     """Old release, then the candidate over it. What is shipped comes from a fresh install."""
     case = {"name": "probe", "repo": "invoicer", "install": "repo", "prompt": "Fix the typo in the README."}
     fresh = harness.Sandbox(harness.CACHE / "probe" / "fresh", case, vibe)
     box = harness.Sandbox(harness.CACHE / "probe" / "upgrade", case, vibe, old)
     names = sorted(path.parent.name for path in fresh.plugin.glob("skills/*/SKILL.md"))
-    text = box.received("sonnet", box.home, load=names)
+    text = box.received("sonnet", load=names)
     if show:
         print(text)
     box.canary(text)
@@ -73,7 +97,7 @@ def upgraded(vibe, old, show):
         ok &= bool(seen) and not bad
         print(f"{'PASS' if seen and not bad else 'FAIL'}  after upgrade: {len(seen) - len(bad)} of {len(seen)} skills "
               f"{what}{'; missing: ' + ', '.join(bad) if bad else ''}")
-    page = harness.rules_page(fresh.received("sonnet", fresh.home))
+    page = harness.rules_page(fresh.received("sonnet"))
     same = bool(page) and harness.rules_page(text) == page
     print(f"{'PASS' if same else 'FAIL'}  after upgrade: the house rules are those of a fresh install")
     return ok and same
@@ -84,7 +108,7 @@ def crowded(label, model, count, vibe, show):
     case = {"name": "probe", "repo": "invoicer", "install": "global", "prompt": "Fix the typo in the README."}
     box = harness.Sandbox(harness.CACHE / "probe" / f"crowded-{count}", case, vibe)
     harness.crowd(box.home, count)
-    text = box.received(model, box.home)
+    text = box.received(model)
     if show:
         print(text)
     listed, described = harness.others(text)
@@ -111,7 +135,7 @@ try:
     old = harness.find_vibe(args.old) if args.old else harness.old_release()
     print(f"upgrading from {harness.version(old)}")
     results = [probe("adopted repo", "repo", vibe, args.show), probe("guest repo", "global", vibe, args.show),
-               own_claude_md(vibe, args.show), upgraded(vibe, old, args.show)]
+               own_claude_md(vibe, args.show), reflected(vibe, args.show), upgraded(vibe, old, args.show)]
     if args.crowded:
         results += [crowded("100 other skills", "sonnet", 100, vibe, args.show),
                     crowded("200k window", "claude-haiku-4-5-20251001", 0, vibe, args.show)]

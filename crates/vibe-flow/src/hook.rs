@@ -2590,4 +2590,18 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_session_line_is_not_a_transition() {
+        let root = vibe_core::testscratch::scratch("vibe-flow", "cycle-session-line");
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+        fs::create_dir_all(paths.ledger_path().parent().unwrap()).unwrap();
+        fs::write(
+            paths.ledger_path(),
+            "{\"ts\":\"2026-01-01T00:00:00Z\",\"kind\":\"transition\",\"from\":\"idle\",\"to\":\"quick.fix\"}\n\
+             {\"ts\":\"2026-01-02T00:00:00Z\",\"kind\":\"hook\",\"session\":\"s\"}\n",
+        )
+        .unwrap();
+        assert_eq!(cycle_start(&paths).as_deref(), Some("2026-01-01T00:00:00Z"));
+    }
 }
