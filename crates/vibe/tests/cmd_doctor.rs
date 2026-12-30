@@ -802,6 +802,33 @@ fn doctor_says_nothing_about_the_same_binary_reachable_twice() {
     );
 }
 
+/// The canonicalize dedup in `find_all_on_path` is what folds a symlink and the file it
+/// resolves to into one install. The test above cannot prove it: a symlink to the resolved
+/// `vibe` is also skipped by `shadowed_install_checks` as *the hooks' own binary*, so it stays
+/// green with the dedup deleted. This one runs no `doctor` and involves no hook binary — just
+/// two `PATH` entries reaching one file — so the filter is the only thing that can answer `1`.
+#[test]
+fn find_all_on_path_folds_a_symlink_and_its_target_into_one() {
+    let home = Home::new("doctor-find-all-dedup");
+    let target = home.write_exec("pkg/vibe", "#!/bin/sh\necho 'vibe 0.0.0'\n");
+    let link = home.path("link-bin/vibe");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    // The link's directory first, the real one behind it: the link is what `PATH` resolution
+    // reaches, and the target is the same file rather than a second install of vibe.
+    let path_var = format!(
+        "{}:{}",
+        link.parent().unwrap().display(),
+        home.path("pkg").display()
+    );
+    let all = vibe::cmd::doctor::find_all_on_path("vibe", Some(&path_var));
+    assert_eq!(
+        all,
+        vec![link.clone()],
+        "one file reached twice is one install: {all:?} (PATH={path_var})"
+    );
+}
+
 #[test]
 fn doctor_without_records_says_nothing_is_installed() {
     let home = Home::with_store("doctor-nothing");
