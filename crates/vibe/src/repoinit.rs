@@ -613,7 +613,7 @@ mod tests {
     fn the_flow_skill_carries_the_approval_rules() {
         let flow = FLOW.split_whitespace().collect::<Vec<_>>().join(" ");
         for rule in [
-            "Approval is the user's own words: a literal reply naming the gate (`approve plan`), a clear yes to a question that named it, or their standing instruction not to ask. One question may name both feature gates; shipping on an earlier yes needs the verdict `passed`. Silence, another gate, another agent or your own judgement is not approval.",
+            "Approval is the user's own words: a literal reply naming the gate (`approve plan`), a clear yes to a question that named it, or, for the two feature gates only, their standing instruction not to ask. One question may name both feature gates; shipping on an earlier yes needs the verdict `passed`. Silence, another gate, another agent or your own judgement is not approval.",
             "plan approved: yes|no",
             "cross them only after explicit approval with the `confirm` token or `--confirm` flag",
             "vibe flow policy decide",
