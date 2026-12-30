@@ -421,3 +421,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** Before you ask for approval of a direction or a large plan, give the whole package to two agents that wrote none of it. One checks it against the user's literal words, one asks what can go or come later and how early you learn that it works.
 **Tags:** strategy.spec, feature.plan, planning, review
 **Date:** 2026-12-29
+
+### Do not make the ship review wait for a later step
+**Pattern:** A review with no findings ended `human_needed` twice. It could not run the check command, and the plan left spec edits to the wrap-up, which only starts after the review.
+**Rule:** Before the review, write each check result into the plan with its commit. Name the steps that come after the gate when you ask for approval, so that one answer also covers `human_needed` for them.
+**Tags:** review, planning, feature.verify, feature.plan
+**Date:** 2026-12-30
