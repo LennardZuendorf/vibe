@@ -4,8 +4,8 @@
 
 ## Context
 
-- Serves: D65 (`docs/spec/decisions/d65-task-runs-end-to-end.md`).
-- Constrained by: D53 (one orchestrator session), D56 (the spec is context), D59 (the request is the approval), D61 (a guest leaves no trace).
+- Serves: [D65](../../spec/decisions/d65-task-runs-end-to-end.md).
+- Constrained by: [D53](../../spec/decisions/d53-one-orchestrator-session-guided.md) (one orchestrator session), [D56](../../spec/decisions/d56-the-spec-is-context.md) (the spec is context), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (the request is the approval), [D61](../../spec/decisions/d61-a-guest-leaves-no-trace.md) (a guest leaves no trace).
 - First of three pull requests. Then `task-hold` (fix what real runs show) and `workspace-cut` (remove the workspaces).
 
 ## The flow
@@ -15,7 +15,7 @@
 | Explore | `feature.design <name>` | 1 to 3 Haiku `Explore` agents; `feature-dev:code-explorer` for a deep trace | the brief against code, spec and lessons; every answer has a file and line |
 | Design | same | main session with the user | `superpowers:brainstorming`; `feature-dev:code-architect` for a real choice; one short list of questions, each with a recommendation |
 | Plan | `feature.plan` | main session writes, `plan-reviewer` (Opus) checks, at most 2 rounds | `superpowers:writing-plans`, `vibe spec validate --strict`, commit both documents |
-| Approval | plan gate | the user, once | "Build this and open the PR once review passes?" The words go into the plan: `**Approved:** <date> "<words>"` |
+| Approval | plan gate | the user, once | "Approve plan and approve ship for `<feature>`: build it, push this branch, open the PR and wrap up once the review has passed?" The words go into the plan: `**Approved:** <date> "<words>"` |
 | Build | `feature.impl --confirm` | one `task-builder` (Sonnet) at a time | `superpowers:subagent-driven-development` with TDD; the builder ticks and commits; the session runs each check again |
 | Simplify | `feature.impl` | builder edits | `vibe flow simplify`, then `vibe flow simplify done --check "<cmd>"` |
 | Review | `feature.verify` | separate reviewers | `vibe flow review --record` |
@@ -40,5 +40,6 @@
 ## Shape changes
 
 - `parts/flow/flows/workflow-surface.md` — one question may cover both feature gates; the PR opens in `feature.verify`.
-- `tech/flow-headless-review.md` — the agent may set a finding aside with a reason, which the PR shows.
+- `tech/flow-review.md` — the agent may set a finding aside with a reason, which the PR shows.
 - `tech/spec/spec-subagents.md` — `task-builder` and `plan-reviewer`, their models and limits.
+- `decisions/d65-task-runs-end-to-end.md` — status: built in #307.
