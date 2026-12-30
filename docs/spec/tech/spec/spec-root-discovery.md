@@ -5,12 +5,10 @@ applies:
   - "spec/**"
   - ".vibe/spec.json"
   - "docs/spec/**"
-updated: 2026-12-29
+updated: 2026-11-12
 ---
 
 # Root and discovery
-
-**Planned (D65):** without a spec root, plans, ticks and closing refuse with `no_spec_root` today, also beside a `docs/superpowers/` folder. For a project registered in the private store, only the store is read. `lessons-for` finds nothing without a spec root.
 
 Default root `docs/spec/`; `.spec/` is legacy and stays supported. <!-- literal -->
 Discovery, first hit wins:
@@ -43,15 +41,4 @@ See [Projects and MCP](spec-projects-mcp.md) for ownership and storage.
 uses its selected external artifact root. Both read
 `specs/YYYY-MM-DD-<topic>-design.md` and `plans/YYYY-MM-DD-<topic>.md`,
 binds them to a feature by topic slug, and deletes them only through
-`promote <feature> --done`, which `vibe task finish` runs for a task.
-
-**Where a task's plan goes** ([D65](../../decisions/d65-task-runs-end-to-end.md)): always `docs/superpowers/{specs,plans}`
-of the checkout, in every Git repository, with or without a spec root. An adopted
-repository commits it on the task branch, and `vibe task finish` removes it. In any other one it is
-never committed: `vibe task start` adds `/docs/superpowers/` to the clone's `.git/info/exclude`,
-which is never shared, and `finish` leaves the files. The same holds if Git already ignores the folder. For a project registered in your private store, vibe looks in the
-checkout first, and in the store only when the feature is not there.
-After `finish` removed them, `feature status` and `feature read` answer from history, marked `closed`.
-
-**Lessons without a spec root.** `lessons-for <tag>` answers from the lessons library in your private
-store ([D42](../../decisions/d42-global-spec-space-v0-5.md)) instead of refusing. A task reads lessons by tag when it starts to explore.
+`promote <feature> --done`.

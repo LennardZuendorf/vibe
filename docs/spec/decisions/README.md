@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Decisions
@@ -25,6 +25,7 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D36 — Spec subagents are real platform agents](d36-spec-subagents-are-real-platform-agents.md)
 - [D39 — Doctrine stays](d39-doctrine-stays.md)
 - [D40 — The vibe CLI is the front door (v0.5)](d40-the-vibe-cli-is-the-front.md)
+- [D41 — Worktree lifecycle (v0.5), named `vibe task` by D51](d41-worktree-lifecycle-v0-5.md)
 - [D42 — Global spec space (v0.5)](d42-global-spec-space-v0-5.md)
 - [D44 — Layered spec layout](d44-layered-spec-layout.md)
 - [D45 — Superpowers-first feature layer](d45-superpowers-first-feature-layer.md)
@@ -33,9 +34,10 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D48 — Global store and harness projection (v0.5)](d48-global-store-and-projection.md)
 - [D49 — The spec root stays the durable owner](d49-the-spec-root-stays-the-durable-owner.md)
 - [D50 — Unit-row forms are artifact-scoped, and no rows is an answer](d50-unit-row-forms-are-artifact-scoped.md)
+- [D51 — The task is the work unit (v0.5)](d51-the-task-is-the-work-unit.md)
 - [D52 — One product, four concerns](d52-one-product-four-concerns.md)
 - [D53 — One orchestrator session, guided not replaced](d53-one-orchestrator-session-guided.md)
-- [D54 — One full `vibe` CLI (v0.5)](d54-task-workspaces-and-the-full-vibe-cli.md)
+- [D54 — Task workspaces: the shipped `vibe task` (v0.5)](d54-task-workspaces-and-the-full-vibe-cli.md)
 - [D55 — Two spec tools with an `op` discriminator, closed by `close`](d55-two-spec-tools-with-ops.md)
 - [D56 — The spec is context; features conform to it](d56-the-spec-is-context.md)
 - [D57 — Claude Code on the web installs through `--claude-cloud`](d57-claude-code-cloud-install.md)
@@ -47,7 +49,6 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D63 — Behaviour is proven by evals](d63-behaviour-is-proven-by-evals.md)
 - [D64 — One status screen](d64-one-status-screen.md)
 - [D65 — A task runs end to end](d65-task-runs-end-to-end.md)
-- [D66 — Flow is the engine, workflows stand on it](d66-flow-is-the-engine.md)
 
 ## Retired
 
@@ -67,6 +68,4 @@ Git keeps the text of each. D1 to D7 and D9 to D11 were removed earlier.
 | D32 | Sources and sync | Never built. [D58](d58-present-everywhere.md) |
 | D37 | Packaging: the tool directory is the plugin | [D48](d48-global-store-and-projection.md) |
 | D38 | One installer, three release trains | [D52](d52-one-product-four-concerns.md) |
-| D41 | Worktree lifecycle | [D65](d65-task-runs-end-to-end.md) |
 | D43 | Instructions sharing via the global tier | [D58](d58-present-everywhere.md) |
-| D51 | The task is the work unit | [D65](d65-task-runs-end-to-end.md). Its independent review clause lives in [D53](d53-one-orchestrator-session-guided.md) and [review](../tech/flow-review.md) |

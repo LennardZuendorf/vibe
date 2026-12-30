@@ -1,11 +1,9 @@
 ---
 type: platform
-updated: 2026-12-29
+updated: 2026-12-24
 ---
 
 # Adapter Contract
-
-**Planned (D65, D66):** settling a task's phase, closing code before approval and the stops for `task-builder` are not built. Today Stop also checks a feature's evidence.
 
 A host adapter translates files, commands and hooks. It owns no workflow state and grants no authority.
 
@@ -16,12 +14,12 @@ One plugin per host carries all hooks. Each hook runs `vibe hook <event> --host 
 | Event | What it does |
 |---|---|
 | `session-start` | Projects the store into the host's files; adds spec and flow context when the repository has them |
-| `prompt` | Adds the current state and its orders while a cursor is active |
-| `pre-tool` | Write guard and spec check; the only event that can block a write. It closes code while a task's plan is not approved, and refuses a push, `gh pr`, `vibe task approve` and spec edits from `task-builder` |
+| `prompt` | Adds the current flow state and orders while a cursor exists |
+| `pre-tool` | Write guard and spec check; the only event that can block a write |
 | `post-tool` | Warns about shell writes, checks an edited spec file |
-| `stop` | Checks changed specs and, in `quick.verify`, the evidence |
+| `stop` | Checks changed specs and, in verify states, the evidence |
 
-For a task, session start, prompt and pre-tool first settle its phase from the facts ([the task command](../tech/cli/cli-task.md#facts-and-phase)). Hooks fail open, except for a proven guard block.
+Hooks fail open, except for a proven guard block.
 
 ## Per host
 

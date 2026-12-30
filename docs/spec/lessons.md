@@ -416,12 +416,6 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Tags:** git, review, guards
 **Date:** 2026-12-25
 
-### When a note describes the target, say in it what runs today
-**Pattern:** The spec was moved ahead of the code on purpose. Without a mark, a reader or a reviewer takes the plan for the product.
-**Rule:** Put one line under the title of such a note: what is not built yet, and what the code does today. The change that builds it removes the line.
-**Tags:** spec, planning, docs, strategy.spec
-**Date:** 2026-12-29
-
 ### Review a direction as a whole, from two sides
 **Pattern:** Each plan had passed its own review. Two fresh reviewers then read spec, designs and plans together and found a missing end, a wrong base and a build order that would show last whether agents follow the skill.
 **Rule:** Before you ask for approval of a direction or a large plan, give the whole package to two agents that wrote none of it. One checks it against the user's literal words, one asks what can go or come later and how early you learn that it works.

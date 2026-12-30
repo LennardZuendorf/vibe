@@ -1,52 +1,60 @@
 ---
 type: flow
-updated: 2026-12-29
+updated: 2026-12-25
 ---
 
 # Workflow Surface
 
-**Planned (D65, D66):** the `task.*` states, roles and drivers are not built. Today planned features run through `feature.design`, `plan`, `impl`, `verify` and `compound`, with a plan gate and a ship gate, and all orders live in the `flow` skill.
+The five kinds of work are in [how vibe works](../../../concepts/how-vibe-works.md). This note is about the cursor behind planned features and strategy.
 
-One machine holds the cursor for every workflow. States, write surfaces, gates, legal edges and roles are **data** in `flow/state-machine.json`. This table says only what a state is *for*.
+**Today** the shipped machine also has `setup` and `quick` flows, and the instructions send every change through a flow. [D59](../../../decisions/d59-the-request-is-the-approval.md) and [D60](../../../decisions/d60-workflows-not-tools.md) replace that for direct requests; the change is planned for M2.
 
-| Workflow | State | What happens there |
-|---|---|---|
-| none | `idle` | No work in progress. Legal from every state. |
-| `config` | `setup.detect`, `setup.apply` | Audit the repository, then merge the bootstrap without overwriting anything. |
-| `strategy` | `strategy.brainstorm`, `strategy.spec` | Shape the direction in dialogue, then write it into the root specs. |
-| `quick` | `quick.triage`, `quick.fix`, `quick.verify` | Diagnose, change it test-first, prove it. M2 makes the cursor optional here ([D59](../../../decisions/d59-the-request-is-the-approval.md)). |
-| `task` | `task.planning` | Explore, design and plan. Code is closed. |
-| `task` | `task.building` | Execute the plan test-first, step by step. |
-| `task` | `task.reviewing` | Simplify, check, review and fix. |
-| `task` | `task.pr` | Answer the pull request, then write the declared shape changes and close. |
+States, delegates, write surfaces and legal edges are **data** in `flow/state-machine.json`. This table says only what a stage is *for*.
 
-- **Role.** Each state says what it is to the engine, for example `plan`, `build`, `verify` or `close`. Hooks and write rules ask for the role, so the engine names no workflow.
-- **Driver.** A state may name the one command that moves it. For `task.*` that is `vibe task`, from [facts](../../../tech/cli/cli-task.md#facts-and-phase); `vibe flow state set task.building` refuses and names it. The other states move with `vibe flow state set`.
-- **Orders.** Each state has an orders block in the skill of its workflow. `vibe flow orders` prints the block of the current state.
+| State | What the stage does |
+|---|---|
+| `idle` | No planned work in progress. |
+| `setup.detect`, `setup.apply` | Audit the repository, then merge the bootstrap without overwriting anything. |
+| `strategy.brainstorm`, `strategy.spec` | Shape the direction in dialogue, then write it into the root specs. |
+| `feature.design`, `feature.plan` | Write a design, then a task plan with a check per task. |
+| `feature.impl`, `feature.verify` | Execute the plan test-first, then collect evidence and a review. |
+| `feature.compound` | Write the declared shape changes, then `vibe flow compound` records the lesson, removes the design and plan and returns to `idle`. |
+| `quick.triage`, `quick.fix`, `quick.verify` | Diagnose a small issue, fix it test-first, prove the fix. |
 
-**Gates.** You approve two things: the plan, on both edges out of `task.planning` to building and reviewing, and the direction, on `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). A task has no ship approval. `task.reviewing>task.pr` needs a review that counts, and `quick.fix>quick.verify` needs a simplify pass over the current files; documents and lock files alone need none.
+Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate.
+
+Three edges also need a receipt (`requires` in the machine); `idle` needs none and stays reachable from every state.
+
+| Edge | Receipt |
+|---|---|
+| `feature.impl>feature.verify`, `quick.fix>quick.verify` | a simplify pass over the current files (`vibe flow simplify done --check "<command>"`); documents and lock files alone need none |
+| `feature.verify>feature.compound` | a current review receipt for the named feature, beside the human gate |
+
+Order: tests pass, simplify, tests again, review. **Wrap-up** (`vibe flow compound`, in `feature.compound` or `quick.verify`) checks everything it can before the first write, so a refusal changes nothing: open plan steps, the declared shape changes, tension notes, the `promote --done` preview and strict validation. With a global spec store, or without Git (a task workspace) where a design or plan would be removed, it refuses and lists the steps to wrap up by hand. Then it adds the lesson, renders the active rules, validates, runs `promote --done` and moves to `idle`. It writes no spec facts: that is the work before it, and `promote --done` only checks that the spec changed and deletes the documents. Run again after a stop, a feature wrap-up finishes the work. Leaving `feature.compound` for `idle` another way shows as `unfinished` in `vibe flow status`; after a wrap-up by hand nothing is open. It never pushes, merges or opens a pull request.
 
 ```mermaid
 %%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#52525B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"transparent","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"},"themeCSS":".node rect{rx:14px;ry:14px}.cluster rect{rx:18px;ry:18px}.edgeLabel,.edgeLabel p,.edgeLabel span{color:#8B8B93;background:transparent}.edgeLabel rect,.labelBkg{background:transparent;fill:transparent}.edgeLabel foreignObject{translate:0 -11px}"}}%%
 flowchart LR
-    subgraph config
+    subgraph setup
         detect("detect") --> apply("apply")
     end
     subgraph strategy
-        brainstorm("brainstorm") -.->|"you approve"| spec("spec")
+        brainstorm("brainstorm") -.->|"human gate"| spec("spec")
     end
     subgraph quick
         triage("triage") --> fix("fix") --> check("verify")
         check -->|"findings"| fix
     end
-    subgraph task
-        planning("planning") -.->|"you approve"| building("building") --> reviewing("reviewing") -->|"clear review"| pr("pr")
+    subgraph feature
+        design("design") --> plan("plan") -.->|"human gate"| impl("impl") --> verify("verify")
+        verify -.->|"human gate"| compound("compound")
+        verify -->|"fix"| impl
+        verify -->|"drift"| plan
     end
-    idle(("idle")):::key --> detect & brainstorm & triage & planning
-    apply & spec & check & pr --> done(("idle"))
+    idle(("idle")):::key --> detect & brainstorm & triage & design
+    triage -->|"scope balloons"| design
+    apply & spec & check & compound --> done(("idle"))
     classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
 ```
 
-The chart leaves out the ways back: when a step is unticked or the approval is gone, the facts lead a task back to building or planning. New code in `task.pr` needs another review before `vibe task pr` lets it out.
-
-**Closing.** Quick work ends with `vibe flow compound`: it checks everything before the first write, records the lesson or why there is none, renders the active rules and returns to `idle`. A task ends with [`vibe task finish`](../../../tech/cli/cli-task.md#finish), which records a lesson the same way and, in an adopted repository, also removes the design and the plan. Neither pushes or merges.
+Each state has an orders block in `flow/SKILL.md`. `vibe flow orders` prints the block for the current state.

@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-29
+updated: 2026-12-22
 ---
 
 # Spec Framework Contract
@@ -28,7 +28,7 @@ discovery order, migration, OpenSpec interchange, and validation:
 ## Project storage and access
 
 - **Storage:** repo-first keeps durable and feature specs in the code repository;
-  global-first keeps both outside it, under a registered project and code branch. The design and plan of a task will lie in the checkout instead ([D65](../../../decisions/d65-task-runs-end-to-end.md), not built).
+  global-first keeps both outside it, under a registered project and code branch.
 - **Checkout:** repo-first uses selected or matching ambient checkout files.
   Otherwise project-only selection follows the main checkout's actual branch.
   Selecting another branch never switches code automatically.

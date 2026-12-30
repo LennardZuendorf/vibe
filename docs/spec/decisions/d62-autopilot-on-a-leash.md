@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-29
+updated: 2026-12-23
 ---
 
 # D62 — Autopilot on a leash
@@ -34,9 +34,8 @@ review, and a limit.
 removed. Its open question, early GitHub writes, is answered here: they follow the leash.
 
 Replaces the third clause of [D53](d53-one-orchestrator-session-guided.md) ("no
-unattended runner as a goal") and amends its first. Independent checks stay.
+unattended runner as a goal") and amends its first. Independent checks stay. Amends
+[D54](d54-task-workspaces-and-the-full-vibe-cli.md): vibe may launch the host itself.
 
 **Status:** planned for M4. Guided leaves the code in M1.
 Shape of a run: [autopilot](../parts/cli/concepts/task-to-pr.md).
-
-**Amended by [D65](d65-task-runs-end-to-end.md):** the removed guided workflow stays removed. The ban is on a runtime of vibe's own, not on a session that delivers a task end to end. Autopilot may later start the same skill. The host then makes the worktree of the run, and vibe still does the push.

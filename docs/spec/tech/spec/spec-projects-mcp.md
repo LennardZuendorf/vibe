@@ -4,7 +4,7 @@ applies:
   - "crates/vibe-spec/**"
   - "crates/vibe/**"
   - "spec/**"
-updated: 2026-12-29
+updated: 2026-12-25
 ---
 
 # Spec projects and MCP
@@ -21,7 +21,7 @@ Repo-first keeps durable and feature specs in the code repository. Operations
 follow a selected or matching ambient checkout; otherwise project-only access
 uses the registered main checkout's actual branch. Selection never switches code.
 Global-first keeps the entire durable spec and feature designs/plans outside
-code, per registered project and stored code branch. The design and plan of a task will lie in the checkout instead ([D65](../../decisions/d65-task-runs-end-to-end.md), not built). Matching clones/worktrees
+code, per registered project and stored code branch. Matching clones/worktrees
 share a branch's spec; different branches stay isolated. Stored branches survive
 code-branch deletion. Code, durable-spec and feature-artifact anchors are separate.
 Branch init uses exact stored refs and only its caller's matching code anchor; otherwise it reports stored-only context, without selecting another clone/main.

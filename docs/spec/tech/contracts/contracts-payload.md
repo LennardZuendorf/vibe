@@ -3,7 +3,7 @@ type: tech
 applies:
   - ".vibe/run/inject/**"
   - "contracts/**"
-updated: 2026-12-29
+updated: 2026-12-22
 ---
 
 # Payload v1
@@ -16,7 +16,7 @@ Each provider writes `.vibe/run/inject/<provider>.json` atomically
   "v": 1,
   "provider": "flow",
   "seq": 42,
-  "level": "flow: quick.fix · next: quick.verify, idle",
+  "level": "flow: feature.impl · auth · next gate verify>compound",
   "edge": "<full orders markdown>",
   "session": ["doctrine line 1", "doctrine line 2"],
   "events": [

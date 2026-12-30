@@ -1,13 +1,11 @@
 ---
 type: hub
-updated: 2026-12-29
+updated: 2026-12-22
 ---
 
 # Part: cli
 
-**Planned (D65):** the task command records workspaces today, not the state of a task.
-
-One `vibe` binary: shared configuration, installation, the task command, the status screen and, planned for M4, autopilot. Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md).
+One `vibe` binary: shared configuration, installation, task worktrees and, planned for M4, autopilot. Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md).
 
 ## Concepts
 
@@ -19,4 +17,4 @@ One `vibe` binary: shared configuration, installation, the task command, the sta
 
 ## Tech
 
-- [vibe CLI — Tech](../../tech/cli.md) — binary, task command, store, status screen, degrade rules
+- [vibe CLI — Tech](../../tech/cli.md) — binary, store, workspace registry, task workspaces, degrade rules

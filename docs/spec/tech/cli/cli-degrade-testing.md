@@ -3,25 +3,24 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-29
+updated: 2026-12-22
 ---
 
 # Degrade rules, contracts, testing
 
-**Planned (D65):** the rules for `vibe task` and its free walk are not built. Today `vibe task` manages workspaces, with their own refusals and tests.
-
-These rules govern `vibe task` and the global store. Configuration and embedded spec behavior
-is in [the binary contract](cli-binary.md); tasks are in [the task command](cli-task.md).
+These rules govern the shipped task workspaces and the global store.
+Current configuration and embedded spec behavior is in [the binary contract](cli-binary.md);
+task workspaces are in [worktree lifecycle](cli-worktree.md).
 
 - A host lacks a carrier (hooks, MCP) → the adapter degrades to files and
   `vibe doctor` names the missing capability; no command fails.
-- No Git repository, or no branch → `vibe task start` exits 1 with one line that names the fix.
-- No superpowers, feature-dev or native subagents → the `task` skill uses its own fallback.
-- No GitHub → the task ends with a reviewed branch, and the report says so.
+- Not a git repo (and no `--repo`) → `task start` exits 1 with one line.
 - Global library absent → merged answers equal repo-only answers; absence is
   a clean state, not a warning.
-- A registered project points at a moved or deleted path → one warning line, entry
-  kept; repair is never a destructive guess.
+- Registry entry points at a moved/deleted path → one warning line, entry
+  kept; repair is never a destructive guess. A
+  workspace whose folder or cursor is gone becomes a `problem` row in
+  `task list`/`status`, never an abort.
 
 ## Contracts touched
 
@@ -32,10 +31,11 @@ is in [the binary contract](cli-binary.md); tasks are in [the task command](cli-
 
 ## Testing posture
 
-The house rules apply: every check asserts its own population, and each refusal gets a
-discriminating test that also runs the way out it names. One free test walks a task from `start`
-to `finish` with public commands only, against a local remote and a scripted
-reviewer ([evals](../evals.md)). Every entry point that reads the cursor is tested with a
-deliberately stale one. Per-user commands are asserted from a main checkout and two linked
-worktrees (#105). Lock-hold and kill-recovery behaviour is proven in-process and with a real
-killed process ([lessons](../../lessons.md)).
+The house rules apply: every check
+asserts its own population (registry floor, residue floor ≥1 before "archived
+0 files" can pass); refusal paths get discriminating tests (the mid-flow
+`remove` refusal must fail if replaced by a naive `rm -rf`); `task start`
+is tested from a fresh non-git target and a bare `mktemp -d` clone (the
+stranger-eval rule); per-user commands are asserted from a main checkout and
+two linked worktrees (#105). Lock-hold and kill-recovery behaviour is proven
+in-process and with a real killed process ([lessons](../../lessons.md)).

@@ -4,22 +4,19 @@ applies:
   - "crates/vibe-flow/**"
   - "flow/state-machine.json"
   - ".vibe/run/flow/**"
-updated: 2026-12-29
+updated: 2026-11-10
 ---
 
 # Machine teeth: the transition check and the ledger
-
-**Planned (D66):** drivers are not built, and `/flow` still wraps `vibe flow state set`.
 
 F7 adds legal-`next` enforcement and `--confirm` on gated edges, the shared
 transition checker and the ledger append. Both halves are in: `state set`
 asks the one transition check (`Machine::check_transition`) before it writes —
 the target must name a state, must be in the current state's `next`, and a
-`gates` edge needs `--confirm`; a state with a driver moves only through that
-command, which asks the same check; `idle` is legal from every state, a corrupt
+`gates` edge needs `--confirm`; `idle` is legal from every state, a corrupt
 cursor degrades to `idle`, and a refusal writes nothing. Every accepted write
 appends one `transition` event to `.vibe/run/flow/ledger.jsonl`. The callers do
-not re-implement the check; `/flow` only prints the status. When the live ledger reaches 5 MB it is rotated to
+not re-implement the check: `/flow` is a thin wrapper over `vibe flow state set`. When the live ledger reaches 5 MB it is rotated to
 `ledger.jsonl.1` — one generation kept, any older one replaced — and a fresh
 file starts. Rotation runs before the cursor is written, so an append that
 cannot be recorded, rotated or not, leaves the cursor where it was.
@@ -34,8 +31,8 @@ the hook never rotates the ledger, and a failed write is silent.
 
 ## Pending F7 remainder
 
-Still pending in F7: executable GSD aliases. The alias table is data, not
-executable command support. Its feature aliases point at `vibe task`.
+Still pending in F7: executable GSD aliases. The current
+alias table is data, not executable command support.
 
 ## Ledger contract
 

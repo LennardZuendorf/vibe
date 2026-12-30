@@ -5,7 +5,7 @@ applies:
   - "spec/**"
   - ".vibe/spec.json"
   - "docs/spec/**"
-updated: 2026-12-29
+updated: 2026-12-22
 ---
 
 # Spec Framework — Tech
@@ -24,7 +24,7 @@ and local stdio MCP. Bundled bash scripts remain legacy flat-root fallbacks.
 - [Safety of promote, export, import, check-drift](spec/spec-openspec-safety.md) — fail-closed rules and root discovery
 - [Strictness](spec/spec-strictness.md) — levels, registry, allow markers
 - [Adherence checks](spec/spec-adherence.md) — layout, budgets, links, names, typed notes, trace
-- [Subagents](spec/spec-subagents.md) — the six agents, their models and where they are delivered
+- [Subagents](spec/spec-subagents.md) — spec-promoter and spec-health
 - [Hooks](spec/spec-hooks.md) — shim, wiring, validate hooks, router, tooth
 - [Setup and commands](spec/spec-setup-commands.md) — setup flags, git hook, OpenCode files, command list
 - [Strategy and feature tools](spec/spec-feature-tools.md) — `spec_strategy` and `spec_feature` ops, store resolution, revisions, close and change events

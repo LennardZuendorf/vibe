@@ -57,4 +57,4 @@ without asking**. Use `archive` to keep designs, plans and specs. Commit any cod
 If a command was killed, its lock stays behind and the next run says so. `vibe doctor` lists such
 locks. Check that the process is gone, then delete the lock file.
 
-Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Agents read [SKILL.md](SKILL.md). Design: [the task command](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/cli/cli-task.md).
+Part of [Vibe Kit](https://github.com/LennardZuendorf/vibe/blob/main/README.md). Agents read [SKILL.md](SKILL.md). Design: [task workspaces](https://github.com/LennardZuendorf/vibe/blob/main/docs/spec/tech/cli/cli-worktree.md).
