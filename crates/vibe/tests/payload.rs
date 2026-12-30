@@ -288,6 +288,22 @@ fn every_host_manifest_present() {
 }
 
 #[test]
+fn the_task_agents_ship_to_claude_and_beside_the_task_skill() {
+    let (_home, dir) = materialized("payload-task-agents");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for name in ["task-builder", "plan-reviewer"] {
+        let source = fs::read(repo.join(format!("tasks/agents/{name}.md"))).unwrap();
+        let mut shipped = vec![format!("claude/agents/{name}.md")];
+        for host in ["claude", "codex", "droid", "omp"] {
+            shipped.push(format!("{host}/skills/task/agents/{name}.md"));
+        }
+        for rel in shipped {
+            assert_eq!(fs::read(dir.join(&rel)).ok(), Some(source.clone()), "{rel}");
+        }
+    }
+}
+
+#[test]
 fn every_host_ships_the_tools_reference() {
     let (_home, dir) = materialized("payload-tools-reference");
     let source =

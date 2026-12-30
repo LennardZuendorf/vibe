@@ -257,7 +257,10 @@ fn build(vibe_bin: &Path, version: &str) -> Result<Vec<Out>, String> {
                 text(&mut out, "claude/hooks/hooks.json", hooks);
                 out.push(("claude/commands/flow.md".into(), flow_cmd.to_vec(), false));
                 for (path, bytes, exec) in embedded::EMBEDDED {
-                    if let Some(agent) = path.strip_prefix("skills/spec/agents/") {
+                    let agent = ["skills/spec/agents/", "skills/task/agents/"]
+                        .iter()
+                        .find_map(|dir| path.strip_prefix(dir));
+                    if let Some(agent) = agent {
                         out.push((format!("claude/agents/{agent}"), bytes.to_vec(), *exec));
                     }
                 }

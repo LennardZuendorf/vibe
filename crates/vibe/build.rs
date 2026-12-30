@@ -101,7 +101,7 @@ const SKILLS: &[Skill] = &[
         name: "task",
         dir: "task",
         source: "tasks",
-        allow: &["SKILL.md", "README.md", "checks.md"],
+        allow: &["SKILL.md", "README.md", "checks.md", "agents/"],
     },
     Skill {
         name: "config",
