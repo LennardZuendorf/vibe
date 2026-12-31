@@ -139,8 +139,8 @@ fn shipped_frontmatter_is_valid_yaml() {
         }
     }
 
-    // Four trees (claude, codex, droid, omp) with eight skills each, two agents, two commands.
-    assert_eq!((skills, agents, commands), (32, 2, 2));
+    // Four trees (claude, codex, droid, omp) with eight skills each, four agents, two commands.
+    assert_eq!((skills, agents, commands), (32, 4, 2));
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
@@ -247,6 +247,35 @@ fn spec_agents_declare_name_tools_and_model() {
         for key in ["description", "tools", "model"] {
             assert!(!field(&fields, key).is_empty(), "{name}: no `{key}`");
         }
+        let link = repo().join(format!(".claude/agents/{name}.md"));
+        assert!(link.is_file(), "{name}: not wired into .claude/agents");
+    }
+}
+
+#[test]
+fn task_agents_declare_name_tools_and_model() {
+    for (name, model, tools) in [
+        (
+            "task-builder",
+            "sonnet",
+            "Read, Write, Edit, Bash, Glob, Grep, Skill",
+        ),
+        ("plan-reviewer", "opus", "Read, Glob, Grep, Bash"),
+    ] {
+        let rel = format!("tasks/agents/{name}.md");
+        let (fields, _) = source(&rel);
+        assert_eq!(field(&fields, "name"), name);
+        assert!(
+            !field(&fields, "description").is_empty(),
+            "{name}: no description"
+        );
+        assert_eq!(field(&fields, "model"), model, "{name}: model");
+        assert_eq!(field(&fields, "tools"), tools, "{name}: tools");
+        let lines = fs::read_to_string(repo().join(&rel))
+            .unwrap()
+            .lines()
+            .count();
+        assert!(lines <= 40, "{name}: {lines} lines");
         let link = repo().join(format!(".claude/agents/{name}.md"));
         assert!(link.is_file(), "{name}: not wired into .claude/agents");
     }

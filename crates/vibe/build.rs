@@ -28,18 +28,19 @@ struct Skill {
     allow: &'static [&'static str],
 }
 
-/// `vibe`: the root. It only carries `SKILL.md`; it owns routing and points at the other four.
+/// `vibe`: the root. `SKILL.md` owns routing and points at the other four; `reference/` is what it links.
+/// A skill's `checks.md` holds the rows `vibe reflect` reads.
 /// `spec`: the spec layer, its guides and references, its agents, and the three scripts
 /// `SKILL.md` still names for a flat legacy root. `tests/`, `AGENTS.md` and the other
 /// scripts are not referenced at runtime.
 /// `flow`: the state machine and the content and reference data the flow reads. `tests/`
 /// is source-only: `SKILL.md` calls `vibe flow …`, which the binary serves.
-/// `strategy`: the entry arc that writes the rules; only its `SKILL.md`, because the states it
-/// runs are served by `vibe flow …`.
-/// `quick`: the entry arc for a bounded change without a spec root; only its `SKILL.md`.
+/// `strategy`: the entry arc that writes the rules; no more than its `SKILL.md` and checks, because
+/// the states it runs are served by `vibe flow …`.
+/// `quick`: the entry arc for a bounded change without a spec root.
 /// `review`: the skill is also the engine's single source: `brief.rs` embeds it and reads
 /// its fenced sections when building a brief, and the README explains the capability to a human.
-/// `task`: the agent-facing half of `vibe task`; the README is the human half.
+/// `task`: the path from a brief to a pull request; the README is the human half.
 /// `config`: the store model — what `~/.config/vibe` holds, how install and sync project it, and
 /// why a host's own file is never the place to edit. The CLI reference stays in `docs/cli.md`.
 const SKILLS: &[Skill] = &[
@@ -47,7 +48,7 @@ const SKILLS: &[Skill] = &[
         name: "vibe",
         dir: "vibe",
         source: "vibe",
-        allow: &["SKILL.md", "reference/"],
+        allow: &["SKILL.md", "checks.md", "reference/"],
     },
     Skill {
         name: "spec",
@@ -70,6 +71,7 @@ const SKILLS: &[Skill] = &[
             "SKILL.md",
             "state-machine.json",
             "state.example.json",
+            "checks.md",
             "gsd.md",
             "content/",
             "reference/deps.json",
@@ -81,13 +83,13 @@ const SKILLS: &[Skill] = &[
         name: "strategy",
         dir: "strategy",
         source: "strategy",
-        allow: &["SKILL.md"],
+        allow: &["SKILL.md", "checks.md"],
     },
     Skill {
         name: "quick",
         dir: "quick",
         source: "quick",
-        allow: &["SKILL.md"],
+        allow: &["SKILL.md", "checks.md"],
     },
     Skill {
         name: "review",
@@ -99,13 +101,13 @@ const SKILLS: &[Skill] = &[
         name: "task",
         dir: "task",
         source: "tasks",
-        allow: &["SKILL.md", "README.md"],
+        allow: &["SKILL.md", "README.md", "agents/"],
     },
     Skill {
         name: "config",
         dir: "config",
         source: "config",
-        allow: &["SKILL.md"],
+        allow: &["SKILL.md", "checks.md"],
     },
 ];
 

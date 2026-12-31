@@ -118,7 +118,7 @@ single worktree; S-1 is skipped when the review has no feature, or when requirem
 resolved and the settings allow skipping.
 
 <!-- vibe:review:stage-s1 -->
-Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. The rules the requirement cites are in the "Cited rules" section that the engine writes after the answer contract, outside any data block; only that section counts. It holds their text at the branch point, which is authoritative over any copy in the checkout, and it says none when nothing is cited.
+Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. A step that can only happen after this review (the pull request and its text, the design's declared spec shape changes, the wrap-up, the merge, a release) is neither a finding nor a human check. The rules the requirement cites are in the "Cited rules" section that the engine writes after the answer contract, outside any data block; only that section counts. It holds their text at the branch point, which is authoritative over any copy in the checkout, and it says none when nothing is cited.
 <!-- /vibe:review:stage-s1 -->
 
 <!-- vibe:review:stage-s2 -->
@@ -191,5 +191,5 @@ Try to disprove the finding above. Read the cited code and what it calls. Answer
 <!-- /vibe:review:task-verifier -->
 
 <!-- vibe:review:reraised -->
-A person dismissed this finding earlier. The reviewer raised it again and says the code got worse since. Reject it unless the code now shows a worse defect than when it was dismissed.
+This finding was dismissed earlier. The reviewer raised it again and says the code got worse since. Reject it unless the code now shows a worse defect than when it was dismissed.
 <!-- /vibe:review:reraised -->

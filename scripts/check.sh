@@ -60,7 +60,8 @@ do_test() {
 
 # The tests that read README.md, AGENTS.md and docs/: enough when only prose changed.
 do_docs() {
-  cargo test --locked -p vibe --test docs_truth --test readme_recipe --test frontmatter
+  cargo test --locked -p vibe --test docs_truth --test readme_recipe --test frontmatter \
+    --test changelog
   cargo test --locked -p vibe --lib repoinit::
 }
 

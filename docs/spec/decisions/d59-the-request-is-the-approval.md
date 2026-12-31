@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # D59 — The request is the approval
@@ -34,3 +34,5 @@ this rule, so that the routing line above it is read. The full rule stays where 
 **Status:** in force for direct requests. One `vibe:request` block in the `quick` skill
 holds the rule, and the house rules carry its bytes. Direct work without a cursor
 is planned for M2.
+
+**Amended by [D65](d65-task-runs-end-to-end.md):** for planned work in a task, your own words given up front ("no approval needed") count as the approval.

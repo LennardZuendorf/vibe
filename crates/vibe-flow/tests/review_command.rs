@@ -151,6 +151,18 @@ impl Fx {
         self.repo.join(".vibe/run/flow/reviews")
     }
 
+    fn stop_gate(&self) -> (u8, String) {
+        let paths = vibe_flow::paths::FlowPaths::resolve(
+            Some(&self.repo),
+            None,
+            &self.repo,
+            &vibe_flow::paths::Process,
+        )
+        .with_embedded(vibe_flow::paths::Embedded(|_| None));
+        let outcome = vibe_flow::hook::stop(&paths, b"{}");
+        (outcome.code, outcome.stderr)
+    }
+
     fn touch_source(&self, n: u32) {
         fs::write(
             self.repo.join("src/lib.rs"),
@@ -553,21 +565,11 @@ fn command_record_in_a_verify_state_writes_the_derived_evidence() {
     assert!(text.contains("run: rev-"), "{text}");
     assert!(text.contains("candidate: git-object:"), "{text}");
     // What a real run records is what the Stop gate accepts, until the code changes.
-    let gate = || {
-        let paths = vibe_flow::paths::FlowPaths::resolve(
-            Some(&fx.repo),
-            None,
-            &fx.repo,
-            &vibe_flow::paths::Process,
-        )
-        .with_embedded(vibe_flow::paths::Embedded(|_| None));
-        vibe_flow::hook::stop(&paths, b"{}")
-    };
-    let open = gate();
-    assert_eq!(open.code, 0, "{}", open.stderr);
+    let open = fx.stop_gate();
+    assert_eq!(open.0, 0, "{}", open.1);
     fx.touch_source(9);
-    let shut = gate();
-    assert_eq!(shut.code, 2, "{}", shut.stderr);
+    let shut = fx.stop_gate();
+    assert_eq!(shut.0, 2, "{}", shut.1);
     // Blocking findings are recorded as such: the verdict is derived, not chosen.
     fx.touch_source(1);
     blocking(&fx);
@@ -587,6 +589,33 @@ fn command_record_in_a_verify_state_writes_the_derived_evidence() {
     assert_eq!(code(&o), 1, "{} {}", out(&o), err(&o));
     let quick = fs::read_to_string(fx.repo.join(".vibe/run/flow/evidence/quick.md")).unwrap();
     assert!(quick.contains("verdict: gaps_found"), "{quick}");
+}
+
+/// The simplify pass skips some files; the review skips none that Git keeps.
+#[test]
+fn command_recorded_review_goes_stale_after_an_edit_to_agent_text_or_a_lock_file() {
+    let fx = Fx::new("record-stale-text");
+    fx.cursor("feature", "verify", Some("login"));
+    let files = [
+        "agents/reviewer.md",
+        "skills/demo/reference/checks.md",
+        "Cargo.lock",
+    ];
+    fs::create_dir_all(fx.repo.join("agents")).unwrap();
+    fs::create_dir_all(fx.repo.join("skills/demo/reference")).unwrap();
+    for file in files.iter().chain(&["skills/demo/SKILL.md"]) {
+        fs::write(fx.repo.join(file), "reviewed\n").unwrap();
+    }
+    for file in files {
+        // A fresh review opens the gate, until the next edit.
+        let o = fx.review(&["--record"]);
+        assert_eq!(code(&o), 0, "{} {}", out(&o), err(&o));
+        assert_eq!(fx.stop_gate().0, 0, "{file}");
+        fs::write(fx.repo.join(file), "edited\n").unwrap();
+        let (code, why) = fx.stop_gate();
+        assert_eq!(code, 2, "{file}: {why}");
+        assert!(why.contains("stale"), "{file}: {why}");
+    }
 }
 
 #[test]
@@ -747,7 +776,7 @@ fn command_dismiss_a_repeat_marked_worse_is_kept_and_verified() {
     worse["worse"] = json!(true);
     fx.script("s2", &json!({"findings": [worse]}));
     assert_eq!(
-        verify_prompts_mentioning(&fx, "dismissed this finding earlier"),
+        verify_prompts_mentioning(&fx, "This finding was dismissed earlier"),
         0
     );
     let o = fx.review(&["--feature", "login", "--json"]);
@@ -756,7 +785,7 @@ fn command_dismiss_a_repeat_marked_worse_is_kept_and_verified() {
     assert_eq!(v["findings"][0]["id"], "f-block");
     assert_eq!(v["findings"][0]["verdict"], "confirmed");
     assert_eq!(
-        verify_prompts_mentioning(&fx, "dismissed this finding earlier"),
+        verify_prompts_mentioning(&fx, "This finding was dismissed earlier"),
         1,
         "the verifier is told the finding was dismissed and re-raised as worse"
     );

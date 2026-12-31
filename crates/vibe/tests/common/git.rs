@@ -1,4 +1,4 @@
-//! Git fixtures for the task-workspace tests: isolated from the user's and the system's git config.
+//! Git fixtures isolated from the user's and the system's git config.
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -41,6 +41,8 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 pub fn init_repo(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
+    // Background maintenance writes into .git while a test compares the tree.
+    git(dir, &["config", "maintenance.auto", "false"]);
     fs::write(dir.join("README.md"), "# fixture\n").unwrap();
     commit_all(dir, "init");
 }

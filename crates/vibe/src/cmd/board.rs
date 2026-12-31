@@ -8,14 +8,14 @@ use std::time::Duration;
 use vibe_core::dirs::Env;
 use vibe_core::exit;
 
+use crate::board::ledger::now_secs;
 use crate::board::places::{ANSWER_LIMIT, Known};
 use crate::board::{Limited, facts, gather, in_parallel, places, plain, rows, screen};
 use crate::paths::Paths;
 use crate::ui;
 use crate::ui::style::Style;
-use crate::workspace::status::now_secs;
 
-const NO_TASK_YET: &str = "vibe knows no task yet. A folder appears here after its first flow move (vibe flow state set) or vibe task start.\n";
+const NO_TASK_YET: &str = "vibe knows no task yet. A folder appears here after its first flow move (vibe flow state set).\n";
 
 /// How long vibe looks for a folder before it opens the screen without knowing of one.
 const DECIDE: Duration = Duration::from_secs(1);

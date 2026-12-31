@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # How vibe works
@@ -40,4 +40,4 @@ The code has four parts ([D52](../decisions/d52-one-product-four-concerns.md)). 
 - **Memory:** what is true and why. Specs, decisions, lessons.
 - **Flow:** the state of planned work, evidence and review.
 - **Steering:** the house rules and shared configuration in every host.
-- **Tasks:** one isolated worktree per piece of work.
+- **Tasks:** one status screen over every piece of work. The host or the agent makes the worktrees.

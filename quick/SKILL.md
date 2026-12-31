@@ -23,8 +23,8 @@ A direct request is its own approval: finish it with its tests, docs, help text,
 Stop only when data would be lost or a step cannot be undone, even on request; two readings lead to different results and the repo does not settle which; a recorded decision conflicts; or it needs a contract change nobody asked for. Change nothing and ask one question naming the options.
 <!-- /vibe:request -->
 
-A planned feature, or work the user wants planned, belongs to `flow`'s feature arc, spec rules to `strategy`, work that needs
-its own workspace, across repositories or sessions, to `task`.
+A planned feature, and work the user wants planned or taken to a pull request, belong to `task`; spec rules belong to
+`strategy`.
 
 ## The order
 

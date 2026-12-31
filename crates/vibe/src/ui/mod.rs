@@ -45,7 +45,7 @@ pub fn help(s: &Style, version: &str) -> String {
         ("SET UP", ["install", "uninstall", "doctor"].as_slice()),
         (
             "WORK",
-            ["status", "spec", "flow", "review", "task"].as_slice(),
+            ["status", "spec", "flow", "review", "reflect"].as_slice(),
         ),
         ("CONFIG", ["config"].as_slice()),
     ] {
@@ -104,7 +104,7 @@ mod tests {
             "status",
             "spec",
             "flow",
-            "task",
+            "reflect",
             "config",
         ] {
             assert!(h.contains(c), "{c}");

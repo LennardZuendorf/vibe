@@ -58,7 +58,7 @@ pub fn embedded_paths() -> Vec<&'static str> {
 
 /// A file of an embedded skill, by path relative to the embedded `skills/` tree
 /// (`flow/state-machine.json`).
-fn skill_asset(rel: &str) -> Option<&'static [u8]> {
+pub(crate) fn skill_asset(rel: &str) -> Option<&'static [u8]> {
     asset(&format!("skills/{rel}")).ok()
 }
 
@@ -257,7 +257,10 @@ fn build(vibe_bin: &Path, version: &str) -> Result<Vec<Out>, String> {
                 text(&mut out, "claude/hooks/hooks.json", hooks);
                 out.push(("claude/commands/flow.md".into(), flow_cmd.to_vec(), false));
                 for (path, bytes, exec) in embedded::EMBEDDED {
-                    if let Some(agent) = path.strip_prefix("skills/spec/agents/") {
+                    let agent = ["skills/spec/agents/", "skills/task/agents/"]
+                        .iter()
+                        .find_map(|dir| path.strip_prefix(dir));
+                    if let Some(agent) = agent {
                         out.push((format!("claude/agents/{agent}"), bytes.to_vec(), *exec));
                     }
                 }
@@ -546,6 +549,21 @@ pub fn missing_omp_scopes(state: &crate::state::State) -> Vec<String> {
                 .then(|| format!("omp refresh pending: project {repo} is missing"))
         })
         .collect()
+}
+
+/// Fingerprint of the Claude plugin this binary lays down, taken from the rendered payload and
+/// not from disk, so a dry run sees what a real run would write.
+pub fn claude_fingerprint(vibe_bin: &Path, version: &str) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    for (rel, body, exec) in build(vibe_bin, version)? {
+        if rel.starts_with("claude/") || rel.starts_with(".claude-plugin/") {
+            bytes.extend_from_slice(rel.as_bytes());
+            bytes.push(u8::from(exec));
+            bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&body);
+        }
+    }
+    Ok(vibe_core::markers::hash_bytes(&bytes))
 }
 
 /// Fingerprint OMP's packaged skills, shim and MCP file, excluding legacy runtime files.

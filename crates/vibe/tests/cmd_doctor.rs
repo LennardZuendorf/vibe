@@ -208,6 +208,16 @@ impl Fx {
     }
 }
 
+/// `doctor --json` with `dir` appended to `PATH`: a second install behind the fixture's own.
+fn doctor_with_shadowed(fx: &Fx, dir: &Path) -> Out {
+    // The `--version` probes are real subprocesses, so the budget is generous on purpose.
+    fx.home.vibe_with_shadowed_path(
+        &["doctor", "--json"],
+        &[("VIBE_DOCTOR_TIMEOUT_MS", "30000")],
+        dir,
+    )
+}
+
 type Finding = (String, String, Option<String>);
 
 /// The findings of a `--json` run: name, severity, host.
@@ -298,6 +308,79 @@ fn fake_version(fx: &Fx, version: &str) {
 fn version_parts() -> (u32, u32, u32) {
     let mut p = VERSION.split('.').map(|n| n.parse::<u32>().unwrap());
     (p.next().unwrap(), p.next().unwrap(), p.next().unwrap())
+}
+
+// --- the retired skill name --------------------------------------------------------------
+
+const STORE_AGENTS: &str = ".config/vibe/AGENTS.md";
+
+/// The `retired-skill-name` findings of a `--json` run.
+fn retired(out: &Out) -> Vec<Finding> {
+    findings(out)
+        .into_iter()
+        .filter(|f| f.0 == "retired-skill-name")
+        .collect()
+}
+
+#[test]
+fn doctor_warns_once_about_the_retired_skill_name() {
+    let fx = fixture("doctor-retired-name");
+    let text = "# Global rules\n\nLoad `vibe-root` first.\nThen vibe-root again.\n";
+    fx.home.write(STORE_AGENTS, text);
+    let out = fx.doctor(&["--claude", "--codex"]);
+    assert_ok(&out);
+    assert_eq!(
+        retired(&out),
+        vec![("retired-skill-name".into(), "warning".into(), None)],
+        "{}",
+        out.text()
+    );
+    let message = findings_text(&out, &["retired-skill-name"]);
+    let at = format!("{}:3", fx.home.path(STORE_AGENTS).display());
+    assert!(message.contains(&at), "{message}");
+    assert!(message.contains("write `vibe`"), "{message}");
+    assert_eq!(fx.home.read(STORE_AGENTS), text);
+}
+
+#[test]
+fn doctor_ignores_text_without_the_retired_skill_name() {
+    let fx = fixture("doctor-no-retired-name");
+    let check = |what: &str| {
+        let out = fx.doctor(&["--claude"]);
+        assert_eq!(retired(&out), vec![], "{what}: {}", out.text());
+    };
+    check("the fixture's own file");
+    for word in [
+        "Load vibe first.",
+        "my-vibe-root",
+        "vibe-root-old",
+        "vibe-roots",
+        "vibe-root_2",
+        "_vibe-root",
+        "xvibe-root",
+        "vibe-root2",
+        "\u{e9}vibe-root",
+    ] {
+        fx.home.write(STORE_AGENTS, &format!("{word}\n"));
+        check(word);
+    }
+    fs::remove_file(fx.home.path(STORE_AGENTS)).unwrap();
+    check("a missing file");
+    fs::write(fx.home.path(STORE_AGENTS), b"vibe-root \xff\n").unwrap();
+    check("a file that is not UTF-8");
+}
+
+#[test]
+fn doctor_finds_the_retired_skill_name_after_a_longer_word() {
+    let fx = fixture("doctor-retired-name-later");
+    let at = format!("{}:1:", fx.home.path(STORE_AGENTS).display());
+    for text in ["my-vibe-root and vibe-root.\n", "vibe-root"] {
+        fx.home.write(STORE_AGENTS, text);
+        let out = fx.doctor(&["--claude"]);
+        assert_eq!(retired(&out).len(), 1, "{text:?}: {}", out.text());
+        let message = findings_text(&out, &["retired-skill-name"]);
+        assert!(message.contains(&at), "{message}");
+    }
 }
 
 // --- broken wiring: each fixture has its own name ----------------------------------------
@@ -708,6 +791,115 @@ fn doctor_minor_mismatch_is_finding_patch_is_note() {
         "{f:?}"
     );
     assert!(!names(&out).contains("hook-binary-version-mismatch"));
+}
+
+#[test]
+fn doctor_warns_about_a_second_vibe_install_on_path() {
+    let (major, minor, patch) = version_parts();
+    let fx = fixture("doctor-shadowed");
+    // Negative control: one binary on PATH, and the hooks agree with it → nothing said.
+    let out = fx.doctor(&[]);
+    assert_ok(&out);
+    assert!(
+        !names(&out).contains("vibe-shadowed-install"),
+        "{}",
+        out.text()
+    );
+
+    // The measured case: the hooks and `vibe` on PATH agree on one binary, and a second
+    // install sits behind it with a different version — the shadowed-newer case included.
+    // The warning is about the second copy existing, not about which one is newer.
+    for version in [
+        format!("{major}.{}.0", minor + 1),
+        format!("{major}.{minor}.{}", patch + 1),
+        "0.0.1".to_string(),
+    ] {
+        let shadowed = fx.home.write_exec(
+            "brew-bin/vibe",
+            &format!("#!/bin/sh\necho 'vibe {version}'\n"),
+        );
+        let out = doctor_with_shadowed(&fx, shadowed.parent().unwrap());
+        assert_eq!(
+            severity_of(&out, "vibe-shadowed-install").as_deref(),
+            Some("warning"),
+            "{version}: {}",
+            out.text()
+        );
+        assert_ok(&out);
+        let said = findings_text(&out, &["vibe-shadowed-install"]);
+        // Both paths and both versions, and which one the hooks run.
+        assert!(said.contains(&shadowed.display().to_string()), "{said}");
+        assert!(said.contains(&format!("vibe {version}")), "{said}");
+        let resolved = fx.home.bin_dir().join("vibe");
+        assert!(said.contains(&resolved.display().to_string()), "{said}");
+        assert!(said.contains(&format!("vibe {VERSION}")), "{said}");
+        assert!(
+            said.contains(&format!("the hooks run {}", fx.bin.display())),
+            "{said}"
+        );
+        assert!(said.contains("(the same file)"), "{said}");
+        // The two agreeing binaries are `hook-binary-mismatch`'s negative case, not its finding.
+        assert!(
+            !names(&out).contains("hook-binary-mismatch"),
+            "{}",
+            out.text()
+        );
+    }
+}
+
+#[test]
+fn doctor_says_nothing_about_the_same_binary_reachable_twice() {
+    let fx = fixture("doctor-shadowed-same-file");
+    // A second PATH directory holding a symlink to the very binary that runs: one install
+    // reachable twice, not a second install.
+    let dir = fx.home.path("local-bin");
+    fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(&fx.bin, dir.join("vibe")).unwrap();
+    let out = doctor_with_shadowed(&fx, &dir);
+    assert!(
+        !names(&out).contains("vibe-shadowed-install"),
+        "{}",
+        out.text()
+    );
+
+    // A second file that reports the same version is the same install to the user.
+    let same = fx.home.write_exec(
+        "same-bin/vibe",
+        &format!("#!/bin/sh\necho 'vibe {VERSION}'\n"),
+    );
+    let out = doctor_with_shadowed(&fx, same.parent().unwrap());
+    assert!(
+        !names(&out).contains("vibe-shadowed-install"),
+        "{}",
+        out.text()
+    );
+}
+
+/// The canonicalize dedup in `find_all_on_path` is what folds a symlink and the file it
+/// resolves to into one install. The test above cannot prove it: a symlink to the resolved
+/// `vibe` is also skipped by `shadowed_install_checks` as *the hooks' own binary*, so it stays
+/// green with the dedup deleted. This one runs no `doctor` and involves no hook binary — just
+/// two `PATH` entries reaching one file — so the filter is the only thing that can answer `1`.
+#[test]
+fn find_all_on_path_folds_a_symlink_and_its_target_into_one() {
+    let home = Home::new("doctor-find-all-dedup");
+    let target = home.write_exec("pkg/vibe", "#!/bin/sh\necho 'vibe 0.0.0'\n");
+    let link = home.path("link-bin/vibe");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    // The link's directory first, the real one behind it: the link is what `PATH` resolution
+    // reaches, and the target is the same file rather than a second install of vibe.
+    let path_var = format!(
+        "{}:{}",
+        link.parent().unwrap().display(),
+        home.path("pkg").display()
+    );
+    let all = vibe::cmd::doctor::find_all_on_path("vibe", Some(&path_var));
+    assert_eq!(
+        all,
+        vec![link.clone()],
+        "one file reached twice is one install: {all:?} (PATH={path_var})"
+    );
 }
 
 #[test]
@@ -1200,8 +1392,7 @@ fn codex_trust_is_a_warning_and_exits_0() {
 }
 
 /// `vibe doctor` misrouted-context check (#105): `CLAUDE_PROJECT_DIR` / `VIBE_ROOT` pointing at a
-/// different git worktree than the one the command runs in; and the workspace-lock report of
-/// `vibe task` (#44).
+/// different git worktree than the one the command runs in.
 mod context {
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1305,78 +1496,291 @@ mod context {
         let out = doctor(&fx, &fx.plain_dir(), &[("CLAUDE_PROJECT_DIR", &linked)]);
         assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
         assert!(misrouted(&out.text()).is_empty(), "{}", out.text());
-        // target outside git (a task-workspace root is such a folder): not a different worktree.
+        // target outside git (the root of an old task folder is such a folder): not a different
+        // worktree.
         let out = doctor(&fx, &main, &[("CLAUDE_PROJECT_DIR", &fx.plain_dir())]);
         assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
         assert!(misrouted(&out.text()).is_empty(), "{}", out.text());
     }
+}
 
-    fn lock_lines(text: &str) -> Vec<&str> {
+/// The help `vibe doctor` gives for the folders `vibe task` made. The folders and worktrees are
+/// built by hand from the frozen registry formats.
+mod old_folders {
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use crate::common::git::{commit_all, git, init_repo};
+    use crate::common::ws::Fx;
+    use crate::common::{Out, output};
+
+    const V1: &str = include_str!("fixtures/old-workspaces/v1.json");
+    const V2: &str = include_str!("fixtures/old-workspaces/v2.json");
+
+    struct Old {
+        fx: Fx,
+        main: PathBuf,
+        root: PathBuf,
+    }
+
+    /// `<base>/<dir>/code/api` with the linked worktree `<base>/<dir>/vibe-tasks/login-fix/api`.
+    fn old(name: &str, dir: &str) -> Old {
+        let fx = Fx::new(name);
+        let base = fx.base.join(dir);
+        let main = base.join("code").join("api");
+        init_repo(&main);
+        fs::write(main.join(".gitignore"), "*.log\n").unwrap();
+        commit_all(&main, "ignore logs");
+        let root = base.join("vibe-tasks").join("login-fix");
+        fs::create_dir_all(&root).unwrap();
+        let repo = root.join("api");
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "task/login-fix",
+                repo.to_str().unwrap(),
+            ],
+        );
+        fs::create_dir_all(fx.store()).unwrap();
+        Old { fx, main, root }
+    }
+
+    impl Old {
+        fn registry(&self) -> PathBuf {
+            self.fx.store().join("workspaces.json")
+        }
+
+        fn record(&self, fixture: &str) {
+            let text = fixture
+                .replace("/code/api", self.main.to_str().unwrap())
+                .replace("/home/u/vibe-tasks/login-fix", self.root.to_str().unwrap());
+            fs::write(self.registry(), text).unwrap();
+        }
+
+        fn doctor(&self, args: &[&str]) -> Out {
+            let mut cmd = self.fx.command(&self.fx.plain_dir());
+            cmd.arg("doctor").args(args);
+            let o = output(&mut cmd).unwrap();
+            Out {
+                code: o.status.code().unwrap_or(-1),
+                stdout: o.stdout,
+                stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+            }
+        }
+    }
+
+    fn quoted(path: &Path) -> String {
+        format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
+    }
+
+    fn block(old: &Old) -> String {
+        let moved = PathBuf::from(format!("{}-login-fix", old.main.display()));
+        format!(
+            "old task folder {root}: vibe no longer manages it and deleted nothing\n  \
+             go on there: vibe flow and vibe spec still work in it\n  \
+             or take a repository out with all its uncommitted files:\n    \
+             git -C {main} worktree move {repo} {moved}\n  \
+             its design, plan and brief are in no Git repository: copy them before you delete the folder\n",
+            root = quoted(&old.root),
+            main = quoted(&old.main),
+            repo = quoted(&old.root.join("api")),
+            moved = quoted(&moved),
+        )
+    }
+
+    fn snapshot(dir: &Path, into: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        for item in fs::read_dir(dir).unwrap() {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                into.insert(path.clone(), Vec::new());
+                snapshot(&path, into);
+            } else {
+                into.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+
+    fn all_files(old: &Old) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        snapshot(&old.fx.store(), &mut files);
+        snapshot(&old.root, &mut files);
+        files
+    }
+
+    #[test]
+    fn doctor_lists_an_old_folder_of_each_registry_version_and_changes_nothing() {
+        for (name, fixture) in [("doctor-old-v1", V1), ("doctor-old-v2", V2)] {
+            let old = old(name, "w");
+            old.record(fixture);
+            let before = all_files(&old);
+            let out = old.doctor(&[]);
+            assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
+            assert!(out.text().contains(&block(&old)), "{}", out.text());
+            assert!(all_files(&old) == before, "doctor wrote something");
+        }
+    }
+
+    #[test]
+    fn the_printed_command_moves_a_mid_flow_repository_with_all_its_files() {
+        let old = old("doctor-old-move", "it's here");
+        old.record(V2);
+        let cursor = old.root.join(".vibe/run/flow/state.json");
+        fs::create_dir_all(cursor.parent().unwrap()).unwrap();
+        fs::write(&cursor, r#"{"flow":"feature","phase":"impl"}"#).unwrap();
+        let repo = old.root.join("api");
+        fs::write(repo.join("staged.txt"), "staged\n").unwrap();
+        git(&repo, &["add", "staged.txt"]);
+        fs::write(repo.join("README.md"), "changed\n").unwrap();
+        fs::write(repo.join("untracked.txt"), "untracked\n").unwrap();
+        fs::write(repo.join("ignored.log"), "ignored\n").unwrap();
+
+        let text = old.doctor(&[]).text();
+        let command = text
+            .lines()
+            .find(|l| l.starts_with("    git -C "))
+            .unwrap_or_else(|| panic!("no command: {text}"));
+        let mut shell = Command::new("sh");
+        shell
+            .args(["-c", command])
+            .current_dir(old.fx.plain_dir())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        let ran = output(&mut shell).unwrap();
+        assert!(
+            ran.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+
+        let moved = PathBuf::from(format!("{}-login-fix", old.main.display()));
+        assert!(!repo.exists(), "the folder moved");
+        let status = git(&moved, &["status", "--porcelain", "--ignored"]);
+        let mut status: Vec<&str> = status.lines().collect();
+        status.sort_unstable();
+        assert_eq!(
+            status,
+            [
+                " M README.md",
+                "!! ignored.log",
+                "?? untracked.txt",
+                "A  staged.txt"
+            ]
+        );
+        for (file, text) in [
+            ("staged.txt", "staged\n"),
+            ("README.md", "changed\n"),
+            ("untracked.txt", "untracked\n"),
+            ("ignored.log", "ignored\n"),
+        ] {
+            assert_eq!(fs::read_to_string(moved.join(file)).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn the_printed_move_never_points_at_something_that_exists() {
+        let old = old("doctor-old-taken", "w");
+        old.record(V2);
+        // `git worktree move` would put the repository inside an existing folder.
+        let taken = format!("{}-login-fix", old.main.display());
+        fs::create_dir(&taken).unwrap();
+        fs::write(format!("{taken}-2"), "a file\n").unwrap();
+        let text = old.doctor(&[]).text();
+        let free = quoted(Path::new(&format!("{taken}-3")));
+        assert!(
+            text.contains(&format!("{} {free}\n", quoted(&old.root.join("api")))),
+            "{text}"
+        );
+    }
+
+    /// The text without its terminal codes.
+    fn strip_ansi(text: &str) -> String {
+        let mut parts = text.split('\x1b');
+        let mut out = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            out.push_str(part.split_once('m').map_or(part, |(_, rest)| rest));
+        }
+        out
+    }
+
+    #[test]
+    fn the_rich_report_leaves_the_command_line_whole_for_copying() {
+        let old = old("doctor-old-rich", "w");
+        old.record(V2);
+        let mut cmd = old.fx.command(&old.fx.plain_dir());
+        cmd.arg("doctor")
+            .env("CLICOLOR_FORCE", "1")
+            .env_remove("NO_COLOR");
+        let ran = output(&mut cmd).unwrap();
+        let text = strip_ansi(&String::from_utf8_lossy(&ran.stdout));
+        let command = text
+            .lines()
+            .find(|l| l.contains("git -C "))
+            .unwrap_or_else(|| panic!("no command: {text}"));
+        assert!(command.starts_with("    git -C "), "{command:?}");
+    }
+
+    fn old_lines(text: &str) -> Vec<&str> {
         text.lines()
-            .filter(|l| l.starts_with("workspace lock "))
+            .filter(|l| l.starts_with("old task "))
             .collect()
     }
 
     #[test]
-    fn doctor_lists_workspace_lock_files_with_their_age() {
-        let fx = Fx::new("doctor-ws-locks");
-        let store = fx.store();
-        fs::create_dir_all(&store).unwrap();
-        // A killed `task start` leaves its per-workspace lock; a killed registry writer, the registry's.
-        fs::write(store.join("workspace-login-fix.lock"), "4242:1:0").unwrap();
-        fs::write(store.join("workspaces.lock"), "4243:1:0").unwrap();
-        let old = store.join("workspace-old-one.lock");
-        fs::write(&old, "4244:1:0").unwrap();
-        let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 3600);
-        fs::File::options()
-            .write(true)
-            .open(&old)
-            .unwrap()
-            .set_modified(hours_ago)
-            .unwrap();
-        // Not a workspace lock: left out.
-        fs::write(store.join("unrelated.lock"), "1:1:1").unwrap();
-
-        let out = doctor(&fx, &fx.plain_dir(), &[]);
-        assert_eq!(
-            out.code,
-            0,
-            "a lock file is a report, not a problem: {}",
-            out.text()
-        );
-        let text = out.text();
-        let lines = lock_lines(&text);
-        assert_eq!(lines.len(), 3, "{text}");
-        let find = |name: &str| {
-            lines
-                .iter()
-                .find(|l| l.contains(&store.join(name).display().to_string()))
-                .copied()
-                .unwrap_or_else(|| panic!("{name} is named: {text}"))
-        };
-        let fresh = find("workspace-login-fix.lock");
-        assert!(
-            fresh.contains("held by 4242") && fresh.contains("age "),
-            "{fresh}"
-        );
-        assert!(find("workspaces.lock").contains("held by 4243"), "{text}");
-        let stale = find("workspace-old-one.lock");
-        assert!(
-            stale.contains("old")
-                && stale.contains("age 3h")
-                && stale.contains("owner liveness unverified")
-                && stale.contains("verify the holder stopped"),
-            "{stale}"
-        );
-        assert!(!text.contains("unrelated.lock"), "{text}");
+    fn doctor_does_not_list_a_folder_that_is_gone() {
+        let old = old("doctor-old-gone", "w");
+        old.record(V2);
+        fs::remove_dir_all(&old.root).unwrap();
+        let out = old.doctor(&[]);
+        assert_eq!(out.code, 0, "{}", out.text());
+        assert!(old_lines(&out.text()).is_empty(), "{}", out.text());
     }
 
     #[test]
-    fn doctor_prints_no_workspace_lock_line_when_there_are_none() {
-        let fx = Fx::new("doctor-ws-no-locks");
-        let out = doctor(&fx, &fx.plain_dir(), &[]);
+    fn a_folder_with_no_repository_left_gets_no_git_command() {
+        let old = old("doctor-old-empty", "w");
+        old.record(V2);
+        fs::remove_dir_all(old.root.join("api")).unwrap();
+        let text = old.doctor(&[]).text();
+        assert_eq!(old_lines(&text).len(), 1, "{text}");
+        assert!(!text.contains("git -C"), "{text}");
+        assert!(!text.contains("take a repository out"), "{text}");
+    }
+
+    #[test]
+    fn doctor_names_a_registry_it_cannot_read_on_one_line() {
+        let old = old("doctor-old-broken", "w");
+        fs::write(old.registry(), "not json {").unwrap();
+        let out = old.doctor(&[]);
         assert_eq!(out.code, 0, "{}", out.text());
-        assert!(lock_lines(&out.text()).is_empty(), "{}", out.text());
+        let text = out.text();
+        let named: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("workspaces.json"))
+            .collect();
+        assert_eq!(named.len(), 1, "{text}");
+        assert!(named[0].contains(&quoted(&old.registry())), "{text}");
+        assert!(old_lines(&text).len() == 1, "{text}");
+        assert_eq!(fs::read_to_string(old.registry()).unwrap(), "not json {");
+    }
+
+    #[test]
+    fn old_folders_change_neither_the_exit_code_nor_the_json() {
+        let old = old("doctor-old-json", "w");
+        let text = old.doctor(&[]);
+        let json = old.doctor(&["--json"]);
+        for registry in [V2, "not json {"] {
+            old.record(registry);
+            assert_eq!(old.doctor(&[]).code, text.code);
+            let with = old.doctor(&["--json"]);
+            assert_eq!(with.code, json.code);
+            assert_eq!(with.text(), json.text());
+        }
     }
 }
 

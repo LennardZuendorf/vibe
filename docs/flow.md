@@ -161,8 +161,11 @@ short checklist. After a pass it lists only what changed since. `vibe flow simpl
 runs the command in the project root and, when it passes and leaves the tree as it was, records the pass.
 Any later change to the tree ends it.
 
-- A change of only documents and lock files needs no pass: everything under `docs/`, `*.md` and `*.rst`
-  (`SKILL.md` counts as code), and the usual lock files. A `*.txt` file outside `docs/` counts as code.
+- A change of only documents and lock files needs no pass: everything under `docs/`, `*.md` and `*.rst`,
+  and the usual lock files. A `*.txt` file outside `docs/` counts as code.
+- A `.md` file that an agent runs or reads counts as code: `SKILL.md`, and any other but `README.md` in a
+  folder named `agents` or `commands` (not under `docs/`) or in or below a folder that holds a `SKILL.md`
+  (a root `SKILL.md` covers neither the root's own files nor `docs/`).
 - The receipt covers the project's own tree. With the change in worktrees, pass `--worktree <path>` for each.
 - The receipt shows that a pass was declared and the check passed on those files. It cannot show that the agent
   looked hard.

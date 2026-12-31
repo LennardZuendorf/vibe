@@ -23,8 +23,8 @@ configuration is a projection of it. You edit the store, then run `vibe config s
 edit `.claude/settings.json`, `.codex/config.toml` or Hermes's `config.yaml` to change what vibe
 manages, because those files are output.
 
-**Not for:** the spec (`spec`), the cursor (`flow`), reviewing a change (`review`) or task
-workspaces (`task`). This skill owns the store and everything that installs from it.
+**Not for:** the spec (`spec`), the cursor (`flow`) or reviewing a change (`review`). This
+skill owns the store and everything that installs from it.
 
 ## The store
 
@@ -118,3 +118,7 @@ Red flags:
 | "`status` shows drift, so something is broken" | Drift means the store and the host disagree. Sync, or fix the store, then sync. |
 | "`--keep-literals` is simpler" | It puts the secret in a file that gets backed up and shared. Use a placeholder. |
 | "`--local` and the global store are the same thing" | `--local` adds a per-repository projection; the store is still `~/.config/vibe`. |
+
+## Last step
+
+After the change, run `vibe reflect --current`. It checks this session. Give its open questions to one small subagent, then store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.

@@ -287,9 +287,15 @@ impl Refusal {
                     "feature.compound" => "approve ship",
                     _ => "approve",
                 };
+                let earlier = if matches!(target.as_str(), "feature.impl" | "feature.compound") {
+                    "vibe state: An earlier yes to a question that named this gate for this feature counts too.\n"
+                } else {
+                    ""
+                };
                 format!(
                     "vibe state: ERROR: '{current}' -> '{target}' is a human gate: {requirement}.\n\
                      vibe state: The human approves it by replying with words that name this gate (`{word}`).\n\
+                     {earlier}\
                      vibe state: Only then run: vibe flow state set {target} [feature] --confirm\n"
                 )
             }
@@ -323,6 +329,23 @@ mod tests {
     use super::{Machine, split_target};
     use std::fs;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn only_a_feature_gate_accepts_an_earlier_yes() {
+        let text = |target: &str| {
+            super::Refusal::Gated {
+                current: "x".into(),
+                target: target.into(),
+                requirement: "r".into(),
+            }
+            .message()
+        };
+        let earlier =
+            "An earlier yes to a question that named this gate for this feature counts too.";
+        assert!(text("feature.impl").contains(earlier));
+        assert!(text("feature.compound").contains(earlier));
+        assert!(!text("strategy.spec").contains(earlier));
+    }
 
     fn scratch(name: &str) -> vibe_core::testscratch::Scratch {
         vibe_core::testscratch::scratch("vibe-flow", name)

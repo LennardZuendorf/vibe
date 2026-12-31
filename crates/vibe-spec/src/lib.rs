@@ -60,7 +60,7 @@ mod tasks;
 mod text;
 mod trace;
 mod transaction;
-mod transcript;
+pub mod transcript;
 mod validate;
 
 mod api;

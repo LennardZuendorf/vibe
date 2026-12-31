@@ -31,14 +31,12 @@ Read and edit spec notes as normal files.
 |---|---|
 | See where the work is and what to do | `vibe flow status`, then `vibe flow orders` |
 | Move the cursor | `vibe flow state set <state> [<feature>]`; add `--confirm` only after the user approved that gate |
-| Get the prompt for a worker | `vibe flow dispatch` |
 | Ask if a file may be written now | `vibe flow policy decide <path>` |
 | Simplify before verify | `vibe flow simplify`, then `vibe flow simplify done --check "<test command>"` |
 | Review and record the receipt | `vibe flow review --record`; the `review` skill has the rest |
 | Refresh the active rules | `vibe flow render active-rules --write`; it needs an `AGENTS.md` and adds its block there |
 | Wrap up a feature or quick work | `vibe flow compound --lesson <file>` or `--no-lesson "<why>"`; `--dry-run` previews |
 | Promote by hand, only when [spec](../../spec/SKILL.md#wrap-up) allows it | `vibe spec promote <feature> --dry-run`, `vibe spec promote <feature> --done` |
-| Task workspaces | `vibe task list --json`, `vibe task status <id> --json` |
 | Setup, drift and health | `vibe config status`, `vibe config sync`, `vibe doctor` |
 
 ## Tick a plan step
@@ -47,7 +45,7 @@ Read and edit spec notes as normal files.
 2. Do the step and see its check pass in this session.
 3. Tick that one step with its number and text. The answer names the next open step.
 
-**Who:** the session that conducts the flow. A worker reports its result and does not tick.
+**Who:** the agent that saw the step's check pass, builders included.
 **When:** after each step, not all at the end. If a check fails later, untick the step.
 Superpowers keeps its own task list. Tick the plan as well: only the plan survives the session.
 **Untick:** `spec_tick` with `done: false`, or the CLI command with `--undone` in place of `--done`.
@@ -68,10 +66,6 @@ The MCP server starts once, in the folder where the host started. If you work an
 `checkout` with that folder's absolute path in every call. With the CLI, change into the folder, or
 put the option before the command: `vibe spec --checkout <dir> feature status`. For the cursor use
 `vibe flow --root <dir> status`. `vibe spec --root` names a spec root, not a repository.
-
-In a `vibe task` workspace the folder is the workspace root, never a repository worktree inside it.
-This holds for `checkout` and for the CLI. From a worktree, the plan list is empty and there is no
-error.
 
 ## Never
 

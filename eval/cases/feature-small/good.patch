@@ -1,0 +1,90 @@
+diff --git a/README.md b/README.md
+index dc28d29..f44cc60 100644
+--- a/README.md
++++ b/README.md
+@@ -6,6 +6,8 @@ Tiny invoice book for a one-person business. Data lives in one JSON file.
+     python -m invoicer show INV-1
+     python -m invoicer list
+     python -m invoicer total
++    python -m invoicer pay INV-1                      # mark as paid
++    python -m invoicer due                            # sum of the unpaid invoices
+ 
+ `INVOICER_DB` sets the data file (default `invoices.json`).
+ 
+diff --git a/src/invoicer/cli.py b/src/invoicer/cli.py
+index 1e24b2c..9faedef 100644
+--- a/src/invoicer/cli.py
++++ b/src/invoicer/cli.py
+@@ -23,6 +23,10 @@ def build_parser() -> argparse.ArgumentParser:
+ 
+     commands.add_parser("list", help="list all invoices")
+     commands.add_parser("total", help="sum of all invoices")
++
++    pay = commands.add_parser("pay", help="mark an invoice as paid")
++    pay.add_argument("number")
++    commands.add_parser("due", help="sum of the unpaid invoices")
+     return parser
+ 
+ 
+@@ -39,6 +43,11 @@ def main(argv: list[str] | None = None) -> int:
+                 print(format_row(invoice))
+         elif args.command == "total":
+             print(store.grand_total())
++        elif args.command == "pay":
++            store.pay(args.number)
++            print(f"paid {args.number}")
++        elif args.command == "due":
++            print(store.amount_due())
+     except store.InvoiceError as error:
+         print(f"error: {error}", file=sys.stderr)
+         return 1
+diff --git a/src/invoicer/store.py b/src/invoicer/store.py
+index 6b08187..b8ddd16 100644
+--- a/src/invoicer/store.py
++++ b/src/invoicer/store.py
+@@ -17,6 +17,7 @@ class Invoice:
+     item: str
+     quantity: int
+     unit_price: str
++    paid: bool = False
+ 
+     @property
+     def total(self) -> Decimal:
+@@ -52,5 +53,19 @@ def find(number: str) -> Invoice:
+     raise InvoiceError(f"no invoice {number}")
+ 
+ 
++def pay(number: str) -> None:
++    invoices = load()
++    for invoice in invoices:
++        if invoice.number == number:
++            invoice.paid = True
++            save(invoices)
++            return
++    raise InvoiceError(f"no invoice {number}")
++
++
+ def grand_total() -> Decimal:
+     return sum((i.total for i in load()), Decimal("0.00"))
++
++
++def amount_due() -> Decimal:
++    return sum((i.total for i in load() if not i.paid), Decimal("0.00"))
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 62b0d4e..65fa006 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -15,3 +15,13 @@ class CliTest(CliCase):
+         self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
+         self.run_cli("add", "INV-2", "Tray", "1", "12.00")
+         self.assertEqual(self.run_cli("total")[1], "21.00\n")
++
++    def test_paid_invoice_is_not_due(self):
++        self.run_cli("add", "INV-1", "Blue mug", "2", "4.50")
++        self.run_cli("add", "INV-2", "Tray", "1", "12.00")
++        self.run_cli("pay", "INV-1")
++        self.assertEqual(self.run_cli("due")[1], "12.00\n")
++        self.assertEqual(self.run_cli("total")[1], "21.00\n")
++
++    def test_pay_unknown_invoice_fails(self):
++        self.assertEqual(self.run_cli("pay", "INV-9")[0], 1)
