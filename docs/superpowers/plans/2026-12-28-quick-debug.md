@@ -123,8 +123,8 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Consumes: `markers::scan`, `Session`.
 - Produces: `clean [--check]` and `end`. `--check` changes nothing, lists marker blocks and every file changed since `start`, and exits 1 only when a block remains; the agent judges the changed files. `end` refuses while a block remains, else deletes the session.
 
-- [ ] **Step 1:** Tests: `clean_restores_the_file_byte_for_byte` (LF, CRLF, no final newline, a file that was dirty at `start`); `a_block_without_an_end_changes_nothing_anywhere`; `check_lists_and_does_not_write`; `end_refuses_while_a_probe_remains`. Run `cargo test -p vibe-flow --test debug`; expected: FAIL.
-- [ ] **Step 2:** Implement: find every block first, write only when all are whole. Run again; expected: PASS.
+- [x] **Step 1:** Tests: `clean_restores_the_file_byte_for_byte` (LF, CRLF, no final newline, a file that was dirty at `start`); `a_block_without_an_end_changes_nothing_anywhere`; `check_lists_and_does_not_write`; `end_refuses_while_a_probe_remains`. Run `cargo test -p vibe-flow --test debug`; expected: FAIL.
+- [x] **Step 2:** Implement: find every block first, write only when all are whole. Run again; expected: PASS.
 
 ### Task 7: `run`, `report` and the proof
 
@@ -138,8 +138,8 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Exit 125 to 127 counts for nothing. A timeout is a failure; the child runs in `process_group(0)` and only that group is killed.
 - `--as proof` repeats the failing command. It prints `proven:` after 3 clean runs if every one of at least 3 `fails` runs failed, else after `max(20, ceil(3 / fail rate))`; otherwise `not proven:` and the count. No failing run recorded: `not proven`.
 
-- [ ] **Step 1:** Tests: `a_batch_counts_failures_and_passes`; `a_run_that_cannot_start_counts_for_nothing`; `a_timeout_fails_and_leaves_no_child`; `a_steady_failure_is_proven_by_three_clean_runs`; `a_one_in_five_failure_needs_twenty`; `one_failure_in_the_proof_is_not_proven`; `brief_report_shows_batches_without_events`. Run `cargo test -p vibe-flow --test debug`; expected: FAIL.
-- [ ] **Step 2:** Implement. Run again; expected: PASS.
+- [x] **Step 1:** Tests: `a_batch_counts_failures_and_passes`; `a_run_that_cannot_start_counts_for_nothing`; `a_timeout_fails_and_leaves_no_child`; `a_steady_failure_is_proven_by_three_clean_runs`; `a_one_in_five_failure_needs_twenty`; `one_failure_in_the_proof_is_not_proven`; `brief_report_shows_batches_without_events`. Run `cargo test -p vibe-flow --test debug`; expected: FAIL.
+- [x] **Step 2:** Implement. Run again; expected: PASS.
 
 ### Task 8: The `debug` skill and the `debugger` agent
 
