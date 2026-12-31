@@ -256,6 +256,7 @@ own instructions name the model for each tier.
 
 Maintainer rules on top of the shipped tiers.
 
+- Tier models: `light` = `haiku`, `worker` = `sonnet`, `strong` = `opus`.
 - `fable` — rare; only when independence from your context is the point (e.g. adversarial review of your own plan or a large diff). ALWAYS check with the maintainer first — never spawn one unprompted.
 - Never use `fable` agents in a dynamic workflow, not even with approval. A Fable review happens AFTER the workflow completes, as a standalone Agent-tool call (ask first).
 - If ultracode is NOT on for the session (no "ultracode" keyword, no toggle, no orchestration request in the maintainer's own words), plan first — propose the workflow with rough shape and cost, and wait for the maintainer's reply; their "yes" is the opt-in. If ultracode IS on, invoke directly.
