@@ -249,6 +249,20 @@ fn drop_record(key: &str, at: Option<usize>, p: &mut Projection) {
     }
 }
 
+/// Records `want` as not yet installed once item `at` succeeds.
+fn record_uninstalled(p: &mut Projection, at: usize, key: &str, want: &PluginAction) {
+    p.edits.push((
+        at,
+        OwnedEdit::PluginAction {
+            key: key.to_string(),
+            action: Some(PluginAction {
+                installed: false,
+                ..want.clone()
+            }),
+        },
+    ));
+}
+
 /// Plans the removal of the recorded action `old` for an upgrade: its plugin (when the install
 /// ran), then its marketplace when `market` says nobody else needs it. The record is dropped
 /// when the last call ran.
@@ -416,32 +430,14 @@ pub fn plan_install(ctx: &Ctx, h: Harness, t: &PluginTarget) -> Projection {
                 );
                 // Only the marketplace is registered once this call succeeds: record that, so
                 // an uninstall or a retry sees it even if the install call fails.
-                p.edits.push((
-                    at,
-                    OwnedEdit::PluginAction {
-                        key: key.clone(),
-                        action: Some(PluginAction {
-                            installed: false,
-                            ..want.clone()
-                        }),
-                    },
-                ));
+                record_uninstalled(&mut p, at, &key, &want);
             }
         } else if installed
             // The same version with other files: only an uninstall drops the host's copy. A
             // failed one stops the chain, so no stamp claims a refresh that did not happen.
             && let Some(at) = push_uninstall(h, &want, OnFailure::GoneIfAbsent, &mut p)
         {
-            p.edits.push((
-                at,
-                OwnedEdit::PluginAction {
-                    key: key.clone(),
-                    action: Some(PluginAction {
-                        installed: false,
-                        ..want.clone()
-                    }),
-                },
-            ));
+            record_uninstalled(&mut p, at, &key, &want);
         }
         let at = push_cli(
             &mut p,

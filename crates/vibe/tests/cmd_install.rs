@@ -2965,6 +2965,8 @@ fn install_naming_claude_records_the_mcp_hash() {
 }
 
 const CLAUDE_STAMP: &str = "claude:payload:claude";
+/// A stamp no build writes.
+const OLD_STAMP: &str = "0000000000000000";
 
 /// The recorded payload stamp under `key`, when there is one.
 fn stamp(home: &Home, key: &str) -> Option<String> {
@@ -2979,7 +2981,7 @@ fn age_stamp(home: &Home, key: &str) {
     let now = stamp(home, key).expect("stamp");
     let text = fs::read_to_string(state_path(home)).unwrap();
     let mut doc = json::parse(&text).unwrap();
-    obj_at(&mut doc, &["targets", key]).insert("hash", Value::str("0000000000000000"));
+    obj_at(&mut doc, &["targets", key]).insert("hash", Value::str(OLD_STAMP));
     fs::write(state_path(home), json::to_pretty(&doc)).unwrap();
     assert_ne!(stamp(home, key).unwrap(), now);
 }
@@ -3052,19 +3054,13 @@ fn a_failed_claude_refresh_records_no_stamp_and_is_retried() {
     let out = home.vibe(&args, &[("FAKE_FAIL_MATCH", "uninstall")]);
     assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
     assert_eq!(plugin_calls(&home, "claude"), reinstall_calls()[..1]);
-    assert_eq!(
-        stamp(&home, CLAUDE_STAMP).as_deref(),
-        Some("0000000000000000")
-    );
+    assert_eq!(stamp(&home, CLAUDE_STAMP).as_deref(), Some(OLD_STAMP));
     clear_claude_log(&home);
     // A failed install leaves the plugin recorded as gone.
     let out = home.vibe(&args, &[("FAKE_FAIL_MATCH", "install")]);
     assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
     assert_eq!(plugin_calls(&home, "claude"), reinstall_calls());
-    assert_eq!(
-        stamp(&home, CLAUDE_STAMP).as_deref(),
-        Some("0000000000000000")
-    );
+    assert_eq!(stamp(&home, CLAUDE_STAMP).as_deref(), Some(OLD_STAMP));
     assert!(matches!(
         state(&home).path(&["owned", "plugin_actions", "claude", "installed"]),
         Some(Value::Bool(false))
@@ -3072,10 +3068,7 @@ fn a_failed_claude_refresh_records_no_stamp_and_is_retried() {
     clear_claude_log(&home);
     assert_ok(&home.vibe(&args, &[]));
     assert_eq!(plugin_calls(&home, "claude"), reinstall_calls()[1..]);
-    assert_ne!(
-        stamp(&home, CLAUDE_STAMP).as_deref(),
-        Some("0000000000000000")
-    );
+    assert_ne!(stamp(&home, CLAUDE_STAMP).as_deref(), Some(OLD_STAMP));
 }
 
 #[test]
@@ -3090,11 +3083,8 @@ fn each_claude_scope_has_its_own_stamp_and_uninstall_drops_them() {
     age_stamp(&home, CLAUDE_STAMP);
     assert_ok(&install(&home, &kit, &local));
     // Only the project's stamp is renewed: the user scope still waits for its own run.
-    assert_ne!(stamp(&home, &key).as_deref(), Some("0000000000000000"));
-    assert_eq!(
-        stamp(&home, CLAUDE_STAMP).as_deref(),
-        Some("0000000000000000")
-    );
+    assert_ne!(stamp(&home, &key).as_deref(), Some(OLD_STAMP));
+    assert_eq!(stamp(&home, CLAUDE_STAMP).as_deref(), Some(OLD_STAMP));
     assert_ok(&home.vibe(&["uninstall", "--local", repo.to_str().unwrap()], &[]));
     assert_eq!(stamp(&home, &key), None);
     assert!(stamp(&home, CLAUDE_STAMP).is_some());

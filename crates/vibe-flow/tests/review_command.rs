@@ -565,11 +565,10 @@ fn command_record_in_a_verify_state_writes_the_derived_evidence() {
     assert!(text.contains("run: rev-"), "{text}");
     assert!(text.contains("candidate: git-object:"), "{text}");
     // What a real run records is what the Stop gate accepts, until the code changes.
-    let gate = || fx.stop_gate();
-    let open = gate();
+    let open = fx.stop_gate();
     assert_eq!(open.0, 0, "{}", open.1);
     fx.touch_source(9);
-    let shut = gate();
+    let shut = fx.stop_gate();
     assert_eq!(shut.0, 2, "{}", shut.1);
     // Blocking findings are recorded as such: the verdict is derived, not chosen.
     fx.touch_source(1);

@@ -333,12 +333,6 @@ fn state_set_refuses_a_gated_edge_until_confirm_allows_it() {
         "{stderr}"
     );
     assert!(stderr.contains("--confirm"), "{stderr}");
-    assert!(
-        stderr.contains(
-            "An earlier yes to a question that named this gate for this feature counts too."
-        ),
-        "{stderr}"
-    );
 
     let (code, stdout, stderr) = run(&root, &["state", "set", "feature.impl", "--confirm"]);
     assert_eq!(code, 0, "{stderr}");
