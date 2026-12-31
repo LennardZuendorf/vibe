@@ -45,7 +45,10 @@ pub fn help(s: &Style, version: &str) -> String {
         ("SET UP", ["install", "uninstall", "doctor"].as_slice()),
         (
             "WORK",
-            ["status", "spec", "flow", "review", "task", "reflect"].as_slice(),
+            [
+                "status", "spec", "flow", "review", "debug", "task", "reflect",
+            ]
+            .as_slice(),
         ),
         ("CONFIG", ["config"].as_slice()),
     ] {

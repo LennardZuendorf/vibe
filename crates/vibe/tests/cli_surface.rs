@@ -24,7 +24,7 @@ fn top_level_help_flag_pins_the_grouped_screen() {
     assert_eq!(text, short.text());
     for row in [
         "SET UP   install - uninstall - doctor",
-        "WORK     status - spec - flow - review - task - reflect",
+        "WORK     status - spec - flow - review - debug - task - reflect",
         "CONFIG   config",
         "USAGE  vibe <command> [flags]",
     ] {
@@ -71,6 +71,7 @@ fn help_lists_exact_command_tree() {
             "task",
             "flow",
             "review",
+            "debug",
             "reflect",
             "help"
         ]
@@ -433,4 +434,20 @@ fn uninstall_cloud_is_an_unknown_argument() {
     let out = home.vibe(&["uninstall", "--claude-cloud"], &[]);
     assert_eq!(out.code, 2, "{}\n{}", out.text(), out.stderr);
     assert!(out.stderr.contains("--claude-cloud"), "{}", out.stderr);
+}
+
+#[test]
+fn vibe_debug_is_in_the_work_list() {
+    let home = Home::new("debug-work");
+    let top = home.vibe(&["--help"], &[]);
+    assert!(
+        top.text()
+            .lines()
+            .any(|l| l.starts_with("WORK ") && l.split(" - ").any(|w| w == "debug")),
+        "{}",
+        top.text()
+    );
+    let help = home.vibe(&["debug", "--help"], &[]);
+    assert_eq!(help.code, 0, "{}", help.stderr);
+    assert!(help.text().contains("probe"), "{}", help.text());
 }

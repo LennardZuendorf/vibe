@@ -7,9 +7,10 @@ mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use support::{git, put, root as data_root, run, write_cursor};
+use support::{git, put, root as data_root, run, run_with, write_cursor};
 use vibe_core::testscratch::Scratch;
 use vibe_flow::debug::markers::{self, Scan};
+use vibe_flow::debug::session;
 use vibe_flow::paths::FlowPaths;
 
 /// A marker line, built from pieces so this file holds no real marker.
@@ -236,4 +237,383 @@ fn idle_stays_reachable_and_warns() {
     assert!(out.starts_with("-> idle"), "{out}");
     assert!(err.contains("WARN"), "{err}");
     assert!(err.contains("src/new.rs:1"), "{err}");
+}
+
+/// The environment of a user whose state directory is `0`.
+struct State(PathBuf);
+
+impl vibe_flow::paths::Env for State {
+    fn get(&self, key: &str) -> Option<String> {
+        (key == "VIBE_STATE").then(|| self.0.display().to_string())
+    }
+}
+
+/// [`repo`] that has adopted vibe, so its session lives under `.vibe/run/`.
+fn adopted(name: &str) -> Scratch {
+    let root = repo(name);
+    put(
+        &root,
+        "AGENTS.md",
+        "<!-- vibe:instructions:start -->\n<!-- vibe:instructions:end -->\n",
+    );
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "adopt"]);
+    root
+}
+
+fn debug(root: &Path, args: &[&str]) -> (u8, String, String) {
+    run(root, &[&["debug"][..], args].concat())
+}
+
+fn ok((code, out, err): (u8, String, String)) -> String {
+    assert_eq!(code, 0, "{err}");
+    out
+}
+
+#[test]
+fn a_session_survives_a_new_process() {
+    let root = adopted("debug-session");
+    let out = ok(debug(&root, &["start", "lost-row"]));
+    let first = session::current(&paths(&root)).unwrap().expect("a session");
+    assert!(out.contains(first.id()), "{out}");
+    assert_eq!(first.dir(), root.join(".vibe/run/debug"));
+    assert_eq!(first.id().len(), "dbg-".len() + 6);
+    ok(debug(&root, &["note", "the row is lost on retry"]));
+    let out = ok(debug(&root, &["note"]));
+    assert!(out.contains("the row is lost on retry"), "{out}");
+    assert!(out.contains("lost-row"), "{out}");
+    let again = session::current(&paths(&root)).unwrap().expect("a session");
+    assert_eq!(again.id(), first.id());
+
+    let (code, _, err) = debug(&adopted("debug-no-session"), &["note"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("vibe debug start"), "{err}");
+    for slug in ["", "Lost", "a b", "../x", &"a".repeat(49)] {
+        let (code, _, err) = debug(&adopted("debug-slug"), &["start", slug]);
+        assert_eq!(code, 1, "{slug}: {err}");
+    }
+}
+
+#[test]
+fn a_second_start_is_refused_and_names_resume() {
+    let root = adopted("debug-second");
+    ok(debug(&root, &["start", "one"]));
+    let id = session::current(&paths(&root)).unwrap().unwrap();
+    let (code, _, err) = debug(&root, &["start", "two"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("vibe debug note"), "{err}");
+    assert!(err.contains(id.id()), "{err}");
+    assert_eq!(
+        session::current(&paths(&root)).unwrap().unwrap().id(),
+        id.id()
+    );
+}
+
+fn listing(dir: &Path, into: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().is_some_and(|name| name == ".git") {
+            continue;
+        }
+        if path.is_dir() {
+            listing(&path, into);
+        }
+        into.push(path);
+    }
+}
+
+#[test]
+fn a_guest_repository_gets_no_file() {
+    let root = repo("debug-guest");
+    let home = support::scratch("debug-guest-state");
+    let env = State(home.to_path_buf());
+    put(&root, "src/lib.rs", "fn changed() {}\n");
+    let mut before = Vec::new();
+    listing(&root, &mut before);
+    for args in [
+        &["debug", "start", "guest"][..],
+        &["debug", "note", "seen"],
+        &[
+            "debug",
+            "probe",
+            "--lang",
+            "other",
+            "--hypothesis",
+            "H1",
+            "--file",
+            "src/lib.rs",
+        ],
+        &["debug", "note"],
+    ] {
+        ok(run_with(&root, args, &env));
+    }
+    let mut after = Vec::new();
+    listing(&root, &mut after);
+    before.sort();
+    after.sort();
+    assert_eq!(before, after);
+    let paths = FlowPaths::resolve(Some(&root), None, &root, &env);
+    let session = session::current(&paths).unwrap().expect("a session");
+    assert!(session.dir().starts_with(home.join("debug")));
+
+    // An adopted repository whose run directory Git would see is not written to either.
+    let root = adopted("debug-unignored");
+    put(&root, ".gitignore", "local/\n");
+    ok(run_with(&root, &["debug", "start", "seen"], &env));
+    assert!(!root.join(".vibe/run/debug").exists());
+}
+
+#[test]
+fn session_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = adopted("debug-private");
+    put(&root, "src/lib.rs", "fn changed() {}\n");
+    ok(debug(&root, &["start", "private"]));
+    ok(debug(&root, &["note", "a"]));
+    ok(debug(
+        &root,
+        &[
+            "probe",
+            "--lang",
+            "sh",
+            "--hypothesis",
+            "H1",
+            "--file",
+            "src/lib.rs",
+        ],
+    ));
+    let dir = root.join(".vibe/run/debug");
+    let mut all = vec![dir.clone()];
+    listing(&dir, &mut all);
+    for name in [
+        "session.json",
+        "events.ndjson",
+        "runs.json",
+        "notes.md",
+        "out",
+        "dirty",
+    ] {
+        assert!(all.contains(&dir.join(name)), "{name}");
+    }
+    assert!(fs::read_dir(dir.join("dirty")).unwrap().count() > 0);
+    for path in all {
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let wanted = if path.is_dir() { 0o700 } else { 0o600 };
+        assert_eq!(mode, wanted, "{}", path.display());
+    }
+}
+
+#[test]
+fn start_keeps_each_file_that_differs_from_head() {
+    let root = adopted("debug-dirty");
+    put(&root, "src/lib.rs", "fn changed() {}\n");
+    put(&root, "src/new.rs", "fn new() {}\n");
+    ok(debug(&root, &["start", "dirty"]));
+    let session = session::current(&paths(&root)).unwrap().unwrap();
+    let mut kept: Vec<(String, String)> = session
+        .dirty()
+        .iter()
+        .map(|d| {
+            let copy = d.copy.as_ref().expect("a copy");
+            (d.path.clone(), fs::read_to_string(copy).unwrap())
+        })
+        .collect();
+    kept.sort();
+    assert_eq!(
+        kept,
+        [
+            ("src/lib.rs".to_string(), "fn changed() {}\n".to_string()),
+            ("src/new.rs".to_string(), "fn new() {}\n".to_string())
+        ]
+    );
+}
+
+#[test]
+fn the_counts_stop_at_the_limits() {
+    let stops = |name: &str, results: &[&str]| -> Vec<bool> {
+        let root = adopted(name);
+        ok(debug(&root, &["start", "limits"]));
+        results
+            .iter()
+            .map(|r| ok(debug(&root, &["note", "--result", r])).contains("limit reached: stop"))
+            .collect()
+    };
+    assert_eq!(
+        stops(
+            "debug-not-found",
+            &["NOT_FOUND", "ROOT_CAUSE", "BLOCKED", "NOT_FOUND"]
+        ),
+        [false, false, false, true]
+    );
+    assert_eq!(
+        stops("debug-failures", &["REFUSED", "NOT_FIXED", "DIED"]),
+        [false, false, true]
+    );
+    assert_eq!(
+        stops("debug-asks", &["NEEDS_USER", "NEEDS_USER", "NEEDS_USER"]),
+        [false, false, true]
+    );
+
+    let root = adopted("debug-counted");
+    ok(debug(&root, &["start", "counted"]));
+    ok(debug(&root, &["note", "--result", "DIED", "gone"]));
+    ok(debug(&root, &["note", "--result", "NEEDS_USER"]));
+    let counts = session::current(&paths(&root)).unwrap().unwrap().counts();
+    assert_eq!((counts.failures, counts.asks), (1, 1));
+    let (code, _, err) = debug(&root, &["note", "--result", "DONE"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("NOT_FIXED"), "{err}");
+}
+
+/// The block that `probe` prints for `lang`.
+fn block(root: &Path, lang: &str, file: &str) -> String {
+    ok(debug(
+        root,
+        &[
+            "probe",
+            "--lang",
+            lang,
+            "--hypothesis",
+            "H1",
+            "--file",
+            file,
+        ],
+    ))
+}
+
+#[test]
+fn a_probe_block_parses_as_one_marker_pair_and_runs() {
+    let root = adopted("debug-block");
+    ok(debug(&root, &["start", "block"]));
+    put(&root, "local/host", "");
+    for (lang, program, before, after) in [
+        ("sh", "sh", "set -eu\n", "echo done\n"),
+        ("py", "python3", "", "print('done')\n"),
+        ("js", "node", "", "console.log('done');\n"),
+    ] {
+        let text = block(&root, lang, "local/host");
+        let marks: Vec<_> = text.lines().filter_map(markers::parse).collect();
+        assert_eq!(marks.len(), 2, "{text}");
+        assert!(marks[0].0 && !marks[1].0, "{text}");
+        assert_eq!((&marks[0].1, &marks[0].2), (&marks[1].1, &marks[1].2));
+        assert!(
+            markers::parse(text.lines().next().unwrap()).is_some(),
+            "{text}"
+        );
+        assert!(
+            markers::parse(text.lines().last().unwrap()).is_some(),
+            "{text}"
+        );
+
+        put(&root, "local/script", &format!("{before}{text}{after}"));
+        let events = root.join(format!("local/{lang}.ndjson"));
+        let script = root.join("local/script");
+        let missing = root.join("local/no/such/dir");
+        for target in [Some(&events), Some(&missing), None] {
+            let mut command = std::process::Command::new(program);
+            command.arg(&script).env_remove("VIBE_DEBUG_EVENTS");
+            if let Some(target) = target {
+                command.env("VIBE_DEBUG_EVENTS", target);
+            }
+            let out = command.output().unwrap();
+            assert!(out.status.success(), "{lang}: {out:?}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "done\n", "{lang}");
+            assert!(out.stderr.is_empty(), "{lang}: {out:?}");
+        }
+        let written = fs::read_to_string(&events).unwrap();
+        assert_eq!(written.lines().count(), 1, "{lang}: {written}");
+        let event: serde_json::Value = serde_json::from_str(written.trim()).unwrap();
+        for key in ["v", "p", "h", "at", "msg", "data"] {
+            assert!(event.get(key).is_some(), "{lang} {key}: {written}");
+        }
+        assert_eq!(event["p"], marks[0].2.as_str(), "{lang}");
+        assert_eq!(event["h"], "H1", "{lang}");
+    }
+    assert!(block(&root, "other", "local/host").contains("VIBE_DEBUG_EVENTS"));
+
+    for args in [
+        &["--lang", "rb", "--hypothesis", "H1", "--file", "local/host"],
+        &[
+            "--lang",
+            "sh",
+            "--hypothesis",
+            "H\"1",
+            "--file",
+            "local/host",
+        ],
+        &[
+            "--lang",
+            "sh",
+            "--hypothesis",
+            "H1",
+            "--file",
+            "local/absent",
+        ],
+    ] {
+        let (code, out, _) = debug(&root, &[&["probe"][..], args].concat());
+        assert_eq!(code, 1, "{out}");
+    }
+}
+
+#[test]
+fn simplify_done_refuses_a_probe_in_a_probed_ignored_file() {
+    let root = adopted("debug-probed");
+    put(&root, "local/skipped.py", "pass\n");
+    ok(debug(&root, &["start", "ignored"]));
+    let text = block(&root, "py", "local/skipped.py");
+    assert_eq!(done(&root, &[]).0, 0);
+    put(&root, "local/skipped.py", &format!("{text}pass\n"));
+    let (code, _, err) = done(&root, &[]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("local/skipped.py:1"), "{err}");
+
+    // A session that cannot be read is not a tree without probes.
+    put(&root, ".vibe/run/debug/session.json", "{");
+    assert!(markers::guard(&paths(&root), &[], &[]).is_err());
+}
+
+#[test]
+fn without_git_the_probed_files_are_searched_and_named_as_all_that_was() {
+    let root = data_root("debug-no-git-probed");
+    let home = support::scratch("debug-no-git-state");
+    let env = State(home.to_path_buf());
+    put(&root, "src/a.py", "pass\n");
+    let file = root.join("src/a.py");
+    ok(run_with(&root, &["debug", "start", "plain"], &env));
+    let block = ok(run_with(
+        &root,
+        &[
+            "debug",
+            "probe",
+            "--lang",
+            "py",
+            "--hypothesis",
+            "H1",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+        &env,
+    ));
+    ok(run_with(&root, &["state", "set", "quick.triage"], &env));
+    ok(run_with(&root, &["state", "set", "quick.fix"], &env));
+    let (code, _, err) = run_with(&root, &["state", "set", "quick.verify"], &env);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("only the probed files were searched"), "{err}");
+    put(&root, "src/a.py", &block);
+    let (code, _, err) = run_with(&root, &["state", "set", "quick.fix"], &env);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run_with(&root, &["state", "set", "quick.verify"], &env);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("src/a.py:1"), "{err}");
+}
+
+#[test]
+fn a_state_directory_that_is_a_file_holds_no_session() {
+    let root = repo("debug-state-file");
+    let home = support::scratch("debug-state-file-home");
+    put(&home, "state", "");
+    let env = State(home.join("state"));
+    let paths = FlowPaths::resolve(Some(&root), None, &root, &env);
+    assert!(session::current(&paths).unwrap().is_none());
+    assert_eq!(markers::guard(&paths, &[], &[]), Ok(None));
 }

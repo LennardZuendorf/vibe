@@ -7,11 +7,12 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::candidate;
+use crate::debug::session;
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 use crate::simplify;
 
-const WORD: &str = concat!("vibe-", "debug:");
+pub(crate) const WORD: &str = concat!("vibe-", "debug:");
 
 /// [`parse`] as `git grep -E` spells it.
 const PATTERN: &str = concat!(
@@ -204,17 +205,21 @@ fn trees(paths: &FlowPaths, roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     Ok(all)
 }
 
-/// `Some` with the refusal to print while a probe is in one of the trees or in
-/// one of `files`. An error means that the search did not happen.
+/// `Some` with the refusal to print while a probe is in one of the trees, in one
+/// of `files` or in a file the open debug session probed. An error means that the search did not happen.
 pub fn guard(
     paths: &FlowPaths,
     roots: &[PathBuf],
     files: &[PathBuf],
 ) -> Result<Option<String>, String> {
+    let mut files = files.to_vec();
+    if let Some(session) = session::current(paths)? {
+        files.extend(session.probe_files());
+    }
     let mut found = BTreeSet::new();
     for (at, root) in trees(paths, roots)?.iter().enumerate() {
         // `files` are named from the project root.
-        let files = if at == 0 { files } else { &[] };
+        let files = if at == 0 { files.as_slice() } else { &[] };
         if let Scan::Found(markers) = scan(root, files)? {
             found.extend(markers.into_iter().map(|m| (m.file, m.line)));
         }
@@ -241,7 +246,15 @@ pub fn guard(
 pub(crate) fn unsearched(paths: &FlowPaths, roots: &[PathBuf]) -> Option<&'static str> {
     let searched = trees(paths, roots)
         .is_ok_and(|trees| trees.iter().any(|t| in_repository(t).unwrap_or(false)));
-    (!searched).then_some("no Git repository here, so no probe was searched for.")
+    let probed = session::current(paths)
+        .ok()
+        .flatten()
+        .is_some_and(|session| !session.probe_files().is_empty());
+    (!searched).then_some(if probed {
+        "no Git repository here, so only the probed files were searched for probes."
+    } else {
+        "no Git repository here, so no probe was searched for."
+    })
 }
 
 /// The refusal for a move that needs a tree without probes.
