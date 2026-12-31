@@ -81,7 +81,7 @@ passes, the cause is refused.
 
 ## After an accepted cause
 
-- `quick` continues at its fix step. Hand the builder the cause, the reproducer and the check. The
+- Run `vibe flow state set quick.fix`; `quick` continues at its fix step. Hand the builder the cause, the reproducer and the check. The
   session stays open for the proof: `vibe debug run --as proof` repeats the failing command in the
   directory where it failed and prints `proven:` or `not proven:`. It counts runs of that command in
   that directory only. For a failure recorded only by hand

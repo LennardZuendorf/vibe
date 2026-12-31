@@ -55,10 +55,10 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
 3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
    `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code
    change. [Other skills that help](../flow/SKILL.md#other-skills-that-help) lists more.
-4. Verify. A docs-only change needs no review: check it, then go to `idle`, and stop here.
+4. Verify. A docs-only change needs no review: check it, run `vibe flow state set idle`, and stop here.
    `vibe flow compound` does not run for it. Put a lesson from it in your final report; it goes
-   into `lessons.md` only with a later change. Otherwise run the
-   real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+   into `lessons.md` only with a later change. Otherwise run
+   `vibe flow state set quick.verify`, run the real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
    While a debug session is open, `vibe debug run --as proof` is one of the real checks. A `not proven:`
    result sends the work back to `quick.fix`. A `by hand:` result is not a failure: the failure was
