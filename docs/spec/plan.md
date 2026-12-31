@@ -3,7 +3,7 @@ type: hub
 scope: implementation
 covers: milestones, current focus, decisions
 children: [concepts/product-milestones.md, tech/evals.md, decisions/README.md, questions/adherence-follow-ups.md]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # vibe — Implementation Plan
@@ -36,6 +36,9 @@ Shipped skill, template and `CLAUDE.md`/`AGENTS.md` text still describe the old 
 [D66](decisions/d66-orchestrator-first.md) and [D67](decisions/d67-debug-is-diagnosis.md) are built:
 for example the main agent doing a quick fix itself, fixed model names, and no `debug` skill.
 The review models in D66 are today's code.
+
+The per-state orders still sit in the `flow` skill. [D68](decisions/d68-flow-is-infrastructure.md) moves them into
+the workflow skills, as its own change after D67.
 
 This plan holds no backlog and no feature status ([D56](decisions/d56-the-spec-is-context.md)).
 Issues and `vibe-spec feature status` answer those.

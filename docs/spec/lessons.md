@@ -432,3 +432,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Pattern:** After a reinstall at the same version, Claude kept the cached plugin, and an open session kept the old agent text. A dogfood of new builder rules ran the old ones.
 **Rule:** Before you count a real run as proof, check what it ran: compare the installed files with the branch, start a new session, or have the agent quote the rule under test.
 **Tags:** process, install, agents, testing
+
+### A workflow skill names every cursor move it needs
+**Pattern:** `quick` left its cursor moves to the orders in `flow`. It never said to set `quick.verify`, and its reviews passed the gap.
+**Rule:** When you write or change a workflow skill, walk it state by state as an agent that loaded only that skill. Every move has its command in the text.
+**Tags:** skills, flow, feature.verify
+**Date:** 2026-12-31

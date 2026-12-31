@@ -21,6 +21,9 @@ itself for an independent check and, from M4, for an autopilot worker
 ([D62](decisions/d62-autopilot-on-a-leash.md)). When an agent stops is fixed by
 [D59](decisions/d59-the-request-is-the-approval.md).
 
+Flow is infrastructure. The skills you work with are workflows: each carries its own
+orders and cursor moves ([D68](decisions/d68-flow-is-infrastructure.md)).
+
 The product ships as one `vibe` binary on one release train, installed by the
 POSIX `install.sh` bootstrapper and wired into each agent by `vibe install`, with
 one embedded plugin payload per agent family
