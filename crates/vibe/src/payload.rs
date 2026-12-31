@@ -556,6 +556,21 @@ pub fn missing_omp_scopes(state: &crate::state::State) -> Vec<String> {
         .collect()
 }
 
+/// Fingerprint of the Claude plugin this binary lays down, taken from the rendered payload and
+/// not from disk, so a dry run sees what a real run would write.
+pub fn claude_fingerprint(vibe_bin: &Path, version: &str) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    for (rel, body, exec) in build(vibe_bin, version)? {
+        if rel.starts_with("claude/") || rel.starts_with(".claude-plugin/") {
+            bytes.extend_from_slice(rel.as_bytes());
+            bytes.push(u8::from(exec));
+            bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&body);
+        }
+    }
+    Ok(vibe_core::markers::hash_bytes(&bytes))
+}
+
 /// Fingerprint OMP's packaged skills, shim and MCP file, excluding legacy runtime files.
 pub fn omp_fingerprint(paths: &Paths, version: &str) -> String {
     let base = paths.plugins_dir().join(version).join("omp");

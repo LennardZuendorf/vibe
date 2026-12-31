@@ -891,6 +891,37 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
             &home.dir,
         );
         assert!(additional_context(&out).contains("delegate returned"));
+        // The builder and the plan reviewer are delegates too, without a dispatch packet.
+        for kind in [
+            "builder",
+            "vibe:builder",
+            "plan-reviewer",
+            "vibe:plan-reviewer",
+        ] {
+            let mut agent = payload.clone();
+            agent["tool_input"] = serde_json::json!({"subagent_type":kind,"prompt":"build Task 1"});
+            let (_, out, _) = vibe_hook(
+                &["hook", "post-tool", "--host", "claude"],
+                agent.to_string().as_bytes(),
+                &proj,
+                &home.dir,
+            );
+            assert!(
+                additional_context(&out).contains("delegate returned"),
+                "{kind}"
+            );
+        }
+        for kind in ["Explore", "vibe:spec-health", "other:builder"] {
+            let mut agent = payload.clone();
+            agent["tool_input"] = serde_json::json!({"subagent_type":kind,"prompt":"look"});
+            let (code, out, _) = vibe_hook(
+                &["hook", "post-tool", "--host", "claude"],
+                agent.to_string().as_bytes(),
+                &proj,
+                &home.dir,
+            );
+            assert_eq!((code, out), (0, Vec::new()), "{kind}");
+        }
         for host in ["codex", "droid", "opencode", "omp"] {
             let (code, out, _) = vibe_hook(
                 &["hook", "post-tool", "--host", host],

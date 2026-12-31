@@ -1,5 +1,5 @@
-//! The folders that can hold a task. They come from the workspace registry, the project
-//! registry, the notes in `<state>/seen` and `git worktree list`; the disk is never scanned.
+//! The folders that can hold a task. They come from the project registry, the notes in
+//! `<state>/seen` and `git worktree list`; the disk is never scanned.
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
@@ -11,11 +11,10 @@ use serde_json::{Value, json};
 use vibe_core::dirs::Env;
 use vibe_core::markers::hash_bytes;
 
+use super::ledger::parse_ts;
 use super::{Limited, in_parallel};
+use crate::git;
 use crate::paths::Paths;
-use crate::workspace::git;
-use crate::workspace::registry::{self, Entry};
-use crate::workspace::status::parse_ts;
 
 /// How long a note lasts without a new flow move, in seconds: 90 days.
 const NOTE_LIFE: u64 = 90 * 86_400;
@@ -28,32 +27,21 @@ pub const ANSWER_LIMIT: Duration = Duration::from_secs(2);
 /// Every look at a folder that the lists name; shared, so that a hung one is looked at once.
 static LOOKS: Limited<Look> = Limited::new();
 
-/// What a folder is to vibe.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// A checkout or worktree, or a plain folder with a flow cursor.
-    Checkout,
-    /// The root of a `vibe task` workspace.
-    Workspace(Entry),
-}
-
 /// One folder that can hold a task.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
-    /// The physical path. A workspace whose folder is missing keeps its registered path.
+    /// The physical path.
     pub path: PathBuf,
-    /// What the folder is.
-    pub kind: Kind,
-    /// The folder name of the main checkout; for a workspace, that of its first repository.
+    /// The folder name of the main checkout.
     pub group: String,
-    /// Whether the plans are in the vibe store. Never true for a workspace, which holds its own.
+    /// Whether the plans are in the vibe store.
     pub global_first: bool,
 }
 
 /// The folders found so far, and what could not be read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Known {
-    /// Each folder once: workspaces, registered checkouts, remembered folders, the current one.
+    /// Each folder once: registered checkouts, remembered folders, the current one.
     pub places: Vec<Place>,
     /// One line per source that could not be read.
     pub problems: Vec<String>,
@@ -64,8 +52,6 @@ pub struct Known {
     visited: Vec<PathBuf>,
     /// The places that did not answer in time.
     silent: BTreeSet<PathBuf>,
-    /// The worktrees that belong to a workspace.
-    members: BTreeSet<PathBuf>,
 }
 
 /// What the disk says about a folder.
@@ -129,13 +115,6 @@ pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
         home: physical(&paths.home),
         ..Known::default()
     };
-    let workspaces = registry::load(paths).map_or_else(
-        |e| {
-            known.problems.push(e);
-            Vec::new()
-        },
-        |found| found.workspaces,
-    );
     let projects = vibe_spec::known_projects(&spec_runtime(env, cwd)).unwrap_or_else(|e| {
         known.problems.push(format!("project registry: {e}"));
         Vec::new()
@@ -156,18 +135,11 @@ pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
         })
         .collect();
     let seen = look_at(
-        (workspaces.iter())
-            .flat_map(|entry| {
-                std::iter::once(&entry.root).chain(entry.repos.iter().map(|r| &r.path))
-            })
-            .chain(registered.iter().map(|(path, _)| *path))
+        (registered.iter().map(|(path, _)| *path))
             .chain(noted.iter().map(|note| &note.folder))
             .chain(around.as_ref())
             .map(PathBuf::as_path),
     );
-    for entry in workspaces {
-        known.add_workspace(entry, &seen);
-    }
     let mut in_store = BTreeSet::new();
     for (path, global_first) in registered {
         if let Some(seeing) = seen.get(path) {
@@ -193,9 +165,7 @@ pub fn known(env: &Env, paths: &Paths, cwd: &Path) -> Known {
         .filter_map(|(look, _)| Some((look.path.as_path(), look.common.as_deref()?)))
         .collect();
     for place in &mut known.places {
-        if place.kind == Kind::Checkout
-            && (commons.get(place.path.as_path())).is_some_and(|common| in_store.contains(*common))
-        {
+        if (commons.get(place.path.as_path())).is_some_and(|common| in_store.contains(*common)) {
             place.global_first = true;
         }
     }
@@ -224,20 +194,8 @@ pub fn with_worktrees_after(known: Known, earlier: &Known) -> Known {
 }
 
 fn with_worktrees_within(mut known: Known, earlier: &Known, limit: Duration) -> Known {
-    let mut candidates = Vec::new();
-    for place in &known.places {
-        match &place.kind {
-            Kind::Checkout => candidates.push((place.path.clone(), place.global_first)),
-            Kind::Workspace(entry) => candidates.extend(
-                entry
-                    .repos
-                    .iter()
-                    .map(|repo| (repo.main_checkout.clone(), repo.spec_mode == "global-first")),
-            ),
-        }
-    }
-    // Checkouts first: the project registry knows the storage mode better than an old workspace.
-    candidates.sort_by_key(|(path, _)| !known.has(path));
+    let candidates = (known.places.iter()).map(|place| (place.path.clone(), place.global_first));
+    let mut candidates: Vec<_> = candidates.collect();
     let seen = look_at(candidates.iter().map(|(path, _)| path.as_path()));
     let common = |path: &Path| seen.get(path).and_then(|(look, _)| look.common.clone());
     let listed: BTreeSet<PathBuf> = candidates
@@ -382,12 +340,12 @@ impl Known {
         self.visited
             .retain(|path| !earlier.has(path) || earlier.is_visited(path));
         let worktrees: Vec<&Place> = (earlier.places.iter())
-            .filter(|place| place.kind == Kind::Checkout && !self.has(&place.path))
+            .filter(|place| !self.has(&place.path))
             .collect();
         let seen = look_at(worktrees.iter().map(|place| place.path.as_path()));
         for place in worktrees {
             let there = seen.get(&place.path).filter(|(look, _)| look.checkout);
-            if let Some((_, silent)) = there.filter(|_| !self.members.contains(&place.path)) {
+            if let Some((_, silent)) = there {
                 if *silent {
                     self.silent.insert(place.path.clone());
                 }
@@ -412,9 +370,8 @@ impl Known {
         repositories: &BTreeMap<PathBuf, bool>,
         listed: &BTreeSet<PathBuf>,
     ) {
-        let checkouts = || (earlier.places.iter()).filter(|place| place.kind == Kind::Checkout);
-        let seen = look_at(checkouts().map(|place| place.path.as_path()));
-        for seeing in checkouts().filter_map(|place| seen.get(&place.path)) {
+        let seen = look_at(earlier.places.iter().map(|place| place.path.as_path()));
+        for seeing in (earlier.places.iter()).filter_map(|place| seen.get(&place.path)) {
             let look = &seeing.0;
             let Some(common) = look.common.as_ref().filter(|_| look.checkout) else {
                 continue;
@@ -442,44 +399,9 @@ impl Known {
         self.places.iter().any(|place| place.path == path)
     }
 
-    fn add_workspace(&mut self, entry: Entry, seen: &BTreeMap<PathBuf, Seeing>) {
-        let Some((root, silent)) = seen.get(&entry.root) else {
-            return;
-        };
-        let path = root.path.clone();
-        if never_a_place(&path, &self.home) || self.has(&path) {
-            return;
-        }
-        if *silent {
-            self.silent.insert(path.clone());
-        }
-        let members: Vec<&Seeing> = (entry.repos.iter())
-            .filter_map(|repo| seen.get(&repo.path))
-            .collect();
-        if members.iter().any(|(_, silent)| *silent) {
-            self.silent.insert(path.clone());
-        }
-        self.members
-            .extend(members.iter().map(|(look, _)| look.path.clone()));
-        self.places.push(Place {
-            path,
-            group: entry
-                .repos
-                .first()
-                .and_then(|repo| folder_name(&repo.main_checkout))
-                .unwrap_or_else(|| entry.id.clone()),
-            kind: Kind::Workspace(entry),
-            global_first: false,
-        });
-    }
-
     fn add_checkout(&mut self, (look, silent): &Seeing, global_first: bool) {
         let path = &look.path;
-        if !look.is_dir
-            || never_a_place(path, &self.home)
-            || self.has(path)
-            || self.members.contains(path)
-        {
+        if !look.is_dir || never_a_place(path, &self.home) || self.has(path) {
             return;
         }
         if *silent {
@@ -488,7 +410,6 @@ impl Known {
         self.places.push(Place {
             group: look.group.clone(),
             path: path.clone(),
-            kind: Kind::Checkout,
             global_first,
         });
     }
@@ -676,7 +597,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn repositories_that_hang_do_not_add_up() {
-        use crate::workspace::git::tests::{hang, init_repo};
+        use crate::git::tests::{hang, init_repo};
         let owner = scratch("vibe", "places-hang");
         let base = owner.canonicalize().unwrap();
         let (env, paths) = paths_in(&base);
@@ -703,7 +624,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_reread_of_the_files_keeps_the_worktrees_that_are_still_there() {
-        use crate::workspace::git::tests::init_repo;
+        use crate::git::tests::init_repo;
         let owner = scratch("vibe", "places-found");
         let base = owner.canonicalize().unwrap();
         let (env, paths) = paths_in(&base);
@@ -734,7 +655,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_git_that_hangs_for_one_round_keeps_the_worktrees() {
-        use crate::workspace::git::tests::{hang, init_repo};
+        use crate::git::tests::{hang, init_repo};
         let owner = scratch("vibe", "places-hang-once");
         let base = owner.canonicalize().unwrap();
         let (env, paths) = paths_in(&base);

@@ -40,7 +40,7 @@ struct Skill {
 /// `quick`: the entry arc for a bounded change without a spec root.
 /// `review`: the skill is also the engine's single source: `brief.rs` embeds it and reads
 /// its fenced sections when building a brief, and the README explains the capability to a human.
-/// `task`: the agent-facing half of `vibe task`; the README is the human half.
+/// `task`: the path from a brief to a pull request; the README is the human half.
 /// `config`: the store model — what `~/.config/vibe` holds, how install and sync project it, and
 /// why a host's own file is never the place to edit. The CLI reference stays in `docs/cli.md`.
 /// `debug`: the method of a diagnosis and its debugger agent; the runs are counted by `vibe debug`.
@@ -103,7 +103,7 @@ const SKILLS: &[Skill] = &[
         name: "task",
         dir: "task",
         source: "tasks",
-        allow: &["SKILL.md", "README.md", "checks.md", "agents/"],
+        allow: &["SKILL.md", "README.md", "agents/"],
     },
     Skill {
         name: "config",

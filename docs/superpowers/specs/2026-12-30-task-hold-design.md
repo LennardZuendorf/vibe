@@ -18,3 +18,6 @@
 ## Shape changes
 
 - `parts/flow/flows/workflow-surface.md` — which text files need a simplify pass.
+- `tech/flow-review.md` — the Stop gate lets the turn end on `human_needed`.
+- `tech/cli/cli-store.md` — the payload fingerprints in `targets`.
+- `areas/installer.md` — a changed payload reinstalls the plugin.

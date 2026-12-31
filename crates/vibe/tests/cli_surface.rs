@@ -24,7 +24,7 @@ fn top_level_help_flag_pins_the_grouped_screen() {
     assert_eq!(text, short.text());
     for row in [
         "SET UP   install - uninstall - doctor",
-        "WORK     status - spec - flow - review - debug - task - reflect",
+        "WORK     status - spec - flow - review - debug - reflect",
         "CONFIG   config",
         "USAGE  vibe <command> [flags]",
     ] {
@@ -68,7 +68,6 @@ fn help_lists_exact_command_tree() {
             "hook",
             "status",
             "spec",
-            "task",
             "flow",
             "review",
             "debug",
@@ -148,64 +147,24 @@ fn help_lists_flow() {
 }
 
 #[test]
-fn help_lists_task_and_flow() {
-    let home = Home::new("help-task-flow");
-    let out = home.vibe(&["--help"], &[]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    let text = out.text();
-    for cmd in ["task", "flow"] {
-        assert!(
-            text.lines()
-                .any(|l| l.starts_with("WORK") && l.contains(cmd)),
-            "`{cmd}` missing from help:\n{text}"
+fn a_task_command_points_at_doctor_and_exits_2() {
+    let home = Home::new("task-gone");
+    let cases: &[&[&str]] = &[
+        &["task"],
+        &["task", "archive", "x"],
+        &["task", "list", "--json"],
+        &["task", "start", "x", "--repo", "a"],
+        &["task", "--help"],
+    ];
+    for args in cases {
+        let out = home.vibe(args, &[]);
+        assert_eq!(out.code, 2, "{args:?}: {}", out.stderr);
+        assert_eq!(
+            out.stderr, "vibe no longer manages task folders; vibe doctor lists yours\n",
+            "{args:?}"
         );
-    }
-}
-
-#[test]
-fn task_help_lists_every_verb() {
-    let home = Home::new("help-task");
-    let out = home.vibe(&["task", "--help"], &[]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    let text = out.text();
-    for verb in ["start", "list", "status", "remove", "archive"] {
-        assert!(
-            text.lines()
-                .any(|l| l.trim_start().starts_with(&format!("{verb} "))),
-            "`{verb}` missing from `task --help`:\n{text}"
-        );
-    }
-    // Every verb has a one-line description, and every flag is documented in its own help.
-    for (verb, flags) in [
-        (
-            "start",
-            vec!["--repo", "--from", "--branch", "--brief", "--brief-file"],
-        ),
-        ("list", vec!["--json"]),
-        ("status", vec!["--json"]),
-        ("remove", vec![]),
-        ("archive", vec![]),
-    ] {
-        let help = home.vibe(&["task", verb, "--help"], &[]);
-        assert_eq!(help.code, 0, "{verb}: {}", help.stderr);
-        let body = help.text();
-        for flag in flags {
-            let line = body
-                .lines()
-                .find(|l| l.trim_start().starts_with(flag) || l.contains(&format!(" {flag} ")))
-                .unwrap_or_else(|| panic!("{flag} missing from `task {verb} --help`:\n{body}"));
-            // clap pads the flag column from its description with two or more spaces.
-            let description = line
-                .trim()
-                .split("  ")
-                .map(str::trim)
-                .filter(|c| !c.is_empty())
-                .nth(1);
-            assert!(
-                description.is_some_and(|d| d.split_whitespace().count() >= 2),
-                "{flag} has no description in `task {verb} --help`:\n{body}"
-            );
-        }
+        assert!(out.stdout.is_empty(), "{args:?}: {}", out.text());
+        assert!(!home.path(home.store_rel()).exists(), "{args:?}");
     }
 }
 

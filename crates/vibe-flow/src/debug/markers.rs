@@ -179,7 +179,7 @@ pub fn scan(root: &Path, files: &[PathBuf]) -> Result<Scan, String> {
 }
 
 /// The trees the guard covers: the project, the named worktrees, the worktrees
-/// of the last simplify pass, and a task workspace's member repositories.
+/// of the last simplify pass, and the repositories in a project that is no Git tree.
 fn trees(paths: &FlowPaths, roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let project = paths.root().to_path_buf();
     let mut all = vec![project.clone()];

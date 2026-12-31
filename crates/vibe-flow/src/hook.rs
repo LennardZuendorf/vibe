@@ -91,10 +91,7 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
             .and_then(Value::as_str)
             != Some("completed")
         || payload.pointer("/tool_input/run_in_background") == Some(&Value::Bool(true))
-        || !payload
-            .pointer("/tool_input/prompt")
-            .and_then(Value::as_str)
-            .is_some_and(is_dispatch_packet)
+        || !is_delegate(&payload)
     {
         return pass();
     }
@@ -140,8 +137,20 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
     )
 }
 
-/// Whether a subagent prompt carries what `vibe flow dispatch` prints. The conductor passes
-/// that output as the prompt; any other agent is not the state's delegate.
+/// Whether the call started the state's delegate: `builder`, `plan-reviewer`, or an agent whose
+/// prompt carries what `vibe flow dispatch` prints.
+fn is_delegate(payload: &Value) -> bool {
+    let named = payload
+        .pointer("/tool_input/subagent_type")
+        .and_then(Value::as_str)
+        .map(|kind| kind.strip_prefix("vibe:").unwrap_or(kind));
+    matches!(named, Some("builder" | "plan-reviewer"))
+        || payload
+            .pointer("/tool_input/prompt")
+            .and_then(Value::as_str)
+            .is_some_and(is_dispatch_packet)
+}
+
 fn is_dispatch_packet(prompt: &str) -> bool {
     let starts = |label: &str| prompt.lines().any(|line| line.starts_with(label));
     starts("orders:") && starts("write surface:")
@@ -561,8 +570,14 @@ pub fn stop(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
     if let Some(message) = predicate_tdd(&state, &tree.text) {
         warn(&message);
     }
-    let blocked =
-        evidence_receipt_check(paths, &state, feature.as_deref(), &tree, false, &mut warn);
+    let blocked = evidence_receipt_check(
+        paths,
+        &state,
+        feature.as_deref(),
+        &tree,
+        HumanNeeded::Asks,
+        &mut warn,
+    );
     match blocked {
         Some(blocked) => {
             let first = blocked.lines().next().unwrap_or("");
@@ -904,6 +919,17 @@ fn own_runtime_state(paths: &FlowPaths, path: &str) -> bool {
     path == ".vibe/last-inject"
 }
 
+/// What a `human_needed` verdict does to the receipt check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HumanNeeded {
+    /// Refused like any verdict that is not `passed`.
+    Blocks,
+    /// The ship edge: `--confirm` is the human's answer.
+    Confirmed,
+    /// The Stop gate: the turn ends with a warning, so that the human can be asked.
+    Asks,
+}
+
 /// Predicate 2 — the one promoted blocking tooth. Returns the block text, or
 /// `None` to continue.
 pub(crate) fn evidence_receipt_check(
@@ -911,7 +937,7 @@ pub(crate) fn evidence_receipt_check(
     state: &str,
     feature: Option<&str>,
     tree: &Tree,
-    human_answers: bool,
+    human: HumanNeeded,
     warn: &mut dyn FnMut(&str),
 ) -> Option<String> {
     if state != "feature.verify" && state != "quick.verify" {
@@ -964,7 +990,7 @@ pub(crate) fn evidence_receipt_check(
     if let Some(blocked) = receipt_cycle(paths, &receipt_stat, &shown) {
         return Some(blocked);
     }
-    review_binding_check(paths, state, &receipt, &shown, tree, human_answers, warn)
+    review_binding_check(paths, state, &receipt, &shown, tree, human, warn)
 }
 
 /// The states whose entry starts new work; leaving `idle` does too. A receipt written before
@@ -1198,7 +1224,8 @@ fn shown_front(value: Option<&str>) -> String {
 /// Predicate 2, review half (vibe-review/11): runs only after the receipt rules passed. A
 /// receipt with no `run:` passes only as a declared fallback. A bound receipt passes only when
 /// `reviews/<run>/verdict.json` exists, has the one-line shape, agrees with the frontmatter on
-/// verdict and candidate, the verdict is `passed`, and the tree is the one that was reviewed. A
+/// verdict and candidate, the verdict is `passed` (or a `human_needed` that `human` lets through),
+/// and the tree is the one that was reviewed. A
 /// verdict that cannot be read falls back to the receipt rules with a warn: losing one turn of
 /// enforcement is recoverable, wedging a session is not.
 fn review_binding_check(
@@ -1207,7 +1234,7 @@ fn review_binding_check(
     receipt: &Path,
     shown: &str,
     tree: &Tree,
-    human_answers: bool,
+    human: HumanNeeded,
     warn: &mut dyn FnMut(&str),
 ) -> Option<String> {
     let bytes = std::fs::read(receipt).ok()?;
@@ -1304,8 +1331,8 @@ fn review_binding_check(
         }
         return Some(text + &line(RERUN_HINT) + &line(ABORT_HINT));
     }
-    // `--confirm` on the ship edge is the human's answer to `human_needed`.
-    if verdict != "passed" && !(human_answers && verdict == "human_needed") {
+    let for_human = verdict == "human_needed" && human != HumanNeeded::Blocks;
+    if verdict != "passed" && !for_human {
         let route = if state == "quick.verify" {
             "quick.fix"
         } else {
@@ -1320,11 +1347,25 @@ fn review_binding_check(
                 + &line(ABORT_HINT),
         );
     }
-    if tree.no_git {
-        return None;
-    }
-    let why = match crate::candidate::tree_is_current(&paths.reviews_dir().join(run)) {
-        Ok(true) => return None,
+    let current = if tree.no_git {
+        Ok(true)
+    } else {
+        crate::candidate::tree_is_current(&paths.reviews_dir().join(run))
+    };
+    let why = match current {
+        Ok(true) => {
+            if for_human && human == HumanNeeded::Asks {
+                let next = if state == "quick.verify" {
+                    "`vibe flow compound` still refuses it"
+                } else {
+                    "the ship gate still needs their yes"
+                };
+                warn(&format!(
+                    "the review verdict is human_needed — ask the user; {next}. (warn-only)"
+                ));
+            }
+            return None;
+        }
         Ok(false) => "the code changed since the review.".to_string(),
         Err(err) => format!(
             "what the review saw cannot be compared ({}).",
@@ -1965,7 +2006,7 @@ mod tests {
             "feature.verify",
             Some("auth"),
             tree,
-            false,
+            HumanNeeded::Blocks,
             &mut |_| {},
         )
     }
@@ -1996,7 +2037,7 @@ mod tests {
             "quick.verify",
             None,
             &Tree::unknown(),
-            false,
+            HumanNeeded::Blocks,
             &mut |_| {},
         )
         .expect("block");
@@ -2016,7 +2057,7 @@ mod tests {
             "feature.verify",
             None,
             &Tree::unknown(),
-            false,
+            HumanNeeded::Blocks,
             &mut |m| {
                 warned.push(m.to_string());
             },
@@ -2529,7 +2570,7 @@ mod tests {
                     "feature.verify",
                     Some(feature),
                     &tree,
-                    false,
+                    HumanNeeded::Blocks,
                     &mut |_| {},
                 );
                 if matches!(
@@ -2575,7 +2616,7 @@ mod tests {
                     "feature.verify",
                     Some(feature),
                     &tree,
-                    false,
+                    HumanNeeded::Blocks,
                     &mut |_| {},
                 );
                 let expected = placement == "basename" && feature.contains('/');

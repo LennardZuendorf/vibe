@@ -18,7 +18,7 @@ const COMPAT: &str = "additive-within-major; readers-ignore-unknown-fields";
 
 /// Required fields per def. They are part of the v1 contract: dropping one breaks readers.
 /// `*` marks a def with goldens: `v` is const 1 (but for `mcp`, the user's own mcp.json).
-const REQUIRED: [(&str, &[(&str, &str)]); 4] = [
+const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
     (
         "spec-json",
         &[
@@ -61,17 +61,6 @@ const REQUIRED: [(&str, &[(&str, &str)]); 4] = [
             ("*mcp", "mcpServers"),
             ("*state", "owned store_hash targets v"),
             ("*sync", "changes dry_run failed notes v"),
-        ],
-    ),
-    (
-        "task-status",
-        &[
-            ("*status", "v workspaces"),
-            (
-                "workspace",
-                "age_days feature flow id phase problems repos stale state transitions uncommitted",
-            ),
-            ("repo", "ahead behind branch name uncommitted"),
         ],
     ),
     (
@@ -284,7 +273,7 @@ fn the_contracts_hold() {
         .filter(|name| name.starts_with("fixtures/"))
         .count();
     assert!(
-        schemas >= 5 && goldens >= 90,
+        schemas >= 4 && goldens >= 80,
         "examined {schemas} schemas, {goldens} goldens"
     );
 }
@@ -293,7 +282,6 @@ fn the_contracts_hold() {
 fn every_planted_defect_is_named() {
     const SPEC: &str = "spec-json.schema.json";
     const STORE: &str = "vibe-store.schema.json";
-    const TASK: &str = "task-status.schema.json";
     const REVIEW: &str = "review.schema.json";
     type Plant = fn(&mut Files);
     fn at<'a>(files: &'a mut Files, file: &str, pointer: &str) -> &'a mut Value {
@@ -399,10 +387,6 @@ fn every_planted_defect_is_named() {
         (
             |f| drop_item(f, STORE, "/$defs/state/required", "store_hash"),
             "state requires",
-        ),
-        (
-            |f| drop_item(f, TASK, "/$defs/workspace/required", "problems"),
-            "workspace requires",
         ),
         (
             |f| drop_item(f, REVIEW, "/$defs/review-finding/required", "evidence"),

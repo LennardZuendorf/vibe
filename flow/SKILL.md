@@ -25,7 +25,7 @@ Nine skills ship together. `vibe` is the root: it routes and owns precedence. `s
 spec root only. This skill, `flow`, owns the cursor once a flow starts, plus the continuation
 arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
 each with its own skill. `review` holds the severity rubric and the verdict contract. `task`
-takes a feature from a brief to a pull request and manages task workspaces. `config` owns the store every host is projected from. `debug` finds and proves a cause that reading cannot show.
+takes a feature from a brief to a pull request. `config` owns the store every host is projected from. `debug` finds and proves a cause that reading cannot show.
 Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
 
 Cold start: a missing `.vibe/run/flow/state.json` means `idle`. Run `vibe flow status` to read the

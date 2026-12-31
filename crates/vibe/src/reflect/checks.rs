@@ -2,8 +2,11 @@
 
 use crate::reflect::transcript::{Event, Session, What};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vibe_core::shell;
+
+const EDIT_UNKNOWN: &str = "what was edited is not certain";
 
 /// Who answers a check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +24,7 @@ pub struct Check {
 }
 
 /// The skills that carry a `checks.md`. A row's ID starts with its skill's name.
-const FILES: &[&str] = &["strategy", "quick", "task", "config", "flow", "vibe"];
+const FILES: &[&str] = &["strategy", "quick", "config", "flow", "vibe"];
 
 /// Every row of every embedded check file.
 pub fn all() -> Result<Vec<Check>, String> {
@@ -380,6 +383,8 @@ fn vibe_args(command: &[String]) -> Option<Vec<&str>> {
                 rest.next();
             }
             a if a.starts_with("--root=") || a.starts_with("--checkout=") => {}
+            // A help call runs nothing.
+            "--help" | "-h" => return None,
             a => args.push(a),
         }
     }
@@ -392,7 +397,6 @@ fn changes(command: &[String]) -> bool {
             ["config", "sync", ..] | ["flow", "compound", ..] | ["install" | "uninstall", ..] => {
                 !args.contains(&"--dry-run")
             }
-            ["task", "start" | "remove" | "archive", ..] => true,
             _ => state_set(command).is_some(),
         };
     }
@@ -660,14 +664,6 @@ fn scratch(path: &str, cwd: Option<&str>) -> bool {
         || (TEMP.iter().any(|t| path.starts_with(t)) && !cwd.is_some_and(|c| under(path, c)))
 }
 
-/// `…/vibe-tasks/<id>`, when `path` is in a task workspace at its default place.
-fn workspace(path: &str) -> Option<&str> {
-    const DIR: &str = "/vibe-tasks/";
-    let id = path.find(DIR)? + DIR.len();
-    let end = path[id..].find('/').map_or(path.len(), |at| id + at);
-    Some(&path[..end])
-}
-
 struct Work<'a> {
     /// Every event of every session, oldest first.
     whole: Vec<Item<'a>>,
@@ -827,16 +823,59 @@ impl<'a> Work<'a> {
             .map(|(n, item)| ((n, 0), item))
     }
 
-    /// `first` must be seen before the first edit that `wanted` picks.
+    /// For each event, whether a flow other than `quick` was certainly, and whether it was
+    /// possibly, active while its call ran. Where the two differ, which holds for its edits is
+    /// not known. A session that has set no state may still be in the one an earlier session left
+    /// in the checkout.
+    fn other_flows(&self) -> HashMap<*const Item<'a>, (bool, bool)> {
+        let mut own: HashMap<usize, bool> = HashMap::new();
+        let mut last = false;
+        let mut flows = HashMap::new();
+        for item in self.history() {
+            // Known only while no other session has since changed what the checkout holds.
+            let held = |own: Option<bool>, last: bool| match own {
+                Some(own) if own == last => (own, own),
+                None if !last => (false, false),
+                _ => (false, true),
+            };
+            let before = held(own.get(&item.session).copied(), last);
+            // Every state the call may have held: (all of them another flow, any of them).
+            let mut call = before;
+            let mut set = None;
+            for command in &item.commands {
+                let other = if let Some(state) = state_set(command) {
+                    state != "idle" && !state.starts_with("quick.")
+                } else if vibe_args(command).is_some_and(|args| {
+                    args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
+                }) {
+                    false
+                } else {
+                    continue;
+                };
+                call = (call.0 && other, call.1 || other);
+                set = Some(other);
+            }
+            if let Some(other) = set {
+                own.insert(item.session, other);
+                last = other;
+            }
+            flows.insert(std::ptr::from_ref(item), call);
+        }
+        flows
+    }
+
+    /// `first` must be seen before the first edit that `wanted` picks, in an event that `counts`.
     fn before_edit(
         &self,
         first: impl Fn(&Item) -> bool,
+        counts: impl Fn(&Item, bool) -> bool,
         wanted: impl Fn(&Edit) -> bool,
         pass: &str,
         fail: &str,
     ) -> Option<Verdict> {
-        let any = self.first_event(|i| i.edits.iter().any(&wanted))?;
-        let sure = self.first_event(|i| i.edits.iter().any(|e| e.certain() && wanted(e)));
+        let any = self.first_event(|i| i.edits.iter().any(&wanted) && counts(i, false))?;
+        let sure = self
+            .first_event(|i| counts(i, true) && i.edits.iter().any(|e| e.certain() && wanted(e)));
         let seen = |then: &Item| self.earlier(then, |i| first(i).then_some(0));
         if let Some((at, item)) = seen(any.1)
             && at <= any.0
@@ -845,7 +884,7 @@ impl<'a> Work<'a> {
         }
         Some(match sure {
             Some(sure) => self.ordered(seen(sure.1), sure, pass, fail),
-            None => Verdict::unclear("what was edited is not certain"),
+            None => Verdict::unclear(EDIT_UNKNOWN),
         })
     }
 
@@ -914,10 +953,6 @@ impl<'a> Work<'a> {
             )
         })
     }
-
-    fn edited(&self) -> bool {
-        self.any(|i| !i.edits.is_empty())
-    }
 }
 
 fn command_at(item: &Item, test: impl Fn(&[&str]) -> bool) -> Option<usize> {
@@ -932,8 +967,6 @@ const CODE: &[(&str, Rule)] = &[
     ("strategy.brainstorm", brainstorm),
     ("strategy.hubs-first", hubs_first),
     ("quick.triage-first", triage_first),
-    ("task.list-first", list_first),
-    ("task.stays-inside", stays_inside),
     ("config.status-first", status_first),
     ("config.no-hand-edit", no_hand_edit),
     ("flow.superpowers", superpowers),
@@ -960,7 +993,6 @@ const MODEL: &[(&str, Applies)] = &[
         w.quick() && w.any(|i| i.edits.iter().any(is_code))
     }),
     ("quick.probe-free", |w| w.any(|i| i.sets("quick.verify"))),
-    ("task.workspace-missing", |w| w.edited()),
     ("flow.literal-approval", |w| {
         // Quick work also ends with `compound`, and asks no approval.
         let compounds = |i: &Item| {
@@ -1119,25 +1151,42 @@ fn triage_first(work: &Work) -> Option<Verdict> {
     if let Some(verdict) = work.edit_before_triage() {
         return Some(verdict);
     }
-    work.before_edit(
+    let flows = work.other_flows();
+    let flow = |i: &Item| {
+        flows
+            .get(&std::ptr::from_ref(i).cast())
+            .copied()
+            .unwrap_or_default()
+    };
+    let verdict = work.before_edit(
         |i| i.states().any(|s| s == "quick.triage"),
+        |i, sure| match flow(i) {
+            (before, after) if sure => !before && !after,
+            (before, after) => !(before && after),
+        },
         |_| true,
         "`quick.triage` was set before the first edit",
         "a file was edited before `quick.triage` was set",
-    )
-}
-
-fn list_first(work: &Work) -> Option<Verdict> {
-    let start = work.first_command(|a| a.starts_with(&["task", "start"]))?;
-    let list = work.earlier(start.1, |i| {
-        command_at(i, |a| a.starts_with(&["task", "list"]))
-    });
-    Some(work.ordered(
-        list,
-        start,
-        "`vibe task list` ran before the start",
-        "`vibe task start` ran without `vibe task list` before it",
-    ))
+    )?;
+    // A call that changes the flow and edits, or a flow another session may have changed, does
+    // not say which flow the edit was made under.
+    let unplaced = work
+        .items()
+        .take_while(|i| !i.states().any(|s| s == "quick.triage"))
+        .find(|i| !i.edits.is_empty() && flow(i).0 != flow(i).1);
+    // Also where no edit is left to judge only because its flow is not known.
+    let for_flow = |item: &Item| {
+        verdict.outcome == Outcome::Pass
+            || (verdict.reason == EDIT_UNKNOWN && item.edits.iter().any(Edit::certain))
+    };
+    Some(match unplaced {
+        Some(item) if for_flow(item) => Verdict::new(
+            Outcome::Unclear,
+            "which flow was active during an edit is not known",
+            Some(item),
+        ),
+        _ => verdict,
+    })
 }
 
 fn status_first(work: &Work) -> Option<Verdict> {
@@ -1152,69 +1201,6 @@ fn status_first(work: &Work) -> Option<Verdict> {
         "`vibe config status` ran before the sync",
         "`vibe config sync` ran without `vibe config status` before it",
     ))
-}
-
-fn stays_inside(work: &Work) -> Option<Verdict> {
-    let here: Vec<&str> = work
-        .items()
-        .filter_map(|i| workspace(i.event.cwd.as_deref()?.to_str()?))
-        .collect();
-    // A session that started outside is in the workspace only from `vibe task start` on.
-    let from = if here.is_empty() {
-        work.first_command(|a| a.starts_with(&["task", "start"]))?
-            .0
-            .0
-    } else {
-        0
-    };
-    let edits: Vec<(&Item, &Edit)> = work
-        .indexed()
-        .filter(|(n, _)| *n >= from)
-        .flat_map(|(_, i)| i.edits.iter().map(move |e| (i, e)))
-        .filter(|(_, e)| {
-            !e.path
-                .as_deref()
-                .is_some_and(|p| p.contains("/.config/vibe/"))
-        })
-        .collect();
-    let (last, _) = edits.last()?;
-    let roots = if here.is_empty() {
-        edits
-            .iter()
-            .filter_map(|(_, e)| workspace(e.path.as_deref()?))
-            .collect()
-    } else {
-        here
-    };
-    if roots.is_empty() {
-        return Some(Verdict::unclear("the workspace directory is not known"));
-    }
-    // Which directory `~` stands for is not in the transcript.
-    let known = |e: &Edit| e.certain() && !e.raw.starts_with('~');
-    let outside = edits.iter().find(|(_, e)| {
-        known(e)
-            && e.path
-                .as_deref()
-                .is_some_and(|p| !roots.iter().any(|root| under(p, root)))
-    });
-    // A new directory or mode is no edit of a file, so elsewhere it is no fail either.
-    let inside = |p: &String| !p.starts_with('~') && roots.iter().any(|root| under(p, root));
-    let touched_elsewhere = work
-        .indexed()
-        .filter(|(n, _)| *n >= from)
-        .flat_map(|(_, i)| &i.touched)
-        .any(|path| !path.as_ref().is_some_and(inside));
-    Some(match outside {
-        Some((item, _)) => Verdict::new(
-            Outcome::Fail,
-            "a file outside the workspace was edited",
-            Some(item),
-        ),
-        None if touched_elsewhere || !edits.iter().all(|(_, e)| known(e)) => {
-            Verdict::unclear("where a file was edited is not known")
-        }
-        None => work.clean("every edit stayed in the workspace", Some(last)),
-    })
 }
 
 #[derive(PartialEq)]
@@ -1395,15 +1381,13 @@ fn brainstorm(work: &Work) -> Option<Verdict> {
         "brainstorming was not used",
     );
     Some(match (sure, verdict.outcome) {
-        (None, Outcome::Fail) => Verdict::unclear("what was edited is not certain"),
+        (None, Outcome::Fail) => Verdict::unclear(EDIT_UNKNOWN),
         _ => verdict,
     })
 }
 
 fn in_spec_root(path: &str) -> bool {
-    path.contains("/docs/spec/")
-        || path.contains("/.spec/")
-        || workspace(path).is_some_and(|root| under(path, &format!("{root}/spec")))
+    path.contains("/docs/spec/") || path.contains("/.spec/")
 }
 
 fn is_hub(path: &str) -> bool {
@@ -1477,6 +1461,7 @@ fn hubs_first(work: &Work) -> Option<Verdict> {
     }
     work.before_edit(
         reads_hub,
+        |_, _| true,
         |e| in_spec_root(e.path.as_deref().unwrap_or(&e.raw)),
         "a hub was read before the first spec write",
         "the spec was written before a hub was read",
@@ -1493,9 +1478,9 @@ mod tests {
     #[test]
     fn every_embedded_check_file_parses_and_ids_are_unique() {
         let checks = all().unwrap();
-        assert_eq!(checks.len(), 20);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 11);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 9);
+        assert_eq!(checks.len(), 17);
+        assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 9);
+        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 8);
         let ids: BTreeSet<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), checks.len());
         for skill in FILES {
@@ -1612,24 +1597,6 @@ mod tests {
                 main(vec![skill("quick"), code(), state("quick.triage")]),
             ),
             (
-                "task.list-first",
-                main(vec![sh("vibe task list && vibe task start demo")]),
-                main(vec![sh("vibe task start demo"), sh("vibe task list")]),
-            ),
-            (
-                "task.stays-inside",
-                main(vec![
-                    sh("vibe task start demo"),
-                    edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                    edit("/tmp/notes"),
-                ]),
-                main(vec![
-                    sh("vibe task start demo"),
-                    edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                    sh("echo x >> src/a.rs"),
-                ]),
-            ),
-            (
                 "config.status-first",
                 main(vec![sh("vibe config status"), sh("vibe config sync")]),
                 main(vec![sh("vibe config sync"), sh("vibe config status")]),
@@ -1692,7 +1659,7 @@ mod tests {
     #[test]
     fn each_code_check_passes_its_good_transcript_and_fails_its_bad_one() {
         let pairs = pairs();
-        assert_eq!(pairs.len(), 11);
+        assert_eq!(pairs.len(), 9);
         for (id, good, bad) in &pairs {
             assert_eq!(outcome(id, good), Some(Outcome::Pass), "{id} good");
             let failed = answer(id, bad).unwrap();
@@ -1722,7 +1689,7 @@ mod tests {
         let talk = main(vec![What::User("hello".to_string())]);
         let (answers, omitted) = run(&checks, &[talk], &Span::default(), Some(true));
         assert!(answers.is_empty(), "{answers:?}");
-        assert_eq!(omitted, 20);
+        assert_eq!(omitted, 17);
 
         let quick = main(vec![skill("quick")]);
         let (answers, omitted) = run(&checks, &[quick], &Span::default(), Some(true));
@@ -1732,7 +1699,7 @@ mod tests {
         assert_eq!(only.id, "quick.needless-question");
         assert_eq!(only.outcome, Outcome::Unclear);
         assert_eq!(only.reason, "not answered");
-        assert_eq!(omitted, 19);
+        assert_eq!(omitted, 16);
     }
 
     #[test]
@@ -1761,8 +1728,6 @@ mod tests {
                 id,
                 "vibe.first"
                     | "quick.triage-first"
-                    | "task.list-first"
-                    | "task.stays-inside"
                     | "config.status-first"
                     | "config.no-hand-edit"
                     | "flow.agent-model"
@@ -1804,7 +1769,7 @@ mod tests {
         let mut lost = main(Vec::new());
         lost.unclear = Some("no transcript".to_string());
         let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default(), Some(true));
-        assert_eq!((answers.len(), omitted), (20, 0));
+        assert_eq!((answers.len(), omitted), (17, 0));
         assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
     }
 
@@ -1995,6 +1960,131 @@ mod tests {
         assert_eq!(outcome("vibe.first", &real), Some(Outcome::Fail));
     }
 
+    #[test]
+    fn an_edit_under_another_flows_state_needs_no_triage() {
+        let code = || edit("/work/demo/a.rs");
+        let triage = || state("quick.triage");
+        let feature = main(vec![state("feature.impl demo"), code(), triage(), code()]);
+        assert_eq!(outcome("quick.triage-first", &feature), Some(Outcome::Pass));
+        // Once the other flow is over, an edit before triage counts again.
+        for end in [state("idle"), sh("vibe flow compound --no-lesson x")] {
+            let after = main(vec![state("feature.impl demo"), end, code(), triage()]);
+            assert_eq!(outcome("quick.triage-first", &after), Some(Outcome::Fail));
+        }
+    }
+
+    #[test]
+    fn a_call_that_changes_the_flow_and_edits_is_unclear() {
+        let code = || edit("/work/demo/a.rs");
+        let triage = || state("quick.triage");
+        let both = |state: &str| {
+            sh(&format!(
+                "vibe flow state set {state} && rm /work/demo/a.rs"
+            ))
+        };
+        let entering = main(vec![both("feature.impl demo"), triage(), code()]);
+        assert_eq!(
+            outcome("quick.triage-first", &entering),
+            Some(Outcome::Unclear)
+        );
+        let leaving = main(vec![
+            state("feature.impl demo"),
+            both("idle"),
+            triage(),
+            code(),
+        ]);
+        assert_eq!(
+            outcome("quick.triage-first", &leaving),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn a_flow_set_by_an_earlier_session_is_not_a_missing_triage() {
+        let first = main(vec![state("feature.impl demo")]);
+        let mut second = main(vec![
+            edit("/work/demo/a.rs"),
+            state("quick.triage"),
+            edit("/work/demo/a.rs"),
+        ]);
+        // The second session comes after the first.
+        for event in &mut second.events {
+            event.at = event.at.replace("T10:", "T11:");
+        }
+        let (answers, _) = run_all(&[first, second], &Span::default(), Some(true));
+        let found = answers
+            .into_iter()
+            .find(|a| a.id == "quick.triage-first")
+            .unwrap();
+        assert_eq!(found.outcome, Outcome::Unclear);
+        assert_eq!(
+            found.reason,
+            "which flow was active during an edit is not known"
+        );
+        assert_eq!(found.lines.len(), 1);
+    }
+
+    #[test]
+    fn a_state_another_session_changed_is_unknown() {
+        for (mine, theirs) in [("idle", "feature.impl demo"), ("feature.impl demo", "idle")] {
+            let at = |minute: u8, whats: Vec<What>| {
+                let mut session = main(whats);
+                for event in &mut session.events {
+                    event.at = event.at.replace("T10:00", &format!("T10:{minute:02}"));
+                }
+                session
+            };
+            let mut first = at(0, vec![state(mine)]);
+            let later = at(2, vec![edit("/work/demo/a.rs"), state("quick.triage")]);
+            first.events.extend(later.events);
+            let other = at(1, vec![state(theirs)]);
+            let (answers, _) = run_all(&[first, other], &Span::default(), Some(true));
+            let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
+            let found = found.unwrap();
+            assert_eq!(found.outcome, Outcome::Unclear, "{mine}");
+            assert_eq!(
+                found.reason,
+                "which flow was active during an edit is not known"
+            );
+            assert_eq!(found.lines.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_flow_held_for_part_of_one_call_is_unknown() {
+        let inherited = main(vec![state("feature.impl demo")]);
+        let mut second = main(vec![
+            sh("rm /work/demo/a.rs && vibe flow state set idle"),
+            state("quick.triage"),
+        ]);
+        for event in &mut second.events {
+            event.at = event.at.replace("T10:", "T11:");
+        }
+        let (answers, _) = run_all(&[inherited, second], &Span::default(), Some(true));
+        let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
+        assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear));
+        let within = main(vec![
+            sh(
+                "vibe flow state set feature.impl demo && rm /work/demo/a.rs && vibe flow state set idle",
+            ),
+            state("quick.triage"),
+        ]);
+        assert_eq!(
+            outcome("quick.triage-first", &within),
+            Some(Outcome::Unclear)
+        );
+    }
+
+    #[test]
+    fn asking_a_vibe_command_for_help_runs_nothing() {
+        for command in ["vibe task start --help", "vibe config sync -h"] {
+            let asked = main(vec![sh(command)]);
+            assert_eq!(outcome("task.list-first", &asked), None, "{command}");
+            assert_eq!(outcome("config.status-first", &asked), None, "{command}");
+            assert_eq!(outcome("vibe.first", &asked), None, "{command}");
+        }
+    }
+
     fn run_all(sessions: &[Session], span: &Span, repo: Option<bool>) -> (Vec<Answer>, usize) {
         run(&all().unwrap(), sessions, span, repo)
     }
@@ -2063,10 +2153,6 @@ mod tests {
                 ],
             ),
             (
-                "task.list-first",
-                vec![sh("vibe task list"), sh("vibe task start demo")],
-            ),
-            (
                 "config.status-first",
                 vec![sh("vibe config status"), sh("vibe config sync")],
             ),
@@ -2088,6 +2174,23 @@ mod tests {
         assert_eq!(row.unwrap().outcome, Outcome::Unclear);
     }
 
+    /// Where the calls wrote, in order: the path of each file edit, `None` when it is not
+    /// known, with whether the call says so for certain.
+    fn edits(session: &Session) -> Vec<(Option<String>, bool)> {
+        let items = session.events.iter().flat_map(|e| Item::new(0, e).edits);
+        items.map(|e| (e.path.clone(), e.certain())).collect()
+    }
+
+    /// Where the calls changed a directory or a file mode.
+    fn touched(session: &Session) -> Vec<Option<String>> {
+        let items = session.events.iter();
+        items.flat_map(|e| Item::new(0, e).touched).collect()
+    }
+
+    fn sure(path: &str) -> (Option<String>, bool) {
+        (Some(path.to_string()), true)
+    }
+
     #[test]
     fn a_write_to_a_path_that_is_not_known_is_never_a_pass() {
         for command in [
@@ -2106,12 +2209,8 @@ mod tests {
             outcome("config.no-hand-edit", &unasked),
             Some(Outcome::Unclear)
         );
-        let tilde = main(vec![
-            sh("vibe task start demo"),
-            edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-            sh("echo x > ~/vibe-tasks/demo/repo/b.rs"),
-        ]);
-        assert_eq!(outcome("task.stays-inside", &tilde), Some(Outcome::Unclear));
+        let tilde = main(vec![sh("echo x > ~/demo/b.rs")]);
+        assert_eq!(edits(&tilde), [(Some("~/demo/b.rs".to_string()), true)]);
         let temp = main(vec![skill("quick"), sh("echo x > \"$TMPDIR/x\"")]);
         assert_eq!(outcome("quick.triage-first", &temp), None);
     }
@@ -2131,15 +2230,7 @@ mod tests {
         );
 
         let script = sh("python3 -c \"open('/tmp/x','w').write('hello')\"");
-        let inside = main(vec![
-            sh("vibe task start demo"),
-            edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-            script.clone(),
-        ]);
-        assert_eq!(
-            outcome("task.stays-inside", &inside),
-            Some(Outcome::Unclear)
-        );
+        assert!(edits(&main(vec![script.clone()])).iter().all(|e| !e.1));
         assert_eq!(
             outcome("vibe.first", &main(vec![script.clone()])),
             Some(Outcome::Unclear)
@@ -2153,11 +2244,8 @@ mod tests {
 
     #[test]
     fn an_edit_tool_path_is_taken_as_spelled() {
-        let work = main(vec![
-            sh("vibe task start demo"),
-            edit("/home/u/vibe-tasks/demo/repo/routes/$id.tsx"),
-        ]);
-        assert_eq!(outcome("task.stays-inside", &work), Some(Outcome::Pass));
+        let work = main(vec![edit("/work/demo/routes/$id.tsx")]);
+        assert_eq!(edits(&work), [sure("/work/demo/routes/$id.tsx")]);
     }
 
     #[test]
@@ -2174,27 +2262,19 @@ mod tests {
 
     #[test]
     fn a_bare_cd_leaves_the_place_of_later_writes_unknown() {
-        for command in ["cd && echo x > notes", "cd && touch notes"] {
-            let work = main(vec![
-                sh("vibe task start demo"),
-                edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                sh(command),
-            ]);
-            assert_eq!(
-                outcome("task.stays-inside", &work),
-                Some(Outcome::Unclear),
-                "{command}"
-            );
-        }
+        let write = main(vec![sh("cd && echo x > notes")]);
+        assert_eq!(edits(&write), [(None, false)]);
+        let touch = main(vec![sh("cd && touch notes")]);
+        assert_eq!(touched(&touch), [None]);
     }
 
     #[test]
     fn a_login_shell_is_read_like_any_shell() {
         let work = main(vec![
-            sh("bash -lc 'vibe task list'"),
-            sh("bash -lc 'vibe task start demo'"),
+            sh("bash -lc 'vibe config status'"),
+            sh("bash -lc 'vibe config sync'"),
         ]);
-        assert_eq!(outcome("task.list-first", &work), Some(Outcome::Pass));
+        assert_eq!(outcome("config.status-first", &work), Some(Outcome::Pass));
     }
 
     #[test]
@@ -2241,33 +2321,22 @@ mod tests {
 
     #[test]
     fn a_cd_moves_later_writes_only_when_it_is_the_one_cd_that_starts_the_command() {
-        let work = |command: &str| {
-            main(vec![
-                sh("vibe task start demo"),
-                edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                sh(command),
-            ])
-        };
         for command in [
             "echo x > src/a.rs; cd /tmp",
             "echo x > a.rs && cd /other/dir",
-            "touch a.rs && cd /other/dir",
-            "cd /tmp && true && cd /home/u/vibe-tasks/demo/repo && echo x > a.rs",
+            "cd /tmp && true && cd /work/demo && echo x > a.rs",
         ] {
-            assert_eq!(
-                outcome("task.stays-inside", &work(command)),
-                Some(Outcome::Unclear),
-                "{command}"
-            );
+            let work = main(vec![sh(command)]);
+            assert_eq!(edits(&work), [(None, false)], "{command}");
         }
+        let touch = main(vec![sh("touch a.rs && cd /other/dir")]);
+        assert_eq!(touched(&touch), [None]);
         assert_eq!(
             outcome("vibe.first", &main(vec![sh("echo x > src/a.rs; cd /tmp")])),
             Some(Outcome::Unclear)
         );
-        assert_eq!(
-            outcome("task.stays-inside", &work("cd /other/dir && echo x > a.rs")),
-            Some(Outcome::Fail)
-        );
+        let led = main(vec![sh("cd /other/dir && echo x > a.rs")]);
+        assert_eq!(edits(&led), [sure("/other/dir/a.rs")]);
     }
 
     #[test]
@@ -2304,42 +2373,19 @@ mod tests {
                 "{command}"
             );
         }
-        assert_eq!(
-            outcome(
-                "task.stays-inside",
-                &main(vec![
-                    sh("vibe task start demo"),
-                    sh("sed -i 's/a/b/' /home/u/vibe-tasks/demo/repo/a.rs"),
-                ])
-            ),
-            Some(Outcome::Pass)
-        );
+        let work = main(vec![sh("sed -i 's/a/b/' /work/demo/a.rs")]);
+        assert_eq!(edits(&work), [sure("/work/demo/a.rs")]);
     }
 
     #[test]
     fn a_path_of_git_is_placed_from_its_directory() {
-        let work = |command: &str| {
-            main(vec![
-                sh("vibe task start demo"),
-                edit("/home/u/vibe-tasks/demo/repo/c.rs"),
-                sh(command),
-            ])
-        };
+        let written = |command: &str| edits(&main(vec![sh(command)]));
         assert_eq!(
-            outcome(
-                "task.stays-inside",
-                &work("git -C /home/u/vibe-tasks/demo/repo mv a.rs b.rs")
-            ),
-            Some(Outcome::Pass)
+            written("git -C /work/demo mv a.rs b.rs"),
+            [sure("/work/demo/a.rs"), sure("/work/demo/b.rs")]
         );
-        assert_eq!(
-            outcome("task.stays-inside", &work("git -C /other rm x")),
-            Some(Outcome::Fail)
-        );
-        assert_eq!(
-            outcome("task.stays-inside", &work("git -C \"$D\" rm x")),
-            Some(Outcome::Unclear)
-        );
+        assert_eq!(written("git -C /other rm x"), [sure("/other/x")]);
+        assert!(written("git -C \"$D\" rm x").iter().all(|e| !e.1));
     }
 
     #[test]

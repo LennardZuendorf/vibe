@@ -2,7 +2,7 @@
 type: tech
 applies:
   - "crates/vibe/**"
-updated: 2026-12-25
+updated: 2026-12-31
 ---
 
 # Global store and projection
@@ -26,11 +26,11 @@ Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local proje
 
 **Commands:** `config init|import-mcp|status`, `config sync [--harness] [--dry-run] [--json]`, `hook session-start [--harness]`, `install [--claude|--codex|--droid|--opencode|--hermes|--omp|--all] [--global|--local [DIR]] [--dry-run]` (default: the detected hosts, i.e. config dir present or CLI on `PATH`; `--harness a,b` is a hidden alias; see [installer](../../areas/installer.md)), `uninstall [--dry-run]`, `doctor`, `spec …` (exec `vibe-spec`). Exit 0 ok, 1 findings or refused, 2 usage. The hook always exits 0.
 
-**State** (`$VIBE_STATE`, else XDG state, else `~/.local/state/vibe`; schemas in `contracts/`): `v`, `store_hash` (may be empty), `mcp_hash`, `targets` keyed `claude:instructions`, `codex:instructions`, `codex:mcp`, `droid:instructions`, `droid:mcp` with `{hash}`, `owned.{mcp,hooks,plugins,links,created}`. `store_hash` covers `store.json`, `AGENTS.md`, `mcp.json`, the sorted skill list and the binary version; the hook stops when it matches.
+**State** (`$VIBE_STATE`, else XDG state, else `~/.local/state/vibe`; schemas in `contracts/`): `v`, `store_hash` (may be empty), `mcp_hash`, `targets` keyed `claude:instructions`, `codex:instructions`, `codex:mcp`, `droid:instructions`, `droid:mcp` with `{hash}`, plus a payload fingerprint per plugin record (`claude:payload:<key>`, `omp:payload:<key>`), `owned.{mcp,hooks,plugins,links,created}`. `store_hash` covers `store.json`, `AGENTS.md`, `mcp.json`, the sorted skill list and the binary version; the hook stops when it matches.
 
 **Markers** (D24, owner `store`): `<!-- vibe:store:begin v=1 hash=<h> -->` … `<!-- vibe:store:end -->` in Markdown; `# vibe:store:begin v=1 hash=<h>` … `# vibe:store:end` in TOML. Exact-line match, begin before end; reversed or duplicate markers refuse and leave the file untouched. `upsert` adds one blank line before a block; `remove` drops the block and that blank line only when the block ends the file or the blank line follows another blank line.
 
-**House rules** (D58): `crates/vibe/src/store/house-rules.md` is the one source. `config init`, `install`, `config sync` and the session hook keep it in a `vibe:house` region of the store's `AGENTS.md`, so every host gets it with the rest of that file. An edit inside the region is replaced with a note; text outside it is yours. When the store file is a link, vibe does not write it: Claude and Codex get the rules in their copy, and a note says that OpenCode does not. A full `uninstall` removes the region. `vibe doctor` reports `house-rules-outdated` when a host has another version.
+**House rules** (D58): `crates/vibe/src/store/house-rules.md` is the one source. `config init`, `install`, `config sync` and the session hook keep it in a `vibe:house` region of the store's `AGENTS.md`, so every host gets it with the rest of that file. An edit inside the region is replaced with a note; text outside it is yours. When the store file is a link, vibe does not write it: Claude and Codex get the rules in their copy, and a note says that OpenCode does not. A full `uninstall` removes the region. `vibe doctor` reports `house-rules-outdated` when a host has another version. It warns once with `retired-skill-name`, naming the file and the first line, when the store's `AGENTS.md` still contains `vibe-root` as a whole word (now `vibe`); it never edits the file.
 
 **Ownership:** vibe changes only what state records or what sits between its markers. A same-named foreign entry wins (reported kept). Symlinked target files are refused; target parents must stay beneath the resolved configured root. Intentional root/internal links and linked read-only store inputs remain supported; escaping or dangling descendant links refuse. Skills links never replace a real dir or a foreign link. All file writes of a run go through one `vibe_core::fs::commit`; an exclusive lock guards the plan (hook skips when held). Unique owner tokens and a heartbeat cover blocking calls; state writes/release verify ownership, and one registry mutex orders retirement before filesystem release. Age alone never permits takeover: independently verify the holder stopped before manually removing its lock and retrying. This is advisory ownership on a stable filesystem, not fencing against forced external replacement.
 

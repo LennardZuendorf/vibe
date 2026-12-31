@@ -396,7 +396,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         .split_once("## Which skill loads when\n")
         .unwrap()
         .1
-        .split_once("\n\nChoose the workspace before design")
+        .split_once("\n\n`config` appears in both lists")
         .unwrap()
         .0
         .lines()
@@ -413,7 +413,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`flow`",
         ),
         (
-            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; start a workspace for work that needs isolation, runs in parallel, or spans repositories or sessions; or list, resume, archive or remove a task workspace",
+            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one",
             "`task`",
         ),
         (
@@ -452,32 +452,13 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         "{routes:?}"
     );
     assert!(root.contains(
-        "The change is `quick`, whatever its size, unless it needs isolation, runs in parallel, or spans repositories or sessions: that is `task`."
+        "The change is `quick`, whatever its size. A feature to plan first or to deliver as a pull request is `task`."
     ));
     for required in [
         "Load `vibe` only if it is absent from the current main session.",
         "Skip it for a plain question.",
     ] {
         assert!(root.contains(required), "missing entry rule {required}");
-    }
-    // How a workspace resumes is in the task README, which ships beside the skill.
-    let readme = fs::read_to_string(dir.join("claude/skills/task/README.md")).unwrap();
-    for required in [
-        "`VIBE_STORE` when set",
-        "absolute `XDG_CONFIG_HOME`",
-        "`$HOME/.config/vibe`",
-        "matching `workspaces[]` entry's persisted `root`",
-        "Check any supplied path against the stored root",
-        "compare status with the entry",
-        "vibe task status <task-id> --json",
-        "vibe flow --root \"$CODE\" status",
-        "vibe flow --root \"$CODE\" orders",
-        "Every conductor turn",
-    ] {
-        assert!(
-            readme.contains(required),
-            "missing resume instruction {required}"
-        );
     }
 }
 
@@ -510,6 +491,16 @@ fn the_builder_commits_only_code_on_the_guest_path() {
     }
 }
 
+/// The guest path sets `quick.*` states, so it loads the skill that owns them.
+#[test]
+fn the_task_skill_loads_quick_on_the_guest_path() {
+    let (_home, dir) = materialized("payload-task-guest-quick");
+    let task = fs::read_to_string(dir.join("claude/skills/task/SKILL.md")).unwrap();
+    let (_, guest) = task.split_once("## Without vibe or a spec root").unwrap();
+    let guest = guest.split("\n## ").next().unwrap();
+    assert!(guest.contains("Load `quick` too"), "{guest}");
+}
+
 /// D65: the `task` skill takes a feature to a pull request on one approval.
 #[test]
 fn the_task_skill_runs_a_feature_to_a_pull_request() {
@@ -535,34 +526,31 @@ fn the_task_skill_runs_a_feature_to_a_pull_request() {
     }
 }
 
-/// The flow needs one Git checkout, so the shipped text says what to do in a workspace.
+/// D65: the workspaces are gone, so no shipped file sends an agent to one.
 #[test]
-fn the_task_skill_states_that_its_flow_does_not_run_at_a_workspace_root() {
-    let (_home, dir) = materialized("payload-task-workspace-limit");
-    let flat = |rel: &str| {
-        let text = fs::read_to_string(dir.join(rel)).unwrap();
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    let task = flat("claude/skills/task/SKILL.md");
-    for required in [
-        "covers one repository in a normal checkout",
-        "does not run at a `vibe task` workspace root",
-        "`vibe flow --root <root> orders`",
-        "commit in each repository worktree",
-        "wrap up by hand as `vibe flow compound` prints",
-    ] {
-        assert!(task.contains(required), "task skill misses {required}");
+fn no_shipped_file_names_a_removed_workspace_command() {
+    let (_home, dir) = materialized("payload-no-workspaces");
+    let mut read = 0;
+    for (rel, entry) in snapshot(&dir) {
+        let Entry::File { bytes, .. } = entry else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = text.to_lowercase();
+        for gone in [
+            "vibe task",
+            "task workspace",
+            "vibe-tasks",
+            "workspaces.json",
+            "archive <id>",
+            "remove <id>",
+        ] {
+            assert!(!text.contains(gone), "{rel} names {gone}");
+        }
+        read += 1;
     }
-    let readme = flat("claude/skills/task/README.md");
-    let workspaces = readme
-        .split_once("## Workspaces")
-        .and_then(|(_, rest)| rest.split_once("## Use"))
-        .map(|(section, _)| section)
-        .unwrap();
-    assert!(
-        workspaces.contains("does not run at a workspace root"),
-        "task README misses the workspace limit"
-    );
+    assert!(read > 50, "only {read} files read");
 }
 
 #[test]

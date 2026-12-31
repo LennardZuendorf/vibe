@@ -1,11 +1,11 @@
 ---
 type: hub
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # Part: cli
 
-One `vibe` binary: shared configuration, installation, task worktrees and, planned for M4, autopilot. Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md).
+One `vibe` binary: shared configuration, installation, the status screen and, planned for M4, autopilot. Back to [product](../../product.md), [tech](../../tech.md), [plan](../../plan.md).
 
 ## Concepts
 
@@ -17,4 +17,4 @@ One `vibe` binary: shared configuration, installation, task worktrees and, plann
 
 ## Tech
 
-- [vibe CLI — Tech](../../tech/cli.md) — binary, store, workspace registry, task workspaces, degrade rules
+- [vibe CLI — Tech](../../tech/cli.md) — binary, store, status rows, folders vibe knows, degrade rules

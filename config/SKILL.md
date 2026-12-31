@@ -23,8 +23,8 @@ configuration is a projection of it. You edit the store, then run `vibe config s
 edit `.claude/settings.json`, `.codex/config.toml` or Hermes's `config.yaml` to change what vibe
 manages, because those files are output.
 
-**Not for:** the spec (`spec`), the cursor (`flow`), reviewing a change (`review`) or task
-workspaces (`task`). This skill owns the store and everything that installs from it.
+**Not for:** the spec (`spec`), the cursor (`flow`) or reviewing a change (`review`). This
+skill owns the store and everything that installs from it.
 
 ## The store
 

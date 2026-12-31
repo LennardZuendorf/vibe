@@ -273,7 +273,7 @@ fn a_receipt_for_another_tree_does_not_count() {
     put(&root, "src/lib.rs", "fn later() {}\n");
     assert_eq!(verify(&root).0, 1);
 
-    // A project that is no work tree, as a task workspace, has nothing to add.
+    // A project that is no work tree, as an old task folder, has nothing to add.
     let workspace = data_root("simplify-workspace");
     let (code, _, err) = run(&workspace, &elsewhere);
     assert_eq!(code, 0, "{err}");
@@ -286,6 +286,76 @@ fn a_skill_file_needs_one() {
     assert_eq!(set(&root, &["quick.triage"]).0, 0);
     assert_eq!(set(&root, &["quick.fix"]).0, 0);
     put(&root, "docs/demo/SKILL.md", "run this\n");
+    assert_eq!(verify(&root).2, REFUSAL);
+}
+
+/// A repository on a work branch whose base already holds `files`, so that only
+/// what a test edits afterwards is part of the change.
+fn holding(name: &str, files: &[&str]) -> Scratch {
+    let root = repo(name);
+    git(&root, &["checkout", "-q", "main"]);
+    for path in files {
+        put(&root, path, "base\n");
+    }
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "skills"]);
+    git(&root, &["checkout", "-q", "work"]);
+    git(&root, &["merge", "-q", "--ff-only", "main"]);
+    assert_eq!(set(&root, &["quick.triage"]).0, 0);
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    root
+}
+
+#[test]
+fn agent_text_needs_one() {
+    for (n, path) in [
+        "agents/reviewer.md",
+        ".claude/commands/git/commit.md",
+        "skills/demo/checks.md",
+        "skills/demo/reference/templates/plan.md",
+        "docs/demo/reference.md",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = holding(
+            &format!("simplify-agent-{n}"),
+            &["skills/demo/SKILL.md", "docs/demo/SKILL.md", path],
+        );
+        put(&root, path, "changed\n");
+        assert_eq!(verify(&root).2, REFUSAL, "{path}");
+    }
+}
+
+#[test]
+fn documents_around_agent_text_need_none() {
+    let paths = [
+        "agents/README.md",
+        "skills/demo/README.md",
+        "skills/demo/Cargo.lock",
+        "skills/notes.md",
+        "docs/notes.md",
+        "docs/agents/guide.md",
+        "docs/commands/run.md",
+    ];
+    let root = holding("simplify-around", &["skills/demo/SKILL.md"]);
+    for path in paths {
+        put(&root, path, "x\n");
+    }
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+}
+
+#[test]
+fn a_skill_at_the_repository_root_leaves_the_root_documents_alone() {
+    let root = holding("simplify-root-skill", &["SKILL.md"]);
+    for path in ["CHANGELOG.md", "CONTRIBUTING.md", "docs/notes.md"] {
+        put(&root, path, "x\n");
+    }
+    let (code, _, err) = verify(&root);
+    assert_eq!((code, err), (0, String::new()));
+    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    put(&root, "reference/checks.md", "x\n");
     assert_eq!(verify(&root).2, REFUSAL);
 }
 

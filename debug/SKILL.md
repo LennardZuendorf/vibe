@@ -73,7 +73,7 @@ All three, checked by you:
 
 What these do not see: the probe search uses `git grep -I`, which skips files Git treats as binary
 (also by a `-diff` attribute), and it does not search untracked files in submodules or nested
-repositories. `clean --check` lists changed files of the top checkout only, not of workspace members,
+repositories. `clean --check` lists changed files of the top checkout only, not of repositories inside it,
 and no ignored files. So a clean result is not proof that nothing is left: the review reads the diff too.
 
 The builder's test is the stronger check: a test that forces the cause must fail before the fix. If it

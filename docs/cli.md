@@ -97,19 +97,6 @@ A server you call `vibe` yourself wins on Codex, Droid, OpenCode and Hermes. To 
 
 Agents get the same model from the `vibe:config` skill: edit the store, then `vibe config sync`; a host's own config file is never the place to edit, because the next sync overwrites it and `status` then reports drift the user never caused.
 
-### Tasks — `vibe task`
-
-One task gets one folder: a git worktree per repository, all on one branch, a task-level `AGENTS.md`, and a single flow cursor. Work that is interrupted resumes instead of restarting, and the main checkout is never half-finished.
-
-```bash
-vibe task start login-fix --repo api --repo web --brief "Fix the login redirect"
-vibe task list
-vibe task status login-fix
-vibe task archive login-fix   # keep the spec files, remove the workspace
-```
-
-Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
-
 ### Status — `vibe status`
 
 `vibe` alone, or `vibe status`, shows every task on this machine: flow state, plan progress and what
@@ -121,9 +108,10 @@ vibe                  # the screen; the help when vibe knows no folder
 vibe status --plain   # the same rows once, as a table; also what a pipe gets
 ```
 
-vibe never scans the disk. It knows the task workspaces, the registered projects, the folders where
+vibe never scans the disk. It knows the registered projects, the folders where
 a flow moved since you installed this version, the folder you are in, and the other worktrees of those repositories. It cannot know
-whether an agent is running: an age is the time since the last change. From this version on, `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes.
+whether an agent is running: an age is the time since the last change. From this version on, `vibe flow state set` notes the folder in `~/.local/state/vibe/seen`; `vibe uninstall` removes these notes. The root of an old task folder shows only after its next flow
+move, or when you run vibe inside it.
 
 ### Reflect — `vibe reflect`
 
@@ -155,7 +143,6 @@ excerpts are printed and not saved. The exit code is 0 whatever the results are.
 - `vibe flow` — the cursor, the state machine, per-turn orders, write policy, hooks, simplify and wrap-up.
 - `vibe debug` — a debug session, marked probes and counted runs, with a guard on the verify moves.
 - `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
-- `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe status` — one screen of the tasks vibe knows on this machine.
 - `vibe reflect` — checks of how a piece of work followed its workflow, from the session transcripts.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.
@@ -165,9 +152,8 @@ excerpts are printed and not saved. The exit code is 0 whatever the results are.
 The local installer projects the root `vibe` route into the managed `AGENTS.md` block.
 Claude gets it through a marked `@AGENTS.md` block in `CLAUDE.md`. The root skill routes once at main-session
 entry, and not for a plain question. The existing SessionStart and prompt hooks use
-`flow/content` to deliver Flow context and orders. Task reads current status and orders at the
-selected root before continuing a workspace. Workspace instructions point to the brief and
-Spec files.
+`flow/content` to deliver Flow context and orders. To continue work, Task reads `vibe flow status`, the ticks, the
+`Approved` line and the pull request.
 
 `vibe config` manages user configuration and projection. The existing projections and hooks
 deliver it.
@@ -180,13 +166,13 @@ next session, and `vibe uninstall` removes it ([D58](spec/decisions/d58-present-
 ## Questions
 
 **Do I have to adopt all four concerns?**
-No. The concerns share a binary, not a requirement: `vibe spec`, `vibe flow` and `vibe install` each stand alone. Task workspaces use the project registry that `vibe spec project init` creates.
+No. The concerns share a binary, not a requirement: `vibe spec`, `vibe flow` and `vibe install` each stand alone.
 
 **Does this only work with Claude Code?**
 No. Claude Code, Codex, Factory Droid, OpenCode, Hermes and OMP are wired directly. Any other agent that reads `AGENTS.md` gets the rules as prose, and the spec and flow CLIs work from any shell.
 
 **Where does my data live?**
-The shared store is `~/.config/vibe`, project memory is `docs/spec/`, runtime state is `.vibe/run/`, and task workspaces are `~/vibe-tasks`. All local, with no account and no sync service.
+The shared store is `~/.config/vibe`, project memory is `docs/spec/` and runtime state is `.vibe/run/`. All local, with no account and no sync service.
 
 **How do I get rid of it?**
 `vibe uninstall` reverses exactly what `vibe install` recorded and leaves the store, `docs/spec/` and your agent's own configuration alone. Remove the store directory afterwards if you want that gone too.
@@ -268,7 +254,9 @@ Choose one scope per host: Droid refuses a project install of a plugin already i
 Every hook is `"<absolute vibe path>" hook <event> --host <id>`; rerun `vibe install`
 after moving the binary. `vibe doctor [hosts] [--local]` checks the wiring and names
 known gaps (for example OpenCode cannot force a Stop continue); it compares the hook
-binary's major.minor with the running `vibe`.
+binary's major.minor with the running `vibe`. A second `vibe` further down `PATH` whose
+version differs is named too — both paths, both versions, and which one the hooks run —
+because an upgrade to the shadowed copy changes nothing you run.
 
 ### What `vibe install` installs
 

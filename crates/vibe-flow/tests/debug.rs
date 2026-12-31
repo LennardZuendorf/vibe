@@ -218,15 +218,15 @@ fn without_git_the_guard_says_it_scanned_nothing() {
 }
 
 #[test]
-fn the_guard_covers_a_task_workspace_and_the_last_pass_worktrees() {
-    let workspace = data_root("debug-workspace");
-    let member = workspace.join("api");
+fn the_guard_covers_a_folder_of_repositories_and_the_last_pass_worktrees() {
+    let folder = data_root("debug-folder");
+    let member = folder.join("api");
     fs::create_dir_all(&member).unwrap();
     git(&member, &["init", "-q", "-b", "main"]);
     put(&member, "a.rs", &probed("//"));
-    let text = markers::guard(&paths(&workspace), &[], &[])
+    let text = markers::guard(&paths(&folder), &[], &[])
         .unwrap()
-        .expect("a member's probe");
+        .expect("a member repository's probe");
     assert!(text.contains("a.rs:1"), "{text}");
 
     let root = repo("debug-receipt");

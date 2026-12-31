@@ -108,10 +108,11 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// One worktree per feature.
+    /// Gone: points at `vibe doctor` for one release.
+    #[command(hide = true, disable_help_flag = true)]
     Task {
-        #[command(subcommand)]
-        action: TaskAction,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Phases and gates for a feature.
     Flow {
@@ -263,54 +264,6 @@ impl ScopeArgs {
         let cwd = std::env::current_dir().map_err(|e| format!("current directory: {e}"))?;
         install::resolve_scope(self.local.as_ref().map(|d| d.as_deref()), &cwd)
     }
-}
-
-#[derive(Subcommand)]
-enum TaskAction {
-    /// Create a task workspace, or complete or extend an existing one.
-    Start {
-        /// The workspace id: lowercase letters, digits and '-'.
-        id: String,
-        /// A registered repository (project name or id); repeatable, the first is primary.
-        #[arg(long)]
-        repo: Vec<String>,
-        /// The ref each new worktree branch is cut from.
-        #[arg(long, value_name = "BASE")]
-        from: Option<String>,
-        /// The branch every repository uses; defaults to `task/<id>`.
-        #[arg(long, value_name = "BRANCH")]
-        branch: Option<String>,
-        /// The task brief.
-        #[arg(long, conflicts_with = "brief_file")]
-        brief: Option<String>,
-        /// Read the task brief from a file.
-        #[arg(long, value_name = "FILE")]
-        brief_file: Option<PathBuf>,
-    },
-    /// List task workspaces.
-    List {
-        /// Print JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Show task workspace status.
-    Status {
-        /// The workspace id.
-        id: Option<String>,
-        /// Print JSON.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove a task workspace; refuses mid-flow, names unsaved files first.
-    Remove {
-        /// The workspace id.
-        id: String,
-    },
-    /// Move uncommitted spec files into the store's archive, then remove.
-    Archive {
-        /// The workspace id.
-        id: String,
-    },
 }
 
 enum StoreAction {
@@ -899,31 +852,7 @@ fn main() -> ExitCode {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
             code(cmd::spec::spec(&args))
         }
-        Command::Task { action } => code(cmd::task::task(
-            match action {
-                TaskAction::Start {
-                    id,
-                    repo,
-                    from,
-                    branch,
-                    brief,
-                    brief_file,
-                } => cmd::task::TaskCommand::Start(cmd::task::StartArgs {
-                    id,
-                    repos: repo,
-                    from,
-                    branch,
-                    brief,
-                    brief_file,
-                }),
-                TaskAction::List { json } => cmd::task::TaskCommand::List { json },
-                TaskAction::Status { id, json } => cmd::task::TaskCommand::Status { id, json },
-                TaskAction::Remove { id } => cmd::task::TaskCommand::Remove { id },
-                TaskAction::Archive { id } => cmd::task::TaskCommand::Archive { id },
-            },
-            &mut io::stdout(),
-            &mut io::stderr(),
-        )),
+        Command::Task { .. } => code(cmd::task::task(&mut io::stderr())),
         Command::Flow { args } => {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
             code(cmd::flow::flow(&args))
