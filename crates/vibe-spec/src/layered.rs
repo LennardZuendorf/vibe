@@ -73,7 +73,7 @@ pub enum Place {
     Hub,
     /// Root `README.md`/`AGENTS.md`, or a `README.md` hub inside a kind folder.
     Readme,
-    /// Root `lessons.md` (unbounded).
+    /// `lessons.md` or `lessons/<topic>.md` (unbounded).
     Lessons,
     /// `parts/<part>/*.md`.
     PartHub,
@@ -115,6 +115,7 @@ pub fn place(parts: &[&str]) -> Place {
         [name] if HUBS.contains(name) => Place::Hub,
         ["README.md"] | ["AGENTS.md"] => Place::Readme,
         ["lessons.md"] => Place::Lessons,
+        ["lessons", name] if name.ends_with(".md") => Place::Lessons,
         ["features", _, doc] if FEATURE_DOCS.contains(doc) => Place::Feature,
         ["archive", _, _, ..] | ["templates", _, ..] => Place::Exempt,
         ["quick", slug] if slug.ends_with(".md") => Place::Exempt,

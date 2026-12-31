@@ -284,7 +284,7 @@ pub fn read_dir(dir: &Path) -> Vec<Entry> {
 
 const MAX_RULE: usize = 300;
 const MAX_TITLE: usize = 60;
-const MAX_TOPICS: usize = 8;
+pub(crate) const MAX_TOPICS: usize = 8;
 
 /// A lesson to save.
 #[derive(Clone, Debug, Default)]
@@ -423,10 +423,8 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     if !applies.is_empty() {
         text.push_str(&format!("**Applies:** {applies}\n"));
     }
-    // `validate --strict` asks every lesson for a `Tags` line.
-    match &note.topic {
-        Some(topic) => text.push_str(&format!("**Tags:** {topic}\n")),
-        None => text.push_str("**Tags:**\n"),
+    if let Some(topic) = &note.topic {
+        text.push_str(&format!("**Tags:** {topic}\n"));
     }
     text.push_str(&format!("**Date:** {today}\n"));
     write(home, &file, text.into_bytes())?;

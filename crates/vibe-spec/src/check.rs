@@ -62,7 +62,7 @@ pub const CHECKS: &[Check] = &[
     legacy("SF13", "stale features/archive link"),
     legacy("SF14", "scope conflict"),
     legacy("SF15", "root spec length"),
-    legacy("SF16", "lesson tags"),
+    legacy("SF16", "lesson rule"),
     legacy("I1", "cross-feature unit dependency"),
     legacy("SF20", "frontmatter presence"),
     legacy("SF21", "file naming"),
@@ -81,6 +81,9 @@ pub const CHECKS: &[Check] = &[
     new("SF34", "reachable from a hub"),
     new("SF35", "superpowers artifact name"),
     new("SF36", "superpowers plan Spec link"),
+    new("SF37", "lesson topic file count"),
+    new("SF38", "folder in lessons/"),
+    new("SF39", "unknown lesson field"),
 ];
 
 /// A check's level after configuration.
@@ -327,7 +330,7 @@ mod tests {
             new,
             [
                 "SF24", "SF25", "SF26", "SF27", "SF28", "SF29", "SF30", "SF31", "SF32", "SF33",
-                "SF34", "SF35", "SF36"
+                "SF34", "SF35", "SF36", "SF37", "SF38", "SF39"
             ]
         );
     }

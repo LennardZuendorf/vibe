@@ -148,13 +148,13 @@ An entry's match list is its `**Applies:**`, else its topic file's `applies`; an
 
 `SF16` keeps its code and changes from "no Tags line" to "no Rule line" (`check.rs:65` names it "lesson tags"; rename it). Register new codes in `check.rs` for the other findings, next free after `SF36`. These existing assertions break and are updated: `strictness.rs:352` (fixture becomes a lesson without a Rule; expected text too), `strictness.rs:661`, `tests/behaviour/spec.txt` lines 2831-2832 and 4408-4409.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `tests/layered.rs`, `a_topic_file_is_a_lessons_file`: a 250-line `lessons/rust.md` gives no layout or size finding.
   - `tests/validate.rs`: `nine_topic_files_fail` and `a_folder_in_lessons_fails` (errors); `a_lesson_without_a_rule_warns` (warning naming title and file); `a_lesson_without_tags_is_clean`; `an_unknown_field_warns`.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test layered --test validate` — they fail.
-- [ ] **Step 3: Implement.** Change `sf16` to the missing-Rule check over every lessons file and add the other findings.
-- [ ] **Step 4: Run** `cargo test -p vibe-spec` (all tests) — pass; then `vibe spec validate --strict` with the built binary (`cargo run -q -p vibe -- spec validate --strict`) — 0 errors 0 warnings.
-- [ ] **Step 5: Commit** `feat(spec): validate lesson topic files`.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test layered --test validate` — they fail.
+- [x] **Step 3: Implement.** Change `sf16` to the missing-Rule check over every lessons file and add the other findings.
+- [x] **Step 4: Run** `cargo test -p vibe-spec` (all tests) — pass; then `vibe spec validate --strict` with the built binary (`cargo run -q -p vibe -- spec validate --strict`) — 0 errors 0 warnings.
+- [x] **Step 5: Commit** `feat(spec): validate lesson topic files`.
 
 ### Task 7: Guards and digest cover topic files
 

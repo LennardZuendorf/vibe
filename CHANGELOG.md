@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-
+- `validate` checks the lessons topic files: more than 8 in `lessons/` or a folder there is an error
+  (`SF37`, `SF38`), and a field nothing reads warns (`SF39`). Topic files fit the layered layout.
 - `vibe memory learn "<text>"` saves a lesson, also in a repository without a spec: it then goes to
   `~/.config/vibe/memory/` and nothing is written into the repository.
 - `vibe memory for` lists the lessons that apply, `must` first, at most five. `--state`, `--agent` and
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vibe-root`, with the file and the line. It never edits the file.
 
 ### Changed
+- `SF16` warns on a lesson without a `**Rule:**` line, in every lessons file. A missing `**Tags:**` line is fine.
 
 - A direct request that states the new behaviour may update that requirement: the write rule now warns
   on `product.md` in `quick.fix` instead of blocking, and warns on `contexts/` outside

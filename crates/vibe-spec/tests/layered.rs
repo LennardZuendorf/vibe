@@ -1049,3 +1049,15 @@ fn an_area_with_unbuilt_code_passes_strict() {
         );
     }
 }
+
+#[test]
+fn a_topic_file_is_a_lessons_file() {
+    let p = layered_tree("ly-topic");
+    let text = "### A\n**Rule:** x\n".to_owned() + &"x\n".repeat(248);
+    write(&p, "docs/spec/lessons/rust.md", &text);
+    let got: Vec<_> = findings(&p)
+        .into_iter()
+        .filter(|(_, m)| m.contains("lessons/"))
+        .collect();
+    assert!(got.is_empty(), "{got:#?}");
+}

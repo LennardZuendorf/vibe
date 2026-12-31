@@ -472,6 +472,8 @@ fn a_learned_lesson_keeps_validate_strict_green() {
     assert_eq!(before.code, 0, "{}", before.text());
     let out = memory(&f, &f.code, &["learn", "One"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
+    let out = memory(&f, &f.code, &["learn", "Two", "--topic", "shell"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
     let after = spec(&f.code, &["validate", "--strict"], &[]);
     assert_eq!(after.code, 0, "{}", after.text());
 }

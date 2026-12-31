@@ -21,8 +21,8 @@ use crate::report::Report;
 use crate::root::{Miss, Root};
 use crate::superpowers;
 use crate::text::{
-    first_line, has_line_starting, is_space, join_raw, lines, lossy, md_files, name_of, read_lines,
-    strip_prefix_or, trim_start_space,
+    first_line, has_line_starting, join_raw, lines, lossy, md_files, name_of, read_lines,
+    trim_start_space,
 };
 
 const ROOT_NAMES: [&str; 5] = [
@@ -351,7 +351,7 @@ fn produce(
     if !is_layered {
         sf15(cx, &mut r, dir, display);
     }
-    sf16(&mut r, dir, display);
+    lesson_files(&mut r, dir, display);
     let files = if is_layered {
         layered::spec_files(dir)
     } else {
@@ -866,39 +866,62 @@ fn parse_arith(raw: &str) -> Option<i64> {
     Some(if neg { -v } else { v })
 }
 
-/// SF16: lessons without a `**Tags:**` line. A final line without a
-/// newline is not read (the original's `while read` drops it).
-fn sf16(r: &mut Report, dir: &Path, display: &str) {
-    let path = dir.join("lessons.md");
-    if !path.is_file() {
-        return;
+/// The lessons files: SF16 a lesson without a Rule, SF39 a field nothing
+/// reads, SF37 too many topic files, SF38 a folder among them.
+fn lesson_files(r: &mut Report, dir: &Path, display: &str) {
+    let topics = crate::memory::topic_files(dir);
+    let folder = dir.join("lessons");
+    r.at(&format!("{display}/lessons"));
+    let limit = crate::memory::MAX_TOPICS;
+    if topics.len() > limit {
+        let n = topics.len();
+        r.error(
+            "SF37",
+            format!("lessons/ holds {n} topic files, over the limit of {limit}").as_bytes(),
+        );
     }
-    r.at(&format!("{display}/lessons.md"));
-    let text = read(&path);
-    let mut title: Vec<u8> = Vec::new();
-    let mut has_tags = false;
-    let flag = |r: &mut Report, title: &[u8], has_tags: bool| {
-        if !title.is_empty() && !has_tags {
-            r.warn(
-                "SF16",
-                &cat!(
-                    "SF16: lesson '",
-                    title,
-                    "' in lessons.md has no **Tags:** line"
-                ),
-            );
+    let mut folders: Vec<String> = std::fs::read_dir(&folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    folders.sort();
+    for name in folders {
+        r.error(
+            "SF38",
+            format!("lessons/{name} is a folder; lessons/ holds topic files only").as_bytes(),
+        );
+    }
+    let files = std::iter::once(("lessons.md".to_owned(), dir.join("lessons.md"))).chain(
+        topics
+            .iter()
+            .map(|p| (format!("lessons/{}", name_of(p)), p.clone())),
+    );
+    for (file, path) in files {
+        if !path.is_file() {
+            continue;
         }
-    };
-    for line in read_lines(&text) {
-        if line.starts_with(b"###") && line.get(3).is_some_and(|&c| is_space(c)) {
-            flag(r, &title, has_tags);
-            title = strip_prefix_or(line, b"### ").to_vec();
-            has_tags = false;
-        } else if line.starts_with(b"**Tags:**") {
-            has_tags = true;
+        r.at(&format!("{display}/{file}"));
+        for entry in crate::memory::parse(&file, &read(&path)) {
+            let title = &entry.title;
+            if entry.rule.is_none() {
+                r.warn(
+                    "SF16",
+                    format!("SF16: lesson '{title}' in {file} has no **Rule:** line").as_bytes(),
+                );
+            }
+            for name in &entry.unknown {
+                r.warn(
+                    "SF39",
+                    format!("lesson '{title}' in {file} has an unknown field **{name}:**")
+                        .as_bytes(),
+                );
+            }
         }
     }
-    flag(r, &title, has_tags);
 }
 
 /// SF4: the optional external design.md linter (`VIBE_DESIGN_LINT=1`),
