@@ -37,9 +37,11 @@ Unchanged: states, edges, gate, `policy.json`, ledger, status screen, `vibe refl
 
 ## Order
 
-After the spec-refactor stack and PR #318 are merged. The stack rewrites both order texts and `strategy/SKILL.md`, and both change `flow/SKILL.md` and the machine file.
+One pull request moves `strategy` and `quick` together, because they share the resolver fix and the test helper. It sits on top of the stack:
 
-This delivers the strategy half of the request. `quick` still has its orders in `flow` on PR #318; D68 says its move is its own change. Doing both in one pull request is possible, because they share the resolver fix and the test helper (my recommendation).
+`main` ← #318 (`debug`, `quick`) ← #317 ← #319 ← `spec-engine` ← `spec-strategy-skills` ← `spec-lookup-wiring` ← this.
+
+For `quick` it moves the three `quick.*` order blocks to `quick/SKILL.md` the same way, starting from the text on #318.
 
 ## Proof
 
@@ -47,9 +49,8 @@ This delivers the strategy half of the request. `quick` still has its orders in 
 - A transcript test walks idle, brainstorm, gate, spec, idle.
 - D63: an eval, or a statement that none ran.
 
-## Approvals needed
+## Approvals
 
-1. One pull request for `strategy` and `quick`, or `strategy` alone.
-2. Plan and ship, asked by `task` once the plan exists.
+The user chose one pull request for both, stacked on #318, with the three spec pull requests kept apart. Plan and ship are still asked by `task` once the plan exists.
 
 No rule change: D68 already settles it.
