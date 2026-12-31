@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-11-29
+updated: 2026-12-31
 ---
 
 # Contracts
@@ -19,8 +19,7 @@ additive within a major and tested byte-exact in CI:
   detector, not a security hash). A malformed marker makes `vibe` refuse that
   target (exit 1, file untouched).
 - **Spec JSON v1** — `root`, `lessons-for`, `plan`, `feature` queries,
-  exit 3 on no tree. v0.5 adds an additive `global: true` flag on
-  `lessons-for`.
+  exit 3 on no tree.
 
 Full schemas, examples, and the exit-code contract:
 [tech-contracts.md](../tech/contracts.md).

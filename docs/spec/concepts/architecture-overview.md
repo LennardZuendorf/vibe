@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 # Architecture Overview
@@ -26,9 +26,9 @@ flowchart TB
     steering --> output("Projected configuration<br/>and instructions")
     steering -.->|"reads"| spec
     steering -.->|"reads"| runtime
-    tasks --> worktree("One worktree per repo")
+    tasks -.->|"reads"| worktrees("Git worktrees, made by<br/>the host or the agent")
     classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
     class cli key
 ```
 
-The host's session is the orchestrator and sits outside this graph. Autopilot (planned for M4) will add one more spawned process, a worker session of the host ([D62](../decisions/d62-autopilot-on-a-leash.md)). In a normal session the host calls the CLI and reads what the CLI projects. Flow is the only concern that writes workflow state. Steering reads Memory and Flow state and writes only projected files.
+The host's session is the orchestrator and sits outside this graph. Autopilot (planned for M4) will add one more spawned process, a worker session of the host ([D62](../decisions/d62-autopilot-on-a-leash.md)). In a normal session the host calls the CLI and reads what the CLI projects. Tasks show every task on the machine on one status screen ([D64](../decisions/d64-one-status-screen.md)). Flow is the only concern that writes workflow state. Steering reads Memory and Flow state and writes only projected files.
