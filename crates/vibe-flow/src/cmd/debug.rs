@@ -68,12 +68,14 @@ fn counts(session: &session::Session) -> String {
     out
 }
 
-fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<String, String> {
-    match verb {
-        // It has an exit code of its own: see `run`.
-        Verb::Run(_) => Err("not handled here".to_string()),
+/// The exit code and what to print.
+fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<(u8, String), String> {
+    let out = match verb {
+        // These two have exit codes of their own.
+        Verb::Clean { check: true } => return clean::check(paths),
+        Verb::Run(args) => return runs::record(&open_session(paths)?, cwd, &args),
         Verb::Report { brief } => report::report(&open_session(paths)?, brief),
-        Verb::Clean { .. } => clean::remove(paths),
+        Verb::Clean { check: false } => clean::remove(paths),
         Verb::End => {
             let session = open_session(paths)?;
             clean::end(paths, &session)?;
@@ -120,16 +122,12 @@ fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<String, String> 
             let id = session.add_probe(&cwd.join(file), &hypothesis)?;
             probe::block(&lang, session.id(), &id, &hypothesis)
         }
-    }
+    }?;
+    Ok((0, out))
 }
 
 pub fn run(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Outcome {
-    let done = match verb {
-        Verb::Clean { check: true } => clean::check(paths),
-        Verb::Run(args) => open_session(paths).and_then(|s| runs::record(&s, cwd, &args)),
-        verb => perform(paths, cwd, verb).map(|out| (0, out)),
-    };
-    match done {
+    match perform(paths, cwd, verb) {
         Ok((code, out)) => Outcome::new(code, out, String::new()),
         Err(why) => Outcome::new(1, String::new(), format!("vibe debug: {why}\n")),
     }

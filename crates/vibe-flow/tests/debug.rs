@@ -7,7 +7,7 @@ mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use support::{git, put, root as data_root, run, run_with, write_cursor};
+use support::{git, paths_for as paths, put, root as data_root, run, run_with, write_cursor};
 use vibe_core::testscratch::Scratch;
 use vibe_flow::debug::markers::{self, Scan};
 use vibe_flow::debug::session;
@@ -41,15 +41,17 @@ fn set(root: &Path, args: &[&str]) -> (u8, String, String) {
     run(root, &[&["state", "set"][..], args].concat())
 }
 
+/// Moves `root` to `quick.fix`.
+fn fixing(root: &Path) {
+    assert_eq!(set(root, &["quick.triage"]).0, 0);
+    assert_eq!(set(root, &["quick.fix"]).0, 0);
+}
+
 fn done(root: &Path, more: &[&str]) -> (u8, String, String) {
     run(
         root,
         &[&["simplify", "done", "--check", "true"][..], more].concat(),
     )
-}
-
-fn paths(root: &Path) -> FlowPaths {
-    FlowPaths::resolve(Some(root), None, root, &support::NoEnv)
 }
 
 fn found(scan: Scan) -> Vec<(String, usize)> {
@@ -139,8 +141,7 @@ fn a_git_failure_is_never_read_as_clean() {
     assert!(markers::scan(&root, &[]).is_err());
     assert!(markers::guard(&paths(&root), &[], &[]).is_err());
 
-    assert_eq!(set(&root, &["quick.triage"]).0, 0);
-    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    fixing(&root);
     let (code, _, err) = set(&root, &["quick.verify"]);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("probes could not be searched"), "{err}");
@@ -159,8 +160,7 @@ fn without_git_the_guard_says_it_scanned_nothing() {
         found(markers::scan(&root, &[PathBuf::from("src/new.rs")]).unwrap()).len(),
         2
     );
-    assert_eq!(set(&root, &["quick.triage"]).0, 0);
-    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    fixing(&root);
     let (_, _, err) = set(&root, &["quick.verify"]);
     assert!(err.contains("no probe was searched for"), "{err}");
 }
@@ -198,8 +198,7 @@ fn simplify_done_compound_and_both_verify_moves_refuse_a_probe() {
     };
 
     let root = repo("debug-moves");
-    assert_eq!(set(&root, &["quick.triage"]).0, 0);
-    assert_eq!(set(&root, &["quick.fix"]).0, 0);
+    fixing(&root);
     put(&root, "src/new.rs", &probed("//"));
     refused(done(&root, &[]));
     assert!(!root.join(".vibe/run/flow/simplify.json").exists());
@@ -370,18 +369,7 @@ fn session_files_are_private() {
     put(&root, "src/lib.rs", "fn changed() {}\n");
     ok(debug(&root, &["start", "private"]));
     ok(debug(&root, &["note", "a"]));
-    ok(debug(
-        &root,
-        &[
-            "probe",
-            "--lang",
-            "sh",
-            "--hypothesis",
-            "H1",
-            "--file",
-            "src/lib.rs",
-        ],
-    ));
+    block(&root, "sh", "src/lib.rs");
     let dir = root.join(".vibe/run/debug");
     let mut all = vec![dir.clone()];
     listing(&dir, &mut all);

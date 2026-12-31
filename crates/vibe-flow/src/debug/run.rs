@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::debug::session::Session;
+use crate::debug::{fail, write};
 use crate::hook::diagnostic_value;
 
 const TAIL: u64 = 64 * 1024;
@@ -60,14 +61,6 @@ pub struct Args {
     pub command: Vec<String>,
 }
 
-fn fail(path: &Path, why: impl std::fmt::Display) -> String {
-    format!("{}: {why}", diagnostic_value(&path.display().to_string()))
-}
-
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    vibe_core::fs::write_atomic(path, bytes).map_err(|e| e.to_string())
-}
-
 /// The recorded batches, oldest first.
 pub fn batches(session: &Session) -> Result<Vec<Value>, String> {
     let file = session.dir().join("runs.json");
@@ -91,11 +84,17 @@ fn command_of(batch: &Value) -> Vec<String> {
     })
 }
 
+/// The runs of one batch.
+pub fn runs(batch: &Value) -> &[Value] {
+    batch["runs"].as_array().map_or(&[], Vec::as_slice)
+}
+
 /// The runs of `batch` with this outcome.
 pub fn count(batch: &Value, outcome: &str) -> usize {
-    batch["runs"].as_array().map_or(0, |runs| {
-        runs.iter().filter(|r| r["outcome"] == outcome).count()
-    })
+    runs(batch)
+        .iter()
+        .filter(|r| r["outcome"] == outcome)
+        .count()
 }
 
 /// One line that names a batch and counts its runs.
@@ -107,9 +106,7 @@ pub fn line(batch: &Value) -> String {
         count(batch, "failed"),
         count(batch, "passed"),
     );
-    let timed_out = batch["runs"].as_array().map_or(0, |runs| {
-        runs.iter().filter(|r| r["timeout"] == true).count()
-    });
+    let timed_out = runs(batch).iter().filter(|r| r["timeout"] == true).count();
     for (n, what) in [
         (count(batch, "none"), "did not run"),
         (timed_out, "timed out"),
@@ -277,11 +274,7 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
     if command.is_empty() && args.manual.is_none() {
         return Err("name the command after --, or record an attempt with --manual".to_string());
     }
-    let mut run = all
-        .iter()
-        .filter_map(|b| b["runs"].as_array())
-        .map(Vec::len)
-        .sum::<usize>();
+    let mut run = all.iter().map(|b| runs(b).len()).sum::<usize>();
     let batch = format!("b{}", all.len() + 1);
     all.push(json!({
         "id": batch, "as": args.kind.name(), "runs": [],

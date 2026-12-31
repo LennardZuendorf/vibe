@@ -39,8 +39,7 @@ pub fn report(session: &Session, brief: bool) -> Result<String, String> {
     // One events file per run; `events.ndjson` is for a run made by hand.
     let mut files: Vec<_> = batches
         .iter()
-        .filter_map(|b| b["runs"].as_array())
-        .flatten()
+        .flat_map(run::runs)
         .filter_map(|r| r["id"].as_str())
         .map(|id| {
             let file = session.dir().join("out").join(format!("{id}.ndjson"));

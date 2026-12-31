@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::candidate;
+use crate::debug::{fail, write};
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 
@@ -55,10 +56,6 @@ pub struct Session {
     root: PathBuf,
     id: String,
     state: Value,
-}
-
-fn fail(path: &Path, why: impl std::fmt::Display) -> String {
-    format!("{}: {why}", diagnostic_value(&path.display().to_string()))
 }
 
 /// 64-bit FNV-1a.
@@ -119,10 +116,6 @@ fn private_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    vibe_core::fs::write_atomic(path, bytes).map_err(|e| e.to_string())
-}
-
 /// The content of one file of the tree; `None` when there is none.
 fn content(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let meta = match fs::symlink_metadata(path) {
@@ -140,11 +133,16 @@ fn content(path: &Path) -> Result<Option<Vec<u8>>, String> {
     fs::read(path).map(Some).map_err(|e| fail(path, e))
 }
 
+/// `bytes` as a session records them.
+fn hashed(bytes: &[u8]) -> String {
+    format!("{:016x}", fnv(bytes))
+}
+
 /// The files of the checkout at `top` that differ from `base` or are untracked.
-/// Empty without Git.
-fn differing(top: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
+/// `None` without Git.
+fn differing(top: &Path, base: Option<&str>) -> Result<Option<Vec<String>>, String> {
     if git(top, &["rev-parse", "--is-inside-work-tree"]).is_none() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let changed: &[&str] = match base {
         Some(base) => &["diff", "--name-only", "-z", "--no-renames", base, "--"],
@@ -164,7 +162,7 @@ fn differing(top: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
     }
     names.sort();
     names.dedup();
-    Ok(names)
+    Ok(Some(names))
 }
 
 fn head(top: &Path) -> Option<String> {
@@ -231,7 +229,11 @@ pub fn open(paths: &FlowPaths, slug: &str) -> Result<Session, String> {
     let top = top(paths);
     let head = head(&top);
     let mut dirty = Vec::new();
-    for (at, path) in differing(&top, head.as_deref())?.iter().enumerate() {
+    for (at, path) in differing(&top, head.as_deref())?
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+    {
         let bytes = content(&top.join(path))?;
         let copy = match &bytes {
             Some(bytes) => {
@@ -241,7 +243,7 @@ pub fn open(paths: &FlowPaths, slug: &str) -> Result<Session, String> {
             }
             None => None,
         };
-        let hash = bytes.map(|bytes| format!("{:016x}", fnv(&bytes)));
+        let hash = bytes.as_deref().map(hashed);
         dirty.push(json!({ "path": path, "hash": hash, "copy": copy }));
     }
     write(&dir.join("events.ndjson"), b"")?;
@@ -383,11 +385,10 @@ impl Session {
     /// top level of the checkout. `None` without Git.
     pub fn changed(&self, paths: &FlowPaths) -> Result<Option<Vec<String>>, String> {
         let top = top(paths);
-        if git(&top, &["rev-parse", "--is-inside-work-tree"]).is_none() {
+        let Some(mut names) = differing(&top, self.head())? else {
             return Ok(None);
-        }
+        };
         let dirty = self.dirty();
-        let mut names = differing(&top, self.head())?;
         names.extend(dirty.iter().map(|d| d.path.clone()));
         names.sort();
         names.dedup();
@@ -396,7 +397,7 @@ impl Session {
             let file = top.join(&name);
             let same = match dirty.iter().find(|d| d.path == name) {
                 Some(before) => {
-                    let hash = content(&file)?.map(|bytes| format!("{:016x}", fnv(&bytes)));
+                    let hash = content(&file)?.as_deref().map(hashed);
                     // A directory has no hash: it counts as changed.
                     hash == before.hash && (hash.is_some() || !file.exists())
                 }

@@ -6,8 +6,8 @@ use std::fs;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use crate::debug::markers;
 use crate::debug::session::{self, Session};
+use crate::debug::{markers, write};
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 
@@ -71,7 +71,7 @@ fn without(bytes: &[u8], before: Option<&[u8]>) -> Result<Vec<u8>, usize> {
 
 fn replace(file: &Path, bytes: &[u8]) -> Result<(), String> {
     let mode = fs::metadata(file).map_err(|e| e.to_string())?.permissions();
-    vibe_core::fs::write_atomic(file, bytes).map_err(|e| e.to_string())?;
+    write(file, bytes)?;
     fs::set_permissions(file, mode).map_err(|e| e.to_string())
 }
 

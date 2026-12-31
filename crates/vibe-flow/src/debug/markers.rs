@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::candidate;
-use crate::debug::session;
+use crate::debug::{fail, session};
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 use crate::simplify;
@@ -139,8 +139,7 @@ fn os_path(bytes: &[u8]) -> PathBuf {
 /// Whether `root` lies in a repository. A repository that Git cannot read still
 /// counts, so that the search fails instead of passing.
 fn in_repository(root: &Path) -> Result<bool, String> {
-    let root = std::fs::canonicalize(root)
-        .map_err(|e| format!("{}: {e}", diagnostic_value(&root.display().to_string())))?;
+    let root = std::fs::canonicalize(root).map_err(|e| fail(root, e))?;
     Ok(root
         .ancestors()
         .any(|dir| std::fs::symlink_metadata(dir.join(".git")).is_ok()))
@@ -162,12 +161,7 @@ pub fn scan(root: &Path, files: &[PathBuf]) -> Result<Scan, String> {
         let bytes = match std::fs::read(&file) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => {
-                return Err(format!(
-                    "{}: {e}",
-                    diagnostic_value(&file.display().to_string())
-                ));
-            }
+            Err(e) => return Err(fail(&file, e)),
         };
         for (at, line) in bytes.split(|b| *b == b'\n').enumerate() {
             hit(&mut hits, &file, at + 1, &String::from_utf8_lossy(line));
