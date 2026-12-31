@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.
+- `vibe reflect` no longer fails a `--help` call, or an edit made under another flow's state. The
+  `task` guest path loads `quick`.
 - With a `human_needed` review verdict, the Stop hook now lets the turn end with a warning, so that
   you can be asked. The ship gate and `vibe flow compound` are unchanged.
 - The review no longer asks a human about steps that come after it, such as the pull request text or

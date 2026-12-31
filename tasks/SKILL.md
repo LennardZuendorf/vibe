@@ -66,7 +66,7 @@ drop the `vibe:` prefix). A host without named agents gets a general subagent wi
 
 The full path needs a spec root and a `vibe:` block in `AGENTS.md` or a tracked `.vibe/`. Else, or if there is
 no spec root, or Git excludes `docs/superpowers/`: plan in `quick.triage`, build in `quick.fix`, review and PR in
-`quick.verify`, no `--feature`. You tick. Say "guest path" in the builder's dispatch: it commits only code.
+`quick.verify`, no `--feature`. Load `quick` too: it owns these states. You tick. Say "guest path" in the builder's dispatch: it commits only code.
 
 - Before the first write, exclude `/docs/superpowers/` and `/.vibe/` in the file that
   `git rev-parse --git-path info/exclude` prints. Never commit them.
