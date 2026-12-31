@@ -1,13 +1,13 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/simplify.rs", "crates/vibe-flow/src/requires.rs", "crates/vibe-flow/src/cmd/review.rs", "crates/vibe-flow/src/hook.rs", "contracts/review.schema.json", "contracts/exit-codes.json"]
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 # Independent review (`vibe-flow review`)
 Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-trusted-verification.md), [summary and pull request diagram](flow-review-summary.md).
 
 ## Commands and exit codes
-- `vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram]` runs to the end. `start` prints the run id and returns; `fetch <run> --wait <s>` polls `status.json` (wait capped at 120 s); `dismiss <finding_id>... [--feature <f>]` stops a finding being raised again; `pr-section` prints a pull request section ([summary and diagram](flow-review-summary.md)).
+- `vibe-flow review [--host <id>] [--base <ref>] [--worktree <path>]... [--feature <name>] [--record] [--continue] [--diagram]` runs to the end. `start` prints the run id and returns; `fetch <run> --wait <s>` polls `status.json` (wait capped at 120 s); `dismiss <finding_id>... [--feature <f>]` lets the agent set a confirmed finding aside (it returns only if the reviewer says the code got worse; the command takes no reason, so the `task` skill has the agent write it as an `**Overruled:**` line in the plan, and the pull request shows it first); `pr-section` prints a pull request section ([summary and diagram](flow-review-summary.md)).
 - `vibe review <args>` is the optional front door: it execs `vibe-flow review <args>` unchanged (sibling of `vibe`, else `PATH`) and relays the exit code; `vibe-flow` absent gives exit 1. See [the vibe binary](cli/cli-binary.md).
 - It never moves the cursor and never writes source. The cursor only defaults `--feature` and picks the `--record` target.
 - Exit 0 clean, 1 blocking, 2 usage, 3 incomplete. `review` parses its own arguments because `cli.rs` maps clap errors to 1. Pinned in the `review` context of `contracts/exit-codes.json` and `review/mod.rs`; the result shape is `contracts/review.schema.json`.

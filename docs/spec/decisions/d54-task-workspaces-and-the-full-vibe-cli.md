@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-30
 ---
 
 - **D54 — Task workspaces and one full `vibe` CLI (v0.5).** `vibe task start|list|status|remove|archive` gives one task its own folder: one git worktree per repository on a shared branch, a generated `AGENTS.md`, a spec folder outside every repository and one flow cursor. The `vibe` binary links every tool crate in-process. Tech: [worktree lifecycle](../tech/cli/cli-worktree.md), [workspace registry](../tech/cli/cli-registry.md). Vision: [one command from task to PR](../parts/cli/concepts/task-to-pr.md). Amends D20, D40, D41 and D42, and narrows D51 (see Naming and Flow root).
@@ -12,3 +12,5 @@ updated: 2026-12-22
   - **Locks.** One per-workspace lock (`<store>/workspace-<id>.lock`) covers a whole start, remove or archive. The registry lock (`<store>/workspaces.lock`) is taken before the registry is read and is held only for the read or the final write, never across git work. vibe-core locks never expire by age, so a killed run leaves its lock and `vibe doctor` names every such file.
   - **Out of scope.** The ship-gate PR watch (#138), the resumable agent loop (#106), `space lessons promote|edit` (#46), global blocks (#47) and the C1 dispatcher stay open.
   - **Amended by [D62](d62-autopilot-on-a-leash.md).** Autopilot may launch the host in a task worktree, push and open a draft pull request, as far as the leash allows. `task start` itself still only prints the next step.
+
+- **Amended by [D65](d65-task-runs-end-to-end.md):** task workspaces are to be removed. Until that is built, the five verbs keep working and this note describes them.
