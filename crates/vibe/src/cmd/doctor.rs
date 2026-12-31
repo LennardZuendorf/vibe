@@ -75,8 +75,8 @@ fn worktree_root(dir: &Path) -> Option<PathBuf> {
 
 /// One message for each of `CLAUDE_PROJECT_DIR` and `VIBE_ROOT` that points into a different
 /// git work tree than `cwd`'s. Silent when the variable is unset or empty, when `cwd` is not in
-/// git, and when the target is not in git either (a task-workspace root is such a folder and
-/// is the intended flow root).
+/// git, and when the target is not in git either (the root of an old task folder is such a
+/// folder and is the intended flow root).
 fn misrouted_context(env: &Env, cwd: &Path) -> Vec<String> {
     let Some(here) = worktree_root(cwd) else {
         return Vec::new();

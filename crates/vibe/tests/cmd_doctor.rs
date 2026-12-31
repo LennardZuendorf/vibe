@@ -1304,7 +1304,8 @@ mod context {
         let out = doctor(&fx, &fx.plain_dir(), &[("CLAUDE_PROJECT_DIR", &linked)]);
         assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
         assert!(misrouted(&out.text()).is_empty(), "{}", out.text());
-        // target outside git (a task-workspace root is such a folder): not a different worktree.
+        // target outside git (the root of an old task folder is such a folder): not a different
+        // worktree.
         let out = doctor(&fx, &main, &[("CLAUDE_PROJECT_DIR", &fx.plain_dir())]);
         assert_eq!(out.code, 0, "{}\n{}", out.text(), out.stderr);
         assert!(misrouted(&out.text()).is_empty(), "{}", out.text());
