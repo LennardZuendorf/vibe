@@ -357,7 +357,11 @@ fn the_reference_names_only_agent_tools() {
     .unwrap();
     let named: BTreeSet<&str> = text
         .split(|c: char| !(c.is_ascii_lowercase() || c == '_'))
-        .filter(|word| word.starts_with("spec_") && word.len() > "spec_".len())
+        .filter(|word| {
+            ["spec_", "memory_"]
+                .iter()
+                .any(|p| word.strip_prefix(p).is_some_and(|rest| !rest.is_empty()))
+        })
         .collect();
     assert_eq!(named, served);
 }
