@@ -1,0 +1,47 @@
+{
+  "v": 2,
+  "workspaces": [
+    {
+      "branch": "task/login-fix",
+      "created": "2026-12-31T00:00:00Z",
+      "id": "login-fix",
+      "identities": [
+        {
+          "common": {
+            "device": 1,
+            "inode": 2,
+            "path": "/code/api/.git"
+          },
+          "directory": {
+            "device": 1,
+            "inode": 3,
+            "path": "/home/u/vibe-tasks/login-fix/api"
+          },
+          "git_dir": {
+            "device": 1,
+            "inode": 4,
+            "path": "/code/api/.git/worktrees/api"
+          }
+        }
+      ],
+      "ownership": "owned",
+      "repos": [
+        {
+          "base": "main",
+          "main_checkout": "/code/api",
+          "name": "api",
+          "path": "/home/u/vibe-tasks/login-fix/api",
+          "project": "p-0000000000000000",
+          "spec_mode": "repo-first"
+        }
+      ],
+      "root": "/home/u/vibe-tasks/login-fix",
+      "root_identity": {
+        "device": 1,
+        "inode": 5,
+        "path": "/home/u/vibe-tasks/login-fix"
+      },
+      "state": "ready"
+    }
+  ]
+}

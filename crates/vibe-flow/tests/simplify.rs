@@ -273,7 +273,7 @@ fn a_receipt_for_another_tree_does_not_count() {
     put(&root, "src/lib.rs", "fn later() {}\n");
     assert_eq!(verify(&root).0, 1);
 
-    // A project that is no work tree, as a task workspace, has nothing to add.
+    // A project that is no work tree, as an old task folder, has nothing to add.
     let workspace = data_root("simplify-workspace");
     let (code, _, err) = run(&workspace, &elsewhere);
     assert_eq!(code, 0, "{err}");

@@ -47,6 +47,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `eval/activation/`, the older activation check for OpenCode.
 
+**Task folders.** `vibe task start|list|status|archive|remove` are gone. You need to do nothing before
+the upgrade, and it deletes nothing. `vibe doctor` lists your old folders with commands for one release.
+Do not run `vibe task archive` on unfinished work: it deletes uncommitted code and ignored files.
+W is the task folder, R a repository in it, M that repository's main checkout.
+
+```text
+Go on where you are, idle or mid-flow:   vibe flow --root "$W" status
+Take a repository out, with every file:  git -C "$M" worktree move "$W/$R" "$M-task"
+  "$M-task" must not exist yet: Git moves the repository inside an existing folder
+  its flow state stays in W; copy the documents, then name the state you were in:
+  mkdir -p "$M-task/docs/superpowers" && cp -Rn "$W/docs/superpowers/." "$M-task/docs/superpowers/"
+  (with a repository named docs they are in "$W/spec/docs/superpowers/")
+  vibe flow --root "$M-task" state set feature.design <name>    # then feature.plan, feature.impl --confirm
+  if vibe keeps this repository's specs in its store, the documents belong there, not in "$M-task":
+  vibe spec branch init --from main task/<id> --checkout "$M-task"   # <id>: the folder's name; main: your base branch
+  then copy them into the "artifact_root" this command prints
+Finished and committed:                  git -C "$W/$R" status --short --ignored   # "!!" files are deleted next
+                                         git -C "$M" worktree remove "$W/$R"
+```
+
+Git refuses to move a worktree with submodules or to another disk. Go on in the folder instead.
+What is left in W (spec/, docs/, brief.md) is in no Git repository. Copy it before you delete W.
+
 ### Fixed
 
 - `vibe install` now reinstalls the Claude Code plugin when its files changed but the version did

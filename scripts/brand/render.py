@@ -262,7 +262,7 @@ def build_static_banner():
     cx = run(cx, 341, "structure", C["volt"])
     d.rectangle((cx + 5, 341 - 10, cx + 5 + 33, 341 - 1), fill=C["volt"])
     fi = inter(21)
-    for n, ln in enumerate(("Specs, a gated flow, headless review, task workspaces",
+    for n, ln in enumerate(("Specs, a gated flow, headless review",
                             "and one config store for every agent you use.")):
         d.text((pad, 393 + n * 30.5), ln, font=fi, fill=C["body"], anchor="ls")
     fc = jb(16)

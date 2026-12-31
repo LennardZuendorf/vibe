@@ -37,7 +37,6 @@ Read and edit spec notes as normal files.
 | Refresh the active rules | `vibe flow render active-rules --write`; it needs an `AGENTS.md` and adds its block there |
 | Wrap up a feature or quick work | `vibe flow compound --lesson <file>` or `--no-lesson "<why>"`; `--dry-run` previews |
 | Promote by hand, only when [spec](../../spec/SKILL.md#wrap-up) allows it | `vibe spec promote <feature> --dry-run`, `vibe spec promote <feature> --done` |
-| Task workspaces | `vibe task list --json`, `vibe task status <id> --json` |
 | Setup, drift and health | `vibe config status`, `vibe config sync`, `vibe doctor` |
 
 ## Tick a plan step
@@ -67,10 +66,6 @@ The MCP server starts once, in the folder where the host started. If you work an
 `checkout` with that folder's absolute path in every call. With the CLI, change into the folder, or
 put the option before the command: `vibe spec --checkout <dir> feature status`. For the cursor use
 `vibe flow --root <dir> status`. `vibe spec --root` names a spec root, not a repository.
-
-In a `vibe task` workspace the folder is the workspace root, never a repository worktree inside it.
-This holds for `checkout` and for the CLI. From a worktree, the plan list is empty and there is no
-error.
 
 ## Never
 

@@ -149,7 +149,7 @@ Guide: [review](review/README.md)
 
 ### See every task
 
-Run `vibe` in a terminal. One screen lists each checkout, worktree and task workspace on this
+Run `vibe` in a terminal. One screen lists each checkout and worktree on this
 machine that has a flow running, with its plan progress. What waits for you is at the top.
 It only reads. A project that keeps its specs in the vibe store shows `plan in store`.
 
@@ -173,23 +173,9 @@ the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
 
 The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
 that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
-this version on. An older folder appears after its next flow move, unless it is a task workspace, a
-registered project, the folder you are in or another worktree of a repository that vibe knows.
-
-### Work on several repositories at once
-
-A task is one folder with a Git worktree for each repository, all on one branch. Your main checkouts stay as they are, and an interrupted task resumes where it stopped.
-
-Register each repository once, from its checkout, with `vibe spec project init --mode repo-first`. Then:
-
-```console
-$ vibe task start login-fix --repo api --repo web --brief "Fix the login redirect"
-$ vibe task list
-ID         STATE  FLOW            FEATURE    REPOS  UNCOMMITTED  AGE
-login-fix  ready  feature.design  login-fix  2      0            0d
-```
-
-Guide: [tasks](tasks/README.md)
+this version on. An older folder appears after its next flow move, unless it is a registered project,
+the folder you are in or another worktree of a repository that vibe knows. The root of an old task
+folder is none of these: it shows after its next flow move, or when you run vibe inside it.
 
 ### Configure every agent in one place
 
@@ -259,7 +245,6 @@ Hooks connect the flow to your agent. They tell it the current step on every pro
 - **The flow cannot tell who typed a confirm.** The agent is told to wait for yours.
 - **Reviewers are not fully sandboxed.** A Codex reviewer can read your platform files, so do not run vibe as root. Review untrusted pull requests in a container or as a separate user; see [review](review/README.md#notes).
 - **Reviews use your agent's login.** Each one starts headless agent runs, which count against your plan or API bill.
-- **`vibe task remove` deletes unsaved files.** It lists uncommitted files, ignored files and the files in `docs/` and `spec/`, then deletes them without asking. Use `vibe task archive` to keep designs, plans and specs, and commit any code you want to keep.
 - **House rules apply everywhere.** `vibe install` gives Claude Code, Codex and OpenCode one page of working rules for every repository on the machine. Add your own in `~/.config/vibe/AGENTS.md`.
 - **Commands and file formats can change between releases.** The [changelog](CHANGELOG.md) lists each change.
 - **Windows is not supported.**

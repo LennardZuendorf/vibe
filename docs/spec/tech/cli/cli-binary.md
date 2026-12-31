@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe/**"
   - "vibe/**"
-updated: 2026-12-25
+updated: 2026-12-31
 ---
 
 # The vibe binary
@@ -17,8 +17,8 @@ concern vocabulary stays out of `vibe-core`. This is the direction of
 
 `vibe config` exposes four store operations: `init`, `import-mcp`, `status`, `sync`;
 see [Global store and projection](cli-store.md). Top-level commands are `config`,
-`install`, `uninstall`, `doctor`, `hook`, `status`, `spec`, `flow`, `task`, `review` and
-generated `help`; `config store` and `config hook` do not exist. The installer release
+`install`, `uninstall`, `doctor`, `hook`, `status`, `spec`, `flow`, `review`, `reflect`
+and generated `help`; `config store` and `config hook` do not exist. The installer release
 keeps `install`, `uninstall` and `doctor` at the top level (D48 amended); `config
 install|uninstall|doctor`, `store` and bare `sync` do not exist and exit 2 before effects.
 Bare `vibe config` shows usage and exits 2 without effects.
@@ -52,8 +52,9 @@ Files are read every 2 s and Git every 10 s, off the key loop. Keys come from st
 - Hermes Stop (`pre_verify`) fires only after edits, and the hook cwd may differ.
 - Hermes and OpenCode show guard warnings only through the relay.
 
-## Task workspaces
+## Flow passthrough and old task folders
 
-`vibe task start|list|status|remove|archive` and `vibe flow ...` (a raw
-passthrough to `vibe_flow::cli::run`, beside `vibe spec ...`) are implemented:
-see [task workspaces](cli-worktree.md) and [Projects and MCP](../spec/spec-projects-mcp.md).
+`vibe flow ...` is a raw passthrough to `vibe_flow::cli::run`, beside `vibe spec ...`: see
+[Projects and MCP](../spec/spec-projects-mcp.md). A hidden `vibe task` exits 2 and points at
+`vibe doctor` ([old task folders](cli-registry.md#old-task-folders)). `vibe doctor` also fails on a
+`CLAUDE_PROJECT_DIR` or `VIBE_ROOT` that points at another git worktree.

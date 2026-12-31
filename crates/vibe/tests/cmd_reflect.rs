@@ -165,7 +165,7 @@ fn an_answer_without_a_listed_excerpt_is_unclear() {
     let path = report["report"].as_str().unwrap().to_owned();
     let answers = json!([
         {"id": "quick.needless-question", "outcome": "pass", "excerpt": 1, "reason": "x".repeat(300)},
-        {"id": "task.workspace-missing", "outcome": "fail", "excerpt": 999, "reason": "no"},
+        {"id": "vibe.right-workflow", "outcome": "fail", "excerpt": 999, "reason": "no"},
         {"id": "quick.triage-first", "outcome": "pass", "excerpt": 1, "reason": "no"},
     ]);
     home.write("answers.json", &answers.to_string());
@@ -185,10 +185,7 @@ fn an_answer_without_a_listed_excerpt_is_unclear() {
     assert_eq!(good["outcome"], "pass");
     assert_eq!(good["reason"].as_str().unwrap().len(), 200);
     assert_eq!(good["lines"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        check(&saved, "task.workspace-missing")["outcome"],
-        "unclear"
-    );
+    assert_eq!(check(&saved, "vibe.right-workflow")["outcome"], "unclear");
     assert_eq!(
         check(&saved, "quick.failing-test-first")["outcome"],
         "unclear"

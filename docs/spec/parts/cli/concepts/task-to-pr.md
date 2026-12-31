@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 # Autopilot
@@ -9,7 +9,7 @@ You type one command with a task, leave, and come back to a checked result or on
 
 ## A run
 
-1. **Workspace.** One worktree on its own branch, outside the repository. For a multi-repository task, `vibe task start` already makes one worktree per repository ([task workspaces](../../../tech/cli/cli-worktree.md)).
+1. **Worktree.** Autopilot makes its own worktree on its own branch, outside the repository.
 2. **Questions first.** Real ambiguity is asked before the work starts. Smaller assumptions are written down and shown with the result.
 3. **Work.** vibe launches the host with the work order. The host's own loop does the work.
 4. **Checks.** vibe runs the check command itself and records the result against the exact change.
@@ -32,7 +32,7 @@ The worker holds no push credentials, so vibe is the one that pushes. A permissi
 
 ## What exists today
 
-- `vibe task start|list|status|remove|archive` ([D54](../../../decisions/d54-task-workspaces-and-the-full-vibe-cli.md)). `start` prints the next step and does not launch the host.
+- The `task` skill takes one feature to a pull request in a session you work in ([D65](../../../decisions/d65-task-runs-end-to-end.md)).
 - Independent review.
 
 ## First host

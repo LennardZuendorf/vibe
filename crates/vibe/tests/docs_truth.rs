@@ -260,7 +260,6 @@ fn the_docs_name_only_commands_that_exist() {
         ("flow/README.md", 5),
         ("review/README.md", 5),
         ("spec/README.md", 5),
-        ("tasks/README.md", 5),
         ("vibe/SKILL.md", 3),
         ("vibe/reference/tools.md", 20),
         ("spec/SKILL.md", 8),
