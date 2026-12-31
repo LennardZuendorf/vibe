@@ -188,7 +188,7 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
   - `docs/spec/contexts/billing/refunds.md`: warn in `idle`, `quick.fix`, `feature.impl`, `feature.compound`; allow in `strategy.spec`, `setup.apply`.
   - `docs/spec/tech.md` in `quick.fix` still blocks.
 - [ ] **Step 2: Run** `cargo test -p vibe-flow policy` — FAIL: `product.md` blocks in `quick.fix`.
-- [ ] **Step 3: Edit the data.** Remove both `product.md` spellings from the two root-spec rules and add the two rules. Warn reasons carry this sentence verbatim: "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy." The `product.md` block reason also says to run `vibe flow state set quick.fix` for such a request. Update the `$comment` and the pinned counts (12 → 14).
+- [ ] **Step 3: Edit the data.** Remove both `product.md` spellings from the two root-spec rules and add the two rules. Warn reasons carry this sentence verbatim: "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy." The `product.md` block reason also says, for such a request, to run `vibe flow state set quick.triage` (from `idle`) and then `vibe flow state set quick.fix`. Update the `$comment` and the pinned counts (12 → 14).
 - [ ] **Step 4: Render and test**
 
   Run: `cargo run -q -p vibe -- flow render agents-md --write && cargo test -p vibe-flow -p vibe --no-fail-fast`

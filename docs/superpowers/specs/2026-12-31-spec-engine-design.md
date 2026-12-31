@@ -38,7 +38,7 @@ A hook sees a path and a state, never whether an edit changes a requirement. So 
 | `product.md` | allow | **warn** (was block) | unchanged: `feature.compound` warns, the rest block |
 | `contexts/**` | allow | warn | warn |
 
-- Recommended: a direct request that changes a requirement runs in `quick.fix`, as `quick` already does for any change. From `idle`, `product.md` stays blocked; the reason names the way (`vibe flow state set quick.fix`).
+- Recommended: a direct request that changes a requirement runs in `quick.fix`, as `quick` already does for any change. From `idle`, `product.md` stays blocked; the reason names the way (`vibe flow state set quick.triage`, then `vibe flow state set quick.fix`).
 - `contexts/**` warns and does not block, like `decisions/`. A feature still writes declared shape changes there.
 - Two new policy rules, so 12 become 14. `product.md` leaves the two root-spec rules.
 - Rejected: allow by content diff (a hook cannot tell a requirement from a description reliably), and a new `quick` state (a contract change for one file).
