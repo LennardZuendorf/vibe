@@ -1497,7 +1497,7 @@ fn host_checks(c: &Inputs, h: Harness, o: &mut Out) {
                 && action.installed
             {
                 let plugin = Path::new(&action.marketplace_dir).join("omp/skills");
-                for name in ["vibe", "flow", "strategy", "quick", "spec", "review", "task", "config"] {
+                for name in ["vibe", "flow", "strategy", "quick", "spec", "review", "task", "config", "debug"] {
                     let a = plugin.join(name).join("SKILL.md");
                     let b = c.paths.agents_skills.join(name).join("SKILL.md");
                     if a.is_file() && b.is_file() {

@@ -23,6 +23,16 @@ Trust comes from proof. Checks run, something that did not write the change revi
 - [Decisions](decisions/README.md) — one note each, and the retired ones
 - [Open: adherence](questions/adherence-follow-ups.md) — what still keeps agents off vibe
 
+## Spec ahead of the repo
+
+Shipped skill, template and `CLAUDE.md`/`AGENTS.md` text still describe the old behaviour until
+[D66](decisions/d66-orchestrator-first.md) and [D67](decisions/d67-debug-is-diagnosis.md) are built:
+for example the main agent doing a quick fix itself, fixed model names, and no `debug` skill.
+The review models in D66 are today's code.
+
+The per-state orders still sit in the `flow` skill. [D68](decisions/d68-flow-is-infrastructure.md) moves them into
+the workflow skills, as its own change after D67.
+
 This plan holds no milestones, backlog or feature status ([D56](decisions/d56-the-spec-is-context.md)).
 Issues and `vibe-spec feature status` answer those. The [product milestones](concepts/product-milestones.md)
 stay until this repository's spec moves.

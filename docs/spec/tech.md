@@ -14,11 +14,15 @@ validation. Flow owns the cursor for planned work, evidence and review. Steering
 owns the house rules and their projection into every host. Tasks (cli) own the
 view of every task on the machine; the host or the agent makes the worktrees. Host adapters carry all four.
 
-The session you work in does the work
-([D53](decisions/d53-one-orchestrator-session-guided.md)). vibe starts a process
+The session you work in dispatches subagents, which do the work
+([D53](decisions/d53-one-orchestrator-session-guided.md),
+[D66](decisions/d66-orchestrator-first.md)). vibe starts a process
 itself for an independent check and, from M4, for an autopilot worker
 ([D62](decisions/d62-autopilot-on-a-leash.md)). When an agent stops is fixed by
 [D59](decisions/d59-the-request-is-the-approval.md).
+
+Flow is infrastructure. The skills you work with are workflows: each carries its own
+orders and cursor moves ([D68](decisions/d68-flow-is-infrastructure.md)).
 
 The product ships as one `vibe` binary on one release train, installed by the
 POSIX `install.sh` bootstrapper and wired into each agent by `vibe install`, with

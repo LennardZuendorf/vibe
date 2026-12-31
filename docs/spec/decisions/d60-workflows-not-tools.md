@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-30
 ---
 
 # D60 — Workflows, not tools
@@ -19,6 +19,8 @@ continue. Each is served as one filled-in work order.
 **Why:** an agent should not have to choose between vibe's skills and commands. In
 probes with a stub command, a short routing rule made the agent ask for the work order
 in 12 of 12 work requests, and in 0 of 4 plain questions.
+
+**Amended by [D67](d67-debug-is-diagnosis.md):** `debug` is a skill of its own, for diagnosis only. The fix belongs to `quick`.
 
 **Instead of:** a set of skills the agent must pick from, load and combine.
 
