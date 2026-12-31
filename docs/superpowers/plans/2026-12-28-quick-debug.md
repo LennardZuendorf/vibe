@@ -183,7 +183,7 @@ First, so the baseline can be recorded against the last release at any time (D63
 
 **Interfaces:** Consumes everything above.
 
-- [ ] **Step 1:** Write the user docs: the `vibe debug` verbs, the ninth skill, the builder, the template change. `bash scripts/check.sh check` passes.
-- [ ] **Step 2:** Full run: `bash scripts/check.sh check`, `vibe spec validate --strict`, `python3 eval/selftest.py`, `eval/probe`. Quote each result.
+- [x] **Step 1:** Write the user docs: the `vibe debug` verbs, the ninth skill, the builder, the template change. `bash scripts/check.sh check` passes.
+- [x] **Step 2:** Full run: `bash scripts/check.sh check`, `vibe spec validate --strict`, `python3 eval/selftest.py`, `eval/probe`. Quote each result.
 - [ ] **Step 3:** Ask the maintainer before the paid run: both new cases 10 times and Tier 1. Ship only if each new case passes 9 of 10, no run leaves a probe, and Tier 1 is not worse (`go-void` above all). Report the `delegated` count (tentative: 9 of 10); it never changes a run's pass.
 - [ ] **Step 4:** After ship approval, write the spec notes; `vibe spec validate --strict` is clean.
