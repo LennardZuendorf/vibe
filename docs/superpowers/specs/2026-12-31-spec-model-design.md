@@ -49,8 +49,10 @@ One rule, used word for word in `strategy`, `quick` and D56:
 
 `vibe spec for <path>...` prints one line per note: path, title and what matched. It accepts paths that do not exist yet.
 
-- `code:` is a path or folder prefix; `applies:` is a glob. A comma-joined value is split. A glob that matches no file is a warning.
-- Order: context README, its capabilities, exact files, narrow globs, then repo-wide globs in their own group. Shared files list every owning context.
+- `code:` says what a note describes (ownership); `applies:` says what a rule governs. Both use one syntax: an entry without `*` or `?` is a file or a folder prefix, any other is a `vibe_core::glob` glob over the whole path. Paths are relative to the project root. A value is a list or one comma-separated line.
+- An entry that matches no tracked file is reported by `check-drift`, not `validate`, so strict runs do not fail on agreed, unbuilt code.
+- Order: context README, its capabilities, then exact files, then more literal leading segments, then entries starting with `**` in their own group. Shared files list every owning context.
+- One function in `vibe-core` does the matching. The lessons design uses the same one; whichever ships first builds it. Hook injection belongs to that design, not to this plan.
 - It always ends with `product.md` and `tech.md`, and lists the decisions and concepts the matched notes link.
 - With no matching context it says "no context owns this path", even when broad notes match.
 
