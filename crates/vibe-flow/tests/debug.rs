@@ -7,7 +7,9 @@ mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use support::{git, paths_for as paths, put, root as data_root, run, run_with, write_cursor};
+use support::{
+    NoEnv, git, paths_for as paths, put, root as data_root, run, run_argv, run_with, write_cursor,
+};
 use vibe_core::testscratch::Scratch;
 use vibe_flow::debug::markers::{self, Scan};
 use vibe_flow::debug::session;
@@ -937,6 +939,105 @@ fn one_failure_in_the_proof_is_not_proven() {
         out.contains("not proven: 1 failed, 2 passed, 3 needed"),
         "{out}"
     );
+}
+
+/// `debug run` with `flags`, started in `dir` below `root`.
+fn run_in(root: &Path, dir: &str, flags: &[&str]) -> (u8, String, String) {
+    let mut argv: Vec<std::ffi::OsString> = vec!["vibe-flow".into(), "--root".into(), root.into()];
+    argv.extend(["debug", "run"].iter().chain(flags).map(Into::into));
+    run_argv(&root.join(dir), &argv, &NoEnv)
+}
+
+/// Removes `cwd` from every batch, as an older session file has none.
+fn forget_directories(root: &Path) {
+    let file = root.join(".vibe/run/debug/runs.json");
+    let mut all: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for batch in all.as_array_mut().unwrap() {
+        batch.as_object_mut().unwrap().remove("cwd");
+    }
+    fs::write(file, all.to_string()).unwrap();
+}
+
+#[test]
+fn a_proof_runs_in_the_directory_of_the_failing_run() {
+    let root = started("debug-proof-cwd");
+    put(&root, "local/sub/run.sh", "exit 1\n");
+    put(&root, "run.sh", "exit 0\n");
+    ok(run_in(
+        &root,
+        "local/sub",
+        &["--repeat", "3", "--", "sh", "run.sh"],
+    ));
+    // The same command at the root runs another script, which passes.
+    let (code, out, err) = run_in(&root, "", &["--as", "proof"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("not proven: 3 failed, 0 passed"), "{out}");
+
+    put(&root, "local/sub/run.sh", "exit 0\n");
+    let out = ok(run_in(&root, "", &["--as", "proof"]));
+    assert!(out.contains("proven: 3 clean runs, 3 needed"), "{out}");
+}
+
+#[test]
+fn a_proof_counts_only_the_runs_of_the_failing_directory() {
+    let root = started("debug-proof-pool");
+    put(&root, "local/a/run.sh", "exit 0\n");
+    put(&root, "local/b/run.sh", "exit 1\n");
+    ok(run_in(
+        &root,
+        "local/a",
+        &["--repeat", "9", "--", "sh", "run.sh"],
+    ));
+    ok(run_in(
+        &root,
+        "local/b",
+        &["--repeat", "3", "--", "sh", "run.sh"],
+    ));
+    put(&root, "local/b/run.sh", "exit 0\n");
+    let out = ok(run_in(&root, "", &["--as", "proof"]));
+    assert!(out.contains("proven: 3 clean runs, 3 needed"), "{out}");
+}
+
+#[test]
+fn a_proof_fails_when_the_directory_of_the_failing_run_is_gone() {
+    let root = started("debug-proof-gone");
+    put(&root, "local/sub/run.sh", "exit 1\n");
+    ok(run_in(&root, "local/sub", &["--", "sh", "run.sh"]));
+    fs::remove_dir_all(root.join("local/sub")).unwrap();
+    let (code, out, err) = run_in(&root, "", &["--as", "proof"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("local/sub"), "{err}");
+    assert!(err.contains("no longer exists"), "{err}");
+    let brief = ok(debug(&root, &["report", "--brief"]));
+    assert!(!brief.contains("b2"), "{brief}");
+}
+
+#[test]
+fn a_batch_without_a_directory_runs_where_the_proof_is_started() {
+    let root = started("debug-proof-old");
+    put(&root, "local/sub/run.sh", "exit 1\n");
+    ok(run_in(
+        &root,
+        "local/sub",
+        &["--repeat", "3", "--", "sh", "run.sh"],
+    ));
+    forget_directories(&root);
+    put(&root, "run.sh", "exit 0\n");
+    let out = ok(run_in(&root, "", &["--as", "proof"]));
+    assert!(out.contains("proven: 3 clean runs, 3 needed"), "{out}");
+}
+
+#[test]
+fn a_batch_without_a_directory_is_not_counted_with_one_that_has_it() {
+    let root = started("debug-proof-mixed");
+    put(&root, "run.sh", "exit 0\n");
+    ok(run_in(&root, "", &["--repeat", "9", "--", "sh", "run.sh"]));
+    forget_directories(&root);
+    put(&root, "run.sh", "exit 1\n");
+    ok(run_in(&root, "", &["--repeat", "3", "--", "sh", "run.sh"]));
+    put(&root, "run.sh", "exit 0\n");
+    let out = ok(run_in(&root, "", &["--as", "proof"]));
+    assert!(out.contains("proven: 3 clean runs, 3 needed"), "{out}");
 }
 
 #[test]

@@ -133,11 +133,14 @@ struct Target {
     needed: usize,
     /// The seconds each run of the failing batch had.
     timeout: Option<u64>,
+    /// Where the failing batch ran; `None` in an older session file.
+    cwd: Option<String>,
 }
 
 /// The last `fails` batch with a command in which a run failed. It needs 3 clean
 /// runs where every run of at least 3 failed, else
-/// `max(20, ceil(3 / fail rate))`.
+/// `max(20, ceil(3 / fail rate))`. The rate counts the batches with the same
+/// command in the same directory.
 fn target(all: &[Value]) -> Option<Target> {
     let fails = || all.iter().filter(|b| b["as"] == "fails");
     let failing = fails()
@@ -145,7 +148,8 @@ fn target(all: &[Value]) -> Option<Target> {
         .find(|b| count(b, "failed") > 0 && !command_of(b).is_empty())?;
     let command = command_of(failing);
     let (mut failed, mut passed) = (0, 0);
-    for batch in fails().filter(|b| command_of(b) == command) {
+    let same = |b: &&Value| command_of(b) == command && b["cwd"] == failing["cwd"];
+    for batch in fails().filter(same) {
         failed += count(batch, "failed");
         passed += count(batch, "passed");
     }
@@ -155,9 +159,10 @@ fn target(all: &[Value]) -> Option<Target> {
         (3 * (failed + passed)).div_ceil(failed).max(20)
     };
     Some(Target {
-        command,
         needed,
         timeout: failing["timeout"].as_u64(),
+        cwd: failing["cwd"].as_str().map(str::to_string),
+        command,
     })
 }
 
@@ -272,6 +277,7 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
     let mut repeat = args.repeat.map_or(1, |n| n as usize);
     let mut needed = None;
     let mut timeout = args.timeout;
+    let mut cwd = cwd.to_path_buf();
     if args.kind == Kind::Proof {
         let Some(failing) = target(&all) else {
             // With no command to repeat, a failure on record was seen by hand.
@@ -296,17 +302,38 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
         repeat = args.repeat.map_or(failing.needed, |n| n as usize);
         needed = Some(failing.needed);
         timeout = timeout.or(failing.timeout);
+        // Elsewhere the same command can run another suite.
+        if let Some(dir) = failing.cwd {
+            if !Path::new(&dir).is_dir() {
+                return Err(format!(
+                    "the directory of the failing run no longer exists: {}; \
+                     record the failure again with vibe debug run",
+                    diagnostic_value(&dir)
+                ));
+            }
+            cwd = dir.into();
+        }
     }
     let timeout = timeout.unwrap_or(TIMEOUT);
     if command.is_empty() && args.manual.is_none() {
         return Err("name the command after --, or record an attempt with --manual".to_string());
     }
+    // A manual attempt ran nowhere.
+    let dir = match args.manual {
+        Some(_) => None,
+        None => {
+            let real = fs::canonicalize(&cwd).map_err(|e| fail(&cwd, e))?;
+            let text = real.to_str().ok_or_else(|| fail(&real, "not UTF-8"))?;
+            Some(text.to_string())
+        }
+    };
     let mut run = all.iter().map(|b| runs(b).len()).sum::<usize>();
     let batch = format!("b{}", all.len() + 1);
     all.push(json!({
         "id": batch, "as": args.kind.name(), "runs": [],
         "cmd": if args.manual.is_some() { Value::Null } else { json!(command) },
         "timeout": if args.manual.is_some() { Value::Null } else { json!(timeout) },
+        "cwd": dir,
     }));
     let at = all.len() - 1;
     let file = session.dir().join("runs.json");
@@ -318,7 +345,7 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
             Some(Manual::Clean) => json!({ "id": id, "outcome": "passed" }),
             None => {
                 let limit = Duration::from_secs(timeout);
-                once(session, cwd, &command, limit, &id)?
+                once(session, &cwd, &command, limit, &id)?
             }
         };
         let none = done["outcome"] == "none";

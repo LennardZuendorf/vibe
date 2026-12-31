@@ -50,7 +50,7 @@ vibe debug note --result NOT_FOUND "not the cache" # add a line that counts
 vibe debug probe --lang py --hypothesis H1 --file app.py   # print a marked block to paste
 vibe debug run --repeat 20 -- pytest -q tests/test_login.py
 vibe debug run --as contrast -- pytest -q tests/test_other.py
-vibe debug run --as proof                          # repeat the failing command after the fix
+vibe debug run --as proof                          # rerun the failure, in its directory, after the fix
 vibe debug run --manual failed                     # record one attempt that the user made
 vibe debug report --brief                          # the batches and their counts
 vibe debug clean --check                           # list the probes and the files changed since start

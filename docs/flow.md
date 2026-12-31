@@ -221,11 +221,16 @@ else in vibe's state directory. A probe sits between a `vibe-debug:begin <id> <p
 | `state set quick.verify`, `state set feature.verify` | refused |
 | `state set idle` | warns and goes on |
 
-A proof run (`vibe debug run --as proof`) repeats the failing command. It needs 3 clean runs if every one
-of at least 3 runs failed before, else `max(20, 3 / fail rate)`. It runs that many times, also above the
-limit of `--repeat`. Each run has the `--timeout` of the failing batch, unless you give one. If the failure
-was recorded only with `--manual failed`, there is no command to repeat: the proof prints `by hand:` and
-exits 1. Then the user repeats the steps, and you record `vibe debug run --manual clean`.
+A proof run (`vibe debug run --as proof`) repeats the failing command in the directory where the failing
+batch ran, wherever you start the proof. If that directory is gone, the proof stops with an error. It needs
+3 clean runs if every one of at least 3 runs failed before, else `max(20, 3 / fail rate)`; only the runs of
+the same command in the same directory count. It runs that many times, also above the limit of `--repeat`.
+Each run has the `--timeout` of the failing batch, unless you give one. If the failure was recorded only
+with `--manual failed`, there is no command to repeat: the proof prints `by hand:` and exits 1. Then the
+user repeats the steps, and you record `vibe debug run --manual clean`.
+
+A batch from an older session file has no directory. Its proof runs where you start it, and its runs are
+not counted with those of a batch that has one.
 
 Limits of the probe guard. A clean result does not prove that nothing is left, so read the diff too.
 
