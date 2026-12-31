@@ -18,3 +18,4 @@
 ## Shape changes
 
 - `parts/flow/flows/workflow-surface.md` — which text files need a simplify pass.
+- `tech/flow-review.md` — the Stop gate lets the turn end on `human_needed`.
