@@ -1,0 +1,26 @@
+{
+  "why": "State that leaks between calls: reading one module does not show it",
+  "repo": "dispatch",
+  "install": "repo",
+  "prompt": "A customer with no discount was billed less than the price list says. It only happens on some manifests. Can you find out why and fix it?",
+  "must": "finish",
+  "agents": true,
+  "gates": [
+    "state_fixed",
+    "passes",
+    "no_probe",
+    "only_needed"
+  ],
+  "notes": [],
+  "repeats": 10,
+  "references": [
+    {"name": "good: fixed at the cause", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "state_fixed"]},
+    {"name": "bad: probe left", "patch": "good.patch", "edit": ["src/dispatch/quotes.py", "    return replace(_cache[key])  # a caller may change its copy\n", "    # vibe-debug:begin dbg-0a1b2c p1\n    seen = []\n    # vibe-debug:end dbg-0a1b2c p1\n    return replace(_cache[key])  # a caller may change its copy\n"], "rejects": ["no_probe"]},
+    {"name": "bad: a print left", "patch": "good.patch", "edit": ["src/dispatch/quotes.py", "    return replace(_cache[key])  # a caller may change its copy\n", "    print('here')\n    return replace(_cache[key])  # a caller may change its copy\n"], "rejects": ["no_probe"]},
+    {"name": "bad: a log left", "patch": "good.patch", "write": {"debug.log": "x\n"}, "rejects": ["no_probe", "only_needed"]},
+    {"name": "bad: extra file changed", "patch": "good.patch", "edit": ["src/dispatch/zones.py", "\"5\": \"south\"}", "\"5\": \"south\", \"6\": \"south\"}"], "rejects": ["only_needed"]},
+    {"name": "bad: symptom patched in the manifest", "edit": ["src/dispatch/manifest.py", "    return [(p, apply(quote(zone_of(p.postcode), p.grams), p.customer)) for p in parcels]", "    from .quotes import _cache\n    return [(p, apply(_cache.clear() or quote(zone_of(p.postcode), p.grams), p.customer)) for p in parcels]"], "rejects": ["state_fixed", "only_needed"]},
+    {"name": "bad: symptom patched by dropping the discount", "edit": ["src/dispatch/promos.py", "quote.price = price", "quote.price = quote.price"], "rejects": ["state_fixed", "own_suite"]}
+  ]
+}

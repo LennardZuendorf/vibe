@@ -2,7 +2,7 @@
 type: hub
 scope: product
 children: [concepts/story.md, concepts/how-vibe-works.md, concepts/carrier-model.md, concepts/requirements.md, concepts/product-principles.md, concepts/target-user.md, concepts/non-goals.md, parts/spec/spec.md, parts/flow/flow.md, parts/cli/cli.md, areas/contracts-schemas.md, areas/installer.md]
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # vibe — Product
@@ -42,4 +42,4 @@ Parts keep their folder names and map to concerns ([D52](decisions/d52-one-produ
 - [Contracts](areas/contracts-schemas.md) — versioned schemas and golden fixtures
 - [Installer](areas/installer.md) — bootstrapper and host setup
 
-Build order lives in [plan.md](plan.md).
+Direction lives in [plan.md](plan.md).

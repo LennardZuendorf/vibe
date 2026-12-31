@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::cmd::Outcome;
 use crate::cmd::compound::MOVED_ON;
 use crate::cursor::{Cursor, body, read_cursor, write_locked};
+use crate::debug::markers;
 use crate::ledger;
 use crate::machine::{IDLE, Machine, Refusal, Requirement, split_target};
 use crate::paths::FlowPaths;
@@ -148,12 +149,23 @@ fn set(
     let (flow, phase) = split_target(target);
     let feature = resolve_feature(paths, &flow, feature_arg);
     let mut stderr = String::new();
+    let verifying = matches!(target, "quick.verify" | "feature.verify");
+    if verifying && let Some(why) = markers::refusal(paths, &[]) {
+        return Outcome::new(1, String::new(), line(&format!("vibe state: ERROR: {why}")));
+    }
+    // `idle` is the way out of anything, so a probe only warns there.
+    if abort && let Some(why) = markers::refusal(paths, &[]) {
+        stderr.push_str(&line(&format!("vibe state: WARN — {why}")));
+    }
     if !abort {
         match required(paths, &machine, &current, target, feature_arg) {
             Ok(None) => {}
             Ok(Some(warning)) => stderr.push_str(&line(&format!("vibe state: WARN — {warning}"))),
             Err(refusal) => return Outcome::new(1, String::new(), refusal),
         }
+    }
+    if verifying && let Some(warning) = markers::unsearched(paths, &[]) {
+        stderr.push_str(&line(&format!("vibe state: WARN — {warning}")));
     }
     if flow == "feature" && feature.is_null() {
         stderr.push_str(&line(&format!(

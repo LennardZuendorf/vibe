@@ -113,16 +113,16 @@
 
     "quick.triage": {
       "skill": "vibe",
-      "delegates": ["superpowers:systematic-debugging"],
+      "delegates": ["vibe:debugger"],
       "reads": ["docs/spec/lessons.md"],
-      "writes": [],
+      "writes": ["marked probes", "one reproducer"],
       "inject": null,
       "next": ["quick.fix", "feature.design", "idle"],
       "exit": "root cause or scope identified, with the check that proves it"
     },
     "quick.fix": {
       "skill": "vibe",
-      "delegates": ["superpowers:test-driven-development", "superpowers:receiving-code-review"],
+      "delegates": ["vibe:builder", "superpowers:test-driven-development", "superpowers:receiving-code-review"],
       "reads": ["docs/spec/lessons.md"],
       "writes": ["src/**", "tests/**", "docs, help text and callers", "docs/spec/quick/<slug>.md"],
       "inject": null,

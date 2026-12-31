@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use crate::cmd::Outcome;
+use crate::debug::markers;
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 use crate::simplify;
@@ -55,9 +56,12 @@ pub fn list(paths: &FlowPaths, base: Option<&str>, worktrees: &[PathBuf]) -> Out
 
 /// Runs the check and writes the receipt.
 pub fn done(paths: &FlowPaths, check: &str, base: Option<&str>, worktrees: &[PathBuf]) -> Outcome {
-    match simplify::roots(paths, worktrees)
-        .and_then(|roots| simplify::record(paths, &roots, base, check))
-    {
+    match simplify::roots(paths, worktrees).and_then(|roots| {
+        if let Some(why) = markers::refusal(paths, &roots) {
+            return Err(why);
+        }
+        simplify::record(paths, &roots, base, check)
+    }) {
         Ok(()) => Outcome::new(
             0,
             "simplify pass recorded for the current files.\n".to_string(),
