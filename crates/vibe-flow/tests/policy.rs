@@ -575,7 +575,7 @@ fn task_3_3_the_shipped_root_arm_warns_root_in_impl_and_nobody_else() {
             hit.reason
         );
         assert!(hit.reason.contains("dispatch a delegate"), "{}", hit.reason);
-        assert!(hit.reason.contains("vibe-flow dispatch"), "{}", hit.reason);
+        assert!(!hit.reason.contains("vibe-flow dispatch"), "{}", hit.reason);
         assert!(
             hit.reason.ends_with("(current: feature.impl)"),
             "{}",
