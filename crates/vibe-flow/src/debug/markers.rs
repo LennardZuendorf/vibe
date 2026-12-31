@@ -205,41 +205,55 @@ fn trees(paths: &FlowPaths, roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     Ok(all)
 }
 
-/// `Some` with the refusal to print while a probe is in one of the trees, in one
-/// of `files` or in a file the open debug session probed. An error means that the search did not happen.
+/// The markers in the trees the guard covers, in `files` and in the files the
+/// open debug session probed. An error means that the search did not happen.
+pub(crate) fn all(
+    paths: &FlowPaths,
+    roots: &[PathBuf],
+    files: &[PathBuf],
+) -> Result<Vec<Marker>, String> {
+    let mut files = files.to_vec();
+    if let Some(session) = session::current(paths)? {
+        files.extend(session.probe_files());
+    }
+    let mut found = Hits::new();
+    for (at, root) in trees(paths, roots)?.iter().enumerate() {
+        // `files` are named from the project root.
+        let files = if at == 0 { files.as_slice() } else { &[] };
+        if let Scan::Found(markers) = scan(root, files)? {
+            found.extend(markers.into_iter().map(|m| ((m.file.clone(), m.line), m)));
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
+/// `file` as a message names it: from the project root when it lies below.
+pub(crate) fn shown(paths: &FlowPaths, file: &Path) -> String {
+    let file = file.strip_prefix(paths.root()).unwrap_or(file);
+    diagnostic_value(&file.display().to_string())
+}
+
+/// One indented `file:line` for each marker.
+pub(crate) fn listed(paths: &FlowPaths, markers: &[Marker]) -> String {
+    markers
+        .iter()
+        .map(|m| format!("\n  {}:{}", shown(paths, &m.file), m.line))
+        .collect()
+}
+
+/// `Some` with the refusal to print while [`all`] finds a marker.
 pub fn guard(
     paths: &FlowPaths,
     roots: &[PathBuf],
     files: &[PathBuf],
 ) -> Result<Option<String>, String> {
-    let mut files = files.to_vec();
-    if let Some(session) = session::current(paths)? {
-        files.extend(session.probe_files());
-    }
-    let mut found = BTreeSet::new();
-    for (at, root) in trees(paths, roots)?.iter().enumerate() {
-        // `files` are named from the project root.
-        let files = if at == 0 { files.as_slice() } else { &[] };
-        if let Scan::Found(markers) = scan(root, files)? {
-            found.extend(markers.into_iter().map(|m| (m.file, m.line)));
-        }
-    }
-    if found.is_empty() {
-        return Ok(None);
-    }
-    let listed: String = found
-        .iter()
-        .map(|(file, line)| {
-            let file = file.strip_prefix(paths.root()).unwrap_or(file);
-            format!(
-                "\n  {}:{line}",
-                diagnostic_value(&file.display().to_string())
-            )
-        })
-        .collect();
-    Ok(Some(format!(
-        "a debug probe is still in the tree:{listed}\n  remove each block, from its begin line to its end line, then run this again."
-    )))
+    let found = all(paths, roots, files)?;
+    Ok((!found.is_empty()).then(|| {
+        format!(
+            "a debug probe is still in the tree:{}\n  remove the blocks with `vibe debug clean` (in another worktree, run it there), then run this again.",
+            listed(paths, &found)
+        )
+    }))
 }
 
 /// What to say when [`guard`] had no tree it could search.

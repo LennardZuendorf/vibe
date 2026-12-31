@@ -379,6 +379,47 @@ impl Session {
         files
     }
 
+    /// The files whose content is not what it was at `start`, named from the
+    /// top level of the checkout. `None` without Git.
+    pub fn changed(&self, paths: &FlowPaths) -> Result<Option<Vec<String>>, String> {
+        let top = top(paths);
+        if git(&top, &["rev-parse", "--is-inside-work-tree"]).is_none() {
+            return Ok(None);
+        }
+        let dirty = self.dirty();
+        let mut names = differing(&top, self.head())?;
+        names.extend(dirty.iter().map(|d| d.path.clone()));
+        names.sort();
+        names.dedup();
+        let mut changed = Vec::new();
+        for name in names {
+            let file = top.join(&name);
+            let same = match dirty.iter().find(|d| d.path == name) {
+                Some(before) => {
+                    let hash = content(&file)?.map(|bytes| format!("{:016x}", fnv(&bytes)));
+                    // A directory has no hash: it counts as changed.
+                    hash == before.hash && (hash.is_some() || !file.exists())
+                }
+                None => false,
+            };
+            if !same {
+                changed.push(name);
+            }
+        }
+        Ok(Some(changed))
+    }
+
+    /// What `file` (canonical) held at `start`, where that is known.
+    pub fn before(&self, paths: &FlowPaths, file: &Path) -> Option<Vec<u8>> {
+        let top = top(paths);
+        let name = file.strip_prefix(&top).ok()?.to_str()?;
+        if let Some(dirty) = self.dirty().into_iter().find(|d| d.path == name) {
+            return fs::read(dirty.copy?).ok();
+        }
+        let blob = format!("{}:{name}", self.head()?);
+        git(&top, &["cat-file", "blob", &blob])
+    }
+
     /// The files that differed from `HEAD` at `start`.
     pub fn dirty(&self) -> Vec<Dirty> {
         self.list("dirty")

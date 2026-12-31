@@ -617,3 +617,162 @@ fn a_state_directory_that_is_a_file_holds_no_session() {
     assert!(session::current(&paths).unwrap().is_none());
     assert_eq!(markers::guard(&paths, &[], &[]), Ok(None));
 }
+
+/// `block` pasted in after line `after` of `text`, in the line endings of `text`.
+fn pasted(text: &str, after: usize, block: &str) -> String {
+    let block = if text.contains("\r\n") {
+        block.replace('\n', "\r\n")
+    } else {
+        block.to_string()
+    };
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    lines.insert(after, &block);
+    lines.concat()
+}
+
+#[test]
+fn clean_restores_the_file_byte_for_byte() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = adopted("debug-clean");
+    put(&root, "src/lf.sh", "one\ntwo\n");
+    put(&root, "src/crlf.sh", "one\r\ntwo\r\n");
+    put(&root, "src/bare.sh", "one\ntwo");
+    put(&root, "src/bare_crlf.sh", "one\r\ntwo");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "files"]);
+    put(&root, "src/dirty.sh", "not committed\nstill not");
+    let run_sh = root.join("src/lf.sh");
+    fs::set_permissions(&run_sh, fs::Permissions::from_mode(0o755)).unwrap();
+    ok(debug(&root, &["start", "clean"]));
+
+    let block = probed("#");
+    let cases = [
+        ("src/lf.sh", "one\ntwo\n", pasted("one\ntwo\n", 1, &block)),
+        (
+            "src/crlf.sh",
+            "one\r\ntwo\r\n",
+            pasted("one\r\ntwo\r\n", 1, &block),
+        ),
+        // Appended below a last line that had no newline: with and without one
+        // after the block.
+        ("src/bare.sh", "one\ntwo", format!("one\ntwo\n{block}")),
+        (
+            "src/bare_crlf.sh",
+            "one\r\ntwo",
+            format!("one\r\ntwo\r\n{}", block.trim_end()),
+        ),
+        (
+            "src/dirty.sh",
+            "not committed\nstill not",
+            format!("{block}not committed\nstill not\n{block}"),
+        ),
+    ];
+    for (name, _, probed) in &cases {
+        put(&root, name, probed);
+    }
+    let out = ok(debug(&root, &["clean"]));
+    for (name, original, _) in &cases {
+        assert!(out.contains(name), "{name}: {out}");
+        assert_eq!(
+            fs::read_to_string(root.join(name)).unwrap(),
+            *original,
+            "{name}"
+        );
+    }
+    let mode = fs::metadata(&run_sh).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+    assert!(ok(debug(&root, &["clean"])).contains("no probe block"));
+}
+
+#[test]
+fn a_block_without_an_end_changes_nothing_anywhere() {
+    for (name, broken) in [
+        ("debug-open", marker("#", "begin") + "\nprobe();\n"),
+        ("debug-stray", marker("#", "end") + "\n"),
+        ("debug-nested", marker("#", "begin") + "\n" + &probed("#")),
+        ("debug-mismatched", probed("#").replacen(" p1", " p2", 1)),
+    ] {
+        let root = adopted(name);
+        ok(debug(&root, &["start", "broken"]));
+        put(&root, "src/a.sh", &probed("#"));
+        put(&root, "src/b.sh", &broken);
+        let (code, _, err) = debug(&root, &["clean"]);
+        assert_eq!(code, 1, "{name}: {err}");
+        assert!(err.contains("src/b.sh:"), "{name}: {err}");
+        assert_eq!(
+            fs::read_to_string(root.join("src/a.sh")).unwrap(),
+            probed("#")
+        );
+        assert_eq!(fs::read_to_string(root.join("src/b.sh")).unwrap(), broken);
+    }
+}
+
+#[test]
+fn check_lists_and_does_not_write() {
+    let root = adopted("debug-check");
+    put(&root, "src/kept.rs", "kept\n");
+    put(&root, "src/again.rs", "committed\n");
+    put(&root, "src/gone.rs", "gone\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "files"]);
+    put(&root, "src/kept.rs", "dirty before start\n");
+    put(&root, "src/again.rs", "dirty before start\n");
+    fs::remove_file(root.join("src/gone.rs")).unwrap();
+    ok(debug(&root, &["start", "check"]));
+    let out = ok(debug(&root, &["clean", "--check"]));
+    for quiet in ["kept.rs", "again.rs", "gone.rs", "lib.rs"] {
+        assert!(!out.contains(quiet), "{quiet}: {out}");
+    }
+
+    // Back to the committed content is a change since `start` too.
+    put(&root, "src/again.rs", "committed\n");
+    put(&root, "src/lib.rs", "fn changed() {}\n");
+    git(&root, &["commit", "-q", "-m", "since", "src/lib.rs"]);
+    put(&root, "src/new.rs", "new\n");
+    let out = ok(debug(&root, &["clean", "--check"]));
+    for named in ["src/again.rs", "src/lib.rs", "src/new.rs"] {
+        assert!(out.contains(named), "{named}: {out}");
+    }
+    assert!(!out.contains("kept.rs"), "{out}");
+
+    put(&root, "src/new.rs", &probed("//"));
+    let (code, out, err) = debug(&root, &["clean", "--check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("src/new.rs:1"), "{out}");
+    assert!(out.contains("src/again.rs"), "{out}");
+    assert_eq!(
+        fs::read_to_string(root.join("src/new.rs")).unwrap(),
+        probed("//")
+    );
+}
+
+#[test]
+fn end_refuses_while_a_probe_remains() {
+    let root = adopted("debug-end");
+    ok(debug(&root, &["start", "end"]));
+    put(&root, "src/new.rs", &probed("//"));
+    let (code, _, err) = debug(&root, &["end"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("src/new.rs:1"), "{err}");
+    assert!(err.contains("vibe debug clean"), "{err}");
+    assert!(session::current(&paths(&root)).unwrap().is_some());
+
+    ok(debug(&root, &["clean"]));
+    ok(debug(&root, &["end"]));
+    assert!(session::current(&paths(&root)).unwrap().is_none());
+    assert!(!root.join(".vibe/run/debug").exists());
+    let (code, _, err) = debug(&root, &["end"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("vibe debug start"), "{err}");
+}
+
+#[test]
+fn clean_reaches_the_trees_the_guard_names() {
+    let root = data_root("debug-clean-task");
+    let member = root.join("api");
+    fs::create_dir_all(&member).unwrap();
+    git(&member, &["init", "-q", "-b", "main"]);
+    put(&member, "src/a.sh", &probed("#"));
+    assert!(ok(debug(&root, &["clean"])).contains("api/src/a.sh"));
+    assert_eq!(fs::read_to_string(member.join("src/a.sh")).unwrap(), "");
+}

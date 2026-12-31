@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::cmd::Outcome;
-use crate::debug::{probe, session};
+use crate::debug::{clean, probe, session};
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 
@@ -32,6 +32,15 @@ pub enum Verb {
         #[arg(long, value_name = "PATH")]
         file: std::path::PathBuf,
     },
+    /// Remove every marked block from the tree.
+    Clean {
+        /// Change nothing: list the blocks and the files changed since
+        /// `start`, and exit 1 when a block remains.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Delete the session. Refused while a probe remains.
+    End,
 }
 
 fn open_session(paths: &FlowPaths) -> Result<session::Session, String> {
@@ -53,6 +62,12 @@ fn counts(session: &session::Session) -> String {
 
 fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<String, String> {
     match verb {
+        Verb::Clean { .. } => clean::remove(paths),
+        Verb::End => {
+            let session = open_session(paths)?;
+            clean::end(paths, &session)?;
+            Ok(format!("session {} closed\n", session.id()))
+        }
         Verb::Start { slug } => {
             let session = session::open(paths, &slug)?;
             Ok(format!(
@@ -98,8 +113,12 @@ fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<String, String> 
 }
 
 pub fn run(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Outcome {
-    match perform(paths, cwd, verb) {
-        Ok(out) => Outcome::new(0, out, String::new()),
+    let done = match verb {
+        Verb::Clean { check: true } => clean::check(paths),
+        verb => perform(paths, cwd, verb).map(|out| (0, out)),
+    };
+    match done {
+        Ok((code, out)) => Outcome::new(code, out, String::new()),
         Err(why) => Outcome::new(1, String::new(), format!("vibe debug: {why}\n")),
     }
 }
