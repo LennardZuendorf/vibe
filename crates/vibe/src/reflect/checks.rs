@@ -1178,15 +1178,19 @@ fn triage_first(work: &Work) -> Option<Verdict> {
         "`quick.triage` was set before the first edit",
         "a file was edited before `quick.triage` was set",
     )?;
-    // In one call that changes the flow and edits, which came first is not known.
+    // A call that changes the flow and edits, or a flow another session may have changed, does
+    // not say which flow the edit was made under.
     let unplaced = work
         .items()
         .take_while(|i| !i.states().any(|s| s == "quick.triage"))
-        .any(|i| !i.edits.is_empty() && flow(i).0 != flow(i).1);
-    Some(if unplaced && verdict.outcome == Outcome::Pass {
-        Verdict::unclear("an edit and a change of flow share one call")
-    } else {
-        verdict
+        .find(|i| !i.edits.is_empty() && flow(i).0 != flow(i).1);
+    Some(match unplaced {
+        Some(item) if verdict.outcome == Outcome::Pass => Verdict::new(
+            Outcome::Unclear,
+            "which flow was active during an edit before `quick.triage` is not known",
+            Some(item),
+        ),
+        _ => verdict,
     })
 }
 
@@ -2094,8 +2098,16 @@ mod tests {
             event.at = event.at.replace("T10:", "T11:");
         }
         let (answers, _) = run_all(&[first, second], &Span::default(), Some(true));
-        let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
-        assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear));
+        let found = answers
+            .into_iter()
+            .find(|a| a.id == "quick.triage-first")
+            .unwrap();
+        assert_eq!(found.outcome, Outcome::Unclear);
+        assert_eq!(
+            found.reason,
+            "which flow was active during an edit before `quick.triage` is not known"
+        );
+        assert_eq!(found.lines.len(), 1);
     }
 
     #[test]
