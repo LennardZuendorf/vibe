@@ -33,7 +33,7 @@ struct Skill {
 /// `spec`: the spec layer, its guides and references, its agents, and the three scripts
 /// `SKILL.md` still names for a flat legacy root. `tests/`, `AGENTS.md` and the other
 /// scripts are not referenced at runtime.
-/// `flow`: the state machine and the content and reference data the flow reads. `tests/`
+/// `flow`: the state machine, the content and reference data the flow reads, and the builder agent. `tests/`
 /// is source-only: `SKILL.md` calls `vibe flow …`, which the binary serves.
 /// `strategy`: the entry arc that writes the rules; no more than its `SKILL.md` and checks, because
 /// the states it runs are served by `vibe flow …`.
@@ -73,6 +73,7 @@ const SKILLS: &[Skill] = &[
             "state.example.json",
             "checks.md",
             "gsd.md",
+            "agents/",
             "content/",
             "reference/deps.json",
             "reference/gsd-aliases.json",

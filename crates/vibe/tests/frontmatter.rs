@@ -254,22 +254,33 @@ fn spec_agents_declare_name_tools_and_model() {
 
 #[test]
 fn task_agents_declare_name_tools_and_model() {
-    for (name, model, tools) in [
+    // The builder names no model: the dispatch takes it from the repository's instructions.
+    for (name, dir, model, tools) in [
         (
-            "task-builder",
-            "sonnet",
+            "builder",
+            "flow",
+            None,
             "Read, Write, Edit, Bash, Glob, Grep, Skill",
         ),
-        ("plan-reviewer", "opus", "Read, Glob, Grep, Bash"),
+        (
+            "plan-reviewer",
+            "tasks",
+            Some("opus"),
+            "Read, Glob, Grep, Bash",
+        ),
     ] {
-        let rel = format!("tasks/agents/{name}.md");
+        let rel = format!("{dir}/agents/{name}.md");
         let (fields, _) = source(&rel);
         assert_eq!(field(&fields, "name"), name);
         assert!(
             !field(&fields, "description").is_empty(),
             "{name}: no description"
         );
-        assert_eq!(field(&fields, "model"), model, "{name}: model");
+        assert_eq!(
+            fields.get("model").and_then(Option::as_deref),
+            model,
+            "{name}: model"
+        );
         assert_eq!(field(&fields, "tools"), tools, "{name}: tools");
         let lines = fs::read_to_string(repo().join(&rel))
             .unwrap()

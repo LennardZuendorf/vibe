@@ -18,7 +18,7 @@ brief to a pull request that is ready to merge. You never merge.
 | Design | same | you with the user | `superpowers:brainstorming`; `feature-dev:code-architect` for a real choice; one short list of questions, each with a recommendation |
 | Plan | `feature.plan` | you write; `vibe:plan-reviewer` checks, at most 2 rounds | `superpowers:writing-plans`, `vibe spec validate --strict`, commit design and plan |
 | Approval | plan gate | the user, once | ask the question below; write `**Approved:** <date> "<words>"` into the plan |
-| Build | `feature.impl --confirm` | `vibe:task-builder`, one builder at a time | `superpowers:subagent-driven-development` with TDD; the builder ticks and commits; run each check again yourself |
+| Build | `feature.impl --confirm` | `vibe:builder`, one builder at a time | `superpowers:subagent-driven-development` with TDD; the builder ticks and commits; run each check again yourself |
 | Simplify | `feature.impl` | builder | `vibe flow simplify`, then `vibe flow simplify done --check "<cmd>"` |
 | Review | `feature.verify` | separate reviewers | `vibe flow review --record` |
 | Fix | back to `feature.impl` | builder | `superpowers:receiving-code-review`, then simplify and review again; after three failed rounds, ask |
@@ -44,9 +44,10 @@ Ask exactly: "Approve plan and approve ship for `<feature>`: build it, push this
 
 ## Agents
 
-Start `vibe:plan-reviewer` with model `opus` and `vibe:task-builder` with model `sonnet` (some hosts
-drop the `vibe:` prefix). A host without named agents gets a general subagent with the text of
-[agents/plan-reviewer.md](agents/plan-reviewer.md) or [agents/task-builder.md](agents/task-builder.md).
+Start `vibe:plan-reviewer` with model `opus` and `vibe:builder` (some hosts drop the `vibe:` prefix).
+The builder's model is the one the repository's instructions name, else the worker tier; set it on every
+dispatch. A host without named agents gets a general subagent with the text of
+[agents/plan-reviewer.md](agents/plan-reviewer.md) or [builder.md](../flow/agents/builder.md).
 
 ## Review and pull request
 
