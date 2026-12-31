@@ -668,19 +668,7 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
                 },
             )?;
             if *json {
-                let lessons: Vec<_> = found
-                    .iter()
-                    .map(|e| {
-                        serde_json::json!({
-                            "id": e.id,
-                            "title": e.title,
-                            "rule": e.rule,
-                            "level": e.level.as_str(),
-                            "file": e.file,
-                        })
-                    })
-                    .collect();
-                let value = serde_json::json!({"v": 1, "lessons": lessons});
+                let value = crate::memory::found_value(&found);
                 return Ok(format!("{value}\n").into_bytes());
             }
             let text: String = found

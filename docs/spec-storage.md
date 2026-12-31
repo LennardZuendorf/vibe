@@ -179,16 +179,16 @@ vibe spec --project "$PROJECT" --branch "$FEATURE_BRANCH" mcp --stdio
 ```
 
 Selectors precede `mcp`. Launch selectors are immutable defaults; individual calls
-can select context without changing other calls' defaults. The 31 tools expose typed
+can select context without changing other calls' defaults. The 33 tools expose typed
 project, context, document, lifecycle, validation and reconciliation operations,
-including the `spec_strategy` and `spec_feature` op tools, the two plan tools and `spec_for`.
+including the `spec_strategy` and `spec_feature` op tools, the two plan tools, `spec_for` and the two memory tools.
 Use discovery for the required token classes and full input/output schemas.
 Only protocol messages use stdout; diagnostics use stderr. This launch does not
 start a remote server or synchronize another machine.
 
 ### The agent tools
 
-`vibe spec mcp --stdio --tools agent` serves three tools, and `vibe install` registers
+`vibe spec mcp --stdio --tools agent` serves five tools, and `vibe install` registers
 exactly this as the MCP server `vibe` ([per host, and how to switch it off](spec/areas/installer-mcp.md)):
 
 - `spec_plan` lists the features with a plan, or shows one feature's tasks, steps and
@@ -197,6 +197,8 @@ exactly this as the MCP server `vibe` ([per host, and how to switch it off](spec
   cover them. It reads only.
 - `spec_tick` ticks or unticks one step. It takes the step's text as its check, so it
   needs no revision.
+- `memory_for` returns the saved lessons that apply to the paths. It reads only.
+- `memory_learn` saves one lesson. A repository without a spec keeps it in vibe's store.
 
 Pass `checkout`, an absolute path, when you work in another folder than the one the
 server started in. None of them approves a gate, moves the flow or closes a feature.

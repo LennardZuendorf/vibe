@@ -153,6 +153,14 @@ pub enum SpecRequest {
     Lessons(crate::LessonsRequest),
     For(crate::ForRequest),
     Tidy(crate::ContextSelector),
+    MemoryFor {
+        selector: crate::ContextSelector,
+        query: crate::memory::Query,
+    },
+    MemoryLearn {
+        selector: crate::ContextSelector,
+        note: crate::memory::Note,
+    },
     ListSpecs(crate::ContextSelector),
     ScanMerges {
         selector: crate::ContextSelector,
@@ -313,6 +321,22 @@ impl SpecApi {
                     &request.paths,
                 )
             }),
+            SpecRequest::MemoryFor { selector, query } => {
+                let home = crate::memory::home(&self.runtime, &selector)?;
+                let found = crate::memory::lookup(&home, &query)?;
+                Ok(SpecResponse {
+                    data: crate::memory::found_value(&found),
+                    context: home.context,
+                })
+            }
+            SpecRequest::MemoryLearn { selector, note } => {
+                let home = crate::memory::home(&self.runtime, &selector)?;
+                let saved = crate::memory::learn(&home, &note)?;
+                Ok(SpecResponse {
+                    data: saved.value(),
+                    context: home.context,
+                })
+            }
             SpecRequest::Tidy(selector) => self.read_domain(&selector, |context, files| {
                 let project = self.project_dir(context, &selector)?;
                 Ok(crate::tidy::data(

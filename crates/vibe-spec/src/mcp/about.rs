@@ -63,6 +63,18 @@ pub(super) fn about(name: &str) -> About {
                 "Use this right after you finish one step of a plan and its check has passed. It sets that one checkbox and returns the next open step. Take `task`, `step` and `step_text` from spec_plan. If the text does not match the step, nothing changes and the answer shows the real text. Ticking a step that is already ticked is fine: the answer says `changed: false`. Set `done` to false to undo a tick. It changes nothing else in the file and does not close the feature.",
             )
         },
+        "memory_for" => About {
+            title: Some("Find lessons"),
+            ..read(
+                "Use this before you change files. Returns the saved lessons that apply to the paths, `must` lessons first. Without `paths` it does not filter by file.",
+            )
+        },
+        "memory_learn" => About {
+            title: Some("Save a lesson"),
+            ..add(
+                "Use this to save one rule that the next session must know, such as a correction from the user. Keep it short.",
+            )
+        },
         "spec_projects" => {
             read("List the spec projects registered on this machine, with the registry revision.")
         }
@@ -132,6 +144,12 @@ pub(super) fn about(name: &str) -> About {
 pub(super) fn parameter(name: &str) -> &'static str {
     match name {
         "paths" => "Files or folders, relative to the project root or absolute.",
+        "state" => "Only lessons for this workflow state, such as `feature.impl`.",
+        "agent" => "Only lessons for this agent.",
+        "topic" => "Topic file, such as `shell`.",
+        "text" => "The rule, at most 300 characters.",
+        "description" => "What a new topic file is for.",
+        "applies" => "Paths or globs the rule governs.",
         "feature" => {
             "Feature name as spec_plan lists it, for example `login-form`. In spec_plan, leave it out to list all features."
         }

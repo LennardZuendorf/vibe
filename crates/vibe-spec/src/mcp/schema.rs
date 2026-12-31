@@ -23,6 +23,8 @@ pub(super) const NAMES: &[&str] = &[
     "spec_for",
     "spec_tick",
     "spec_lessons",
+    "memory_for",
+    "memory_learn",
     "spec_list_specs",
     "spec_scan_merges",
     "spec_trace",
@@ -36,7 +38,13 @@ pub(super) const NAMES: &[&str] = &[
     "spec_reconciliation_resolve",
     "spec_refresh",
 ];
-pub(super) const AGENT: &[&str] = &["spec_plan", "spec_for", "spec_tick"];
+pub(super) const AGENT: &[&str] = &[
+    "spec_plan",
+    "spec_for",
+    "spec_tick",
+    "memory_for",
+    "memory_learn",
+];
 pub(super) fn names(set: ToolSet) -> &'static [&'static str] {
     match set {
         ToolSet::Agent => AGENT,
@@ -373,6 +381,32 @@ fn input(name: &str) -> Value {
                 ("branch", s()),
             ];
             required.extend(["feature", "task", "step", "step_text"]);
+        }
+        "memory_for" => {
+            fields = vec![
+                (
+                    "paths",
+                    json!({"type":"array","items":{"type":"string","minLength":1}}),
+                ),
+                ("state", s()),
+                ("agent", s()),
+                ("topic", s()),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
+        }
+        "memory_learn" => {
+            fields = vec![
+                ("text", s()),
+                ("topic", s()),
+                ("description", s()),
+                ("applies", strings()),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
+            required.push("text");
         }
         "spec_lessons" => {
             fields.push((
@@ -999,6 +1033,29 @@ fn data(name: &str) -> Value {
             ],
             &["v", "paths", "notes", "unowned"],
         ),
+        "memory_for" => object(
+            &[
+                ("v", version()),
+                (
+                    "lessons",
+                    array(object(
+                        &[
+                            ("id", s()),
+                            ("title", s()),
+                            ("rule", nullable(s())),
+                            ("level", s()),
+                            ("file", s()),
+                        ],
+                        &["id", "title", "level", "file"],
+                    )),
+                ),
+            ],
+            &["v", "lessons"],
+        ),
+        "memory_learn" => object(
+            &[("v", version()), ("id", s()), ("file", s())],
+            &["v", "id", "file"],
+        ),
         "spec_lessons" => object(
             &[
                 ("v", version()),
@@ -1174,6 +1231,9 @@ fn output(name: &str) -> Value {
             | "spec_reconciliation_resolve"
     ) {
         json!({"type":"null"})
+    } else if name.starts_with("memory_") {
+        // A repository without a spec root has no context.
+        nullable(json!({"type":"object"}))
     } else if AGENT.contains(&name) {
         // Listed to every agent, so the full context shape is left out.
         json!({"type":"object"})
@@ -1373,6 +1433,17 @@ fn strategy_op(v: &Value) -> Result<StrategyOp, SpecError> {
         _ => return Err(invalid("unknown op")),
     })
 }
+/// An optional list of strings; the schema has checked the items.
+fn list(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(super) fn request(
     name: &str,
     v: &Value,
@@ -1521,6 +1592,25 @@ pub(super) fn request(
             step_text: text(v, "step_text")?,
             done: v["done"].as_bool().unwrap_or(true),
         }),
+        "memory_for" => SpecRequest::MemoryFor {
+            selector: sel.clone(),
+            query: crate::memory::Query {
+                paths: list(v, "paths"),
+                task: None,
+                state: opt(v, "state"),
+                agent: opt(v, "agent"),
+                topic: opt(v, "topic"),
+            },
+        },
+        "memory_learn" => SpecRequest::MemoryLearn {
+            selector: sel.clone(),
+            note: crate::memory::Note {
+                text: text(v, "text")?,
+                topic: opt(v, "topic"),
+                description: opt(v, "description"),
+                applies: list(v, "applies"),
+            },
+        },
         "spec_lessons" => SpecRequest::Lessons(LessonsRequest {
             selector: sel.clone(),
             tags: v["tags"]

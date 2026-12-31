@@ -360,6 +360,12 @@ fn touched(text: String, today: &str) -> String {
     front.join("\n") + body
 }
 
+impl Saved {
+    pub(crate) fn value(&self) -> serde_json::Value {
+        serde_json::json!({"v": 1, "id": self.id, "file": self.file})
+    }
+}
+
 /// Appends one lesson. Nothing is written when it is refused.
 pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     let rule = one_line(&note.text);
@@ -676,6 +682,23 @@ pub fn lookup(home: &Home, query: &Query) -> Result<Vec<Entry>, SpecError> {
             e.level == Level::Must || (count <= MAX_LESSONS && chars <= MAX_CHARS)
         })
         .collect())
+}
+
+/// The `--json` answer of `for`.
+pub(crate) fn found_value(found: &[Entry]) -> serde_json::Value {
+    let lessons: Vec<_> = found
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "id": e.id,
+                "title": e.title,
+                "rule": e.rule,
+                "level": e.level.as_str(),
+                "file": e.file,
+            })
+        })
+        .collect();
+    serde_json::json!({"v": 1, "lessons": lessons})
 }
 
 /// One thing `tidy` would change.

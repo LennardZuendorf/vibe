@@ -5,7 +5,7 @@ Both read and write the same files, so you can change from one to the other at a
 ## Which one to use
 
 - **Plans: MCP first.** Your host may add a prefix, so look at the end of the name: `spec_plan`,
-  `spec_for`, `spec_tick`. If your host loads tools on demand, search once for `spec_plan`. Some hosts show the
+  `spec_for`, `spec_tick`, `memory_for`, `memory_learn`. If your host loads tools on demand, search once for `spec_plan`. Some hosts show the
   server as a command instead of tools: use the CLI there.
 - **CLI otherwise.** No vibe tool in the list, or the server does not answer: use the command.
 - **A refusal is an answer.** Fix the cause it names. Do not try the other way to get past it.
@@ -18,7 +18,9 @@ Both read and write the same files, so you can change from one to the other at a
 | Show a plan, its steps and the next one | `spec_plan` `{feature}` | `vibe spec feature status <feature>`, then open the plan file |
 | Tick a plan step | `spec_tick` `{feature, task, step, step_text}` | `vibe spec feature task <feature> --id "Task 2" --step 1 --done --expect <revision>` |
 | Find the notes that cover files | `spec_for` `{paths}` | `vibe spec for <path>...` |
-| Find lessons for an area | | `vibe spec lessons-for <tag>`; an unknown tag lists the real ones |
+| Find the lessons for files | `memory_for` `{paths}` | `vibe memory for <path>...` |
+| Save a lesson | `memory_learn` `{text}` | `vibe memory learn "<text>"` |
+| Find lessons for a tag | | `vibe spec lessons-for <tag>`; an unknown tag lists the real ones |
 | Check the spec | | `vibe spec validate --strict`; skip it in a repository without specs |
 | Find leftovers before a pull request | | `vibe spec check-drift --pre-merge` |
 | Print the spec root | | `vibe spec root` |

@@ -209,11 +209,11 @@ Guard: in a checkout, refuse when `git status --porcelain` is not empty, so each
 - Consumes: `lookup`, `learn`.
 - Produces: `memory_for {paths?, state?, agent?, topic?}` (read-only) and `memory_learn {text, topic?, description?, applies?}`, each also with the checkout selectors `spec_plan` has (`project`, `checkout`, `branch`, from `selector()` in `mcp/schema.rs`, with the same treatment of the `checkout`/`branch` pair), both in the `AGENT` set, answering the CLI `--json` shapes.
 
-- [ ] **Step 1: Write the failing tests:** update the listed-names assertions to include both tools; add `memory_learn_then_memory_for_round_trips` and `memory_tools_follow_the_checkout_argument` (a second checkout passed as `checkout` gets the lesson).
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test mcp` — fails.
-- [ ] **Step 3: Implement**, mirroring `spec_lessons`; add each contract file the way the existing tools have one (`crates/vibe/tests/contracts.rs` names the required ones).
-- [ ] **Step 4: Run** `cargo test -p vibe-spec && cargo test -p vibe --test spec_mcp --test contracts` — pass.
-- [ ] **Step 5: Commit** `feat(mcp): add memory tools`.
+- [x] **Step 1: Write the failing tests:** update the listed-names assertions to include both tools; add `memory_learn_then_memory_for_round_trips` and `memory_tools_follow_the_checkout_argument` (a second checkout passed as `checkout` gets the lesson).
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test mcp` — fails.
+- [x] **Step 3: Implement**, mirroring `spec_lessons`; add each contract file the way the existing tools have one (`crates/vibe/tests/contracts.rs` names the required ones).
+- [x] **Step 4: Run** `cargo test -p vibe-spec && cargo test -p vibe --test spec_mcp --test contracts` — pass.
+- [x] **Step 5: Commit** `feat(mcp): add memory tools`.
 
 ### Task 11: The `memory` skill
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Spec JSON v1",
-  "description": "Answers of vibe-spec commands when called with --json: the queries root, lessons-for, for, tidy, plan, feature, validate, trace and check-drift, plus promote, export and import (--openspec), setup, init and migrate. promote also writes (merge blocks, requirement deltas) and deletes (--done); export writes an openspec/ directory; import writes feature folders. Each answer is one JSON object with \"v\": 1. This is a new output; it is not the legacy `lessons-for.sh --format json` array, which stays byte-identical except that the port emits valid JSON: it escapes quotes, backslashes and control characters and replaces invalid UTF-8 with U+FFFD (pinned divergence).",
+  "description": "Answers of vibe-spec commands when called with --json: the queries root, lessons-for, for, memory for, memory learn (the MCP tool), tidy, plan, feature, validate, trace and check-drift, plus promote, export and import (--openspec), setup, init and migrate. promote also writes (merge blocks, requirement deltas) and deletes (--done); export writes an openspec/ directory; import writes feature folders. Each answer is one JSON object with \"v\": 1. This is a new output; it is not the legacy `lessons-for.sh --format json` array, which stays byte-identical except that the port emits valid JSON: it escapes quotes, backslashes and control characters and replaces invalid UTF-8 with U+FFFD (pinned divergence).",
   "x-vibe-compat": "additive-within-major; readers-ignore-unknown-fields",
   "$defs": {
     "init": {
@@ -212,6 +212,34 @@
         "path": { "type": "string", "minLength": 1 },
         "title": { "type": "string" },
         "matched": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "memory-for": {
+      "type": "object",
+      "required": ["v", "lessons"],
+      "properties": {
+        "v": {"const": 1},
+        "lessons": {"type": "array", "items": {"$ref": "#/$defs/memory-lesson"}}
+      }
+    },
+    "memory-lesson": {
+      "type": "object",
+      "required": ["id", "title", "level", "file"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "title": {"type": "string"},
+        "rule": {"type": ["string", "null"]},
+        "level": {"enum": ["hint", "must"]},
+        "file": {"type": "string", "minLength": 1}
+      }
+    },
+    "memory-learn": {
+      "type": "object",
+      "required": ["v", "id", "file"],
+      "properties": {
+        "v": {"const": 1},
+        "id": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1}
       }
     },
     "lessons-for": {
