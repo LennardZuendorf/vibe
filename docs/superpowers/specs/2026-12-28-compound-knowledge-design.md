@@ -77,15 +77,31 @@ updated: 2026-12-31
 - One existing rule is over 300 characters; the migration shortens it and the user reviews that.
 - The wrap-up prints one line when the report is not empty. It never cleans by itself.
 
-### 4. One matcher
+### 4. Paths: one base for lessons and spec
 
-`vibe memory for [<path>...] [--state] [--agent] [--topic] [--task <feature> <n>] [--json]`. Order: `must` before `hint`, closest glob, newest, id. At most 5 lessons, 1,500 characters; a `must` is never cut.
+The same rules serve spec notes and lessons. They are proposed to the spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`), not yet agreed.
 
-### 5. Injection
+| Key | Meaning | Used on |
+|---|---|---|
+| `code:` | this note describes that code (ownership) | area and context notes; capabilities inherit it |
+| `applies:` / `**Applies:**` | this rule governs those paths (relevance) | tech notes, lesson files and entries |
 
-This extends the channels and blocks that `vibe.json` already configures; there is no second system. A lessons block adds a match (`paths`, `states`, `agents`) and `mode` (`show`, or `stop-once` for `must`). Channels add the events `subagent`, `read`, `edit` and `review`, with their own budgets; the hook templates gain the subagent hook. `vibe inject list|preview` shows what would fire. My call: this work ships lesson blocks only. Claude Code first; other hosts get the events they support. Once per agent, no network, fails open, 50 ms p95.
+- One entry syntax for both keys. An entry with no `*` or `?` is literal: that file, or all below that folder. Any other entry is a glob over the whole path (`vibe_core::glob`): `*` and `?` stay in one segment, `**` crosses. No braces, no negation.
+- Entries and queries are relative to the project root, with `/`, without `./` or `..`. Hosts pass absolute paths; the lookup strips the root. A queried path need not exist.
+- A value is a YAML list or one comma-separated line.
+- Order: exact file, then more literal leading segments, then entries that start with `**` in their own group.
+- `validate` warns when an entry matches nothing. It skips `.git/` and paths that Git ignores. Today 9 of 134 spec entries match no tracked file, mostly run output.
+- One function in `vibe-core` does the matching. `vibe spec for`, `vibe memory for` and injection call it. The first stage to ship builds it.
 
-### 6. One wrap-up
+### 5. Lesson lookup
+
+`vibe memory for [<path>...] [--state] [--agent] [--topic] [--task <feature> <n>] [--json]`. Paths match as in section 4. Order: `must` before `hint`, closest path entry, newest, id. At most 5 lessons, 1,500 characters; a `must` is never cut.
+
+### 6. Injection
+
+This extends the channels and blocks that `vibe.json` already configures; there is no second system. A lessons block adds a match (`paths` with the section 4 syntax, `states`, `agents`) and `mode` (`show`, or `stop-once` for `must`). Channels add the events `subagent`, `read`, `edit` and `review`, with their own budgets; the hook templates gain the subagent hook. `vibe inject list|preview` shows what would fire. A second block lists the spec notes for the path, from `vibe spec for`, as paths and titles. My call: this work ships those two blocks. Claude Code first; other hosts get the events they support. Once per agent, no network, fails open, 50 ms p95.
+
+### 7. One wrap-up
 
 Every arc (feature, strategy, quick, task) ends the same way:
 
