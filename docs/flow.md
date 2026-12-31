@@ -117,7 +117,9 @@ The shipped rules, in one sentence each:
 2. **Lessons under `docs/spec/` and the legacy dot-spec root** — blocked outside the
    flow-end states that carry the conditional lesson step.
 3. **Root specs under `docs/spec/` and the legacy dot-spec root** — blocked outside the
-   states that own the root specs.
+   states that own the root specs. `product.md` also warns in `quick.fix`, so that a direct request
+   which states the new behaviour may update that requirement. `contexts/` warns outside
+   `strategy.spec` and `setup.apply`.
 4. **Decisions under `docs/spec/decisions/`** and the legacy dot-spec root — a warning
    outside `strategy.spec` and `setup.apply`.
 5. **Feature specs under `docs/spec/` and the legacy dot-spec root**, plus

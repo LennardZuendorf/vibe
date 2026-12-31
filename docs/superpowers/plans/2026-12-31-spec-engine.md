@@ -185,13 +185,13 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
 **Interfaces:**
 - Produces: rules `spec-product` (match `.spec/product.md`, `docs/spec/product.md`) and `spec-contexts` (match `.spec/contexts/*`, `docs/spec/contexts/*`). 14 rules.
 
-- [ ] **Step 1: Write the failing decisions test** `a_direct_request_may_update_a_requirement`, asserting verdict and `rule_id`:
+- [x] **Step 1: Write the failing decisions test** `a_direct_request_may_update_a_requirement`, asserting verdict and `rule_id`:
   - `docs/spec/product.md`: `quick.fix` warn; `idle`, `quick.triage`, `quick.verify`, `feature.impl` block; `feature.compound` warn; `strategy.spec`, `setup.apply` allow.
   - `docs/spec/contexts/billing/refunds.md`: warn in `idle`, `quick.fix`, `feature.impl`, `feature.compound`; allow in `strategy.spec`, `setup.apply`.
   - `docs/spec/tech.md` in `quick.fix` still blocks.
-- [ ] **Step 2: Run** `cargo test -p vibe-flow policy` — FAIL: `product.md` blocks in `quick.fix`.
-- [ ] **Step 3: Edit the data.** Remove both `product.md` spellings from the two root-spec rules and add the two rules. Warn reasons carry this sentence verbatim: "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy." The `product.md` block reason also says, for such a request, to run `vibe flow state set quick.triage` (from `idle`) and then `vibe flow state set quick.fix`. Update the `$comment` and the pinned counts (12 → 14).
-- [ ] **Step 4: Render and test**
+- [x] **Step 2: Run** `cargo test -p vibe-flow policy` — FAIL: `product.md` blocks in `quick.fix`.
+- [x] **Step 3: Edit the data.** Remove both `product.md` spellings from the two root-spec rules and add the two rules. Warn reasons carry this sentence verbatim: "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy." The `product.md` block reason also says, for such a request, to run `vibe flow state set quick.triage` (from `idle`) and then `vibe flow state set quick.fix`. Update the `$comment` and the pinned counts (12 → 14).
+- [x] **Step 4: Render and test**
 
   Run: `cargo run -q -p vibe -- flow render agents-md --write && cargo test -p vibe-flow -p vibe --no-fail-fast`
   Expected: PASS; `git diff AGENTS.md` changes only the invariants list.
@@ -201,4 +201,4 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
 
   Run: `bash scripts/check.sh check`
   Expected: PASS. `shellcheck` may not be on `PATH` and the lint step needs it: install it (`apt-get install -y shellcheck`). If that fails, run the other checks and report the shell lint as not run, never as passed.
-- [ ] **Step 6: Commit** `feat(flow): let a direct request edit requirements`
+- [x] **Step 6: Commit** `feat(flow): let a direct request edit requirements`

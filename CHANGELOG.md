@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A direct request that states the new behaviour may update that requirement: the write rule now warns
+  on `product.md` in `quick.fix` instead of blocking, and warns on `contexts/` outside
+  `strategy.spec` and `setup.apply`.
 - **Breaking:** a feature no longer needs a row in the root plan. `vibe spec check-drift` drops its
   plan-row errors (its JSON `features` list is now always empty) and `validate` no longer reports
   SF28; a config that names `SF28` still loads.
