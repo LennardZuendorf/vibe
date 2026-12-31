@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A release cut can no longer drop the changelog's `## [Unreleased]` heading.** v0.7.0 and v0.9.0
+  both shipped without it, each leaving a `[Unreleased]:` compare ref against a tag four releases
+  old, so the next PR that needed an entry had nowhere to write one until somebody read the file.
+  Three invariants are tests now (`crates/vibe/tests/changelog.rs`): the heading is the file's first
+  section, the ref compares the newest release to HEAD, and every version section has its link
+  definition. A `CHANGELOG.md` edit now runs the `docs` suite that carries them (vibe#255).
 - `vibe reflect` checks how a piece of work followed its workflow, from the Claude Code session
   transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
   references and no session text, and never blocks. `--current` checks the running session,
