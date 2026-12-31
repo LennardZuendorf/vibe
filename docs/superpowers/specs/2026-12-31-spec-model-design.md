@@ -1,8 +1,10 @@
-# The spec model: what a spec holds and how agents use it
+# One refactor of `spec` and `strategy`
 
 Status: draft, not approved. "My call" marks what the user has not decided. It replaces the structure parts of the [2026-12-28 draft](2026-12-28-compound-knowledge-design.md); lessons and injection stay there.
 
 ## Goal
+
+Refactor the two skills together: what a repository's spec holds, and how strategy changes it.
 
 A repository keeps its durable knowledge in one place: why it exists, what it must do, how it is built and where it is heading. An agent finds the part it needs to plan or build. It works for a tiny repository and a large one, in domain-driven design words.
 
@@ -63,33 +65,6 @@ The title is its name, and others cite it by that name. A decision keeps its rea
 
 **Lookup.** `vibe spec for <path>` returns every note whose `code:` or `applies:` matches, the context README first. No match means unknown, not unrestricted: the agent says so.
 
-## The skill
-
-- **References:** one guide each for product, contexts, tech, direction and decisions, with a template and a good and a bad example. One tiny example tree. A review checklist.
-- **Subagents:** `spec-promoter` and `spec-health` stay. New: `spec-scout` (finds what applies) and `spec-reviewer` (checks a spec change against the guide and the code).
-
-## What it costs
-
-| Step | Work | Shows |
-|---|---|---|
-| 1 | Validator learns `contexts/`, a write rule for it, limits raised (hubs 150, notes 200). Released first, because an older binary rejects the folder under `--strict` | Old trees stay clean |
-| 2 | Guides, templates, the lookup, and one context of this repository | Three real planning tasks find the right requirements and invent none |
-| 3 | The two subagents | The reviewer finds planted errors |
-| 4 | Clean up this repository's spec | Fewer files, no lost rule |
-
-Proposed contexts for this repository (my call): Memory, Flow, Steering, Tasks, the concerns of D52.
-
-## Rule changes
-
-| Rule | Change |
-|---|---|
-| D44 | `contexts/`, new limits, hubs may hold short content |
-| D56 | Only the small-direct-change row above. Strategy still writes requirements |
-
-## Open
-
-Does `plan.md` keep a short direction text, or should it go? The current milestone table would move to issues either way.
-
 ## The strategy flow
 
 It follows what the `task` rework settled: the workflow owns the path and the machine holds the cursor and gate (D65); one approval that names what it covers; skill text first, engine later. The two states and the gate stay. No new states or commands.
@@ -120,11 +95,46 @@ It follows what the `task` rework settled: the workflow owns the path and the ma
 
 **A small direct change** may update a requirement in a context and shows the old and new text in its report. A product-wide requirement goes through strategy.
 
-**Changes needed.** The validator and write rule come first, then the texts.
-
-- `contexts/` in the validator, with `code:` optional, so a context can exist before its code.
-- A write rule for `contexts/`: allow `strategy.spec`, `setup.apply` and `quick.fix`; `feature.compound` warns that only declared shape changes go in.
-- Text: the `strategy`, `spec`, `flow`, `task`, `quick` and `vibe` skills, `spec-promoter`, the plan and product guides and templates, and the state exits that say "carried".
-- "Milestones" out of D56 and those texts.
+**Files that move with `spec/strategy.md`:** its links in `spec/SKILL.md`, `spec/feature.md`, `spec/README.md` and `spec/AGENTS.md`, the payload list in `crates/vibe/build.rs`, and the lesson example that `crates/vibe-spec/tests/shipped_docs.rs` reads from it.
 
 **Before the first feature here:** a strategy run has to settle the two tension notes, because every wrap-up is refused while they exist. It also settles D62 against the shipped `task` skill, and `plan.md`, which still names M1.
+
+## Who owns what
+
+| Skill | Owns | Changes |
+|---|---|---|
+| `spec` | What a spec holds: homes, words, guides, templates, lookup, validation, the two new subagents | Gains the references. Loses every "how to decide" text |
+| `strategy` | How the spec changes: align, approve, write, and its optional extras | Becomes the only home of that flow. Points to the `spec` guides for format |
+
+`spec/strategy.md` goes. Today it repeats the `strategy` skill on writing order, tensions and repositories without a spec root. Its writing guidance moves to the `spec` guides, its flow to the `strategy` skill. Each rule then has one home.
+
+## What the `spec` skill gains
+
+- **References:** one guide each for product, contexts, tech, direction and decisions, with a template and a good and a bad example. One tiny example tree. A review checklist.
+- **Subagents:** `spec-promoter` and `spec-health` stay. New: `spec-scout` (finds what applies) and `spec-reviewer` (checks a spec change against the guide and the code).
+
+## What it costs
+
+Both skills change in the same steps.
+
+| Step | `spec` | `strategy` | Shows |
+|---|---|---|---|
+| 1 | Validator learns `contexts/`, write rule, limits (hubs 150, notes 200) | State exits stop saying "carried" | Old trees stay clean. Released first, because an older binary rejects the folder under `--strict` |
+| 2 | Guides, templates, lookup, one context of this repository | New flow; `spec/strategy.md` removed; milestones out | One strategy run and three planning tasks here find the right requirements and invent none |
+| 3 | `spec-scout`, `spec-reviewer` | Uses them as optional extras | The reviewer finds planted errors |
+| 4 | Clean up this repository's spec | Settles D62, the tension notes and `plan.md` | Fewer files, no lost rule |
+
+The two tension notes are settled before step 2, or no feature here can wrap up.
+
+Proposed contexts for this repository (my call): Memory, Flow, Steering, Tasks, the concerns of D52.
+
+## Rule changes
+
+| Rule | Change |
+|---|---|
+| D44 | `contexts/`, new limits, hubs may hold short content |
+| D56 | A small direct change may update a requirement. "Milestones" leave the list of rules. Strategy still writes the rest |
+
+## Open
+
+Does `plan.md` keep a short direction text, or should it go? The current milestone table would move to issues either way.
