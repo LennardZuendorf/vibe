@@ -137,15 +137,17 @@ struct Target {
     cwd: Option<String>,
 }
 
-/// The last `fails` batch with a command in which a run failed. It needs 3 clean
+/// The last `fails` batch with a command in which a run failed, or the last such
+/// batch of the `named` command where one is named. It needs 3 clean
 /// runs where every run of at least 3 failed, else
 /// `max(20, ceil(3 / fail rate))`. The rate counts the batches with the same
 /// command in the same directory.
-fn target(all: &[Value]) -> Option<Target> {
+fn target(all: &[Value], named: &[String]) -> Option<Target> {
     let fails = || all.iter().filter(|b| b["as"] == "fails");
-    let failing = fails()
-        .rev()
-        .find(|b| count(b, "failed") > 0 && !command_of(b).is_empty())?;
+    let failing = fails().rev().find(|b| {
+        let command = command_of(b);
+        count(b, "failed") > 0 && !command.is_empty() && (named.is_empty() || command == named)
+    })?;
     let command = command_of(failing);
     let (mut failed, mut passed) = (0, 0);
     let same = |b: &&Value| command_of(b) == command && b["cwd"] == failing["cwd"];
@@ -279,7 +281,13 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
     let mut timeout = args.timeout;
     let mut cwd = cwd.to_path_buf();
     if args.kind == Kind::Proof {
-        let Some(failing) = target(&all) else {
+        let Some(failing) = target(&all, &command) else {
+            if let Some(latest) = target(&all, &[]) {
+                return Err(format!(
+                    "a proof repeats the failing command: {}",
+                    shown(&latest.command)
+                ));
+            }
             // With no command to repeat, a failure on record was seen by hand.
             let by_hand = all
                 .iter()
@@ -292,12 +300,6 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
             };
             return Ok((1, why.to_string()));
         };
-        if !command.is_empty() && command != failing.command {
-            return Err(format!(
-                "a proof repeats the failing command: {}",
-                shown(&failing.command)
-            ));
-        }
         command = failing.command;
         repeat = args.repeat.map_or(failing.needed, |n| n as usize);
         needed = Some(failing.needed);

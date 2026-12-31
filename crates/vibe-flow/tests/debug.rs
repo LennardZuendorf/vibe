@@ -926,6 +926,29 @@ fn a_steady_failure_is_proven_by_three_clean_runs() {
 }
 
 #[test]
+fn a_named_command_that_failed_is_proven_after_a_later_failure() {
+    let root = started("debug-proof-named");
+    put(&root, "local/sub/run.sh", "exit 1\n");
+    let flags = ["--repeat", "3", "--timeout", "7", "--", "sh", "run.sh"];
+    ok(run_in(&root, "local/sub", &flags));
+    // An exploratory command fails after the reproducer.
+    ok(debug(&root, &["run", "--", "false"]));
+
+    put(&root, "local/sub/run.sh", "exit 0\n");
+    let out = ok(run_in(&root, "", &["--as", "proof", "--", "sh", "run.sh"]));
+    assert!(out.contains("proven: 3 clean runs, 3 needed"), "{out}");
+    let file = root.join(".vibe/run/debug/runs.json");
+    let all: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(all[2]["timeout"], 7, "{all}");
+
+    // With no command named, the latest failing one is repeated.
+    let (code, out, err) = debug(&root, &["run", "--as", "proof", "--repeat", "1"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("b4 proof: 1 failed, 0 passed"), "{out}");
+    assert!(out.contains(": false"), "{out}");
+}
+
+#[test]
 fn a_one_in_five_failure_needs_twenty() {
     let root = started("debug-flaky-proof");
     ok(sh(&root, &["--repeat", "5"], ONE_IN_FIVE));
