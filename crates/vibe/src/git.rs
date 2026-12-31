@@ -29,7 +29,8 @@ const SIDE_EFFECTS: [&str; 14] = [
     "GIT_REFLOG_ACTION",
 ];
 
-fn command(dir: &Path, args: &[&str]) -> Command {
+/// A probe must neither refresh an index nor fetch missing promisor objects.
+fn probe(dir: &Path, args: &[&str]) -> Command {
     let mut git = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_TRACE") {
@@ -44,6 +45,8 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         .args(args)
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
@@ -61,18 +64,6 @@ fn command(dir: &Path, args: &[&str]) -> Command {
     git
 }
 
-/// A probe must neither refresh an index nor fetch missing promisor objects.
-fn probe(dir: &Path, args: &[&str]) -> Command {
-    let mut git = command(dir, args);
-    git.env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_NO_LAZY_FETCH", "1");
-    git
-}
-
-fn output(dir: &Path, args: &[&str]) -> Result<Output, String> {
-    probe(dir, args).output().map_err(|e| format!("git: {e}"))
-}
-
 fn failure(out: &Output) -> String {
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
     if stderr.is_empty() {
@@ -82,17 +73,8 @@ fn failure(out: &Output) -> String {
     }
 }
 
-/// Runs `git -C <dir> <args>`; the error is the trimmed stderr.
-pub fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = output(dir, args)?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(failure(&out))
-    }
-}
-
-/// [`run`] that stops Git and fails when there is no complete answer within `limit`.
+/// Runs `git -C <dir> <args>`; stops Git and fails when there is no complete answer within
+/// `limit`. The error is the trimmed stderr.
 pub fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     output_within(dir, args, limit).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -229,12 +211,7 @@ fn stop(mut child: Child, start: &dyn Fn(Job) -> io::Result<()>) {
 
 /// The checkouts of the repository that holds `dir`, its main one included. A bare repository
 /// and a worktree whose folder is gone have none.
-pub fn worktrees(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    worktrees_within(dir, PROBE_LIMIT)
-}
-
-/// [`worktrees`] with a limit of the caller.
-pub(crate) fn worktrees_within(dir: &Path, limit: Duration) -> Result<Vec<PathBuf>, String> {
+pub fn worktrees_within(dir: &Path, limit: Duration) -> Result<Vec<PathBuf>, String> {
     let args = ["worktree", "list", "--porcelain", "-z"];
     let list = output_within(dir, &args, limit)?;
     let fields: Vec<&[u8]> = list.split(|b| *b == 0).collect();
@@ -263,7 +240,13 @@ pub(crate) fn path_from_git(bytes: &[u8]) -> PathBuf {
 
 /// The root of the work tree containing `dir`.
 pub fn toplevel(dir: &Path) -> Result<PathBuf, String> {
-    run(dir, &["rev-parse", "--show-toplevel"]).map(|s| PathBuf::from(s.trim()))
+    let out = probe(dir, &["rev-parse", "--show-toplevel"])
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
 fn admin_path(git_dir: &Path, name: &str) -> Option<PathBuf> {
@@ -351,21 +334,6 @@ pub(crate) mod tests {
         let plain = s.join("plain");
         fs::create_dir_all(&plain).unwrap();
         assert!(toplevel(&plain).is_err());
-    }
-
-    #[test]
-    fn run_reports_stderr() {
-        let s = scratch("vibe", "git-run");
-        let repo = s.join("r");
-        init_repo(&repo);
-        assert_eq!(
-            run(&repo, &["rev-parse", "--abbrev-ref", "HEAD"])
-                .unwrap()
-                .trim(),
-            "main"
-        );
-        let err = run(&repo, &["checkout", "no-such-branch"]).unwrap_err();
-        assert!(err.contains("no-such-branch"), "{err}");
     }
 
     #[test]
@@ -457,7 +425,7 @@ pub(crate) mod tests {
             .status()
             .unwrap();
         assert!(added.success());
-        assert!(worktrees(&repo).unwrap().contains(&odd));
+        assert!(worktrees_within(&repo, PROBE_LIMIT).unwrap().contains(&odd));
     }
 
     #[test]

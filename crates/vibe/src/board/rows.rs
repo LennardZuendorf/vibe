@@ -413,7 +413,6 @@ mod tests {
     fn git(branch: Option<&str>, touched: Option<u64>) -> Option<GitFacts> {
         Some(GitFacts {
             repos: vec![RepoGit {
-                name: "api".to_string(),
                 path: PathBuf::from("/code/api"),
                 branch: branch.map(str::to_string),
                 unsaved: Some(0),

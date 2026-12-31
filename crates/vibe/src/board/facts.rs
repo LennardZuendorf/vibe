@@ -43,8 +43,6 @@ pub enum Plan {
 /// What Git says about one checkout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoGit {
-    /// The folder name.
-    pub name: String,
     /// The checkout.
     pub path: PathBuf,
     /// The branch; `None` when `HEAD` is detached or Git has not answered yet.
@@ -246,13 +244,10 @@ pub(super) fn read_git_within(
     let Some(top) = path.ancestors().find(|dir| is_worktree(dir)) else {
         return facts; // a plain folder: there is nothing to ask
     };
-    let name = path.file_name().unwrap_or_default();
-    let name = name.to_string_lossy().into_owned();
     let mut repo = previous
         .and_then(|git| git.repos.iter().find(|repo| repo.path == path))
         .cloned()
         .unwrap_or_else(|| RepoGit {
-            name: name.clone(),
             path: path.to_path_buf(),
             branch: None,
             unsaved: None,
@@ -265,6 +260,7 @@ pub(super) fn read_git_within(
         Ok(complete) => facts.times_missing = !complete,
         Err(problem) => {
             (facts.old, facts.times_missing) = (true, true);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
             facts.problems.push(format!("{name}: {problem}"));
         }
     }

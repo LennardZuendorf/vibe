@@ -525,7 +525,6 @@ mod tests {
         let mut latest = screen();
         let git = GitFacts {
             repos: vec![facts::RepoGit {
-                name: "api".to_string(),
                 path: PathBuf::from("/x/api"),
                 branch: Some("topic".to_string()),
                 unsaved: Some(3),
@@ -543,7 +542,6 @@ mod tests {
     fn failed(branch: &str) -> GitFacts {
         GitFacts {
             repos: vec![facts::RepoGit {
-                name: "api".to_string(),
                 path: PathBuf::from("/x/api"),
                 branch: Some(branch.to_string()),
                 unsaved: Some(3),

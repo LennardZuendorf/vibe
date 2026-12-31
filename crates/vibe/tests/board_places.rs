@@ -13,7 +13,7 @@ use common::git::{git, init_repo};
 use common::ws::{Fx, put, snapshot};
 use serde_json::Value;
 use vibe::board::places::{self, Known, Place};
-use vibe::git::{run_within, worktrees};
+use vibe::git::{PROBE_LIMIT, run_within, worktrees_within};
 use vibe::paths::Paths;
 use vibe_core::dirs::Env;
 
@@ -231,7 +231,7 @@ fn a_linked_seen_directory_is_not_used() {
 #[test]
 fn registered_and_noted_folders_are_found_once() {
     let fx = Fx::new("places-once");
-    let api = fx.registered("api", "service", true);
+    let api = fx.registered("api", "service", "repo-first");
     let noted = repo(&fx, "noted");
     let link = fx.base.join("link");
     symlink(fx.base.join("code"), &link).unwrap();
@@ -260,7 +260,7 @@ fn registered_and_noted_folders_are_found_once() {
 #[test]
 fn worktrees_made_by_hand_are_found() {
     let fx = Fx::new("places-worktrees");
-    let api = fx.registered_unique("api", "api", false, "global-first");
+    let api = fx.registered("api", "api", "global-first");
     let web = repo(&fx, "web");
     let (api_side, web_side) = (fx.base.join("api-side"), fx.base.join("web-side"));
     worktree(&api, &api_side, "api-side");
@@ -319,7 +319,10 @@ fn deleted_and_bare_worktrees_are_skipped() {
 
     places::note(&paths(&fx), &web);
     places::note(&paths(&fx), &from_bare);
-    assert_eq!(worktrees(&from_bare).unwrap(), [from_bare.clone()]);
+    assert_eq!(
+        worktrees_within(&from_bare, PROBE_LIMIT).unwrap(),
+        [from_bare.clone()]
+    );
     let all = places::with_worktrees(known(&fx, &fx.plain_dir()));
     assert_eq!(all.problems, Vec::<String>::new());
     assert_eq!(folders(&all), sorted(vec![web, kept, from_bare.clone()]));
@@ -369,7 +372,7 @@ fn the_home_directory_is_never_a_place() {
 #[test]
 fn a_corrupt_registry_is_a_problem_and_hides_nothing_else() {
     let fx = Fx::new("places-corrupt");
-    let api = fx.registered("api", "api", true);
+    let api = fx.registered("api", "api", "repo-first");
     let (noted, side) = (repo(&fx, "noted"), fx.base.join("side"));
     worktree(&api, &side, "side");
     places::note(&paths(&fx), &noted);

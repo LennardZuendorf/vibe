@@ -59,13 +59,13 @@ fn worktree(main: &Path, at: &Path, branch: &str) {
 /// A registered checkout, two worktrees made by hand and a corrupt cursor.
 fn four_tasks(name: &str) -> (Fx, PathBuf) {
     let fx = Fx::new(name);
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     write_cursor(&api, "feature", "impl", "login");
     put(&api.join(PLAN), HALF_DONE);
     let side = fx.base.join("typo-side");
     worktree(&api, &side, "typo-side");
     write_cursor(&side, "quick", "fix", "typo");
-    let web = fx.registered_unique("web", "web", false, "repo-first");
+    let web = fx.registered("web", "web", "repo-first");
     let search = fx.base.join("search-side");
     worktree(&web, &search, "search-side");
     write_cursor(&search, "feature", "design", "search");
@@ -109,7 +109,7 @@ fn every_kind_of_task_is_printed() {
 #[test]
 fn a_plan_in_the_store_is_named_not_guessed() {
     let fx = Fx::new("board-store");
-    let api = fx.registered_unique("api", "api", false, "global-first");
+    let api = fx.registered("api", "api", "global-first");
     put(&api.join(PLAN), HALF_DONE);
     cursor(&api, "feature", "plan", "login", "2026-11-29T10:00:00Z");
     touch(&api.join(PLAN), 600);
@@ -140,8 +140,8 @@ fn commit_all_at(repo: &Path, date: &str) {
 #[test]
 fn an_invalid_feature_name_is_unreadable_and_hides_no_other_task() {
     let fx = Fx::new("board-feature-name");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
-    let web = fx.registered_unique("web", "web", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
+    let web = fx.registered("web", "web", "repo-first");
     write_cursor(&api, "feature", "impl", "../Odd");
     write_cursor(&web, "quick", "fix", "typo");
     let out = status(&fx);
@@ -158,7 +158,7 @@ fn an_invalid_feature_name_is_unreadable_and_hides_no_other_task() {
 #[test]
 fn a_receipt_counts_from_the_last_flow_move_on() {
     let fx = Fx::new("board-receipt");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     let receipt = api.join(".vibe/run/flow/evidence/feature-login.md");
     put(&receipt, "---\nverdict: passed\n---\n");
     cursor(&api, "feature", "verify", "login", "2026-11-29T10:00:00Z");
@@ -174,8 +174,8 @@ fn a_receipt_counts_from_the_last_flow_move_on() {
 #[test]
 fn a_missing_checkout_is_no_row() {
     let fx = Fx::new("board-missing");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
-    let web = fx.registered_unique("web", "web", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
+    let web = fx.registered("web", "web", "repo-first");
     write_cursor(&api, "quick", "fix", "local");
     write_cursor(&web, "quick", "fix", "typo");
     fs::remove_dir_all(&web).unwrap();
@@ -212,8 +212,8 @@ fn the_environment_of_the_caller_does_not_redirect_another_folder() {
 #[test]
 fn idle_folders_are_only_counted() {
     let fx = Fx::new("board-idle");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
-    fx.registered_unique("web", "web", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
+    fx.registered("web", "web", "repo-first");
     worktree(&api, &fx.base.join("later"), "later");
     for args in [&["status"][..], &["status", "--plain"], &[]] {
         let out = fx.vibe(&fx.plain_dir(), args);
@@ -252,8 +252,8 @@ fn status_without_any_task_explains_how_tasks_appear() {
 #[test]
 fn status_makes_two_git_calls_per_folder_and_one_per_repository() {
     let fx = Fx::new("board-calls");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
-    let web = fx.registered_unique("web", "web", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
+    let web = fx.registered("web", "web", "repo-first");
     let side = fx.base.join("side");
     worktree(&api, &side, "side");
     let other = fx.base.join("other");
@@ -344,7 +344,7 @@ fn status_writes_nothing_in_a_repository() {
 
 /// A checkout in `feature.plan` whose cursor, plan and last commit are weeks old.
 fn settled_plan(fx: &Fx, prepare: impl FnOnce(&Path)) -> PathBuf {
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     put(&api.join(".gitignore"), ".vibe/run/\n");
     put(&api.join(PLAN), HALF_DONE);
     prepare(&api);
@@ -508,7 +508,7 @@ fn an_idle_folder_is_not_known_because_vibe_runs_there() {
 #[test]
 fn an_idle_folder_from_a_list_is_known_also_where_vibe_runs() {
     let fx = Fx::new("board-here-listed");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     for args in [&[][..], &["status"]] {
         let out = fx.vibe(&api, args);
         assert_eq!(out.code, 0, "{}", out.stderr);
@@ -562,7 +562,7 @@ fn a_changed_file_whose_name_is_not_utf_8_counts() {
 #[test]
 fn a_pipe_in_place_of_a_flow_file_does_not_hang() {
     let fx = Fx::new("board-fifo");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     cursor(&api, "feature", "verify", "login", "2026-11-29T10:00:00Z");
     let run = api.join(".vibe/run/flow");
     fs::create_dir_all(run.join("evidence")).unwrap();
@@ -596,7 +596,7 @@ fn a_pipe_in_place_of_a_flow_file_does_not_hang() {
 #[test]
 fn a_problem_of_an_idle_folder_is_not_lost() {
     let fx = Fx::new("board-idle-problem");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     let later = fx.base.join("later");
     worktree(&api, &later, "later");
     fs::create_dir_all(later.join(".vibe/run/flow/ledger.jsonl")).unwrap();
@@ -630,7 +630,7 @@ fn untimed(out: &Out) -> (Vec<Vec<String>>, String) {
 #[test]
 fn an_old_workspaces_json_changes_nothing_on_the_screen() {
     let fx = Fx::new("board-old-registry");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     let root = fx.old_folder(&api);
     write_cursor(&api, "quick", "fix", "typo");
     write_cursor(&root.join("api"), "feature", "impl", "login");
@@ -646,7 +646,7 @@ fn an_old_workspaces_json_changes_nothing_on_the_screen() {
 #[test]
 fn a_repository_of_an_old_folder_is_an_ordinary_worktree() {
     let fx = Fx::new("board-old-member");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     let member = fx.old_folder(&api).join("api");
     write_cursor(&member, "feature", "impl", "login");
     put(&member.join(PLAN), HALF_DONE);
@@ -658,7 +658,7 @@ fn a_repository_of_an_old_folder_is_an_ordinary_worktree() {
 #[test]
 fn the_root_of_an_old_folder_is_a_row_after_a_flow_move_there() {
     let fx = Fx::new("board-old-root");
-    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered("api", "api", "repo-first");
     let root = fx.old_folder(&api);
     write_cursor(&api, "quick", "fix", "typo");
     let out = status(&fx);
