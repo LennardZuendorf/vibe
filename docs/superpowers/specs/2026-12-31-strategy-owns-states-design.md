@@ -22,7 +22,7 @@ One mechanism, shared with `quick`: the machine names the owning skill, and `ord
 | `strategy/SKILL.md` | Gains both `vibe:orders:strategy.*` blocks (with `skill=strategy`), all cursor moves (enter, cross the gate with `--confirm`, go back, finish, abort), what counts as approval, and what to do without a delegate. "Hand back to the machine" goes |
 | `flow/SKILL.md` | Loses the two order blocks and the strategy procedure. Keeps the state table, the `## strategy` heading with one pointer, and the gate list |
 | `vibe/SKILL.md` | The `flow` row and "`flow` takes over once the cursor moves" no longer cover strategy |
-| `crates/vibe-flow/src/orders.rs` | For a skill other than `vibe`: try the copy on disk, then the one in the binary, and take the first with the block |
+| `crates/vibe-flow/src/orders.rs`, `paths.rs` | For a skill other than `vibe`: orders come first from where the machine came from (the binary for the binary's machine, the disk otherwise), then from the other. The first copy with the block wins. `embedded_skill` must answer for a repository's own machine too |
 
 The resolver fix matters: a repository with its own flow data but no `.agents/skills/strategy` would otherwise lose the strategy orders and still exit 0.
 
