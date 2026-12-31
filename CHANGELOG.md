@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.
+- With a `human_needed` review verdict, the Stop hook now lets the turn end with a warning, so that
+  you can be asked. The ship gate and `vibe flow compound` are unchanged.
+- The review no longer asks a human about steps that come after it, such as the pull request text or
+  the wrap-up.
+- The "delegate returned" note also follows the `task-builder` and `plan-reviewer` agents.
+- A refused feature gate says that an earlier yes to a question that named it counts too.
 - `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
   outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
   `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
