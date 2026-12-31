@@ -27,7 +27,8 @@ fn bare(mut s: &str) -> &str {
 }
 
 /// `entry` is a file or folder prefix, or, with `*` or `?`, a
-/// [`glob_match`] glob over the whole path. An empty entry covers nothing.
+/// [`glob_match`] glob over the whole path; `x/**` also covers the folder `x`.
+/// An empty entry covers nothing.
 pub fn covers(entry: &str, path: &str) -> Option<Rank> {
     let (entry, path) = (bare(entry), bare(path));
     if entry.is_empty() {
@@ -36,6 +37,9 @@ pub fn covers(entry: &str, path: &str) -> Option<Rank> {
     let glob = entry.contains(['*', '?']);
     let hit = if glob {
         glob_match(entry, path)
+            || entry
+                .strip_suffix("/**")
+                .is_some_and(|folder| glob_match(folder, path))
     } else {
         path.strip_prefix(entry)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -69,6 +73,20 @@ mod tests {
         assert_eq!(covers("src/*.rs", "src/a/b.rs"), None);
         assert!(covers("**/*.rs", "src/a/b.rs").unwrap().any_depth);
         assert!(!covers("src/*.rs", "src/a.rs").unwrap().any_depth);
+    }
+
+    #[test]
+    fn a_folder_glob_covers_its_folder() {
+        assert!(covers("src/billing/**", "src/billing").unwrap().prefix);
+        assert_eq!(
+            covers("src/billing/**", "src/billing/"),
+            covers("src/billing/**", "src/billing")
+        );
+        assert!(covers("**/billing/**", "src/billing").unwrap().any_depth);
+        assert!(covers("src/*/**", "src/billing").is_some());
+        assert_eq!(covers("src/billing/**", "src/bill"), None);
+        assert_eq!(covers("src/billing/*", "src/billing"), None);
+        assert_eq!(covers("src/billing/**/*.rs", "src/billing"), None);
     }
 
     #[test]

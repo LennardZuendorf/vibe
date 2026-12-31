@@ -10,6 +10,7 @@ prints `"layout": "layered"` for it; `vibe-spec init` creates one.
   README.md  AGENTS.md          # entry and scoped guide
   product.md tech.md design.md plan.md   # the four hubs: type: hub, ≤150 lines, links only
   lessons.md                    # tagged lessons, no line budget
+  contexts/<context>/           # root only: README.md is the context, other notes are capabilities
   areas/ flows/ concepts/ platform/ tech/ decisions/ questions/   # kind folders: typed notes
   parts/<part>/                 # a part hub plus its own kind folders
   features/<feature>/           # fallback feature layer only
@@ -21,10 +22,13 @@ prints `"layout": "layered"` for it; `vibe-spec init` creates one.
 1. A hub holds no detail. It says what the area is in one or two lines and links notes.
 2. A note sits in the kind folder that matches its `type:`, is at most 200 lines, and
    has `updated:`. Over budget: split it into a folder with its own `README.md` hub.
-3. Note types by folder: `areas/` area, `flows/` flow, `concepts/` concept,
+3. Note types by folder: `contexts/<context>/README.md` context, any other note
+   beside it capability, `areas/` area, `flows/` flow, `concepts/` concept,
    `platform/` platform, `tech/` tech, `decisions/` decision, `questions/` question.
-4. An area note lists the code it covers in `code:` (paths that exist). A tech note
-   lists the files it governs in `applies:` (a glob).
+4. A context or area note lists the code it covers in `code:`; a path need not exist
+   yet. A capability has no `code:` of its own: it inherits its context's, and needs
+   that `README.md` beside it. A tech note lists the files it governs in `applies:`
+   (a glob). `contexts/` exists only at the root, never in `parts/`.
 5. File and folder names are lowercase kebab-case and unique across the tree.
 6. Every note is linked from a hub, a part hub or its folder `README.md`.
 7. A topic is a note in a kind folder, never a root `*-<topic>.md` file.

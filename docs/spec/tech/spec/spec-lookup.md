@@ -18,7 +18,7 @@ Back to [Spec Framework — Tech](../spec.md).
 `code:` says what a note describes, `applies:` what a rule governs. `vibe_core::scope::covers` matches both, against paths relative to the project root. That root is the folder that owns the spec root, as in `check-drift`, so it may lie below the Git top level. For a global-first store it is the code checkout.
 
 - An entry without `*` or `?` is a file or a folder prefix that ends at `/`, so `src/bill` does not cover `src/billing/x.rs`.
-- Any other entry is a `vibe_core::glob` glob over the whole path.
+- Any other entry is a `vibe_core::glob` glob over the whole path. An entry `x/**` also covers the folder `x`.
 - A leading `./` or `/` and a trailing `/` change nothing. An empty entry covers nothing.
 
 ## Arguments

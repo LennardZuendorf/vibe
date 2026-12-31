@@ -176,7 +176,7 @@ enum Command {
         #[command(subcommand)]
         command: FeatureCommand,
     },
-    /// Check that merged features left a wrap-up trail.
+    /// Report unbuilt units, test counts, dead paths and leftovers.
     ///
     /// `--pre-merge` also fails on superpowers artifacts left under
     /// docs/superpowers/.

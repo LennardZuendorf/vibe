@@ -1064,21 +1064,18 @@ pub(crate) fn context_result(
     strict: bool,
 ) -> Result<ValidationResult, crate::SpecError> {
     crate::documents::collect(context)?;
-    if scope == ValidationScope::WithCode {
-        context.require_code()?;
-    }
-    let cx = crate::api::Execution::new(runtime);
     let code = if scope == ValidationScope::WithCode {
-        context.checkout.as_deref()
+        Some(context.require_project()?)
     } else {
         None
     };
+    let cx = crate::api::Execution::new(runtime);
     let (levels, mut diagnostics) = check::load_data(&cx, context.checkout.as_deref(), strict)
         .map_err(|e| crate::SpecError::new("invalid_config", e))?;
     let (report, layout, _) = produce(
         &cx,
         &context.spec_root,
-        code,
+        code.as_deref(),
         &context.artifact_root,
         "spec",
         "superpowers",
@@ -1140,9 +1137,11 @@ pub(crate) fn legacy_context_result(
     file: Option<&str>,
 ) -> Result<ValidationResult, crate::SpecError> {
     crate::documents::collect(context)?;
-    if scope == ValidationScope::WithCode {
-        context.require_code()?;
-    }
+    let code = if scope == ValidationScope::WithCode {
+        Some(context.require_project()?)
+    } else {
+        None
+    };
     let cx = crate::api::Execution::new(runtime);
     let (levels, diagnostics) = check::load_data(&cx, context.checkout.as_deref(), strict)
         .map_err(|e| crate::SpecError::new("invalid_config", e))?;
@@ -1157,11 +1156,7 @@ pub(crate) fn legacy_context_result(
     let (report, layout, _) = produce(
         &cx,
         &context.spec_root,
-        if scope == ValidationScope::WithCode {
-            context.checkout.as_deref()
-        } else {
-            None
-        },
+        code.as_deref(),
         &context.artifact_root,
         "spec",
         "superpowers",

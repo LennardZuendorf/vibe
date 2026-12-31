@@ -295,3 +295,18 @@ fn a_spec_root_in_a_subfolder_is_looked_up_from_its_project() {
     assert_eq!(v["unowned"], json!([]));
     assert_eq!(lookup(&app.join("src"), &["a.rs"]), v);
 }
+
+#[test]
+fn a_folder_is_owned_by_a_glob_over_its_contents() {
+    let p = project("lookup-folder-glob");
+    note(
+        &p,
+        "docs/spec/contexts/billing/README.md",
+        "type: context\ncode: src/billing/**",
+        "# Billing\n",
+    );
+    write(&p, "src/billing/a.rs", "\n");
+    let v = lookup(&p, &["src/billing"]);
+    assert_eq!(paths_of(&v), ["docs/spec/contexts/billing/README.md"]);
+    assert_eq!(v["unowned"], json!([]));
+}

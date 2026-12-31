@@ -4,7 +4,7 @@
 Usage: eval/probe [--vibe PATH] [--old PATH] [--crowded] [--show]
 --crowded adds two cases where Claude Code cuts descriptions to fit its skill list.
 vibe fails the 100-skills one today, so CI does not pass it.
-Exit 0: every shipped skill, the house rules and vibe's two spec tools arrive, a guest repository
+Exit 0: every shipped skill, the house rules and vibe's three spec tools arrive, a guest repository
 is untouched, an upgrade from the released vibe delivers the new text, and `vibe reflect` reads
 the transcript this Claude Code writes.
 1: something does not. 2: the setup is broken.

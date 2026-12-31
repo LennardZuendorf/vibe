@@ -10,7 +10,7 @@ validator keeps the structure, links and frontmatter honest. It also works on it
 ```bash
 vibe spec init                # seed docs/spec/, never overwriting a file
 vibe spec validate --strict   # check structure, links and frontmatter
-vibe spec check-drift         # find merged features that left no trail
+vibe spec check-drift         # find unbuilt units, test counts, dead paths, leftovers
 vibe spec lessons-for auth    # print the lessons tagged for one area
 ```
 

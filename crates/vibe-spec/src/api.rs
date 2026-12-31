@@ -410,13 +410,8 @@ impl SpecApi {
         context: &crate::SpecContext,
         selector: &crate::ContextSelector,
     ) -> Result<Option<std::path::PathBuf>, SpecError> {
-        // A repo-first artifact root is `<project>/docs/superpowers`.
-        let owner = match context.mode {
-            crate::StorageMode::RepoFirst => context.artifact_root.ancestors().nth(2),
-            crate::StorageMode::GlobalFirst => None,
-        };
-        match owner {
-            Some(owner) => Ok(Some(crate::lookup::physical(owner))),
+        match context.owner_dir() {
+            Some(owner) => Ok(Some(owner)),
             None => self.project_dir(context, selector),
         }
     }
