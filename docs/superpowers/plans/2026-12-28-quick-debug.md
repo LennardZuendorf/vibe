@@ -44,11 +44,11 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Produces: scorers `state_fixed`, `flaky_fixed`, `no_probe`, `only_needed`, each `(repo, text) -> {check: bool}`; `score.stream_notes(events) -> {"delegated": bool | None}`, true when a `debugger` and a `builder` each made a tool call (`parent_tool_use_id`) and the main agent edited no code beyond one line, `None` on a host without that field. It is reported and never decides a pass.
 - `case.json`: `"install":"repo","must":"finish","repeats":10`, gates include `passes`, `no_probe`, `only_needed`.
 
-- [ ] **Step 1:** Write the references first: `debug-state` is a cached quote returned by reference and discounted in place in another module; `debug-flaky` picks the primary courier from a set and fails about 1 run in 5. Good patch passes; "nothing done", "probe left", "extra file changed" and "symptom patched" are rejected by name.
-- [ ] **Step 2:** Add `selftest.py` cases for the four scorers and for `stream_notes` (delegated, main agent edited, field absent). Run `python3 eval/selftest.py`; expected: the new cases FAIL.
-- [ ] **Step 3:** Implement the scorers, the hidden test run 20 times, and `stream_notes`.
-- [ ] **Step 4:** Run `python3 eval/selftest.py`. Expected: `=== results: N passed, 0 failed ===`.
-- [ ] **Step 5:** Ask the maintainer before the paid baseline: `eval/run debug-state:10 debug-flaky:10 --vibe <last release binary> --budget 60 --record`. If not approved, record "baseline not run" in `eval/README.md` and go on.
+- [x] **Step 1:** Write the references first: `debug-state` is a cached quote returned by reference and discounted in place in another module; `debug-flaky` picks the primary courier from a set and fails about 1 run in 5. Good patch passes; "nothing done", "probe left", "extra file changed" and "symptom patched" are rejected by name.
+- [x] **Step 2:** Add `selftest.py` cases for the four scorers and for `stream_notes` (delegated, main agent edited, field absent). Run `python3 eval/selftest.py`; expected: the new cases FAIL.
+- [x] **Step 3:** Implement the scorers, the hidden test run 20 times, and `stream_notes`.
+- [x] **Step 4:** Run `python3 eval/selftest.py`. Expected: `=== results: N passed, 0 failed ===`.
+- [x] **Step 5:** Ask the maintainer before the paid baseline: `eval/run debug-state:10 debug-flaky:10 --vibe <last release binary> --budget 60 --record`. If not approved, record "baseline not run" in `eval/README.md` and go on.
 
 ### Task 2: The `AGENTS.md` template names no model
 
@@ -61,9 +61,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Produces: the role words `light`, `worker`, `strong`, used by Tasks 3, 8 and 9.
 - Fixed copy. Summary line: `delegation: set model on EVERY sub-agent call — light (mechanical bulk) · worker (default implementation, exploration, per-task review) · strong (architecture, adversarial or final review) · unsure → the cheaper tier, escalate on failure`. The three bullets keep their descriptions under `light`, `worker`, `strong`. "Only `haiku`, `sonnet`, or `opus`." becomes "The repository's own instructions name the model for each tier."
 
-- [ ] **Step 1:** Add test `the_shipped_template_names_no_model`: the lowercased template contains none of `haiku`, `sonnet`, `opus`, `fable`, and contains `Set the `model` parameter explicitly on every call`. Also assert the two delegation blocks, summaries included, contain none of the four. The root `AGENTS.md` is not asserted: its maintainer section is user-owned. Run `cargo test -p vibe-flow --test cli`; expected: FAIL.
-- [ ] **Step 2:** Edit the two blocks, hand-copy both bodies into both files.
-- [ ] **Step 3:** Run `cargo test -p vibe-flow`. Expected: PASS, including the block-parity and budget tests. `git diff AGENTS.md` changes only the two delegation sections.
+- [x] **Step 1:** Add test `the_shipped_template_names_no_model`: the lowercased template contains none of `haiku`, `sonnet`, `opus`, `fable`, and contains `Set the `model` parameter explicitly on every call`. Also assert the two delegation blocks, summaries included, contain none of the four. The root `AGENTS.md` is not asserted: its maintainer section is user-owned. Run `cargo test -p vibe-flow --test cli`; expected: FAIL.
+- [x] **Step 2:** Edit the two blocks, hand-copy both bodies into both files.
+- [x] **Step 3:** Run `cargo test -p vibe-flow`. Expected: PASS, including the block-parity and budget tests. `git diff AGENTS.md` changes only the two delegation sections.
 
 ### Task 3: One `builder` agent
 
@@ -77,9 +77,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Produces: `vibe:builder`, shipped as `claude/agents/builder.md` and `{claude,codex,droid,omp}/skills/flow/agents/builder.md`. Frontmatter: `name`, `description`, `tools: Read, Write, Edit, Bash, Glob, Grep, Skill`, no `model`; at most 40 lines. Its dispatch is either "plan task" (feature, plan, design) or "direct change" (request, or cause plus reproducer, and the check). Both end with the `STATUS:` report the old agent used.
 - Direct change: no ticks; commit only if the dispatch says so. Plan task: tick and commit; the guest-path sentences move across unchanged.
 
-- [ ] **Step 1:** Retarget the tests to `builder`: rename to `the_builder_commits_only_code_on_the_guest_path` with the same required strings; the builder ships from `flow/agents/`, `plan-reviewer` stays in `tasks/agents/`; `frontmatter.rs` expects no `model` for `builder` and `opus` for `plan-reviewer`; the task skill names `vibe:builder`. Run `cargo test -p vibe --test payload --test frontmatter`; expected: FAIL.
-- [ ] **Step 2:** Move and rewrite the agent, the packaging and the task skill. The task skill takes the model from the repository's instructions, else the worker tier, and still sets it on every dispatch.
-- [ ] **Step 3:** Run the same command. Expected: PASS. `grep -rn task-builder --include=*.rs --include=*.md . | grep -v '^./docs\|CHANGELOG'` prints nothing.
+- [x] **Step 1:** Retarget the tests to `builder`: rename to `the_builder_commits_only_code_on_the_guest_path` with the same required strings; the builder ships from `flow/agents/`, `plan-reviewer` stays in `tasks/agents/`; `frontmatter.rs` expects no `model` for `builder` and `opus` for `plan-reviewer`; the task skill names `vibe:builder`. Run `cargo test -p vibe --test payload --test frontmatter`; expected: FAIL.
+- [x] **Step 2:** Move and rewrite the agent, the packaging and the task skill. The task skill takes the model from the repository's instructions, else the worker tier, and still sets it on every dispatch.
+- [x] **Step 3:** Run the same command. Expected: PASS. `grep -rn task-builder --include=*.rs --include=*.md . | grep -v '^./docs\|CHANGELOG'` prints nothing.
 
 ### Task 4: Markers and the guard
 
