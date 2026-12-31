@@ -85,13 +85,18 @@ passes, the cause is refused.
   session stays open for the proof: `vibe debug run --as proof` repeats the failing command in the
   directory where it failed and prints `proven:` or `not proven:`. It counts runs of that command in
   that directory only. For a failure recorded only by hand
-  it prints `by hand:`: the user repeats the steps, then `vibe debug run --manual clean`. After the
-  verdict, `vibe debug end`.
+  it prints `by hand:`: the user repeats the steps, then `vibe debug run --manual clean`. After
+  `proven:`, [move the reproducer out](#remove-the-reproducer) before the review. After the verdict,
+  `vibe debug end`.
 - The user only asked why: answer with the cause and the counts, [remove the reproducer](#remove-the-reproducer),
   run `vibe debug end`, then `vibe flow state set idle`.
 - The fix does not hold: record `NOT_FIXED` and dispatch again. The cursor stays in `quick.fix`.
 
 ## Remove the reproducer
 
-Do this before `vibe debug end`, which drops the record of the files at start. `vibe debug clean --check`
-lists what changed since then. Delete only the files that a debugger reported as created; report any other.
+`vibe debug clean --check` lists what changed since start. Touch only the files that a debugger reported
+as created; report any other. A reproducer that became the regression test stays.
+
+- After a fix: move the files to a temporary folder outside the tree after `proven:` and before the review,
+  so the review sees the tree that ships. If the work returns to `quick.fix`, put them back for the proof.
+- Without a fix: delete them before `vibe debug end`, which drops the record of the files at start.

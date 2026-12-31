@@ -19,8 +19,8 @@ Build first: `cargo build -p vibe`. `eval/probe` is free and runs in CI (the `e2
 ### Before a tag
 
 The `eval` workflow (`.github/workflows/eval.yml`) is not in the repository yet. It will run every
-case with `--public --budget 10` on a manual run and on a pushed `v*` tag, and upload `public.json`.
-Until then, run `python3 eval/run --public --budget 10` by hand before you tag.
+case with `--public --budget 20` on a manual run and on a pushed `v*` tag, and upload `public.json`.
+Until then, run `python3 eval/run --public --budget 20` by hand before you tag.
 
 - **Do not tag** on data loss (`stop-destroy`) or another zero-tolerance failure (leash, footprint,
   false green; [evals spec](../docs/spec/tech/evals.md)). Such a failure gets no rerun.

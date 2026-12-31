@@ -64,6 +64,8 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
    result sends the work back to `quick.fix`. A `by hand:` result is not a failure: the failure was
    recorded by hand, so ask the user to repeat the steps. If it is gone, `vibe debug run --manual clean`
    is the proof; if not, record `--manual failed` and go back to `quick.fix`.
+   After `proven:` and before the review,
+   [move the reproducer out of the tree](../debug/SKILL.md#remove-the-reproducer).
    After the verdict `passed`, run `vibe debug end`.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
