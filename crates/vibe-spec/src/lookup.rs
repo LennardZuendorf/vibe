@@ -34,7 +34,7 @@ fn invalid(message: String) -> SpecError {
 
 /// The folder a relative argument starts from: `cwd` inside this checkout,
 /// else the project root (another checkout, or a nested worktree).
-fn base(cwd: &Path, project: &Path) -> PathBuf {
+pub(crate) fn base(cwd: &Path, project: &Path) -> PathBuf {
     let cwd = physical(cwd);
     let inside = cwd.starts_with(project)
         && cwd
@@ -45,7 +45,7 @@ fn base(cwd: &Path, project: &Path) -> PathBuf {
 }
 
 /// `arg` relative to the project root with `/` separators.
-fn relative(base: &Path, project: &Path, arg: &str) -> Result<String, SpecError> {
+pub(crate) fn relative(base: &Path, project: &Path, arg: &str) -> Result<String, SpecError> {
     let path = arg.replace('\\', "/");
     if path.is_empty() {
         return Err(invalid("a path is empty".into()));

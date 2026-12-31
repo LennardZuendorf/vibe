@@ -131,11 +131,11 @@ Needs spec-engine Tasks 1 and 2.
 
 An entry's match list is its `**Applies:**`, else its topic file's `applies`; an entry in `lessons.md` with neither always matches. With paths, keep entries that cover one; rank by the smallest `Rank` over that list and the queried paths. `--task` adds the backticked paths of task `<n>`'s `**Files:**` block in that feature's plan (parser: `crates/vibe-spec/src/tasks.rs`), `:line` suffixes removed.
 
-- [ ] **Step 1: Write the failing tests:** `the_closest_path_entry_comes_first`; `an_entry_applies_overrides_its_file`; `an_absolute_path_is_made_relative` and `a_path_outside_the_project_exits_2` (Review Focus 1); `a_path_that_does_not_exist_still_matches`; `task_paths_select_lessons`.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test memory` — they fail.
-- [ ] **Step 3: Implement** in `lookup`.
-- [ ] **Step 4: Run** the same command — pass.
-- [ ] **Step 5: Commit** `feat(cli): match lessons by path`.
+- [x] **Step 1: Write the failing tests:** `the_closest_path_entry_comes_first`; `an_entry_applies_overrides_its_file`; `an_absolute_path_is_made_relative` and `a_path_outside_the_project_exits_2` (Review Focus 1); `a_path_that_does_not_exist_still_matches`; `task_paths_select_lessons`.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test memory` — they fail.
+- [x] **Step 3: Implement** in `lookup`.
+- [x] **Step 4: Run** the same command — pass.
+- [x] **Step 5: Commit** `feat(cli): match lessons by path`.
 
 ### Task 6: Validate topic files
 

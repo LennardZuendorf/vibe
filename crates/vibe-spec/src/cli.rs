@@ -447,8 +447,13 @@ pub fn run_cli(
 
 #[derive(Subcommand)]
 enum MemoryCommand {
-    /// List the lessons that apply: `must` first, then newest.
+    /// List the lessons that apply: `must` first, then the closest match.
     For {
+        /// Files or folders, which need not exist yet.
+        paths: Vec<String>,
+        /// Add the files a plan task lists.
+        #[arg(long, num_args = 2, value_names = ["FEATURE", "N"])]
+        task: Option<Vec<String>>,
         /// Keep lessons whose `When` or `Tags` holds this state.
         #[arg(long)]
         state: Option<String>,
@@ -598,10 +603,23 @@ enum ReconcileCommand {
     },
 }
 
+/// The two values of `--task`.
+fn task_of(values: Option<&[String]>) -> Result<Option<(String, u32)>, crate::SpecError> {
+    let Some([feature, number]) = values else {
+        return Ok(None);
+    };
+    let number = number.parse().map_err(|_| {
+        crate::SpecError::new("invalid_lesson", format!("{number:?} is not a task number"))
+    })?;
+    Ok(Some((feature.clone(), number)))
+}
+
 fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, crate::SpecError> {
     use crate::memory::{Note, Query, home, learn, lookup};
     match command {
         MemoryCommand::For {
+            paths,
+            task,
             state,
             agent,
             topic,
@@ -611,7 +629,8 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
             let found = lookup(
                 &home(runtime, &selector.context())?,
                 &Query {
-                    paths: Vec::new(),
+                    paths: paths.clone(),
+                    task: task_of(task.as_deref())?,
                     state: state.clone(),
                     agent: agent.clone(),
                     topic: topic.clone(),

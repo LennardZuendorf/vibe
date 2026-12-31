@@ -475,3 +475,113 @@ fn a_learned_lesson_keeps_validate_strict_green() {
     let after = spec(&f.code, &["validate", "--strict"], &[]);
     assert_eq!(after.code, 0, "{}", after.text());
 }
+
+#[test]
+fn the_closest_path_entry_comes_first() {
+    let f = spec_fixture("memory-closest");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Always\n**Date:** 2026-03-01\n\
+         ### Any depth\n**Applies:** **/*.rs\n\
+         ### Folder\n**Applies:** src\n\
+         ### Exact\n**Applies:** src/a.rs\n\
+         ### Other\n**Applies:** docs\n\
+         ### Law\n**Level:** must\n**Applies:** **/*.rs\n",
+    );
+    assert_eq!(
+        found(&f, &["src/a.rs"]),
+        ["law", "exact", "folder", "any-depth", "always"]
+    );
+}
+
+#[test]
+fn an_entry_applies_overrides_its_file() {
+    let f = spec_fixture("memory-override");
+    write(
+        &f.code,
+        "docs/spec/lessons/shell.md",
+        "---\ntype: lessons\ndescription: d\napplies: [scripts/*.sh, install.sh]\n---\n\
+         ### Inherits\n### Own\n**Applies:** src\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/bare.md",
+        "---\ntype: lessons\ndescription: d\n---\n### Nothing to match\n",
+    );
+    assert_eq!(found(&f, &["scripts/x.sh"]), ["inherits"]);
+    assert_eq!(found(&f, &["src/lib.rs"]), ["own"]);
+    assert_eq!(found(&f, &["install.sh", "src"]).len(), 2);
+}
+
+#[test]
+fn an_absolute_path_is_made_relative() {
+    let f = spec_fixture("memory-absolute");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### A\n**Applies:** src/a.rs\n",
+    );
+    let absolute = f.code.join("src/a.rs");
+    assert_eq!(found(&f, &[absolute.to_str().unwrap()]), ["a"]);
+    std::fs::create_dir_all(f.code.join("src")).unwrap();
+    let out = memory(&f, &f.code.join("src"), &["for", "./a.rs"]);
+    assert!(out.text().contains("(a, "), "{}{}", out.text(), out.stderr);
+}
+
+#[test]
+fn a_path_outside_the_project_exits_2() {
+    let f = spec_fixture("memory-outside");
+    write(&f.code, "docs/spec/lessons.md", "### Always\n");
+    for path in ["/etc/passwd", "../other/a.rs"] {
+        let out = memory(&f, &f.code, &["for", path]);
+        assert_eq!((out.code, out.text().as_str()), (2, ""), "{}", out.stderr);
+    }
+}
+
+#[test]
+fn a_path_that_does_not_exist_still_matches() {
+    let f = fixture("memory-unbuilt");
+    let out = memory(&f, &f.code, &["learn", "Soon", "--applies", "new/**"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(found(&f, &["new/deep/file.rs"]), ["soon"]);
+    assert!(found(&f, &["old/file.rs"]).is_empty());
+}
+
+#[test]
+fn task_paths_select_lessons() {
+    let lessons = "### One\n**Applies:** src/a.rs\n### Two\n**Applies:** src/b.rs\n\
+                   ### Three\n**Applies:** docs/c.md\n### Four\n**Applies:** src/d.rs\n";
+    let plan = "# Plan\n\n### Task 1: first\n\n**Files:**\n- Modify: `src/{a,b}.rs`, `docs/c.md:12-20`\n\n\
+                **Interfaces:**\n- Consumes: `src/d.rs`\n\n- [ ] step\n\n### Task 2: none\n\n- [ ] step\n";
+    let f = spec_fixture("memory-task");
+    write(&f.code, "docs/spec/lessons.md", lessons);
+    write(&f.code, "docs/superpowers/plans/2026-01-01-thing.md", plan);
+    assert_eq!(
+        found(&f, &["--task", "thing", "1"]),
+        ["one", "three", "two"]
+    );
+    assert!(found(&f, &["--task", "thing", "2"]).is_empty());
+    for (args, code) in [
+        (["thing", "9"], 1),
+        (["absent", "1"], 1),
+        (["../x", "1"], 2),
+    ] {
+        let out = memory(&f, &f.code, &["for", "--task", args[0], args[1]]);
+        assert_eq!(out.code, code, "{args:?}: {}", out.stderr);
+    }
+    // A repository without a spec has its plans in the checkout.
+    let guest = fixture("memory-task-guest");
+    write(
+        &guest.code,
+        "docs/superpowers/plans/2026-01-01-thing.md",
+        plan,
+    );
+    let out = memory(
+        &guest,
+        &guest.code,
+        &["learn", "Mind a", "--applies", "src/a.rs"],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(found(&guest, &["--task", "thing", "1"]), ["mind-a"]);
+}

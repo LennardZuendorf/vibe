@@ -2,6 +2,8 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use vibe_core::scope::{Rank, covers};
+
 use crate::api::Execution;
 use crate::text::{Fences, lossy, md_files, name_of, trim_space};
 use crate::{ContextSelector, Runtime, SpecContext, SpecError, StorageMode};
@@ -468,8 +470,10 @@ const MAX_CHARS: usize = 1500;
 /// What a lookup is about. A field left out does not filter.
 #[derive(Clone, Debug, Default)]
 pub struct Query {
-    /// Not matched yet.
+    /// Relative to the current directory, or absolute. They need not exist.
     pub paths: Vec<String>,
+    /// A feature and a task number: adds the paths of its `**Files:**` block.
+    pub task: Option<(String, u32)>,
     pub state: Option<String>,
     pub agent: Option<String>,
     pub topic: Option<String>,
@@ -493,20 +497,181 @@ fn selected(entry: &Entry, query: &Query) -> bool {
         .is_none_or(|topic| entry.file == format!("lessons/{topic}.md"))
 }
 
-/// The lessons for a query: `must` first, then newest, then id. At most
+/// The backticked paths of the `**Files:**` block of a task section, with
+/// `{a,b}` spelled out and `:line` suffixes removed.
+fn files_block(section: &[&str]) -> Vec<String> {
+    section
+        .iter()
+        .map(|line| line.trim_end())
+        .skip_while(|line| !line.starts_with("**Files:**"))
+        .enumerate()
+        .take_while(|(n, line)| {
+            *n == 0 || line.is_empty() || line.starts_with([' ', '\t']) || line.starts_with("- ")
+        })
+        .filter(|(_, line)| !line.trim_start().starts_with("- ["))
+        .flat_map(|(_, line)| line.split('`').skip(1).step_by(2))
+        .filter(|path| !path.contains(char::is_whitespace))
+        .flat_map(braces)
+        .map(|path| match path.split_once(':') {
+            Some((file, lines)) if lines.starts_with(|c: char| c.is_ascii_digit()) => {
+                file.to_owned()
+            }
+            _ => path,
+        })
+        .collect()
+}
+
+/// `a/{b,c}.rs` as `a/b.rs` and `a/c.rs`. Braces do not nest.
+fn braces(path: &str) -> Vec<String> {
+    let parts = path.split_once('{').and_then(|(head, rest)| {
+        let (names, tail) = rest.split_once('}')?;
+        Some((head, names, tail))
+    });
+    let Some((head, names, tail)) = parts else {
+        return vec![path.to_owned()];
+    };
+    // `[id]` and `{id}` in a route are names, not a choice.
+    if !names.contains(',') {
+        return vec![path.to_owned()];
+    }
+    names
+        .split(',')
+        .flat_map(|name| braces(&format!("{head}{}{tail}", name.trim())))
+        .collect()
+}
+
+/// The paths task `number` of `feature` lists, from its plan.
+fn task_paths(home: &Home, feature: &str, number: u32) -> Result<Vec<String>, SpecError> {
+    if !crate::query::valid_name(feature) {
+        return Err(SpecError::new(
+            "invalid_feature",
+            "expected lowercase-kebab feature name",
+        ));
+    }
+    let superpowers = home.context.as_ref().map_or_else(
+        || home.project_root.join("docs/superpowers"),
+        |c| c.artifact_root.clone(),
+    );
+    let fallback = home.dir.join("features").join(feature).join("plan.md");
+    let (plan, heading) = match crate::query::newest(&superpowers.join("plans"), feature, ".md") {
+        Some(plan) => (plan, format!("### Task {number}")),
+        // A guest folder holds lessons only.
+        None if home.context.is_some() && fallback.is_file() => {
+            (fallback, format!("### {feature}/{number}"))
+        }
+        None => {
+            return Err(SpecError::new(
+                "plan_not_found",
+                format!("no plan for {feature}"),
+            ));
+        }
+    };
+    let text = lossy(&std::fs::read(&plan).map_err(|e| unwritable(&plan, &e))?);
+    let mut fences = Fences::new();
+    let mut section = Vec::new();
+    let mut open = false;
+    let mut found = false;
+    for line in text.lines() {
+        if fences.skip(line.as_bytes()) {
+            continue;
+        }
+        if line.starts_with("## ") || line.starts_with("### ") {
+            open = line
+                .trim_end()
+                .strip_prefix(&heading)
+                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()));
+            found |= open;
+        } else if open {
+            section.push(line);
+        }
+    }
+    if !found {
+        return Err(SpecError::new(
+            "task_not_found",
+            format!("{feature} has no task {number}"),
+        ));
+    }
+    Ok(files_block(&section))
+}
+
+/// The paths of a query relative to the project root; `None` when the query
+/// names neither paths nor a task.
+fn queried(home: &Home, query: &Query) -> Result<Option<Vec<String>>, SpecError> {
+    if query.paths.is_empty() && query.task.is_none() {
+        return Ok(None);
+    }
+    let project = crate::lookup::physical(&home.project_root);
+    let base = crate::lookup::base(&home.runtime.cwd, &project);
+    let mut paths = query
+        .paths
+        .iter()
+        .map(|path| crate::lookup::relative(&base, &project, path))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some((feature, number)) = &query.task {
+        // A plan may name files of another repository; those match nothing.
+        paths.extend(
+            task_paths(home, feature, *number)?
+                .iter()
+                .filter_map(|path| crate::lookup::relative(&project, &project, path).ok()),
+        );
+    }
+    Ok(Some(paths))
+}
+
+/// The `applies` of a topic file, for its entries without their own.
+fn file_applies(dir: &Path, file: &str) -> Vec<String> {
+    if file == "lessons.md" {
+        return Vec::new();
+    }
+    std::fs::read(dir.join(file))
+        .ok()
+        .and_then(|text| crate::frontmatter::parse(&text))
+        .map_or_else(Vec::new, |fm| fm.paths("applies"))
+}
+
+/// Whether an entry applies to the paths, and how closely: `None` drops it,
+/// `Some(None)` is a lesson of `lessons.md` that applies everywhere.
+fn matched(dir: &Path, entry: &Entry, paths: &[String]) -> Option<Option<Rank>> {
+    let applies = if entry.applies.is_empty() {
+        file_applies(dir, &entry.file)
+    } else {
+        entry.applies.clone()
+    };
+    if applies.is_empty() {
+        return (entry.file == "lessons.md").then_some(None);
+    }
+    applies
+        .iter()
+        .flat_map(|a| paths.iter().filter_map(move |p| covers(a, p)))
+        .min()
+        .map(Some)
+}
+
+/// The lessons for a query: `must` first, then the closest path entry, newest,
+/// id. At most
 /// [`MAX_LESSONS`] and [`MAX_CHARS`] of title and rule; a `must` is never cut.
 pub fn lookup(home: &Home, query: &Query) -> Result<Vec<Entry>, SpecError> {
-    let mut entries = read_dir(&home.dir);
-    entries.retain(|e| selected(e, query));
-    entries.sort_by(|a, b| {
+    let paths = queried(home, query)?;
+    let mut entries: Vec<(Option<Rank>, Entry)> = read_dir(&home.dir)
+        .into_iter()
+        .filter(|e| selected(e, query))
+        .filter_map(|e| match &paths {
+            Some(paths) => matched(&home.dir, &e, paths).map(|rank| (rank, e)),
+            None => Some((None, e)),
+        })
+        .collect();
+    entries.sort_by(|(near_a, a), (near_b, b)| {
         (b.level == Level::Must)
             .cmp(&(a.level == Level::Must))
+            .then_with(|| near_a.is_none().cmp(&near_b.is_none()))
+            .then_with(|| near_a.cmp(near_b))
             .then_with(|| b.date.cmp(&a.date))
             .then_with(|| a.id.cmp(&b.id))
     });
     let (mut count, mut chars) = (0, 0);
     Ok(entries
         .into_iter()
+        .map(|(_, e)| e)
         .take_while(|e| {
             count += 1;
             chars += e.title.chars().count() + e.rule.as_deref().map_or(0, |r| r.chars().count());
