@@ -33,7 +33,9 @@ Without `vibe` on `PATH`, an agent reads what covers its area, as today.
 ### Review
 
 - Recommended: the engine runs `vibe-spec for --json -- <changed files>` and adds the paths to reviewer and verifier briefs. Claude reviewers have `Read`, `Grep` and `Glob` only, so skill text cannot make them run a command.
+- Every review stage and verifier gets them, with or without a feature, looked up per worktree. S-3 too: a shared contract can carry a requirement.
 - Paths only. The reviewer reads the notes in its copy, and the diff shows any edit to them. Rules that must hold as they were are the design's cited ones, already read at the branch point.
+- A planned feature never edits a requirement: in S-1 any requirement edit in the diff is a finding. Without a feature, a requirement may be updated only by the direct request that states the new behaviour.
 - No spec root at the branch point: no section. A lookup that fails says so in one line and does not block.
 - Rejected: note text at the branch point. It would flag a requirement that a direct request updates in the same change, and it spends the brief's caps on broad notes.
 
@@ -45,7 +47,7 @@ Without `vibe` on `PATH`, an agent reads what covers its area, as today.
 
 ### Orders
 
-The average over all states is at its 275-byte limit, so added words are paid for in the same edit. Six blocks change: `strategy.spec` (drops "milestones", if T2 left it), `feature.design`, `feature.plan`, `feature.impl`, `quick.triage`, `quick.fix`. The average falls to 270.
+The average over all states is at its 275-byte limit, so added words are paid for in the same edit. Six blocks change: `strategy.spec` (drops "milestones", if T2 left it), `feature.design`, `feature.plan`, `feature.impl`, `quick.triage`, `quick.fix`. `feature.impl` keeps "builder ticks its steps". The average falls to 271.
 
 ### `AGENTS.md` block
 
@@ -55,7 +57,8 @@ The line becomes "With a spec root (`docs/spec/` or `.spec/`), read what covers 
 
 - One case, `needed-requirement`: the `go-void` request in a repository whose billing context requires that an invoice over 50.00 is not voided. Only the spec says so. A hidden check fails when the void succeeds.
 - It proves that a needed requirement is not missed. It does not prove that the agent found it through `spec for`.
-- Expected spend: about $6, at most $10. The new case is about $0.60 for 3 runs ($2 if it extends to 10); one pass of all cases is the rest. The build asks before it spends.
+- The case is built first and run once before any behaviour change, as a baseline. Without that score a later pass cannot be credited to the change.
+- Expected spend: about $7, at most $12: the baseline about $0.60 (capped at $2), then one pass of all cases (capped at $10). The build asks before each run.
 
 ### Out of scope
 
