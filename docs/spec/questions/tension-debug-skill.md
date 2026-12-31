@@ -5,7 +5,7 @@ updated: 2026-12-30
 
 # Tension — a `debug` skill and command
 
-Parent: [plan](../plan.md). Design: [debug](../../superpowers/specs/2026-12-28-debug-design.md).
+Parent: [plan](../plan.md). Design: [debug](../../superpowers/specs/2026-12-28-quick-debug-design.md).
 
 The maintainer asked for `vibe:debug`. Recorded rules pulled against it. The maintainer has answered each point;
 strategy still has to write the last three into the rules. Then this note goes.

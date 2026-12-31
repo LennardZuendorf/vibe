@@ -1,8 +1,8 @@
 # Quick refactor and debug skill — design
 
-Status: rewritten 2026-12-30, not approved. Plan: [debug](../plans/2026-12-28-debug.md), written for the earlier design and to be rewritten after approval.
+Status: approved 2026-12-31. Plan: [quick-debug](../plans/2026-12-28-quick-debug.md).
 
-**Builds on pull request #307, which is not merged.** Where this design names `task`, `task-builder`, `checks.md` files or approval wording, it means #307 as of 2026-12-30. If review changes those, check this design again.
+**Builds on pull request #307**, whose work this branch carries. Where this design names `task`, `task-builder`, `checks.md` files or approval wording, it means #307 as of 2026-12-30. If review changes those, check this design again.
 
 ## Context
 
@@ -75,7 +75,7 @@ New behaviour that was asked for outright is still a direct change and stays in 
 
 **`debug/agents/debugger.md`** is new. It may not start agents. It uses phases 1 to 3 of `superpowers:systematic-debugging` if present, never phase 4, which fixes. Without Superpowers its own text is enough. No `model:` line.
 
-**Models.** The repository's instructions win. Without them the role defaults of D66 apply: `builder` and `debugger` are workers; the next debugger after a failed attempt is strong. Every dispatch sets the model. Claude Code offers `vibe:builder` and `vibe:debugger`; any other host gives a general subagent the text of the file.
+**Models.** The repository's instructions win. The text vibe writes into them names none (see [The `AGENTS.md` template](#the-agentsmd-template)). Without them the role defaults of D66 apply: `builder` and `debugger` are workers; the next debugger after a failed attempt is strong. Every dispatch sets the model. Claude Code offers `vibe:builder` and `vibe:debugger`; any other host gives a general subagent the text of the file.
 
 ## The debugger's contract
 
@@ -159,13 +159,18 @@ quick.fix: skill=vibe · delegate builder (worker) + superpowers:test-driven-dev
 
 D59's four reasons and the `vibe:request` block stay byte for byte. D59 now carries the two extra stops as an amendment by D67; the skills say them where they happen.
 
+### The `AGENTS.md` template
+
+The maintainer: "The template should not name models." So `flow/reference/templates/AGENTS.md`, its source blocks `flow/content/blocks/delegation/{subagents,workflows}.md` and every copy rendered from them name no model, the workflow-script section included. They describe the roles (light, worker, strong) and what each is for, and keep "set the model explicitly on every dispatch". A repository's own sections, such as this one's "Delegation policy (maintainer)", are its own and stay.
+
 ## Files the build touches
 
 | Area | Files |
 |---|---|
 | Skills | new `debug/SKILL.md`, `debug/agents/debugger.md`; `quick/SKILL.md`, `quick/checks.md`; `flow/SKILL.md`; new `flow/agents/builder.md`; `tasks/SKILL.md`; removed `tasks/agents/task-builder.md`; `vibe/SKILL.md` (route above `quick`, counts, argument hint) |
 | Flow data | `flow/state-machine.json` (`quick.*` delegates and the write surface of triage: marked probes and one reproducer); `flow/content/policy.json` (`src-tests`: a `quick.triage` arm that still warns, but names marked probes as allowed); `flow/content/blocks/flow/conduct.md`; `flow/reference/deps.json` if the doctor must know the agents |
-| Rendered from the policy | `flow/reference/templates/AGENTS.md`, `AGENTS.md` |
+| Rendered | `flow/reference/templates/AGENTS.md`, `AGENTS.md` (from the policy and the delegation blocks) |
+| Delegation blocks | `flow/content/blocks/delegation/{subagents,workflows}.md` |
 | `vibe-flow` | new `debug` module; `cmd/{simplify,state,compound}.rs` for the guard; `inject.rs`; `status.rs` (`tier_of` knows only haiku, sonnet and opus, and must read `(worker`, or `dispatch` prints `model: none` and the conduct line disappears); fixtures `policy.json` and `conductor/dispatch-quick.*`; `tests/state_machine.rs`, `hook_prompt.rs`, `review_prose.rs` |
 | `vibe` | `build.rs` (embeds `debug`, and `agents/` of `flow`); `src/payload.rs` (agent folders of `flow` and `debug`); `src/lib.rs`, `src/main.rs`, `src/cmd/` (the command); `src/cmd/install.rs`, `src/cmd/doctor/checks.rs` (skill lists); `src/reflect/checks.rs`; `payload/omp/package.json`; the skill lists and counts in `tests/` |
 | This repository | links `.agents/skills/debug`, `.claude/skills/debug`, `.claude/agents/{builder,debugger}.md`; `.claude/agents/task-builder.md` removed; `scripts/changes.sh` and its test (`debug/*`) |
@@ -197,7 +202,10 @@ Two eval cases: `debug-state` (state that leaks between calls and that reading d
 
 ## Open questions
 
-1. **Who did the work:** is the condition above what "i guess" agreed to? A gate in the product itself cannot be specified: `quick` has no ship gate, and vibe cannot see on every host who made an edit.
-2. **The shipped `AGENTS.md` template names haiku, sonnet and opus** ("Delegating to sub-agents"). In a repository that renders it, vibe's own text counts as the repository's instructions and wins over the role defaults, also on hosts without those models. Recommended: put roles there too, in this build.
-3. **`plan-reviewer` and the `strategy.*` and `feature.*` orders** still pin models. Recommended: a follow-up after #307 merges, to keep this build small.
-4. **`CLAUDE.md`/`AGENTS.md` house rules** say nothing about the one-line exception. Recommended: leave them; the skill holds it.
+1. **Who did the work:** is the condition above what "i guess" agreed to? A gate in the product itself cannot be specified: `quick` has no ship gate, and vibe cannot see on every host who made an edit. The condition stays as written and tentative.
+
+## Answered questions
+
+2. **The shipped `AGENTS.md` template named models.** Answered by the maintainer: "The template should not name models." This build makes the change (see [The `AGENTS.md` template](#the-agentsmd-template)).
+3. **`plan-reviewer` and the `strategy.*`, `feature.*` and `quick.verify` orders** still pin models, as does the review fallback sentence. A follow-up after #307 merges, to keep this build small.
+4. **`CLAUDE.md`/`AGENTS.md` house rules** say nothing about the one-line exception. They stay as they are; the skill holds it.
