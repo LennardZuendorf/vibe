@@ -447,6 +447,23 @@ pub fn run_cli(
 
 #[derive(Subcommand)]
 enum MemoryCommand {
+    /// List the lessons that apply: `must` first, then newest.
+    For {
+        /// Keep lessons whose `When` or `Tags` holds this state.
+        #[arg(long)]
+        state: Option<String>,
+        /// Drop lessons written for other agents.
+        #[arg(long)]
+        agent: Option<String>,
+        /// Keep one topic file.
+        #[arg(long)]
+        topic: Option<String>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
     /// Save a lesson.
     Learn {
         /// The rule, at most 300 characters. Its first line is the title.
@@ -582,8 +599,58 @@ enum ReconcileCommand {
 }
 
 fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, crate::SpecError> {
-    use crate::memory::{Note, home, learn};
+    use crate::memory::{Note, Query, home, learn, lookup};
     match command {
+        MemoryCommand::For {
+            state,
+            agent,
+            topic,
+            json,
+            selector,
+        } => {
+            let found = lookup(
+                &home(runtime, &selector.context())?,
+                &Query {
+                    paths: Vec::new(),
+                    state: state.clone(),
+                    agent: agent.clone(),
+                    topic: topic.clone(),
+                },
+            )?;
+            if *json {
+                let lessons: Vec<_> = found
+                    .iter()
+                    .map(|e| {
+                        serde_json::json!({
+                            "id": e.id,
+                            "title": e.title,
+                            "rule": e.rule,
+                            "level": e.level.as_str(),
+                            "file": e.file,
+                        })
+                    })
+                    .collect();
+                let value = serde_json::json!({"v": 1, "lessons": lessons});
+                return Ok(format!("{value}\n").into_bytes());
+            }
+            let text: String = found
+                .iter()
+                .map(|e| {
+                    let rule = e
+                        .rule
+                        .as_ref()
+                        .map_or_else(String::new, |r| format!(": {r}"));
+                    format!(
+                        "- [{}] {}{rule} ({}, {})\n",
+                        e.level.as_str(),
+                        e.title,
+                        e.id,
+                        e.file
+                    )
+                })
+                .collect();
+            Ok(text.into_bytes())
+        }
         MemoryCommand::Learn {
             text,
             topic,

@@ -112,11 +112,11 @@ In a spec place, write through `crate::transaction::apply` (logical paths `spec/
 
 Selection: `--state s` keeps entries whose `**When:**` (comma list, such as `feature.impl, quick.fix`) or `**Tags:**` holds `s`. `--agent a` drops entries whose `Agents` is non-empty and lacks `a`. `--topic t` keeps that file. Without a filter every entry is a candidate. Order: `must`, newest, id; at most 5 lessons and 1,500 characters; a `must` is never cut.
 
-- [ ] **Step 1: Write the failing tests:** `a_guest_repo_learns_then_finds` (the two commands end to end, repository unchanged); `state_matches_when_or_tags`; `agent_and_topic_filter`; `must_comes_first_then_newest_then_id`; `at_most_five_and_1500_characters`; `a_must_is_never_cut` (six `must` entries give six).
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test memory` — they fail.
-- [ ] **Step 3: Implement `lookup`** and the command.
-- [ ] **Step 4: Run** the same command, plus `cargo test -p vibe --test docs_truth` — pass.
-- [ ] **Step 5: Commit** `feat(cli): add vibe memory for`.
+- [x] **Step 1: Write the failing tests:** `a_guest_repo_learns_then_finds` (the two commands end to end, repository unchanged); `state_matches_when_or_tags`; `agent_and_topic_filter`; `must_comes_first_then_newest_then_id`; `at_most_five_and_1500_characters`; `a_must_is_never_cut` (six `must` entries give six).
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test memory` — they fail.
+- [x] **Step 3: Implement `lookup`** and the command.
+- [x] **Step 4: Run** the same command, plus `cargo test -p vibe --test docs_truth` — pass.
+- [x] **Step 5: Commit** `feat(cli): add vibe memory for`.
 
 ### Task 5: Path matching in `for`
 

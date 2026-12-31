@@ -456,3 +456,56 @@ fn write(home: &Home, file: &str, content: Vec<u8>) -> Result<(), SpecError> {
             unwritable(&path, &e)
         })
 }
+
+const MAX_LESSONS: usize = 5;
+const MAX_CHARS: usize = 1500;
+
+/// What a lookup is about. A field left out does not filter.
+#[derive(Clone, Debug, Default)]
+pub struct Query {
+    /// Not matched yet.
+    pub paths: Vec<String>,
+    pub state: Option<String>,
+    pub agent: Option<String>,
+    pub topic: Option<String>,
+}
+
+fn among<'a>(values: impl IntoIterator<Item = &'a str>, wanted: &str) -> bool {
+    values
+        .into_iter()
+        .any(|v| v.trim().eq_ignore_ascii_case(wanted))
+}
+
+fn selected(entry: &Entry, query: &Query) -> bool {
+    query.state.as_deref().is_none_or(|state| {
+        let when = entry.when.as_deref().unwrap_or_default().split(',');
+        among(when.chain(entry.tags.iter().map(String::as_str)), state)
+    }) && query.agent.as_deref().is_none_or(|agent| {
+        entry.agents.is_empty() || among(entry.agents.iter().map(String::as_str), agent)
+    }) && query
+        .topic
+        .as_deref()
+        .is_none_or(|topic| entry.file == format!("lessons/{topic}.md"))
+}
+
+/// The lessons for a query: `must` first, then newest, then id. At most
+/// [`MAX_LESSONS`] and [`MAX_CHARS`] of title and rule; a `must` is never cut.
+pub fn lookup(home: &Home, query: &Query) -> Result<Vec<Entry>, SpecError> {
+    let mut entries = read_dir(&home.dir);
+    entries.retain(|e| selected(e, query));
+    entries.sort_by(|a, b| {
+        (b.level == Level::Must)
+            .cmp(&(a.level == Level::Must))
+            .then_with(|| b.date.cmp(&a.date))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let (mut count, mut chars) = (0, 0);
+    Ok(entries
+        .into_iter()
+        .take_while(|e| {
+            count += 1;
+            chars += e.title.chars().count() + e.rule.as_deref().map_or(0, |r| r.chars().count());
+            e.level == Level::Must || (count <= MAX_LESSONS && chars <= MAX_CHARS)
+        })
+        .collect())
+}

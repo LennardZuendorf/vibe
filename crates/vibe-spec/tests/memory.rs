@@ -353,3 +353,115 @@ fn a_global_first_project_saves_to_the_store_spec_root() {
     assert_eq!(ids(&h.dir), ["kept-in-the-store", "and-a-second"]);
     assert_eq!(status(&f), "");
 }
+
+/// The ids `memory for --json` returns with these arguments.
+fn found(f: &Fixture, args: &[&str]) -> Vec<String> {
+    let mut argv = vec!["for", "--json"];
+    argv.extend_from_slice(args);
+    let out = memory(f, &f.code, &argv);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value["v"], 1);
+    value["lessons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_guest_repo_learns_then_finds() {
+    let f = fixture("memory-for-guest");
+    let out = memory(&f, &f.code, &["for"]);
+    assert_eq!((out.code, out.text().as_str()), (0, ""), "{}", out.stderr);
+    assert!(!f.store.exists());
+    assert_eq!(memory(&f, &f.code, &["learn", "Run the checks"]).code, 0);
+    let out = memory(&f, &f.code, &["for"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        out.text(),
+        "- [hint] Run the checks: Run the checks (run-the-checks, lessons.md)\n"
+    );
+    let out = memory(&f, &f.code, &["for", "--json"]);
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        value["lessons"][0],
+        serde_json::json!({"id":"run-the-checks","title":"Run the checks",
+            "rule":"Run the checks","level":"hint","file":"lessons.md"})
+    );
+    assert_eq!(status(&f), "");
+    assert!(!f.code.join(".vibe").exists());
+}
+
+#[test]
+fn state_matches_when_or_tags() {
+    let f = spec_fixture("memory-state");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### A\n**When:** feature.impl, quick.fix\n### B\n**Tags:** Quick.Fix, x\n### C\n**Tags:** other\n",
+    );
+    assert_eq!(found(&f, &["--state", "quick.fix"]), ["a", "b"]);
+    assert_eq!(found(&f, &["--state", "feature.impl"]), ["a"]);
+    assert_eq!(found(&f, &[]), ["a", "b", "c"]);
+}
+
+#[test]
+fn agent_and_topic_filter() {
+    let f = spec_fixture("memory-agent");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Anyone\n### Review only\n**Agents:** reviewer, lead\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/shell.md",
+        "### Shell\n**Agents:** worker\n",
+    );
+    assert_eq!(
+        found(&f, &["--agent", "reviewer"]),
+        ["anyone", "review-only"]
+    );
+    assert_eq!(found(&f, &["--agent", "worker"]), ["anyone", "shell"]);
+    assert_eq!(found(&f, &["--topic", "shell"]), ["shell"]);
+}
+
+#[test]
+fn must_comes_first_then_newest_then_id() {
+    let f = spec_fixture("memory-order");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Undated\n### Old\n**Date:** 2026-01-01\n### New b\n**Date:** 2026-02-01\n\
+         ### New a\n**Date:** 2026-02-01\n### Law\n**Level:** must\n",
+    );
+    assert_eq!(found(&f, &[]), ["law", "new-a", "new-b", "old", "undated"]);
+}
+
+#[test]
+fn at_most_five_and_1500_characters() {
+    let f = spec_fixture("memory-budget");
+    let entries: String = (0..7).map(|n| format!("### L{n}\n**Rule:** r\n")).collect();
+    write(&f.code, "docs/spec/lessons.md", &entries);
+    assert_eq!(found(&f, &[]).len(), 5);
+    let rule = "x".repeat(300);
+    let entries: String = (0..5)
+        .map(|n| format!("### L{n}\n**Rule:** {rule}\n"))
+        .collect();
+    write(&f.code, "docs/spec/lessons.md", &entries);
+    assert_eq!(found(&f, &[]), ["l0", "l1", "l2", "l3"]);
+}
+
+#[test]
+fn a_must_is_never_cut() {
+    let f = spec_fixture("memory-must");
+    let rule = "x".repeat(300);
+    let entries: String = (0..6)
+        .map(|n| format!("### M{n}\n**Level:** must\n**Rule:** {rule}\n"))
+        .chain(["### Hint\n".to_owned()])
+        .collect();
+    write(&f.code, "docs/spec/lessons.md", &entries);
+    assert_eq!(found(&f, &[]), ["m0", "m1", "m2", "m3", "m4", "m5"]);
+}

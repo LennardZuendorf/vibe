@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `vibe memory learn "<text>"` saves a lesson, also in a repository without a spec: it then goes to
   `~/.config/vibe/memory/` and nothing is written into the repository.
+- `vibe memory for` lists the lessons that apply, `must` first, at most five. `--state`, `--agent` and
+  `--topic` narrow it; `--json` prints it for scripts.
 - Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
   reads them too.
 - `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
