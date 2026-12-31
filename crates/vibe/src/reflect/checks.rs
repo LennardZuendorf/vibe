@@ -838,23 +838,29 @@ impl<'a> Work<'a> {
         let mut last = false;
         let mut flows = HashMap::new();
         for item in self.history() {
-            let before = own.get(&item.session).copied();
-            let mut after = before;
+            // Known only while no other session has since changed what the checkout holds.
+            let held = |own: Option<bool>, last: bool| match own {
+                Some(own) if own == last => (own, own),
+                None if !last => (false, false),
+                _ => (false, true),
+            };
+            let before = held(own.get(&item.session).copied(), last);
+            let mut set = None;
             for command in &item.commands {
                 if let Some(state) = state_set(command) {
-                    after = Some(state != "idle" && !state.starts_with("quick."));
+                    set = Some(state != "idle" && !state.starts_with("quick."));
                 } else if vibe_args(command).is_some_and(|args| {
                     args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
                 }) {
-                    after = Some(false);
+                    set = Some(false);
                 }
             }
-            let held = |own: Option<bool>| own.map_or((false, last), |o| (o, o));
-            flows.insert(std::ptr::from_ref(item), (held(before).0, held(after).1));
-            if let Some(other) = after {
+            if let Some(other) = set {
                 own.insert(item.session, other);
                 last = other;
             }
+            let after = held(own.get(&item.session).copied(), last);
+            flows.insert(std::ptr::from_ref(item), (before.0, after.1));
         }
         flows
     }
@@ -2084,6 +2090,26 @@ mod tests {
         let (answers, _) = run_all(&[first, second], &Span::default(), Some(true));
         let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
         assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear));
+    }
+
+    #[test]
+    fn a_state_another_session_changed_is_unknown() {
+        for (mine, theirs) in [("idle", "feature.impl demo"), ("feature.impl demo", "idle")] {
+            let at = |minute: u8, whats: Vec<What>| {
+                let mut session = main(whats);
+                for event in &mut session.events {
+                    event.at = event.at.replace("T10:00", &format!("T10:{minute:02}"));
+                }
+                session
+            };
+            let mut first = at(0, vec![state(mine)]);
+            let later = at(2, vec![edit("/work/demo/a.rs"), state("quick.triage")]);
+            first.events.extend(later.events);
+            let other = at(1, vec![state(theirs)]);
+            let (answers, _) = run_all(&[first, other], &Span::default(), Some(true));
+            let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
+            assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear), "{mine}");
+        }
     }
 
     #[test]
