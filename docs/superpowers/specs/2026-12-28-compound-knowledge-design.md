@@ -1,277 +1,103 @@
-# Compound knowledge and injection — design
+# Lessons, spec cleanup, compound and injection
 
-Status: **paused** on 2026-12-28 by the maintainer, not approved. The builder moved to the [end-to-end task design](2026-12-28-task-end-to-end-design.md). Open: approval of this design with its changes to D58, D44 and D60.
+Status: draft, not approved. Rewrites the paused compound-knowledge design.
 
 ## Context
 
-**Serves:** milestone M3 "Picks up where it left off" ([milestones](../../spec/concepts/product-milestones.md)): a fresh session recalls what earlier work taught.
+- Serves: an agent gets the lessons that fit its work, and the spec stays small enough to use.
+- Constrained by: D44 (spec layout, one lessons file), D56 (strategy writes rules), D58 (hooks add only repo facts), D60 (a skill load is no precondition for an edit). See `docs/spec/questions/tension-compound-knowledge.md`.
 
-**Constrained by:** [D15](../../spec/decisions/d15-content-is-data.md) (content is data), [D16](../../spec/decisions/d16-injection-is-trigger-classed.md) (budgets per trigger), [D27](../../spec/decisions/d27-the-writer-is-the-gate.md) (only the writer moves the cursor), [D44](../../spec/decisions/d44-layered-spec-layout.md) (layout), [D56](../../spec/decisions/d56-the-spec-is-context.md) (features do not write rules), [D58](../../spec/decisions/d58-present-everywhere.md) (little is injected), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (no extra approvals), [D60](../../spec/decisions/d60-workflows-not-tools.md) (no skill load before an edit), [D61](../../spec/decisions/d61-a-guest-leaves-no-trace.md) (guests), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (evals).
+## Today
 
-**Conflicts:** D58, D44 and D60. They are in [tension-compound-knowledge](../../spec/questions/tension-compound-knowledge.md). Strategy settles them before the build starts.
-
-## Why
-
-The maintainer wants finished work to leave knowledge that helps, and wants that knowledge put in front of the agent or subagent that needs it, not left for it to find.
-
-Measured on `main` at `62dbc01`:
-
-| Finding | Evidence |
-|---|---|
-| Most lessons never arrive | 68 lessons. 8 carry a flow-state tag and are injected; 5 are in `AGENTS.md`, one of them also tagged. The other 56 wait for a `lessons-for` call |
-| Subagents get no lessons from vibe | `vibe flow dispatch` prints orders, model and write surface. Instructions name it, but no eval shows an agent running it |
-| Wrap-up can be skipped | `strategy.spec` and docs-only `quick.fix` go straight to `idle`; `--no-lesson` takes any reason |
-| Nothing collects what was learned | Review findings, corrections and PR comments are not inputs of `vibe flow compound` |
-| Path lists exist and are not used | 40 spec notes have `applies:`; `vibe spec validate` only checks that it is there |
-| Path lists are broad | A code file matches 11 notes at the median and 18 at most. `crates/vibe-spec/src/lessons.rs` matches 17, about 50,000 characters |
+- `lessons.md`: one file, 71 entries, matched only by free tags that mix areas and flow states.
+- Agents get a five-entry digest in `AGENTS.md` and the lessons tagged with the current state. Nothing matches by path or agent.
+- `docs/spec/`: 124 markdown files, 33 of them 12 lines or fewer. A note over 60 lines must split into a folder with a hub, and each decision is its own file.
+- `vibe reflect` checks process. `vibe flow compound` writes lessons. They are separate steps.
 
 ## Goals
 
-1. Knowledge that applies to a path reaches the agent that works there, main or sub, without a request.
-2. Every feature, strategy session and quick change ends with a decision on what it taught.
-3. The number of knowledge files stays small, and validation enforces that.
-4. One injection framework that vibe and each repository can add rules to.
+1. Lessons are typed entries that match an agent's paths, flow state and type. A new topic or field needs no change to consumers.
+2. The spec gains no noise: few files, few folders, and a tool in the `spec` skill that cleans up what is there.
+3. All workflows share one wrap-up: reflect, then compound.
+4. vibe pushes matching lessons into agents and subagents.
 
-## Non-goals
-
-- No return of the old instruction runtime: no tiers, remote sources or sync.
-- No injection rule that runs a command or uses the network. A cloned repository must not gain a way to run code.
-- No semantic search, embeddings or model call in a hook.
-- No memory for guest repositories. That is [#46](https://github.com/LennardZuendorf/vibe/issues/46); it can reuse this format.
-- No topic folder in a global spec store. It keeps one `lessons.md`.
-
-**It fails if** agents get so much text that they skip it, or if wrap-up makes them invent lessons.
+Non-goals: limits on size in KB; a database or embeddings; a memory store outside the repo.
+Anti-goals: one file per lesson; cleanup that drops a rule without the user seeing it.
 
 ## Approaches
 
-| | Idea | Trade-off |
-|---|---|---|
-| A | Add path lines to `lessons.md`, filter in today's hooks | Smallest. Lessons only, one long file that parallel branches all edit |
-| **B** | One lookup over lessons and spec notes, delivered at fixed moments | More to build. Covers both kinds, main agent and subagents |
-| C | Turn each lesson into a test or lint | Truly enforced, but many lessons are judgement |
+- A: one `lessons.md` with match fields. No new files, but one file holds everything.
+- **B (picked): a few topic files with typed entries.** Precise matching, bounded files.
+- C: one file per lesson. Flexible, too many files.
 
-The maintainer picked **B**, on the condition that it does not create a large number of files and that validation covers it. From C it takes one rule: a `must` lesson that is broken again gets a proposed check.
+## Design
 
-## 1. Where knowledge lives
+### 1. Lessons
 
-**Few files.** A repository starts with one `lessons.md`. It may add topic files, `lessons/<topic>.md`, each holding many lessons. There is never one file per lesson. Readers always read them together, so existing repositories need no migration.
-
-| File | Applies to | Reaches the agent |
-|---|---|---|
-| `lessons.md` | The whole repository | Always, through the rules block in `AGENTS.md` |
-| `lessons/<topic>.md` | Files that match, or work that fits the description | By path, or when the agent picks the topic |
-| Spec notes | Files that match | As links |
+`docs/spec/lessons.md` keeps lessons that apply everywhere. `docs/spec/lessons/<topic>.md` holds the rest, at most 8 files (builder's starting topics: rust, git, ci, spec, review, install, tests). No folder hub.
 
 ```markdown
 ---
 type: lessons
-description: Writing or fixing tests
-applies: ["crates/*/tests/**", "tests/**"]
-updated: 2026-12-28
+description: Git reads and writes.
+applies: [crates/vibe-flow/src/candidate.rs, scripts/*.sh]
+updated: 2026-12-31
 ---
-
-# Testing
-
-### Pin every ambient input a test reads
-**Rule:** Use the shared test spawn helper. It clears the environment and sets HOME, config and PATH.
-**Pattern:** Tests read the caller's PATH and passed or failed by machine.
+### Porting a script destroys the oracle
+**Rule:** Freeze the old behaviour as fixtures before replacing it.
+**Applies:** scripts/**
+**When:** feature.impl, quick.fix
 **Level:** must
-**Tags:** tests, hosts
-**Date:** 2026-11-29
 ```
 
-| Line | Meaning |
-|---|---|
-| `**Rule:**` | Required. The only part that is injected, with the heading |
-| `**Applies:**` | Optional path globs. Replaces the file's `applies:` for this lesson |
-| `**When:**` | Optional flow states, for lessons that no path describes, such as planning |
-| `**Level:**` | `must` or `hint`. Missing means `hint` |
-| `**Source:**` | Optional: `review <run>`, `pr <n>`, `user` |
-| `**Pattern:**`, `**Tags:**`, `**Date:**`, `**Pinned-by:**` | As today |
+`Rule` is required and is the only injected part (my call: at most 300 characters). `Applies` overrides the file default. `When`, `Agents`, `Level` (`hint` default, `must`), `Source`, `Pinned-by` are optional. `Pattern`, `Tags` and `Date` stay, so `lessons-for` keeps its results; the `AGENTS.md` digest reads topic files too. Tag-only entries stay valid, and stage 2 ships a migration. Unknown fields warn and are ignored. The entry id is the heading slug. No cap on lesson count.
 
-- A flow state in `**Tags:**` keeps working as `**When:**`.
-- A lesson's id is its heading as a slug. Ids are unique across all files.
-- `description:` says in one line which work the topic is for. Agents see the list of topics, much like skills, and read one with `vibe spec for --topic <topic>`. That covers work without a file yet, such as planning.
-- A repository without topic files keeps today's behaviour: the top five of `lessons.md` go into `AGENTS.md`.
-- Spec notes stay as they are. Their `applies:` and `code:` lists join the lookup.
+### 2. Less noise, and `tidy`
 
-**This repository** moves its 68 lessons into at most 8 topic files and keeps at most 5 in `lessons.md`. Stale and duplicate lessons are merged or deleted on the way. The maintainer sees that diff in the pull request.
+Structure rules:
+- A long note is not split just for length. My call: the note limit goes from 60 to 200 lines. Hubs stay at 80.
+- Decisions live in a few topic files, each decision a heading that keeps its `D<n>` id.
+- My call: noise findings (small folders, tiny notes, over 8 topic files, dead globs) appear only in the `tidy` report. `validate` and `--strict` stay as they are, so no user's repo starts to fail. Old layouts stay valid. Folders that the layout defines (`questions/`, `parts/<part>/`, `features/<f>/`) are not findings.
 
-## 2. What validation enforces
+Tooling in the `spec` skill (`/spec tidy`, guide `spec/tidy.md`):
+- `vibe spec tidy` reports, read-only: file count per folder, tiny notes, one- or two-note folders, superseded decisions, resolved questions, duplicate lessons, dead globs.
+- `vibe spec tidy merge <note>... --into <note>` moves the text under headings, rewrites every link and code reference to the old path, removes the sources and runs validate. It previews unless given `--write`.
+- `vibe spec tidy remove <note> --because <text>` removes a note and its links.
+- The agent proposes a plan from the report. The user approves it once. The CLI does the moves.
+- Runs on request. The wrap-up prints one line when validate finds noise. It never cleans by itself.
+- It refuses on a dirty tree, so Git can undo any run.
+- My call: a run that touches decisions or hubs needs `strategy.spec` or `setup.apply` (D56). Decisions are merged, never removed, and keep their ids.
 
-New checks in `vibe spec validate`, from `SF37` up. They warn by default and are errors under `--strict` and in this repository.
+First run on this repo (open, see the question to the user): merging only the decisions gives about 85 files from 124; under 60 also needs merges in `tech/`, `concepts/` and `parts/`.
 
-| Check | Limit |
-|---|---|
-| Topic files | at most 10 |
-| Lessons per topic file | at most 20 |
-| `lessons.md` | at most 5 lessons once a topic file exists, because every agent pays for them |
-| `must` lessons | at most 12 in total, at most 4 for any one tracked file, at most 2 for any one state |
-| Rule length | at most 400 characters (today's longest is 336); 240 for a `must` |
-| Shape | `type: lessons`; a `description:` of at most 120 characters; every entry has a rule; known `Level`; valid globs; unique ids |
-| Reach | an entry in a topic file has paths or states, its own or the file's |
-| Dead paths | each glob on a lesson matches at least one tracked file |
-| Too broad | a `must` lesson may not apply to `**` or to a whole top-level folder |
+### 3. One matcher
 
-The limits are defaults that `.vibe/spec.json` can lower or raise.
+`vibe spec for [<path>...] [--state] [--agent] [--topic] [--task <feature> <n>] [--json]`. Order: `must` before `hint`, closest glob, newest, id. At most 5 lessons and 3 spec-note links (notes match by their `applies:`), 1,500 characters; a `must` is never cut. `lessons-for` keeps working.
 
-- **Existing repositories are not blocked.** The limits start when a repository has its first topic file. Before that, a `lessons.md` over 20 lessons gets a note that is no finding, so `--strict` still passes.
-- **Wrap-up checks the result before it writes.** `vibe flow compound` runs these checks on the lesson files as they would look afterwards, for all three arcs. A full file is refused before the first write, until a lesson is merged or removed. That is what keeps the collection small. Quick wrap-up gets only these lesson checks, not the full spec validation, so an unrelated spec error cannot block a small fix.
+### 4. Injection
 
-## 3. One lookup
+A rule is: `on` (session, prompt, state, subagent, read, edit, review), a match (`paths`, `states`, `agents`), `from` (lessons, notes, text, file) and `mode` (`show`, or `stop-once` for `must`). vibe ships the rules; `vibe.json` `inject` adds or disables them. `vibe inject list|preview` shows what would fire. My call: Claude Code first; other hosts get the events they support and skip the rest. Once per agent, no network, fails open, 50 ms p95. The builder agent also gets lessons with `spec_plan`.
 
-`vibe spec for [<path>...] [--topic <topic>] [--task <feature> <n>] [--state <state>] [--json]` answers "what applies here". With `--task` it takes the paths from the task's `**Files:**` block in the plan. Hooks, the MCP tools and review call the same code in-process.
+### 5. One wrap-up
 
-**Order:** `must` before `hint`, then the closest glob (most literal path segments before the first wildcard), then the newest date, then the id.
+Every arc (feature, strategy, quick, task) ends the same way. My call: strategy and task gain this step; a guest repo has none (D61); candidates live in one checkout, so the wrap-up runs before the workspace is removed.
+1. `vibe reflect` checks the process.
+2. Candidates are collected in `.vibe/run/flow/candidates.jsonl` from review findings, user corrections (`vibe flow learn "<text>"`), the agent and PR comments (`vibe flow compound --pr <n>`).
+3. Each is kept, merged or dropped (`vibe flow learn list|keep|merge|drop`). The matcher shows the closest existing lessons.
+4. `vibe flow compound` is the only writer and refuses while a candidate is undecided. An aborted flow keeps its candidates for the next wrap-up.
 
-**Budget** for one delivery: at most 5 lessons and 3 note links, 1,500 characters. A cut answer ends with `+N more: vibe spec for <path>`. `must` lessons are never cut: the limits in section 2 keep the four that can match one file inside the budget.
+## Stages
 
-```text
-vibe: applies to crates/vibe-flow/src/hook.rs
-MUST Unknown is not unchanged — Give a value that can be missing its own state ...
-- Pin every ambient input a test reads — Use the shared test spawn helper ...
-read if relevant: docs/spec/tech/flow-review.md
-```
+Each is its own plan and ships alone.
+1. `tidy`, the structure rules, and one cleanup of this repo's spec.
+2. Lesson format, migration of the 71 entries, matcher.
+3. Injection.
+4. Shared wrap-up, with a `recall` eval (at least 4 of 5 and better than a plain agent). Paid evals need maintainer approval.
 
-Spec notes are links only. A glob that covers a whole top-level folder is broad: a hint or note matched only that way is left out on a file read, but `vibe spec for` still lists it.
+## Rule changes needed (strategy gate)
 
-## 4. The injection framework
-
-One engine decides what text reaches an agent, when, and how firmly. It replaces the separate paths of today: the prompt channels, the state lessons and the `vibe-spec` probe become rules in it.
-
-**A rule has four parts:**
-
-| Part | Values |
-|---|---|
-| `on`, the moment | `session`, `prompt`, `state` (the cursor moved), `subagent`, `read`, `edit`, `review` |
-| Match | `paths`, `states`, `agents`; each optional, all given ones must match |
-| `from`, the text | `lessons`, `notes`, `topics` (the topic list), `text`, or `file` inside the repository |
-| `mode` | `show` or `stop-once`; plus `max` characters and `repeat` (`once` per agent or `always`) |
-
-A repository adds, changes or switches off rules in `vibe.json`:
-
-```json
-{
-  "inject": {
-    "payments": {
-      "on": ["read", "edit"],
-      "paths": ["src/payments/**"],
-      "from": { "file": "docs/payments-rules.md" },
-      "mode": "stop-once",
-      "max": 800
-    },
-    "vibe.notes": { "enabled": false }
-  }
-}
-```
-
-**What vibe ships as rules:**
-
-| Rule | On | Gives |
-|---|---|---|
-| `vibe.state` | `state` | Today's orders, and the lessons for that state |
-| `vibe.topics` | `session`, `subagent` | The topic list, at most 10 lines |
-| `vibe.lessons` | `read`, `edit` | Lessons that match the path |
-| `vibe.notes` | `read` | Links to matching spec notes |
-| `vibe.must` | `edit` | `stop-once` for a `must` lesson this agent has not seen |
-| `vibe.review` | `review` | Lessons for the changed paths, read at the branch point |
-
-- **In code** a moment, a source and a host adapter are separate types. A new source or host does not touch the engine.
-- **To see it:** `vibe inject list` prints the active rules and where each comes from. `vibe inject preview --on edit --path <p> [--agent <name>]` prints exactly what an agent would get.
-- **Existing `channels` and `blocks`** in `vibe.json` keep working. They load as rules.
-- **Errors are visible.** `vibe doctor` and `vibe inject list` name a rule that does not parse. The hook skips it and runs the others.
-- **Total budget.** One moment delivers at most 2,500 characters over all rules. Shipped `must` lessons go first; the rest is cut with a pointer.
-
-**Stop once.** The edit is refused one time and the text is the reason; the same edit then passes. It is rare in Claude Code, which wants a file read before an edit, and that read already delivers the lesson. It mostly catches new files.
-
-**Once per agent.** vibe records what an agent has seen, by session and agent id, under `.vibe/run/flow/`. A new, cleared or compacted main session clears its record.
-
-**Hosts differ.** Claude Code supports every moment. Each other host gets the moments a probe shows to work, and `vibe inject list --host <id>` says which. Where a host does not name the subagent, the record is per session. There `must` lessons repeat once for each file, hints stay once per session, and the stop works once per session.
-
-**Limits of the engine.** It fails open: an error never blocks an edit. It starts no process and uses no network. Its budget is 50 ms at the 95th percentile on this repository; a bare hook run takes 2.5 ms. It needs an adopted repository; a guest repository gets nothing.
-
-**The review closes the loop.** Delivery proves that the agent was told, not that it obeyed. The reviewer checks the change against the same lessons, and a finding can name the lesson it breaks (`lesson`, an optional field in `review.schema.json`).
-
-## 5. The builder
-
-The `vibe:builder` subagent has its own design: [end-to-end task](2026-12-28-task-end-to-end-design.md). This design adds one thing to it: the `spec_plan` answer for a task also holds the matching lessons and links to spec notes. So the lessons arrive with the task, on every host, even where no hook runs.
-
-## 6. Wrap-up
-
-**Candidates are collected during the work**, in `.vibe/run/flow/candidates.jsonl`:
-
-| Source | How it gets there |
-|---|---|
-| Review in the build | `vibe flow review --record` adds each confirmed finding that the change caused |
-| The user | `vibe flow learn "<text>" [--path <p>]`. The orders tell the agent to log each correction |
-| The agent, builders included | The same command, for a surprise worth keeping |
-| Pull request | `vibe flow compound --pr <n>`, see below |
-
-The same finding in a later review round is one candidate. Each candidate belongs to the arc that produced it: one feature, one strategy session, one quick change or one pull request.
-
-**Each candidate gets one decision:**
-
-```text
-vibe flow learn list
-vibe flow learn keep <id> --lesson <file> --topic <topic>   # a new lesson
-vibe flow learn merge <id> <lesson-id> [--lesson <file>]    # the lesson exists; optionally replace its text
-vibe flow learn drop <id> "<reason>"
-vibe flow learn remove <lesson-id> "<reason>"               # make room, or retire a stale lesson
-```
-
-- `--topic` is required once topic files exist; without it the command refuses and lists them. In a repository with only `lessons.md`, the lesson goes there.
-- `--new-topic <topic> --applies <glob>` creates a topic file. The file limit applies.
-- These commands only record a decision. `vibe flow compound` is the one writer, so the review receipt stays valid until then, as it does today. The write policy for `lessons.md` also covers `lessons/*.md`.
-
-`vibe flow compound` refuses while a candidate of the current arc is undecided. It then writes all decisions together with its other changes. With no candidates it accepts `--no-lesson "<reason>"` as today. "Nothing learned" is a good answer.
-
-**Who approves.** For a feature, the ship gate shows the candidates and the proposed decisions, so one approval covers both. For strategy, the agent shows them with its summary. Quick work asks nothing and lists the decisions in its report.
-
-**Every arc ends the same way.**
-
-| Arc | Change |
-|---|---|
-| Feature | `feature.compound`, now with candidates |
-| Quick | `quick.verify`, and `quick.fix` when only documents changed |
-| Strategy | `vibe flow compound` also runs in `strategy.spec`; no new state |
-
-**Aborting stays possible.** `idle` is legal from every state. Leaving with undecided candidates, or leaving `strategy.spec` after spec changes without wrap-up, records an owed wrap-up for that arc. `vibe flow status` and the next session start name it. While a feature or strategy wrap-up is owed, no new feature or strategy session starts. `vibe flow learn drop --all --arc <arc> "<reason>"` settles it at once. An owed wrap-up of quick work or of a pull request is shown but holds nothing up, and quick work is never held up by another arc.
-
-**After the pull request.** Wrap-up runs before the pull request exists, so review comments need a second pass. From `idle`, `vibe flow compound --pr <n>` reads the review comments of that pull request through `gh api`, one candidate per thread. After the decisions, the same command writes the lessons. It does not post, push or resolve anything. Comments are untrusted text: they are shown as quoted data, and none becomes a lesson without a decision.
-
-**Broken again.** When a confirmed finding names a `must` lesson, its candidate says so and suggests a check. The agent proposes a test, lint or policy rule; it does not write a second lesson.
-
-## 7. Order of work
-
-First, `strategy` settles the [tension note](../../spec/questions/tension-compound-knowledge.md). It blocks the build: without D58 there is no delivery on a file read, without D44 no topic files, without D60 no stop. Then each stage can ship alone.
-
-1. **Lessons and injection:** the format, validation, lookup and the framework with its shipped rules.
-2. **Lessons in the builder's task,** through the extended `spec_plan`. Needs the builder.
-3. **Candidates and wrap-up** in all three arcs.
-4. **Pull request pass,** and the "broken again" suggestion.
-
-**Proof.** Stage 1 builds the `recall` eval case first: the needed rule exists only in a path-matched lesson and cannot be guessed from the code. Stage 3 starts only when vibe passes at least 4 of 5 runs, passes more of them than the plain agent, and the existing cases are no worse. Otherwise stop and simplify. Stage 2 adds a case where the builder must follow a lesson. These runs cost money, so the maintainer approves them. Free tests cover each host's captured request, a subagent, the stop-once rule, a full topic file, and a failing lookup.
-
-## Shape changes
-
-- `tech/rust/rust-flow-runtime.md`
-- `tech/spec/spec-feature-tools.md`
-- `areas/installer.md`
-- `tech/flow-review.md`
-- `tech/spec/spec-hooks.md`
-- `tech/spec/spec-adherence.md`
-- `tech/contracts/contracts-spec-json.md`
-- `parts/flow/flows/workflow-surface.md`
-
-## Known limits
-
-- An edit made through a shell command is not stopped.
-- Several edits sent in one step can pass after the first is stopped.
-- When a subagent's context is compacted, its record stays, so a lesson is not shown again.
-- The builder has to ask for its task. If it does not, the read and edit rules still deliver, where the host supports them.
-- vibe cannot detect a correction by the user. The agent has to log it.
-- Lessons come from the working tree. A hostile branch could change them, as it could change `AGENTS.md`. The reviewer reads them from the branch point.
+D44: lesson topic files, note limit, grouped decisions. D58: hooks may add lessons. D60: showing a lesson is not a skill load.
 
 ## Left to the builder
 
-Module layout, the record's file format, the exact wording of messages, the topic split of the 68 lessons, and which hosts beyond Claude Code pass post-tool context to the model (probe each one).
+Module layout, output wording, the exact dedupe heuristic, the topic assignment in the migration (reviewed by the user).
