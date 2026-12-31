@@ -589,7 +589,7 @@ pub fn worktree_prune(main: &Path) -> Result<(), String> {
 const RUN_DIR: &str = ".vibe/run/";
 
 /// The spec areas of a worktree for git's pathspec: the superpowers artifacts and the project's
-/// spec root, as [`super::residue::spec_root`] resolves it — never a second literal.
+/// spec root, as the caller resolved it from the project's config — never a second literal.
 fn spec_areas(root: Option<&str>) -> Vec<String> {
     let mut areas = vec!["docs/superpowers".to_string()];
     if let Some(root) = root

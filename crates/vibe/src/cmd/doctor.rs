@@ -548,7 +548,13 @@ fn render_rich(style: &Style, path_var: Option<&str>, r: &RichReport, out: &mut 
     }
     let _ = writeln!(out, "{}", style.mute(r.lock));
     for line in &r.old_folders {
-        let _ = writeln!(out, "{}", style.mute(line));
+        // An indented line takes no glyph, so that its command can be copied whole.
+        let shown = if line.starts_with(' ') {
+            style.smoke(line)
+        } else {
+            style.mute(line)
+        };
+        let _ = writeln!(out, "{shown}");
     }
     if errors + warnings > 0 {
         let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });

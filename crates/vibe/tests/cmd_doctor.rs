@@ -1489,6 +1489,33 @@ mod old_folders {
         }
     }
 
+    /// The text without its terminal codes.
+    fn strip_ansi(text: &str) -> String {
+        let mut parts = text.split('\x1b');
+        let mut out = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            out.push_str(part.split_once('m').map_or(part, |(_, rest)| rest));
+        }
+        out
+    }
+
+    #[test]
+    fn the_rich_report_leaves_the_command_line_whole_for_copying() {
+        let old = old("doctor-old-rich", "w");
+        old.record(V2);
+        let mut cmd = old.fx.command(&old.fx.plain_dir());
+        cmd.arg("doctor")
+            .env("CLICOLOR_FORCE", "1")
+            .env_remove("NO_COLOR");
+        let ran = output(&mut cmd).unwrap();
+        let text = strip_ansi(&String::from_utf8_lossy(&ran.stdout));
+        let command = text
+            .lines()
+            .find(|l| l.contains("git -C "))
+            .unwrap_or_else(|| panic!("no command: {text}"));
+        assert!(command.starts_with("    git -C "), "{command:?}");
+    }
+
     fn old_lines(text: &str) -> Vec<&str> {
         text.lines()
             .filter(|l| l.starts_with("old task "))

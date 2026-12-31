@@ -723,8 +723,9 @@ mod tests {
         std::fs::set_permissions(&gpg, std::fs::Permissions::from_mode(0o755)).unwrap();
         git(&["config", "log.showSignature", "true"]);
         git(&["config", "gpg.program", gpg.to_str().unwrap()]);
-        // A filter that makes `status` take most of the second.
-        git(&["config", "filter.slow.clean", "sleep 0.8; cat"]);
+        // A filter that makes `status` take half of the second. `log` then hangs: it ends at
+        // 1 s with one deadline, and at 1.5 s or later with a limit for each call.
+        git(&["config", "filter.slow.clean", "sleep 0.5; cat"]);
         std::fs::write(repo.join(".git/info/attributes"), "a.txt filter=slow\n").unwrap();
         let file = std::fs::File::options()
             .write(true)
@@ -743,7 +744,8 @@ mod tests {
         let all = known.places.iter().collect();
         let start = Instant::now();
         ask(&known, all, true, &mut before, &Limited::new(), &sender);
-        assert!(start.elapsed() < Duration::from_millis(1_600));
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(1_500), "{took:?}");
         let git = &before[&repo];
         assert!(git.old && git.times_missing);
         assert_eq!(git.repos[0].unsaved, Some(0), "status answered");
