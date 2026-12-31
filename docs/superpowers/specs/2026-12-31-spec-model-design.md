@@ -8,15 +8,11 @@ A repository keeps its durable knowledge in one place: why it exists, what it mu
 
 **The spec holds facts and agreements only.** No checkboxes, no status fields, no requirement IDs, no roadmap items, no task lists, no history.
 
-## How a big feature moves
+## Spec and progress
 
-| Step | Pull requests | Spec |
-|---|---|---|
-| 1. Align on strategy and domain design | 1 | Writes the contexts, terms, requirements and decisions |
-| 2. Implement | n | Read. A plan and its tasks live in `docs/superpowers/`, not in the spec |
-| 3. Clean up | 1 | Corrects facts that the build changed, records the lesson, deletes the designs and plans |
+The spec can be ahead of the code: a requirement may be agreed before it is built. An agent treats it as the agreed target. What is not built yet shows in the plan in `docs/superpowers/`, not in the spec. If a build shows that a requirement is wrong, the agent says so and the fix goes through strategy.
 
-So the spec is ahead of the code between step 1 and step 3. An agent treats a requirement as the agreed target. What is not built yet is in the plan, not in the spec. If a build shows that a requirement is wrong, it says so and the fix goes through strategy.
+The model prescribes no pull request sequence. How the work is split is the user's choice for each feature.
 
 ## Words
 
@@ -63,14 +59,13 @@ The title is its name, and others cite it by that name. A decision keeps its rea
 | Building, dispatched or not | The notes its task names | Nothing |
 | A small direct change | Matching notes | The requirement, if the request changes it, in the same change (my call) |
 | Review | The cited requirements | Findings |
-| Cleanup | The merged changes and the spec | Corrections, the lesson |
+| Wrap-up | The changes and the spec | Corrections, the lesson |
 
 **Lookup.** `vibe spec for <path>` returns every note whose `code:` or `applies:` matches, the context README first. No match means unknown, not unrestricted: the agent says so.
 
 ## The skill
 
 - **References:** one guide each for product, contexts, tech, direction and decisions, with a template and a good and a bad example. One tiny example tree. A review checklist.
-- **The flow above** written into the `spec`, `strategy` and `task` skills.
 - **Subagents:** `spec-promoter` and `spec-health` stay. New: `spec-scout` (finds what applies) and `spec-reviewer` (checks a spec change against the guide and the code).
 
 ## What it costs
@@ -78,7 +73,7 @@ The title is its name, and others cite it by that name. A decision keeps its rea
 | Step | Work | Shows |
 |---|---|---|
 | 1 | Validator learns `contexts/`, a write rule for it, limits raised (hubs 150, notes 200). Released first, because an older binary rejects the folder under `--strict` | Old trees stay clean |
-| 2 | Guides, templates, the lookup, the three-step flow, and one context of this repository | Three real planning tasks find the right requirements and invent none |
+| 2 | Guides, templates, the lookup, and one context of this repository | Three real planning tasks find the right requirements and invent none |
 | 3 | The two subagents | The reviewer finds planted errors |
 | 4 | Clean up this repository's spec | Fewer files, no lost rule |
 
