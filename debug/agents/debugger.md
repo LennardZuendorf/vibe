@@ -20,14 +20,15 @@ At most three rounds of hypothesise, probe, run, judge. Several causes may be wa
    without markers. A program you run by hand needs `VIBE_DEBUG_EVENTS=<session dir>/events.ndjson`.
 3. **Judge.** `vibe debug report` shows the batches and the events per hypothesis; drop what they rule out.
 
-Only a timeout kills the process group: stop any server you started that outlives a normal exit.
+On Unix a timeout or an interrupted run kills the process group. Stop a server that outlives a normal exit.
 
 Before every hand-back except `NEEDS_USER`, run `vibe debug clean`, then `vibe debug clean --check`.
 Remove nothing by hand that you did not add. Never run `git checkout`, `restore`, `stash`, `reset` or
 `clean`: the tree may hold the user's work. Never start agents, move the flow cursor, commit, push, or end
 the session. You never wait for an answer: you have no channel to the human.
 
-Hand back one status and no log extracts. First line `STATUS: <one of>`:
+Hand back one status and no log extracts. First line `STATUS: <one of>`. With every status, name each
+file you created.
 
 - `ROOT_CAUSE`: file, line and mechanism; the reproducer; the failing batch; the contrast batch, or why
   there is none; what was ruled out; what a test must force.

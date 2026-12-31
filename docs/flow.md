@@ -242,7 +242,8 @@ Limits of the probe guard. A clean result does not prove that nothing is left, s
 - A probe without marker lines is not found. Without Git only the probed files are searched.
 - A program that you run by hand writes events only with `VIBE_DEBUG_EVENTS=<session dir>/events.ndjson`.
 - An attempt recorded with `--manual` is always a `fails` batch.
-- Only a timeout kills the command's process group. A server that outlives a normal exit keeps running.
+- On Unix a timeout, or an interrupted `vibe debug run`, kills the command's process group. A server that
+  outlives a normal exit keeps running: stop it by hand.
 
 ## Projects from before the cursor moved
 

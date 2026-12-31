@@ -41,7 +41,8 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
    Name the scope and the check that proves it. For a defect, find the root cause, not the symptom.
    When the cause cannot be read from the code, load [debug](../debug/SKILL.md): it proves the cause
    with runs, and you continue at the fix step. If the user only asked why, answer with the cause and
-   the counts, run `vibe debug end`, then `vibe flow state set idle`.
+   the counts, remove the reproducer files the debugger created, run `vibe debug end`, then
+   `vibe flow state set idle`.
 2. Fix. Run `vibe flow state set quick.fix`, then dispatch the builder with a direct change: the request,
    or the cause and its reproducer, and the check. It uses `superpowers:test-driven-development`.
    Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report.

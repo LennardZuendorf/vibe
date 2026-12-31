@@ -59,7 +59,8 @@ A debugger that dies counts as `DIED`, a cause you refuse as `REFUSED`, a fix th
 **Giving up.** Stop and report at the second `NOT_FOUND`, the third failed attempt (`NOT_FOUND`,
 `REFUSED`, `NOT_FIXED`, `DIED`) or the third question to the user; `note` then prints `limit reached:
 stop`. Never ask the same question twice. In a run without a user, the question is the final answer.
-Run `vibe debug clean` before you report. The session stays, so a later chat can resume it.
+Run `vibe debug clean` before you report. The session stays, so a later chat can resume it. Name the
+reproducer files that stay. If the user gives up for good, [remove them](#remove-the-reproducer) first.
 
 ## Accepting a cause
 
@@ -86,6 +87,11 @@ passes, the cause is refused.
   that directory only. For a failure recorded only by hand
   it prints `by hand:`: the user repeats the steps, then `vibe debug run --manual clean`. After the
   verdict, `vibe debug end`.
-- The user only asked why: answer with the cause and the counts, run `vibe debug end`, then
-  `vibe flow state set idle`.
+- The user only asked why: answer with the cause and the counts, [remove the reproducer](#remove-the-reproducer),
+  run `vibe debug end`, then `vibe flow state set idle`.
 - The fix does not hold: record `NOT_FIXED` and dispatch again. The cursor stays in `quick.fix`.
+
+## Remove the reproducer
+
+Do this before `vibe debug end`, which drops the record of the files at start. `vibe debug clean --check`
+lists what changed since then. Delete only the files that a debugger reported as created; report any other.
