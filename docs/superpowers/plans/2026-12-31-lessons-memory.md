@@ -161,14 +161,14 @@ An entry's match list is its `**Applies:**`, else its topic file's `applies`; an
 **Files:**
 - Modify: `flow/content/policy.json`, `crates/vibe-flow/src/{hook,active_rules}.rs`, `crates/vibe-flow/tests/{policy,cli}.rs`, `flow/reference/templates/AGENTS.md` (§ Write invariants), `AGENTS.md` (rendered blocks only), `CHANGELOG.md`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `tests/policy.rs`, `topic_files_follow_the_lessons_rule`: `docs/spec/lessons/x.md` and `.spec/lessons/x.md` are blocked in `feature.impl`, allowed in `feature.compound`.
   - `hook.rs` tests, `the_sniffer_guards_topic_files`: `echo x >> docs/spec/lessons/rust.md` outside the allowed states is reported.
   - `tests/cli.rs`, `the_digest_includes_topic_lessons`: a lesson only in `lessons/rust.md` appears in `render active-rules`.
-- [ ] **Step 2: Run** `cargo test -p vibe-flow topic` — all three fail.
-- [ ] **Step 3: Implement.** Add `docs/spec/lessons/*` and `.spec/lessons/*` to the two existing rules' `match`; extend the sniffer's lessons needles to the folders; `lessons_text` reads the topic files after `lessons.md`. State orders need no change: they call `lessons-for` (Task 1).
-- [ ] **Step 4: Run** `cargo test -p vibe-flow` — pass. `flow render` updates only the root `AGENTS.md`, so also add the two folder paths to the matching lines of `flow/reference/templates/AGENTS.md`. Then `cargo run -q -p vibe -- flow render agents-md --write` and keep only changes to managed blocks.
-- [ ] **Step 5: Commit** `feat(flow): guard and digest lesson topic files`.
+- [x] **Step 2: Run** `cargo test -p vibe-flow topic` — all three fail.
+- [x] **Step 3: Implement.** Add `docs/spec/lessons/*` and `.spec/lessons/*` to the two existing rules' `match`; extend the sniffer's lessons needles to the folders; `lessons_text` reads the topic files after `lessons.md`. State orders need no change: they call `lessons-for` (Task 1).
+- [x] **Step 4: Run** `cargo test -p vibe-flow` — pass. `flow render` updates only the root `AGENTS.md`, so also add the two folder paths to the matching lines of `flow/reference/templates/AGENTS.md`. Then `cargo run -q -p vibe -- flow render agents-md --write` and keep only changes to managed blocks.
+- [x] **Step 5: Commit** `feat(flow): guard and digest lesson topic files`.
 
 ### Task 8: `vibe memory tidy`
 

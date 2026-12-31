@@ -1,5 +1,5 @@
 //! `vibe-flow render active-rules [--write|--check]`: the capped digest of the spec root's
-//! `lessons.md`, held between the `vibe:active-rules` markers of `AGENTS.md`.
+//! `lessons.md` and `lessons/*.md`, held between the `vibe:active-rules` markers of `AGENTS.md`.
 //!
 //! The digest is generated output. `lessons.md` stays the source: pinned lessons
 //! (`**Pinned-by:**`) first, then the newest `**Date:**`, five at most. `--write` changes only
@@ -84,15 +84,40 @@ fn digest(text: &str) -> String {
 fn lessons_text(paths: &FlowPaths) -> Result<String, String> {
     Ok(match crate::orders::spec_root(paths) {
         None => String::new(),
-        Some(root) => {
-            let file = root.join("lessons.md");
-            match std::fs::read_to_string(&file) {
-                Ok(text) => text,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(err) => return Err(format!("cannot read {}: {err}", file.display())),
-            }
-        }
+        Some(root) => read(&root.join("lessons.md"))?,
     })
+}
+
+/// `lessons`, then the topic files of the spec root by name.
+fn with_topics(paths: &FlowPaths, mut lessons: String) -> Result<String, String> {
+    let Some(root) = crate::orders::spec_root(paths) else {
+        return Ok(lessons);
+    };
+    let dir = root.join("lessons");
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(lessons),
+        Err(err) => return Err(format!("cannot read {}: {err}", dir.display())),
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|x| x == "md"))
+        .collect();
+    files.sort();
+    for file in files {
+        lessons.push('\n');
+        lessons.push_str(&read(&file)?);
+    }
+    Ok(lessons)
+}
+
+fn read(file: &std::path::Path) -> Result<String, String> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Ok(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(err) => Err(format!("cannot read {}: {err}", file.display())),
+    }
 }
 
 /// The whole block, markers included, without a trailing newline.
@@ -176,7 +201,7 @@ pub fn run(paths: &FlowPaths, mode: Mode) -> Outcome {
 }
 
 fn render(paths: &FlowPaths, mode: Mode) -> Result<Outcome, String> {
-    let block = block(&lessons_text(paths)?);
+    let block = block(&with_topics(paths, lessons_text(paths)?)?);
     if mode == Mode::Print {
         return Ok(Outcome::new(0, format!("{block}\n"), String::new()));
     }
@@ -207,10 +232,11 @@ pub(crate) fn planned_write(
     if files.is_empty() {
         return Ok(None);
     }
-    let block = match lessons {
-        Some(lessons) => block(lessons),
-        None => block(&lessons_text(paths)?),
+    let lessons = match lessons {
+        Some(lessons) => lessons.to_owned(),
+        None => lessons_text(paths)?,
     };
+    let block = block(&with_topics(paths, lessons)?);
     plan(files, &block, Mode::Write).map(Some)
 }
 

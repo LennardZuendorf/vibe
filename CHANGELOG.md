@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `SF16` warns on a lesson without a `**Rule:**` line, in every lessons file. A missing `**Tags:**` line is fine.
+- The write policy, the shell-write warning and the active-rules digest cover `lessons/<topic>.md` as they
+  cover `lessons.md`.
 
 - A direct request that states the new behaviour may update that requirement: the write rule now warns
   on `product.md` in `quick.fix` instead of blocking, and warns on `contexts/` outside
