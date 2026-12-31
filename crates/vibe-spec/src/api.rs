@@ -303,21 +303,18 @@ impl SpecApi {
                 )
             }),
             SpecRequest::For(request) => self.read_domain(&request.selector, |context, files| {
-                let project = self
-                    .project_dir(context, &request.selector)?
-                    .ok_or_else(|| {
-                        SpecError::new("code_context_unavailable", "a lookup needs a code checkout")
-                    })?;
-                crate::lookup::data(
-                    &self.runtime.cwd,
-                    &project,
-                    &context.spec_root,
-                    files,
-                    &request.paths,
-                )
+                let project = self.scope_dir(context, &request.selector)?.ok_or_else(|| {
+                    SpecError::new("code_context_unavailable", "a lookup needs a code checkout")
+                })?;
+                let from = if request.from_cwd {
+                    &self.runtime.cwd
+                } else {
+                    &project
+                };
+                crate::lookup::data(from, &project, &context.spec_root, files, &request.paths)
             }),
             SpecRequest::Tidy(selector) => self.read_domain(&selector, |context, files| {
-                let project = self.project_dir(context, &selector)?;
+                let project = self.scope_dir(context, &selector)?;
                 Ok(crate::tidy::data(
                     &crate::api::Execution::new(&self.runtime),
                     project.as_deref(),
@@ -402,6 +399,25 @@ impl SpecApi {
                 }
                 None => Ok(None),
             },
+        }
+    }
+
+    /// The folder `code:` and `applies:` entries are relative to, as
+    /// `check-drift` reads them: repo-first, the folder that owns the spec root,
+    /// which may lie below the Git top level.
+    fn scope_dir(
+        &self,
+        context: &crate::SpecContext,
+        selector: &crate::ContextSelector,
+    ) -> Result<Option<std::path::PathBuf>, SpecError> {
+        // A repo-first artifact root is `<project>/docs/superpowers`.
+        let owner = match context.mode {
+            crate::StorageMode::RepoFirst => context.artifact_root.ancestors().nth(2),
+            crate::StorageMode::GlobalFirst => None,
+        };
+        match owner {
+            Some(owner) => Ok(Some(crate::lookup::physical(owner))),
+            None => self.project_dir(context, selector),
         }
     }
 

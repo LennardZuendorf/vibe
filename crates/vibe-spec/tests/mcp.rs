@@ -3365,3 +3365,34 @@ fn spec_plan_notes_pass_the_output_schema() {
     assert_eq!(tasks[1].get("notes"), Some(&Value::Null));
     c.close();
 }
+
+#[test]
+fn spec_for_reads_relative_paths_from_the_project_root() {
+    let (_s, code, store) = fixture();
+    let note = code.join("docs/spec/contexts/billing/README.md");
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    std::fs::write(&note, "---\ntype: context\ncode: src\n---\n# Billing\n").unwrap();
+    let sub = code.join("crates/x");
+    std::fs::create_dir_all(&sub).unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&code)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let mut c = Client::agent(&sub, &store, false);
+    for args in [
+        json!({"paths":["src/a.rs"]}),
+        json!({"paths":["src/a.rs"],"checkout":code}),
+    ] {
+        let reply = c.call("spec_for", args);
+        let v = data(&reply);
+        assert_eq!(v["paths"], json!(["src/a.rs"]), "{v}");
+        assert_eq!(v["unowned"], json!([]), "{v}");
+        assert_eq!(
+            v["notes"][0]["path"], "docs/spec/contexts/billing/README.md",
+            "{v}"
+        );
+    }
+    c.close();
+}

@@ -275,3 +275,23 @@ fn from_a_nested_checkout_a_relative_path_starts_at_the_selected_root() {
     );
     assert_eq!(answer(&out)["paths"], json!(["src/a.rs"]));
 }
+
+#[test]
+fn a_spec_root_in_a_subfolder_is_looked_up_from_its_project() {
+    let p = vibe_core::testscratch::scratch("vibe-spec-test", "lookup-subroot");
+    let app = p.join("app");
+    note(
+        &app,
+        "docs/spec/contexts/billing/README.md",
+        "type: context\ncode: src",
+        "# Billing\n",
+    );
+    write(&app, "src/a.rs", "\n");
+    common::git(&p, "2026-01-15T12:00:00Z", &["init", "-q"]);
+    common::git(&p, "2026-01-15T12:00:00Z", &["add", "-A"]);
+    let v = lookup(&app, &["src/a.rs"]);
+    assert_eq!(v["paths"], json!(["src/a.rs"]));
+    assert_eq!(paths_of(&v), ["docs/spec/contexts/billing/README.md"]);
+    assert_eq!(v["unowned"], json!([]));
+    assert_eq!(lookup(&app.join("src"), &["a.rs"]), v);
+}

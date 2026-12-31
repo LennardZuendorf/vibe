@@ -15,7 +15,7 @@ Back to [Spec Framework — Tech](../spec.md).
 
 ## Matching
 
-`code:` says what a note describes, `applies:` what a rule governs. `vibe_core::scope::covers` matches both, against paths relative to the project root.
+`code:` says what a note describes, `applies:` what a rule governs. `vibe_core::scope::covers` matches both, against paths relative to the project root. That root is the folder that owns the spec root, as in `check-drift`, so it may lie below the Git top level. For a global-first store it is the code checkout.
 
 - An entry without `*` or `?` is a file or a folder prefix that ends at `/`, so `src/bill` does not cover `src/billing/x.rs`.
 - Any other entry is a `vibe_core::glob` glob over the whole path.
@@ -23,7 +23,7 @@ Back to [Spec Framework — Tech](../spec.md).
 
 ## Arguments
 
-A path need not exist. A relative one starts at the current directory inside the checkout, else at the project root. Backslashes, `./`, a trailing `/` and `..` are normalised. An empty path, the project root or a path outside the project is refused (`invalid_lookup_path`, exit 2).
+A path need not exist. In `vibe spec for` a relative one starts at the current directory inside the project, else at the project root. In `spec_for` it always starts at the project root, wherever the server runs. Backslashes, `./`, a trailing `/` and `..` are normalised. An empty path, the project root or a path outside the project is refused (`invalid_lookup_path`, exit 2).
 
 ## Order
 

@@ -162,3 +162,22 @@ fn without_git_tidy_says_dead_paths_were_not_checked() {
     let text = spec(&p, &["tidy"], &[]).text();
     assert!(text.contains("Dead path check skipped"), "{text}");
 }
+
+#[test]
+fn a_spec_root_in_a_subfolder_has_the_dead_entries_check_drift_has() {
+    let p = vibe_core::testscratch::scratch("vibe-spec-test", "tidy-subroot");
+    let app = p.join("app");
+    note(&app, "docs/spec/concepts/live.md", "code: src\n", LONG);
+    note(&app, "docs/spec/concepts/gone.md", "code: src/gone\n", LONG);
+    write(&app, "src/a.rs", "\n");
+    common::git(&p, "2026-01-15T12:00:00Z", &["init", "-q"]);
+    common::git(&p, "2026-01-15T12:00:00Z", &["add", "-A"]);
+    assert_eq!(
+        tidy(&app)["dead"],
+        json!([{"note": "docs/spec/concepts/gone.md", "key": "code", "entry": "src/gone"}])
+    );
+    let drift = spec(&app, &["check-drift"], &[]);
+    let said = format!("{}{}", drift.text(), drift.stderr);
+    assert!(said.contains("src/gone"), "{said}");
+    assert!(!said.contains("live.md"), "{said}");
+}

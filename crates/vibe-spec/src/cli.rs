@@ -1905,6 +1905,7 @@ fn op_call(
             request: SpecRequest::For(crate::ForRequest {
                 selector: selector.clone(),
                 paths: paths.clone(),
+                from_cwd: true,
             }),
             json: *json,
         })),
