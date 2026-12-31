@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use vibe_core::json::{self, Value};
 use vibe_core::markers::{self, Style};
 
-use super::find_on_path;
+use super::{find_all_on_path, find_on_path};
 use crate::adapters::claude::{
     AGENTS_MD_PLUGIN, INSTRUCTION_FILES_POINTER, INSTRUCTION_FILES_VALUE, ParentBlock,
     claude_md_reaches_agents, current_setting, has_import, parent_block,
@@ -671,14 +671,94 @@ fn bin_checks(h: Harness, bin: &str, o: &mut Out) {
     }
 }
 
+/// The distinct hook binaries outside a build directory: what the hosts actually run.
+fn hook_binaries(bins: &BTreeSet<(Harness, String)>) -> BTreeSet<&str> {
+    bins.iter()
+        .map(|(_, b)| b.as_str())
+        .filter(|b| !common::in_build_dir(Path::new(b)))
+        .collect()
+}
+
+/// A second `vibe` further down `PATH` with a different version. `vibe` and the hooks run the
+/// first one, so an upgrade of the shadowed copy changes nothing that runs — the user has to
+/// hear it from something, and this is the one finding that can see it.
+fn shadowed_install_checks(c: &Inputs, bins: &BTreeSet<(Harness, String)>, o: &mut Out) {
+    let hooks = hook_binaries(bins);
+    if hooks.is_empty() {
+        return;
+    }
+    let all = find_all_on_path("vibe", c.path_var);
+    let Some(first) = all.first() else {
+        return; // `vibe-not-on-path` is the finding for that
+    };
+    let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let first_file = canon(first);
+    let hook_files: BTreeSet<PathBuf> = hooks
+        .iter()
+        .map(|b| canon(Path::new(b)))
+        .filter(|f| Path::new(f).exists())
+        .collect();
+    let Some(mine) = version_at(first) else {
+        return;
+    };
+    // The hooks' own binary, when it is the one shadowed, is `hook-binary-mismatch`'s subject.
+    let hook_list = hooks.iter().copied().collect::<Vec<_>>().join(", ");
+    let hooks_line = if hook_files.len() == 1 && hook_files.contains(&first_file) {
+        format!("the hooks run {hook_list} (the same file)")
+    } else {
+        format!("the hooks run {hook_list}")
+    };
+    for other in all.iter().skip(1) {
+        if hook_files.contains(&canon(other)) {
+            continue;
+        }
+        let Some(theirs) = version_at(other) else {
+            continue;
+        };
+        if theirs == mine {
+            continue;
+        }
+        o.add(
+            "vibe-shadowed-install",
+            Severity::Warning,
+            None,
+            format!(
+                "a second vibe is on PATH behind the one that runs: {} is vibe {}.{}.{}, {} is vibe {}.{}.{} \u{2014} `vibe` resolves to {} and {}; upgrading the shadowed one changes nothing that runs \u{2014} remove one install or put the one you want first on PATH",
+                other.display(),
+                theirs.0,
+                theirs.1,
+                theirs.2,
+                first.display(),
+                mine.0,
+                mine.1,
+                mine.2,
+                first.display(),
+                hooks_line
+            ),
+        );
+    }
+}
+
+/// The version a `vibe` at `path` prints, or `None` when it cannot say.
+fn version_at(path: &Path) -> Option<(u64, u64, u64)> {
+    let same = std::env::current_exe()
+        .ok()
+        .and_then(|e| fs::canonicalize(e).ok())
+        .zip(fs::canonicalize(path).ok())
+        .is_some_and(|(a, b)| a == b);
+    if same {
+        return parse_version(RUNNING);
+    }
+    match run(Command::new(path).arg("--version"), limit(VERSION_TIMEOUT)) {
+        Ok(ran) if ran.ok => parse_version(&ran.text),
+        _ => None,
+    }
+}
+
 /// The `vibe` on `PATH` against the binary the hooks run. Said once per distinct hook binary
 /// outside a build directory; a hook binary that is gone is `hook-binary-missing` already.
 fn path_checks(c: &Inputs, bins: &BTreeSet<(Harness, String)>, o: &mut Out) {
-    let hooks: BTreeSet<&str> = bins
-        .iter()
-        .map(|(_, b)| b.as_str())
-        .filter(|b| !common::in_build_dir(Path::new(b)))
-        .collect();
+    let hooks = hook_binaries(bins);
     if hooks.is_empty() {
         return;
     }
@@ -1470,6 +1550,7 @@ pub fn check(c: &Inputs, hosts: &[Harness]) -> Vec<Finding> {
         bin_checks(*h, bin, &mut o);
     }
     path_checks(c, &bins, &mut o);
+    shadowed_install_checks(c, &bins, &mut o);
     link_checks(c, &bins, &mut o);
     repo_marketplace_checks(c, &mut o);
     instruction_reach_checks(c, &mut o);

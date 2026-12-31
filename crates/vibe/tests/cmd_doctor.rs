@@ -208,6 +208,16 @@ impl Fx {
     }
 }
 
+/// `doctor --json` with `dir` appended to `PATH`: a second install behind the fixture's own.
+fn doctor_with_shadowed(fx: &Fx, dir: &Path) -> Out {
+    // The `--version` probes are real subprocesses, so the budget is generous on purpose.
+    fx.home.vibe_with_shadowed_path(
+        &["doctor", "--json"],
+        &[("VIBE_DOCTOR_TIMEOUT_MS", "30000")],
+        dir,
+    )
+}
+
 type Finding = (String, String, Option<String>);
 
 /// The findings of a `--json` run: name, severity, host.
@@ -708,6 +718,115 @@ fn doctor_minor_mismatch_is_finding_patch_is_note() {
         "{f:?}"
     );
     assert!(!names(&out).contains("hook-binary-version-mismatch"));
+}
+
+#[test]
+fn doctor_warns_about_a_second_vibe_install_on_path() {
+    let (major, minor, patch) = version_parts();
+    let fx = fixture("doctor-shadowed");
+    // Negative control: one binary on PATH, and the hooks agree with it → nothing said.
+    let out = fx.doctor(&[]);
+    assert_ok(&out);
+    assert!(
+        !names(&out).contains("vibe-shadowed-install"),
+        "{}",
+        out.text()
+    );
+
+    // The measured case: the hooks and `vibe` on PATH agree on one binary, and a second
+    // install sits behind it with a different version — the shadowed-newer case included.
+    // The warning is about the second copy existing, not about which one is newer.
+    for version in [
+        format!("{major}.{}.0", minor + 1),
+        format!("{major}.{minor}.{}", patch + 1),
+        "0.0.1".to_string(),
+    ] {
+        let shadowed = fx.home.write_exec(
+            "brew-bin/vibe",
+            &format!("#!/bin/sh\necho 'vibe {version}'\n"),
+        );
+        let out = doctor_with_shadowed(&fx, shadowed.parent().unwrap());
+        assert_eq!(
+            severity_of(&out, "vibe-shadowed-install").as_deref(),
+            Some("warning"),
+            "{version}: {}",
+            out.text()
+        );
+        assert_ok(&out);
+        let said = findings_text(&out, &["vibe-shadowed-install"]);
+        // Both paths and both versions, and which one the hooks run.
+        assert!(said.contains(&shadowed.display().to_string()), "{said}");
+        assert!(said.contains(&format!("vibe {version}")), "{said}");
+        let resolved = fx.home.bin_dir().join("vibe");
+        assert!(said.contains(&resolved.display().to_string()), "{said}");
+        assert!(said.contains(&format!("vibe {VERSION}")), "{said}");
+        assert!(
+            said.contains(&format!("the hooks run {}", fx.bin.display())),
+            "{said}"
+        );
+        assert!(said.contains("(the same file)"), "{said}");
+        // The two agreeing binaries are `hook-binary-mismatch`'s negative case, not its finding.
+        assert!(
+            !names(&out).contains("hook-binary-mismatch"),
+            "{}",
+            out.text()
+        );
+    }
+}
+
+#[test]
+fn doctor_says_nothing_about_the_same_binary_reachable_twice() {
+    let fx = fixture("doctor-shadowed-same-file");
+    // A second PATH directory holding a symlink to the very binary that runs: one install
+    // reachable twice, not a second install.
+    let dir = fx.home.path("local-bin");
+    fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(&fx.bin, dir.join("vibe")).unwrap();
+    let out = doctor_with_shadowed(&fx, &dir);
+    assert!(
+        !names(&out).contains("vibe-shadowed-install"),
+        "{}",
+        out.text()
+    );
+
+    // A second file that reports the same version is the same install to the user.
+    let same = fx.home.write_exec(
+        "same-bin/vibe",
+        &format!("#!/bin/sh\necho 'vibe {VERSION}'\n"),
+    );
+    let out = doctor_with_shadowed(&fx, same.parent().unwrap());
+    assert!(
+        !names(&out).contains("vibe-shadowed-install"),
+        "{}",
+        out.text()
+    );
+}
+
+/// The canonicalize dedup in `find_all_on_path` is what folds a symlink and the file it
+/// resolves to into one install. The test above cannot prove it: a symlink to the resolved
+/// `vibe` is also skipped by `shadowed_install_checks` as *the hooks' own binary*, so it stays
+/// green with the dedup deleted. This one runs no `doctor` and involves no hook binary — just
+/// two `PATH` entries reaching one file — so the filter is the only thing that can answer `1`.
+#[test]
+fn find_all_on_path_folds_a_symlink_and_its_target_into_one() {
+    let home = Home::new("doctor-find-all-dedup");
+    let target = home.write_exec("pkg/vibe", "#!/bin/sh\necho 'vibe 0.0.0'\n");
+    let link = home.path("link-bin/vibe");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    // The link's directory first, the real one behind it: the link is what `PATH` resolution
+    // reaches, and the target is the same file rather than a second install of vibe.
+    let path_var = format!(
+        "{}:{}",
+        link.parent().unwrap().display(),
+        home.path("pkg").display()
+    );
+    let all = vibe::cmd::doctor::find_all_on_path("vibe", Some(&path_var));
+    assert_eq!(
+        all,
+        vec![link.clone()],
+        "one file reached twice is one install: {all:?} (PATH={path_var})"
+    );
 }
 
 #[test]
