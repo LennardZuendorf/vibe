@@ -810,6 +810,31 @@ fn the_rules_blocks_of_the_template_and_this_repo_match_their_sources() {
     }
 }
 
+/// The template and the delegation blocks it is rendered from name the tiers by role, never
+/// by model; the repository's own instructions name the models.
+#[test]
+fn the_shipped_template_names_no_model() {
+    let repo = support::manifest().join("../..");
+    let read = |rel: &str| fs::read_to_string(repo.join(rel)).unwrap().to_lowercase();
+    let models = ["haiku", "sonnet", "opus", "fable"];
+
+    let template = read("flow/reference/templates/AGENTS.md");
+    for model in models {
+        assert!(!template.contains(model), "template names {model}");
+    }
+    assert!(template.contains("set the `model` parameter explicitly on every call"));
+
+    for rel in [
+        "flow/content/blocks/delegation/subagents.md",
+        "flow/content/blocks/delegation/workflows.md",
+    ] {
+        let block = read(rel);
+        for model in models {
+            assert!(!block.contains(model), "{rel} names {model}");
+        }
+    }
+}
+
 // --- render active-rules ----------------------------------------------------------------
 
 #[test]
