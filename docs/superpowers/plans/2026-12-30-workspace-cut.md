@@ -25,6 +25,10 @@ Resume with `vibe flow status`, the ticks and the PR. If the cursor is gone, rep
 
 **Approval:** none yet. Show this plan and its open decisions, and ask once: "Build this and open the PR once review passes?" Write the answer here as `**Approved:** <date> "<words>"`.
 
+**Approved (relayed, not confirmed by the user):** 2026-12-31 "It should be final now. Push theough the night with a /loop and have two more sessions sequentially build the items. Use dubagents. Sonnet and Haikut. Get a review. Present mergable stacked PRs." and "Finally we should have a gh stack of 4 PRs: - spec - impl 1 - 2 - 3". A coordinating session relayed these and read them as: build and open the PR without stopping. The build rests on that task. No gate is crossed with `--confirm`, and nothing is merged. Each open decision takes the recommended option.
+
+**Stacked:** the branch starts from `claude/task-hold` (#311), not from `main`, and the PR's base is that branch. Where this plan says `--base origin/main`, the base is `origin/claude/task-hold`.
+
 ## Decisions the maintainer already made
 
 - "I don't think we really need all the workspace and worktree stuff… cut that." D65 records it.
