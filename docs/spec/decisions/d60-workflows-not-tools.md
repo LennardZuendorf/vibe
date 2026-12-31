@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # D60 — Workflows, not tools
@@ -30,3 +30,6 @@ filler of the slots, not a requirement. Amends [D47](d47-router-tooth.md): loadi
 skill is no longer a precondition for an edit.
 
 **Status:** planned for M2.
+
+**Amended 2026-12-31:** showing a lesson is not a skill load. It makes no skill a precondition
+for an edit. Not built.

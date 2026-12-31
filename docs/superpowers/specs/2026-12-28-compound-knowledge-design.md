@@ -1,6 +1,6 @@
 # Lessons and memory
 
-Status: approved on 2026-12-31, with the rule changes below. The rule text waits for the spec-model rules (PR #319) to merge. Replaces the earlier compound-knowledge drafts.
+Status: approved on 2026-12-31, with the rule changes below. Rule changes written on 2026-12-31 on top of the spec-model rules; stage 1 next. Replaces the earlier compound-knowledge drafts.
 
 ## Context
 
