@@ -92,9 +92,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Produces: `markers::parse(line: &str) -> Option<(bool /*begin*/, String /*id*/, String /*probe*/)>`; `markers::scan(root: &Path, files: &[PathBuf]) -> Result<Scan, String>` with `enum Scan { Clean, Found(Vec<Marker>), NoGit }`; `markers::guard(paths, roots, files) -> Result<Option<String>, String>`, `Some` holding the refusal text with `file:line`.
 - A marker line is `^\s*(//|#|--|/\*|<!--)\s*vibe-debug:(begin|end) dbg-[0-9a-f]{6} p[0-9]+`. Search is `git grep --untracked -I -n -z -E` plus a direct read of `files`. `git grep` skips ignored files, so Task 5 adds the session's probe paths. The guard scans the project tree, named worktrees, the roots of the last simplify receipt and a task workspace's member repositories.
 
-- [ ] **Step 1:** Tests: `a_marker_needs_a_comment_and_a_session_id` (prose and string literals do not parse); `the_guard_finds_untracked_and_ignored_probe_files` (the second through `files`); `a_git_failure_is_never_read_as_clean` (`Err`); `without_git_the_guard_says_it_scanned_nothing`; `simplify_done_compound_and_both_verify_moves_refuse_a_probe` (also `compound --dry-run`); `idle_stays_reachable_and_warns`. Build marker fixtures from pieces so this file holds no real marker. Run `cargo test -p vibe-flow --test debug`; expected: FAIL to compile.
-- [ ] **Step 2:** Implement. Call sites: `cmd::simplify::done` before the receipt is written, first in `compound::wrap_up`, in `cmd::state::set` after `check_transition` (refuse `quick.verify` and `feature.verify`, warn on `idle`).
-- [ ] **Step 3:** Run `cargo test -p vibe-flow`. Expected: PASS. Then `vibe` built from this branch scans this repository clean.
+- [x] **Step 1:** Tests: `a_marker_needs_a_comment_and_a_session_id` (prose and string literals do not parse); `the_guard_finds_untracked_and_ignored_probe_files` (the second through `files`); `a_git_failure_is_never_read_as_clean` (`Err`); `without_git_the_guard_says_it_scanned_nothing`; `simplify_done_compound_and_both_verify_moves_refuse_a_probe` (also `compound --dry-run`); `idle_stays_reachable_and_warns`. Build marker fixtures from pieces so this file holds no real marker. Run `cargo test -p vibe-flow --test debug`; expected: FAIL to compile.
+- [x] **Step 2:** Implement. Call sites: `cmd::simplify::done` before the receipt is written, first in `compound::wrap_up`, in `cmd::state::set` after `check_transition` (refuse `quick.verify` and `feature.verify`, warn on `idle`).
+- [x] **Step 3:** Run `cargo test -p vibe-flow`. Expected: PASS. Then `vibe` built from this branch scans this repository clean.
 
 ### Task 5: Session, `start`, `note`, `probe`, and the command
 
@@ -109,8 +109,8 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Note results: `ROOT_CAUSE NEEDS_USER NOT_FOUND BLOCKED DIED REFUSED NOT_FIXED`. Failures: `NOT_FOUND REFUSED NOT_FIXED DIED`. Asks: `NEEDS_USER`. `note` prints both counts and `limit reached: stop` at the second `NOT_FOUND`, the third failure or the third ask.
 - `probe --lang sh|py|js|other --hypothesis H1 --file <path>` records the path and prints a block that only adds lines: it appends an event `v,p,h,at,msg,data` to `$VIBE_DEBUG_EVENTS` and never fails the host program.
 
-- [ ] **Step 1:** Tests: `a_session_survives_a_new_process`; `a_second_start_is_refused_and_names_resume`; `a_guest_repository_gets_no_file`; `session_files_are_private`; `the_counts_stop_at_the_limits`; `a_probe_block_parses_as_one_marker_pair_and_runs` for `sh`, `py`, `js`; `vibe_debug_is_in_the_work_list`; `simplify_done_refuses_a_probe_in_a_probed_ignored_file`. Run `cargo test -p vibe-flow --test debug && cargo test -p vibe --test cli_surface`; expected: FAIL.
-- [ ] **Step 2:** Implement. `markers::guard` loads the current session's probe paths itself and adds them to `files`, so every guard call site (and `end`) searches them; `clean` passes them to `markers::scan`. Run again; expected: PASS.
+- [x] **Step 1:** Tests: `a_session_survives_a_new_process`; `a_second_start_is_refused_and_names_resume`; `a_guest_repository_gets_no_file`; `session_files_are_private`; `the_counts_stop_at_the_limits`; `a_probe_block_parses_as_one_marker_pair_and_runs` for `sh`, `py`, `js`; `vibe_debug_is_in_the_work_list`; `simplify_done_refuses_a_probe_in_a_probed_ignored_file`. Run `cargo test -p vibe-flow --test debug && cargo test -p vibe --test cli_surface`; expected: FAIL.
+- [x] **Step 2:** Implement. `markers::guard` loads the current session's probe paths itself and adds them to `files`, so every guard call site (and `end`) searches them; `clean` passes them to `markers::scan`. Run again; expected: PASS.
 
 ### Task 6: `clean` and `end`
 
