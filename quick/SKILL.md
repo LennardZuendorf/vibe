@@ -26,25 +26,47 @@ Stop only when data would be lost or a step cannot be undone, even on request; t
 A planned feature, and work the user wants planned or taken to a pull request, belong to `task`; spec rules belong to
 `strategy`.
 
+## Who does the work
+
+You conduct: hold the request and the verdicts, dispatch, and accept. You edit yourself in one case only: a
+docs-only change or one obvious line, with its test if it is code. Everything else goes to the `builder`.
+Claude Code offers `vibe:builder`; any other host gives a general subagent the text of
+[agents/builder.md](../flow/agents/builder.md). Without subagents, say so and do the step inline, once.
+Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol)); the builder is a worker.
+
 ## The order
 
 1. Triage. Run `vibe flow state set quick.triage`. With a spec root, run
    `vibe spec lessons-for <area>`; an unknown tag lists the real ones.
-   Diagnose a defect with `superpowers:systematic-debugging` (opus): find the root cause, not
-   the symptom. For anything else, name the change and the check that proves it.
-2. Fix. Run `vibe flow state set quick.fix`, then use `superpowers:test-driven-development`
-   (sonnet). Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report.
-   A bug gets one reproducing test first. Then update everything the change makes
-   untrue or incomplete. With a spec root, a note may go to `docs/spec/quick/<slug>.md`; never
-   edit root specs here, not even their wording: that is `strategy`. On review re-entry, use `superpowers:receiving-code-review`.
+   Name the scope and the check that proves it. For a defect, find the root cause, not the symptom.
+   When the cause cannot be read from the code, load [debug](../debug/SKILL.md): it proves the cause
+   with runs, and you continue at the fix step. If the user only asked why, answer with the cause and
+   the counts, remove the reproducer files the debugger created, run `vibe debug end`, then
+   `vibe flow state set idle`.
+2. Fix. Run `vibe flow state set quick.fix`, then dispatch the builder with a direct change: the request,
+   or the cause and its reproducer, and the check. It uses `superpowers:test-driven-development`.
+   Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report.
+   A bug gets one reproducing test first. After a diagnosis, that test forces the cause; if it passes
+   before the fix, the cause is refused. Then update everything the change makes
+   untrue or incomplete. Run the check again yourself before you accept the result. With a spec root, a
+   note may go to `docs/spec/quick/<slug>.md`; never edit root specs here, not even their wording: that
+   is `strategy`. On review re-entry, use `superpowers:receiving-code-review`. A fix that does not hold
+   after a diagnosis goes back to the debugger from `quick.fix`, as [debug](../debug/SKILL.md) says.
 3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
    `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code
    change. [Other skills that help](../flow/SKILL.md#other-skills-that-help) lists more.
-4. Verify. A docs-only change needs no review: check it, then go to `idle`, and stop here.
+4. Verify. A docs-only change needs no review: check it, run `vibe flow state set idle`, and stop here.
    `vibe flow compound` does not run for it. Put a lesson from it in your final report; it goes
-   into `lessons.md` only with a later change. Otherwise run the
-   real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+   into `lessons.md` only with a later change. Otherwise run
+   `vibe flow state set quick.verify`, run the real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
+   While a debug session is open, `vibe debug run --as proof` is one of the real checks. A `not proven:`
+   result sends the work back to `quick.fix`. A `by hand:` result is not a failure: the failure was
+   recorded by hand, so ask the user to repeat the steps. If it is gone, `vibe debug run --manual clean`
+   is the proof; if not, record `--manual failed` and go back to `quick.fix`.
+   After `proven:` and before the review,
+   [move the reproducer out of the tree](../debug/SKILL.md#remove-the-reproducer).
+   After the verdict `passed`, run `vibe debug end`.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 (in quick there is no gate: state it in the reported verdict)
@@ -53,6 +75,13 @@ Fallback only when vibe review says the host cannot enforce a capability, or no 
    `vibe flow compound --no-lesson "<why>"`. The lesson is a `### ` block with `**Rule:**` and
    `**Tags:**` lines. It goes to `lessons.md` with a spec root, to the receipt without one. The
    command returns to `idle`.
+
+## When to break off
+
+- Restoring intended behaviour, of any size, stays in `quick`. So does new behaviour that was asked for outright.
+- New behaviour that needs a plan, a redesign, or three failed attempts that point at the architecture:
+  ask the user, then use `task`. It starts at `feature.design` and has its one approval question.
+- A broken recorded decision, or a new rule: `strategy`.
 
 ## Exit verdict
 

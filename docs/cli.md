@@ -40,6 +40,42 @@ Three moves need a receipt: entering `feature.verify` or `quick.verify` needs a 
 
 Hooks fire at session start, on every prompt, on guarded tool calls and on stop. Every turn, two byte-stable lines name the state and its transition command; the full orders arrive on the turn after the cursor moves. If a compaction or a missed turn loses them, `vibe flow orders` recovers them. The write guard covers `(Edit/Write/MultiEdit/NotebookEdit/Bash)`; on `Bash` it warns, on file edits it can block.
 
+### Debug — `vibe debug`
+
+The `debug` skill and its `debugger` agent use these verbs to find a cause and prove it. There is one
+session per checkout, and it stays on disk, so a new chat can resume it.
+
+```bash
+vibe debug start flaky-login                       # open the session (a-z, 0-9 and '-', at most 48)
+vibe debug note                                    # print the notes and the counts
+vibe debug note --result NOT_FOUND "not the cache" # add a line that counts
+vibe debug probe --lang py --hypothesis H1 --file app.py   # print a marked block to paste
+vibe debug run --repeat 20 -- pytest -q tests/test_login.py
+vibe debug run --as contrast -- pytest -q tests/test_other.py
+vibe debug run --as proof                          # rerun the failure, in its directory, after the fix
+vibe debug run --manual failed                     # record one attempt that the user made
+vibe debug report --brief                          # the batches and their counts
+vibe debug clean --check                           # list the probes and the files changed since start
+vibe debug clean                                   # remove every marked block
+vibe debug end                                     # delete the session; refused while a probe remains
+```
+
+| Verb | Options |
+|---|---|
+| `start <slug>` | — |
+| `note [<text>]` | `--result` `ROOT_CAUSE`, `NEEDS_USER`, `NOT_FOUND`, `BLOCKED`, `DIED`, `REFUSED` or `NOT_FIXED` |
+| `probe` | `--lang sh\|py\|js\|other`, `--hypothesis <H>`, `--file <path>` (all required) |
+| `run -- <cmd>` | `--as fails\|contrast\|proof` (default `fails`), `--repeat` 1 to 1000, `--timeout <seconds>` (default 120; a proof: that of the failing batch), `--manual failed\|clean` |
+| `report` | `--brief` leaves out the events per hypothesis |
+| `clean` | `--check` changes nothing and exits 1 while a probe remains |
+| `end` | — |
+
+A command runs without a shell. A timeout counts as a failure, and exit codes 125 to 127 count as a run
+that did not happen. A proof prints `proven:` or `not proven:`. Without `--repeat` it runs as often as it
+needs, also more than 1000 times. For a failure recorded only with `--manual failed` it prints `by hand:`
+and exits 1. See [debug sessions and probes](flow.md#debug-sessions-and-probes) for the session, the
+guard and its limits.
+
 ### Config — `vibe install` and `vibe config sync`
 
 One user-level store at `~/.config/vibe` holds the root `AGENTS.md`, your MCP server definitions and your skills. `vibe install` projects them into each host in that host's native form — a plugin, a config block, a small hook shim — and `vibe config sync` re-projects after you edit the source. Imported MCP secrets become `${PLACEHOLDER}` references instead of being copied into the store.
@@ -107,6 +143,7 @@ excerpts are printed and not saved. The exit code is 0 whatever the results are.
 - `vibe install`, `vibe uninstall` and `vibe doctor` across six hosts, at global and repository scope where the host has both.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
 - `vibe flow` — the cursor, the state machine, per-turn orders, write policy, hooks, simplify and wrap-up.
+- `vibe debug` — a debug session, marked probes and counted runs, with a guard on the verify moves.
 - `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
 - `vibe status` — one screen of the tasks vibe knows on this machine.
 - `vibe reflect` — checks of how a piece of work followed its workflow, from the session transcripts.

@@ -170,7 +170,7 @@ fn a_clone_offers_the_shipped_skills_and_command() {
             .collect()
     };
     let (dirs, sources) = (names("dir: \""), names("source: \""));
-    assert_eq!((dirs.len(), sources.len()), (8, 8));
+    assert_eq!((dirs.len(), sources.len()), (9, 9));
     for root in [".claude/skills", ".agents/skills"] {
         let there: BTreeSet<String> = fs::read_dir(repo().join(root))
             .unwrap()

@@ -16,5 +16,5 @@ plan first — propose the workflow in one or two sentences with the rough shape
 cost, and wait for their reply; their "yes" is the opt-in.
 
 **Agent models inside workflow scripts:** every `agent()` call MUST set the `model`
-parameter explicitly, chosen per "Delegating to sub-agents" above. Only `haiku`,
-`sonnet`, or `opus`.
+parameter explicitly, chosen per "Delegating to sub-agents" above. The repository's
+own instructions name the model for each tier.

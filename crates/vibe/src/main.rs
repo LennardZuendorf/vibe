@@ -122,6 +122,12 @@ enum Command {
     },
     /// Run the independent review (forwards to `vibe-flow review`).
     Review,
+    /// Diagnose a defect with probes and counted runs.
+    Debug {
+        /// Arguments passed to the flow tool.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Check how a piece of work followed its workflow, from the session transcripts.
     #[command(args_conflicts_with_subcommands = true)]
     Reflect {
@@ -782,6 +788,10 @@ fn main() -> ExitCode {
     if argv.get(1).is_some_and(|arg| arg == "flow") {
         return code(cmd::flow::flow(&argv[2..]));
     }
+    // `vibe debug …` is `vibe flow debug …`.
+    if argv.get(1).is_some_and(|arg| arg == "debug") {
+        return code(cmd::flow::flow(&argv[1..]));
+    }
     if argv.get(1).is_some_and(|arg| arg == "review") {
         return code(cmd::review::review(&argv[2..]));
     }
@@ -846,6 +856,11 @@ fn main() -> ExitCode {
         Command::Flow { args } => {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
             code(cmd::flow::flow(&args))
+        }
+        Command::Debug { args } => {
+            let mut argv = vec![OsString::from("debug")];
+            argv.extend(args.into_iter().map(OsString::from));
+            code(cmd::flow::flow(&argv))
         }
         Command::Review => code(cmd::review::review(&[])),
         Command::Reflect {

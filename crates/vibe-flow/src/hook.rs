@@ -137,14 +137,14 @@ pub fn delegate_returned(paths: &FlowPaths, stdin: &[u8]) -> Outcome {
     )
 }
 
-/// Whether the call started the state's delegate: an agent of the task skill, or one whose
+/// Whether the call started the state's delegate: `builder`, `plan-reviewer`, or an agent whose
 /// prompt carries what `vibe flow dispatch` prints.
 fn is_delegate(payload: &Value) -> bool {
     let named = payload
         .pointer("/tool_input/subagent_type")
         .and_then(Value::as_str)
         .map(|kind| kind.strip_prefix("vibe:").unwrap_or(kind));
-    matches!(named, Some("task-builder" | "plan-reviewer"))
+    matches!(named, Some("builder" | "plan-reviewer"))
         || payload
             .pointer("/tool_input/prompt")
             .and_then(Value::as_str)

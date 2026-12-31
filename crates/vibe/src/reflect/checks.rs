@@ -989,6 +989,10 @@ const MODEL: &[(&str, Applies)] = &[
     ("quick.failing-test-first", |w| {
         w.quick() && w.any(|i| i.edits.iter().any(is_code))
     }),
+    ("quick.delegated-fix", |w| {
+        w.quick() && w.any(|i| i.edits.iter().any(is_code))
+    }),
+    ("quick.probe-free", |w| w.any(|i| i.sets("quick.verify"))),
     ("flow.literal-approval", |w| {
         // Quick work also ends with `compound`, and asks no approval.
         let compounds = |i: &Item| {
@@ -1474,9 +1478,9 @@ mod tests {
     #[test]
     fn every_embedded_check_file_parses_and_ids_are_unique() {
         let checks = all().unwrap();
-        assert_eq!(checks.len(), 15);
+        assert_eq!(checks.len(), 17);
         assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 9);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 6);
+        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 8);
         let ids: BTreeSet<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), checks.len());
         for skill in FILES {
@@ -1685,7 +1689,7 @@ mod tests {
         let talk = main(vec![What::User("hello".to_string())]);
         let (answers, omitted) = run(&checks, &[talk], &Span::default(), Some(true));
         assert!(answers.is_empty(), "{answers:?}");
-        assert_eq!(omitted, 15);
+        assert_eq!(omitted, 17);
 
         let quick = main(vec![skill("quick")]);
         let (answers, omitted) = run(&checks, &[quick], &Span::default(), Some(true));
@@ -1695,7 +1699,24 @@ mod tests {
         assert_eq!(only.id, "quick.needless-question");
         assert_eq!(only.outcome, Outcome::Unclear);
         assert_eq!(only.reason, "not answered");
-        assert_eq!(omitted, 14);
+        assert_eq!(omitted, 16);
+    }
+
+    #[test]
+    fn the_delegation_and_probe_rows_apply_to_quick_code_work_and_verify() {
+        let applies = |id: &str, whats| {
+            let checks = all().unwrap();
+            let (answers, _) = run(&checks, &[main(whats)], &Span::default(), Some(true));
+            answers.iter().any(|a| a.id == id)
+        };
+        let code = || edit("/work/demo/src/a.rs");
+        let fix = "quick.delegated-fix";
+        assert!(applies(fix, vec![skill("quick"), code()]));
+        assert!(!applies(fix, vec![skill("quick"), edit("/work/demo/a.md")]));
+        assert!(!applies(fix, vec![state("feature.impl"), code()]));
+        let probe = "quick.probe-free";
+        assert!(applies(probe, vec![state("quick.verify")]));
+        assert!(!applies(probe, vec![state("quick.fix"), code()]));
     }
 
     #[test]
@@ -1748,7 +1769,7 @@ mod tests {
         let mut lost = main(Vec::new());
         lost.unclear = Some("no transcript".to_string());
         let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default(), Some(true));
-        assert_eq!((answers.len(), omitted), (15, 0));
+        assert_eq!((answers.len(), omitted), (17, 0));
         assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
     }
 

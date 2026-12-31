@@ -1,9 +1,9 @@
 //! Generates the table of files the `vibe` binary embeds (`$OUT_DIR/embedded.rs`).
 //!
 //! Two sources feed it. The plugin payload templates live in `crates/vibe/payload/`. The skills
-//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`) are embedded from their
-//! repository sources, `vibe/`, `spec/`, `flow/`, `strategy/`, `quick/`, `review/`, `tasks/` and
-//! `config/`, because no checkout exists where the binary runs. Each skill has an explicit
+//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`, `debug`) are embedded from their
+//! repository sources, `vibe/`, `spec/`, `flow/`, `strategy/`, `quick/`, `review/`, `tasks/`,
+//! `config/` and `debug/`, because no checkout exists where the binary runs. Each skill has an explicit
 //! allowlist of what it needs at runtime, so a new source-only file never ships by accident.
 //! Whatever the allowlist names, a `tests` directory at any depth and every dotfile are skipped
 //! (`.claude-plugin/` is a directory, so the payload manifest inside it ships).
@@ -33,7 +33,7 @@ struct Skill {
 /// `spec`: the spec layer, its guides and references, its agents, and the three scripts
 /// `SKILL.md` still names for a flat legacy root. `tests/`, `AGENTS.md` and the other
 /// scripts are not referenced at runtime.
-/// `flow`: the state machine and the content and reference data the flow reads. `tests/`
+/// `flow`: the state machine, the content and reference data the flow reads, and the builder agent. `tests/`
 /// is source-only: `SKILL.md` calls `vibe flow …`, which the binary serves.
 /// `strategy`: the entry arc that writes the rules; no more than its `SKILL.md` and checks, because
 /// the states it runs are served by `vibe flow …`.
@@ -43,6 +43,7 @@ struct Skill {
 /// `task`: the path from a brief to a pull request; the README is the human half.
 /// `config`: the store model — what `~/.config/vibe` holds, how install and sync project it, and
 /// why a host's own file is never the place to edit. The CLI reference stays in `docs/cli.md`.
+/// `debug`: the method of a diagnosis and its debugger agent; the runs are counted by `vibe debug`.
 const SKILLS: &[Skill] = &[
     Skill {
         name: "vibe",
@@ -73,6 +74,7 @@ const SKILLS: &[Skill] = &[
             "state.example.json",
             "checks.md",
             "gsd.md",
+            "agents/",
             "content/",
             "reference/deps.json",
             "reference/gsd-aliases.json",
@@ -108,6 +110,12 @@ const SKILLS: &[Skill] = &[
         dir: "config",
         source: "config",
         allow: &["SKILL.md", "checks.md"],
+    },
+    Skill {
+        name: "debug",
+        dir: "debug",
+        source: "debug",
+        allow: &["SKILL.md", "agents/"],
     },
 ];
 

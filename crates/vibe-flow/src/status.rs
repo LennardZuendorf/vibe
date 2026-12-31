@@ -43,12 +43,12 @@ pub fn interpolate(text: &str, feature: Option<&str>) -> String {
     }
 }
 
-/// The model tier an orders block names: the first `(haiku|sonnet|opus` token.
+/// The tier an orders block names: the first `(light|worker|strong` or model-name token.
 pub fn tier_of(orders: &str) -> &'static str {
     let bytes = orders.as_bytes();
     for (index, _) in orders.match_indices('(') {
         let rest = &orders[index + 1..];
-        for tier in ["haiku", "sonnet", "opus"] {
+        for tier in ["light", "worker", "strong", "haiku", "sonnet", "opus"] {
             if rest.starts_with(tier) {
                 let after = bytes.get(index + 1 + tier.len()).copied();
                 let word = after.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_');
@@ -505,6 +505,10 @@ mod tests {
     fn tier_reads_the_first_model_token_on_a_word_boundary() {
         assert_eq!(tier_of("delegate x (sonnet) + TDD"), "sonnet");
         assert_eq!(tier_of("a (opus, hard) b"), "opus");
+        assert_eq!(tier_of("builder (worker) + TDD"), "worker");
+        assert_eq!(tier_of("a (light) b"), "light");
+        assert_eq!(tier_of("a (strong) b"), "strong");
+        assert_eq!(tier_of("a (workers) b"), "none");
         assert_eq!(tier_of("a (sonnetish) b"), "none");
         assert_eq!(tier_of("no tier"), "none");
     }

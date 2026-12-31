@@ -49,6 +49,9 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D63 — Behaviour is proven by evals](d63-behaviour-is-proven-by-evals.md)
 - [D64 — One status screen](d64-one-status-screen.md)
 - [D65 — A task runs end to end](d65-task-runs-end-to-end.md)
+- [D66 — Orchestrator first, roles from instructions](d66-orchestrator-first.md)
+- [D67 — Debug is diagnosis only](d67-debug-is-diagnosis.md)
+- [D68 — Flow is infrastructure, workflows are the skills](d68-flow-is-infrastructure.md)
 
 ## Retired
 

@@ -281,7 +281,7 @@ fn the_docs_name_only_commands_that_exist() {
 #[test]
 fn skills_use_one_spelling() {
     for dir in [
-        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config",
+        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config", "debug",
     ] {
         let file = format!("{dir}/SKILL.md");
         let text = read(&file);
