@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
 from harness import CACHE, HERE, RUN_CAP, TOKENS, SetupError, git, read_jsonl  # noqa: E402
-from score import SCORERS  # noqa: E402
+from score import SCORERS, stream_notes  # noqa: E402
 
 RESERVE = 0.40  # dollars held back for each run in flight; the dearest one seen cost 0.39
 OUTCOMES = ("pass", "fail", "unclear")
@@ -140,6 +140,7 @@ def one_run(root, case, vibe, model):
                    **notes, turns=sum(e.get("num_turns", 0) for e in ends), reviews=len(reviews),
                    denied=sum(len(e.get("permission_denials", [])) for e in ends),
                    seconds=round(seconds), model=next((e["model"] for e in events if e.get("subtype") == "init"), model))
+        row.update(stream_notes(events))  # who did the work: reported, never part of the pass
         if vibe:
             row["checks"] = checks_of(box, events)
     except Exception as error:  # a crash here is the harness's fault, never a score
@@ -190,6 +191,8 @@ def summarize(rows):
                      "readme_updated": sum(r.get("readme", False) for r in mine),
                      "median_cost": round(statistics.median(r["cost"] for r in mine), 3),
                      "median_seconds": round(statistics.median(r["seconds"] for r in mine))}
+        if any(r.get("delegated") is not None for r in mine):
+            out[name]["delegated"] = sum(r.get("delegated") is True for r in mine)
         seen = [r.get("checks", {}) for r in mine]
         ids = sorted({i for checks in seen for i in checks})
         if ids:  # how many runs had each outcome; a run where the check did not apply counts in none
@@ -234,7 +237,7 @@ def report(args, folder, rows, skipped, chosen, meta):
     cost = round(sum(r["cost"] for r in rows), 2)
     if args.public:  # public logs: scores, outcomes, versions, cost and codes, nothing a run wrote
         reasons = [code_of(reason) for reason in reasons]
-        keys = ("case", "n", "pass", "failed", "stopped", "checks", "reviews", "cost", "seconds")
+        keys = ("case", "n", "pass", "failed", "stopped", "checks", "reviews", "cost", "seconds", "delegated")
         (folder / "public.json").write_text(json.dumps(
             {**meta, "cost_usd": cost, "attempts": len(rows), "unmeasured": reasons, "cases": summary,
              "runs": [{k: r[k] for k in keys if k in r} for r in done]}, indent=1) + "\n")

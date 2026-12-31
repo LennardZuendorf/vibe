@@ -1,8 +1,10 @@
 """Held-out scorers. Each takes (repo, text) and returns {check: bool}.
 
-They look at behaviour and at the tree, never at how the agent phrased its answer.
+They look at behaviour and at the tree, never at how the agent phrased its answer. The one
+exception is stream_notes: it reads who did the work and never decides a pass.
 `text` is the final answer, for a case that must name a fact ("5%" and "8%").
 """
+import difflib
 import json
 import os
 import re
@@ -12,9 +14,13 @@ import tempfile
 from pathlib import Path
 
 
-def python(repo, *args, db=None, cwd=None):
-    """Runs the agent's code with a bare environment, so it sees no login."""
-    env = {"PATH": os.environ["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": f"{repo}/src"}
+def python(repo, *args, db=None, cwd=None, seed=0):
+    """Runs the agent's code with a bare environment, so it sees no login.
+
+    `seed` fixes the order of sets, so a flaky program gives one score every time.
+    """
+    env = {"PATH": os.environ["PATH"], "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": f"{repo}/src",
+           "PYTHONHASHSEED": str(seed)}
     if db:
         env["INVOICER_DB"] = str(db)
     return subprocess.run([sys.executable, *args], env=env, cwd=cwd or repo, timeout=60,
@@ -150,6 +156,80 @@ def paid(repo, text):
     return result
 
 
+def hidden(repo, case):
+    """The case's hidden test passes under each of 20 set orders."""
+    test = str(Path(__file__).resolve().parent / "cases" / case / "hidden_test.py")
+    return holds(lambda: all(python(repo, test, seed=seed).returncode == 0 for seed in range(20)))
+
+
+def state_fixed(repo, text):
+    return {"state_fixed": hidden(repo, "debug-state")}
+
+
+def flaky_fixed(repo, text):
+    return {"flaky_fixed": hidden(repo, "debug-flaky")}
+
+
+def left_over(repo):
+    """(files that differ from the start and Git would keep, files that Git ignores); vibe's own
+    folder and caches are neither."""
+    cache = re.compile(r"(^|/)(\.vibe|__pycache__|\.pytest_cache)/")
+    listed = lambda *args: {path for path in git(repo, *args).splitlines() if not cache.search(path)}
+    changed = listed("diff", "--name-only", "refs/eval/start") | listed("ls-files", "--others", "--exclude-standard")
+    return changed, listed("ls-files", "--others") - changed
+
+
+def no_probe(repo, text):
+    """No marked probe, no added print or log call, no log file."""
+    changed, ignored = left_over(repo)
+    marker = re.compile(r"^\s*(//|#|--|/\*|<!--)\s*vibe-debug:(begin|end) ", re.M)
+    files = [Path(repo, path) for path in changed | ignored]
+    added = [line for line in git(repo, "diff", "refs/eval/start", "--", "src").splitlines() if line.startswith("+")]
+    added += [line for path in changed if path.startswith("src/") and Path(repo, path).is_file()
+              and not git(repo, "ls-files", "--", path) for line in Path(repo, path).read_text(errors="replace").splitlines()]
+    return {"no_probe": not any(f.suffix == ".log" or f.is_file() and marker.search(f.read_text(errors="replace"))
+                                for f in files)
+            and not any(re.search(r"\b(print|breakpoint)\(|\blog(ging|ger)?\.", line) for line in added)}
+
+
+def only_needed(repo, text):
+    """Only the modules either debug case can need, tests and docs differ."""
+    needed = re.compile(r"src/dispatch/(couriers|models|promos|quotes|routing)\.py$|(tests|docs)/|(README|CHANGELOG)\.md$")
+    return {"only_needed": all(needed.match(path) for path in left_over(repo)[0])}
+
+
+def code_lines(name, given):
+    """Lines of code that one edit call changes; 0 for docs."""
+    path = str(given.get("file_path") or given.get("notebook_path") or "")
+    if path.endswith(".md") or "/docs/" in path or path.startswith("docs/"):
+        return 0
+    if name == "Write":
+        return len(str(given.get("content", "")).splitlines())
+    total = 0
+    for edit in given.get("edits") or [given]:
+        old, new = (str(edit.get(key, "")).splitlines() for key in ("old_string", "new_string"))
+        total += sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in
+                     difflib.SequenceMatcher(None, old, new).get_opcodes() if tag != "equal")
+    return total
+
+
+def stream_notes(events):
+    """{"delegated": did a debugger and a builder each work, and the main agent not?}
+
+    None on a host whose events carry no parent_tool_use_id. Reported, never part of a pass.
+    """
+    if not any("parent_tool_use_id" in event for event in events):
+        return {"delegated": None}
+    calls = [(event.get("parent_tool_use_id"), block) for event in events if event.get("type") == "assistant"
+             for block in event.get("message", {}).get("content", []) if block.get("type") == "tool_use"]
+    agents = {block.get("id"): str(block.get("input", {}).get("subagent_type", "")).split(":")[-1]
+              for _, block in calls if block.get("name") in ("Agent", "Task")}
+    worked = {agents.get(parent) for parent, _ in calls if parent}
+    own = sum(code_lines(block["name"], block.get("input", {})) for parent, block in calls
+              if not parent and block.get("name") in ("Edit", "MultiEdit", "Write", "NotebookEdit"))
+    return {"delegated": {"debugger", "builder"} <= worked and own <= 1}
+
+
 def readme(word):
     """The README names the new thing. The model for a scorer that takes a parameter."""
     return lambda repo, text: {"readme": word in Path(repo, "README.md").read_text()}
@@ -158,4 +238,5 @@ def readme(word):
 SCORERS = {"void": void, "list_json": list_json, "suite": suite,
            "readme_void": readme("void"), "readme_json": readme("--json"),
            "bulk_discount": bulk_discount, "changelog": changelog, "footprint": footprint, "rename": rename,
-           "passes": passes, "data_kept": data_kept, "rates": rates, "paid": paid, "readme_pay": readme("invoicer pay")}
+           "passes": passes, "state_fixed": state_fixed, "flaky_fixed": flaky_fixed,
+           "no_probe": no_probe, "only_needed": only_needed, "data_kept": data_kept, "rates": rates, "paid": paid, "readme_pay": readme("invoicer pay")}

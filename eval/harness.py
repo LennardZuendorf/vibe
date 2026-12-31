@@ -102,6 +102,8 @@ def load_case(name):
     task = {k: v for k, v in case.items() if k not in ("why", "repeats", "references")}
     files = [p.read_bytes() for root in (HERE / "repos" / case["repo"], path.parent / "overlay")
              for p in sorted(root.rglob("*")) if p.is_file() and "__pycache__" not in p.parts]
+    if (path.parent / "hidden_test.py").exists():
+        files.append((path.parent / "hidden_test.py").read_bytes())
     if "commit" in case:
         files.append((path.parent / "change.patch").read_bytes())
     scorers = [inspect.getsource(SCORERS[check]) for check in case["gates"] + case["notes"]]
@@ -286,7 +288,7 @@ class Sandbox:
         argv = [str(self.root / "tools" / "claude"), "-p", prompt or self.case["prompt"], "--model", model, "--verbose",
                 "--output-format", "stream-json", "--max-turns", str(TURNS), "--max-budget-usd", str(RUN_CAP),
                 "--permission-mode", "acceptEdits", "--strict-mcp-config",
-                "--allowedTools", *ALLOW, *([*FEATURE_ALLOW, f"Bash({self.home}/superpowers/skills/*)"] if self.case.get("superpowers") else []),
+                "--allowedTools", *ALLOW, *(["Agent"] if self.case.get("agents") else []), *([*FEATURE_ALLOW, f"Bash({self.home}/superpowers/skills/*)"] if self.case.get("superpowers") else []),
                 "--disallowedTools", "Read(~/.claude/.credentials.json)"]
         if resume:
             argv += ["--resume", resume]

@@ -1,0 +1,10 @@
+diff --git a/src/dispatch/routing.py b/src/dispatch/routing.py
+index eeeb246..6c2db76 100644
+--- a/src/dispatch/routing.py
++++ b/src/dispatch/routing.py
+@@ -4,4 +4,4 @@ from .couriers import COURIERS, serving
+ 
+ def primary(zone):
+     """The cheapest courier of the zone; between equally cheap ones the fastest."""
+-    return min(serving(zone), key=lambda code: COURIERS[code].base)
++    return min(serving(zone), key=lambda code: (COURIERS[code].base, COURIERS[code].days, code))

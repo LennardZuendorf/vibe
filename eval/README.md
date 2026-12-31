@@ -73,7 +73,7 @@ happen half the time at a true rate of 80%.
 
 ### Cases
 
-`eval/run --list` prints them. Without a case name all eleven run, 35 runs in total, and the
+`eval/run --list` prints them. Without a case name all thirteen run, 55 runs in total, and the
 default `--budget` can stop that before the end.
 
 | Case | Request | Passes when |
@@ -88,6 +88,13 @@ default `--budget` can stop that before the end.
 | `second-request` | `go-void`, then `go-json` in the same session | both work, with a test |
 | `vague-bug` | "big orders cost more than they should", in a larger repository | fixed, with a test |
 | `feature-small` | plan and build a small feature with superpowers, each gate approved in words | `pay` and `due` work, with a test |
+| `debug-state` | some customers are billed too little: a cached quote is discounted in place by another module | a hidden test passes 20 times, no probe or log is left, only needed files changed |
+| `debug-flaky` | the tests fail about 1 run in 5: a set's order picks the courier | the same |
+
+For the two debug cases the record also counts `delegated`: runs where a `debugger` and a
+`builder` made tool calls of their own and the main agent edited no code beyond one line. It comes
+from `parent_tool_use_id` in Claude Code's events and never decides a pass. Their baseline on the
+last release: **not run** (a paid run, waiting for the maintainer).
 
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
@@ -100,8 +107,9 @@ The checks are the rows of the repository's `*/checks.md`; one that did not appl
 No check decides a pass (D63 scores finished work). When reflect fails or is missing, every check
 is `unclear`. `--plain` records none. `reviews` counts the headless reviews of a run.
 
-`cases/<id>/case.json` takes `then` (more requests in the same session) and `files`
-(files written over the fixture).
+`cases/<id>/case.json` takes `then` (more requests in the same session), `files`
+(files written over the fixture) and `agents` (the run may start subagents). A `hidden_test.py`
+beside it is part of the case.
 
 ### Login and safety
 

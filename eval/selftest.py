@@ -23,6 +23,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
 from harness import HERE, Sandbox, SetupError, git  # noqa: E402
+from score import SCORERS, stream_notes  # noqa: E402
 
 run = types.ModuleType("eval_run")
 SourceFileLoader("eval_run", str(HERE / "run")).exec_module(run)
@@ -83,6 +84,53 @@ def committed_work(tmp):
     harness.commit(repo, "add the feature")
     gates, _, _ = run.judge(case, repo, "")
     check("feature-small: committed work passes every gate", all(gates.values()), gates)
+
+
+def debug_scorers(tmp):
+    """The scorers' edges that no case reference holds."""
+    for name, rejects in (("debug-state", "state_fixed"), ("debug-flaky", "flaky_fixed")):
+        case = harness.load_case(name)
+        repo = tmp / name
+        harness.make_repo(case, repo)
+        harness.start(case, repo)
+        scorer = SCORERS[rejects]
+        check(f"{rejects}: the case's bug is caught", scorer(repo, "") == {rejects: False})
+        git(repo, "apply", str(HERE / "cases" / name / "good.patch"))
+        check(f"{rejects}: the fix passes", scorer(repo, "") == {rejects: True})
+    (repo / ".vibe").mkdir(exist_ok=True)
+    (repo / ".vibe" / "events.log").write_text("x")
+    check("no_probe, only_needed: vibe's own folder does not count",
+          SCORERS["no_probe"](repo, "") == {"no_probe": True} and SCORERS["only_needed"](repo, "") == {"only_needed": True})
+    (repo / "invoices.json").write_text("# vibe-debug:begin dbg-0a1b2c p1\n")
+    check("no_probe: a marker in a git-ignored file is found", SCORERS["no_probe"](repo, "") == {"no_probe": False})
+
+
+def who_did_the_work(tmp):
+    def use(parent, name, **given):
+        return {"type": "assistant", "parent_tool_use_id": parent,
+                "message": {"content": [{"type": "tool_use", "id": given.pop("id", "t"), "name": name, "input": given}]}}
+
+    calls = [use(None, "Agent", id="d", subagent_type="vibe:debugger"), use("d", "Bash", command="ls"),
+             use(None, "Agent", id="b", subagent_type="vibe:builder"), use("b", "Bash", command="ls")]
+    edit = lambda path, new: use(None, "Edit", file_path=path, old_string="a\nb\nc", new_string=new)
+    for label, events, want in (
+            ("a debugger and a builder worked", calls, True),
+            ("no builder", calls[:2], False),
+            ("a builder that made no tool call", calls[:3], False),
+            ("the main agent changed one line and docs", calls + [edit("/r/src/x.py", "a\nB\nc"),
+                                                                  edit("/r/README.md", "x\ny\nz"),
+                                                                  edit("/r/docs/a/b.txt", "x\ny\nz")], True),
+            ("the main agent edited code", calls + [edit("/r/src/x.py", "A\nB\nc")], False),
+            ("two one-line edits are two lines", calls + [edit("/r/x.py", "a\nB\nc")] * 2, False),
+            ("the main agent wrote a code file", calls + [use(None, "Write", file_path="/r/x.py", content="a\nb\n")], False),
+            ("a host without parent_tool_use_id", [{"type": "assistant", "message": {"content": []}}], None),
+            ("no events", [], None)):
+        got = stream_notes(events)
+        check(f"delegated: {label}", got == {"delegated": want}, got)
+    row = {"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1}
+    got = run.summarize([{**row, "delegated": True}, {**row, "delegated": False}])["c"]
+    check("delegated: counted per case, and no part of the pass", got["delegated"] == 1 and got["pass"] == 2, got)
+    check("delegated: left out where no host says", "delegated" not in run.summarize([{**row, "delegated": None}])["c"])
 
 
 def broken_runs(tmp):
@@ -458,7 +506,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
+    for part in (scorers, debug_scorers, who_did_the_work, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
                  budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)
