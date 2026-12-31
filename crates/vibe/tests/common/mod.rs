@@ -422,6 +422,19 @@ impl Home {
         self.run(args, env, std::env::join_paths(dirs).unwrap())
     }
 
+    /// Like [`Home::vibe`], with `after` appended to the default `PATH`: a second install
+    /// that `vibe` does not resolve to.
+    pub fn vibe_with_shadowed_path(
+        &self,
+        args: &[&str],
+        env: &[(&str, &str)],
+        after: &Path,
+    ) -> Out {
+        let mut dirs = std::env::split_paths(&self.default_path()).collect::<Vec<_>>();
+        dirs.push(after.to_path_buf());
+        self.run(args, env, std::env::join_paths(dirs).unwrap())
+    }
+
     /// Like [`Home::vibe`], but inherits the real `PATH`. End-to-end tests only
     /// (they need the real `claude`, `codex`, `droid`, `node`); any other test must use [`Home::vibe`].
     pub fn vibe_real_path(&self, args: &[&str], env: &[(&str, &str)]) -> Out {

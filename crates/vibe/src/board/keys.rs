@@ -70,9 +70,8 @@ impl Pen<'_> {
 
     pub(super) fn how_folders_get_in(&self) -> Vec<Line<'static>> {
         let mut lines = self.paragraph(
-            "vibe does not search the disk. It knows the workspaces of `vibe task`, the registered \
-             projects, the folders where a flow moved, the folder where you started vibe, and \
-             their other Git worktrees.",
+            "vibe does not search the disk. It knows the registered projects, the folders where a \
+             flow moved, the folder where you started vibe, and their other Git worktrees.",
         );
         lines.extend(self.paragraph("A missing folder appears after its next flow move."));
         lines

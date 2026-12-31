@@ -1,0 +1,5 @@
+{"v":1,"workspaces":[{"id":"login-fix","root":"/home/u/vibe-tasks/login-fix",
+  "branch":"task/login-fix","created":"2026-12-31T00:00:00Z","state":"ready",
+  "repos":[{"name":"api","project":"p-0000000000000000","base":"main",
+    "path":"/home/u/vibe-tasks/login-fix/api","spec_mode":"repo-first",
+    "main_checkout":"/code/api"}]}]}

@@ -56,7 +56,7 @@ pub fn read_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
     let new_path = paths.cursor_path();
     let flow_cursor = paths.root().join(".agents/flow/state.json");
     for path in [&new_path, &paths.legacy_cursor_path(), &flow_cursor] {
-        // A task workspace can retain its flow link after its worktree was removed.
+        // An old task folder can retain its flow link after its worktree was removed.
         // This optional fallback cannot contain a cursor when that target is gone.
         if path == &flow_cursor {
             let parent = paths.root().join(".agents/flow");
@@ -77,10 +77,12 @@ pub fn read_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
     Ok(idle())
 }
 
-/// In a task workspace's member worktree, where the active cursor is (D54 "Flow
+/// In a member worktree of an old task folder, where the active cursor is (D54 "Flow
 /// root": the workspace root holds the only one). The member keeps its isolated,
 /// empty `.vibe/run/` and resolves nothing from the root; it only says where to look.
 /// `None` anywhere else, and in a member that has a cursor of its own.
+///
+/// Old folders only. Remove together with `vibe`'s `old_workspaces.rs`, one release later.
 pub(crate) fn task_member_note(paths: &FlowPaths) -> Option<String> {
     let root = paths.root();
     let own = [

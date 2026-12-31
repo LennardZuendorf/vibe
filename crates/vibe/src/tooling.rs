@@ -121,7 +121,7 @@ pub const ITEMS: &[Item] = &[
     },
     Item {
         id: "git",
-        what: "task workspaces and `vibe-spec promote`",
+        what: "the status screen and `vibe-spec promote`",
         mechanism: Mechanism::OnPath,
         hosts: EVERY,
         required: false,

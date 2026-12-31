@@ -2,7 +2,7 @@
 type: tech
 applies:
   - "crates/vibe/**"
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Global store and projection
@@ -26,7 +26,7 @@ Decision: [D48](../../decisions/d48-global-store-and-projection.md). Local proje
 
 **Commands:** `config init|import-mcp|status`, `config sync [--harness] [--dry-run] [--json]`, `hook session-start [--harness]`, `install [--claude|--codex|--droid|--opencode|--hermes|--omp|--all] [--global|--local [DIR]] [--dry-run]` (default: the detected hosts, i.e. config dir present or CLI on `PATH`; `--harness a,b` is a hidden alias; see [installer](../../areas/installer.md)), `uninstall [--dry-run]`, `doctor`, `spec …` (exec `vibe-spec`). Exit 0 ok, 1 findings or refused, 2 usage. The hook always exits 0.
 
-**State** (`$VIBE_STATE`, else XDG state, else `~/.local/state/vibe`; schemas in `contracts/`): `v`, `store_hash` (may be empty), `mcp_hash`, `targets` keyed `claude:instructions`, `codex:instructions`, `codex:mcp`, `droid:instructions`, `droid:mcp` with `{hash}`, `owned.{mcp,hooks,plugins,links,created}`. `store_hash` covers `store.json`, `AGENTS.md`, `mcp.json`, the sorted skill list and the binary version; the hook stops when it matches.
+**State** (`$VIBE_STATE`, else XDG state, else `~/.local/state/vibe`; schemas in `contracts/`): `v`, `store_hash` (may be empty), `mcp_hash`, `targets` keyed `claude:instructions`, `codex:instructions`, `codex:mcp`, `droid:instructions`, `droid:mcp` with `{hash}`, plus a payload fingerprint per plugin record (`claude:payload:<key>`, `omp:payload:<key>`), `owned.{mcp,hooks,plugins,links,created}`. `store_hash` covers `store.json`, `AGENTS.md`, `mcp.json`, the sorted skill list and the binary version; the hook stops when it matches.
 
 **Markers** (D24, owner `store`): `<!-- vibe:store:begin v=1 hash=<h> -->` … `<!-- vibe:store:end -->` in Markdown; `# vibe:store:begin v=1 hash=<h>` … `# vibe:store:end` in TOML. Exact-line match, begin before end; reversed or duplicate markers refuse and leave the file untouched. `upsert` adds one blank line before a block; `remove` drops the block and that blank line only when the block ends the file or the blank line follows another blank line.
 

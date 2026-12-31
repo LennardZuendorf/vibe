@@ -46,15 +46,11 @@ pub fn problems(board: &Board) -> Vec<String> {
 }
 
 fn texts(row: &Row, style: &Style, now: u64) -> [String; 6] {
-    let project = match row.extra_repos {
-        0 => row.group.clone(),
-        more => format!("{} +{more}", row.group),
-    };
     let text = status_text(row, now).replace('\u{b7}', style.glyphs().mute);
     let status = format!("{} {text}", row.status.symbol(&style.glyphs()));
     [
         style.clean(&row.name),
-        style.clean(&project),
+        style.clean(&row.group),
         style.clean(&row.state),
         progress(row.progress, style),
         status,
@@ -104,7 +100,7 @@ mod tests {
     use super::*;
     use crate::board::facts::Plan;
     use crate::board::facts::{Facts, GitFacts, UNKNOWN};
-    use crate::board::places::{Kind, Place};
+    use crate::board::places::Place;
     use crate::board::rows::board;
     use crate::ui::style::Depth;
 
@@ -118,7 +114,6 @@ mod tests {
         Facts {
             place: Place {
                 path: PathBuf::from("/code").join(name),
-                kind: Kind::Checkout,
                 group: "api".to_string(),
                 global_first: false,
             },

@@ -25,14 +25,14 @@ use vibe_core::dirs::Env;
 
 use super::facts::{self, Facts, GitFacts, Limit};
 use super::input::Keys;
-use super::places::{self, Kind, Known, Place};
+use super::ledger::now_secs;
+use super::places::{self, Known, Place};
 use super::rows;
 use super::view::{Effect, Key, View};
 use super::{Limited, gather, in_parallel};
+use crate::git;
 use crate::paths::Paths;
 use crate::ui::style::Style;
-use crate::workspace::git;
-use crate::workspace::status::now_secs;
 
 const FILES_EVERY: Duration = Duration::from_secs(2);
 const GIT_EVERY: Duration = Duration::from_secs(10);
@@ -151,11 +151,6 @@ impl Latest {
                 self.git.remove(&facts.place.path);
             }
             facts.git = self.git.get(&facts.place.path).cloned();
-            // `vibe task start` can have added a repository since Git was asked.
-            if let (Kind::Workspace(entry), Some(git)) = (&facts.place.kind, &mut facts.git) {
-                let asked = |path| git.repos.iter().any(|repo| repo.path == path);
-                git.times_missing |= !entry.repos.iter().all(|repo| asked(repo.path.clone()));
-            }
             facts
         });
         let board = rows::board(
@@ -495,7 +490,6 @@ mod tests {
     fn folder(name: &str, state: &str) -> Facts {
         let place = Place {
             path: PathBuf::from("/x").join(name),
-            kind: Kind::Checkout,
             group: name.to_string(),
             global_first: false,
         };
@@ -531,7 +525,6 @@ mod tests {
         let mut latest = screen();
         let git = GitFacts {
             repos: vec![facts::RepoGit {
-                name: "api".to_string(),
                 path: PathBuf::from("/x/api"),
                 branch: Some("topic".to_string()),
                 unsaved: Some(3),
@@ -549,7 +542,6 @@ mod tests {
     fn failed(branch: &str) -> GitFacts {
         GitFacts {
             repos: vec![facts::RepoGit {
-                name: "api".to_string(),
                 path: PathBuf::from("/x/api"),
                 branch: Some(branch.to_string()),
                 unsaved: Some(3),
@@ -596,7 +588,6 @@ mod tests {
         let owner = vibe_core::testscratch::scratch("vibe", "screen-forget");
         let place = |path: PathBuf| Place {
             path,
-            kind: Kind::Checkout,
             group: "api".to_string(),
             global_first: false,
         };
@@ -621,42 +612,6 @@ mod tests {
             latest.apply(message);
         });
         assert!(latest.git.is_empty());
-    }
-
-    #[test]
-    fn git_that_has_not_seen_a_new_repository_of_a_workspace_is_not_complete() {
-        use crate::workspace::registry::{Entry, Repo, State};
-        let repo = |name: &str| Repo {
-            name: name.to_string(),
-            project: name.to_string(),
-            base: "main".to_string(),
-            path: PathBuf::from("/x/ws").join(name),
-            spec_mode: "repo-first".to_string(),
-            main_checkout: PathBuf::from("/x").join(name),
-        };
-        let mut workspace = folder("ws", "quick.fix");
-        workspace.place.kind = Kind::Workspace(Entry {
-            id: "ws".to_string(),
-            root: PathBuf::from("/x/ws"),
-            branch: "task/ws".to_string(),
-            created: String::new(),
-            state: State::Ready,
-            repos: vec![repo("api"), repo("web")],
-        });
-        workspace.moved = Some(1);
-        let mut git = failed("task/ws");
-        git.problems.clear();
-        git.repos[0].path = PathBuf::from("/x/ws/api");
-        let mut latest = screen();
-        latest.apply(Message::Git(PathBuf::from("/x/ws"), git.clone()));
-        latest.apply(files(vec![workspace.clone()]));
-        assert!(!text(&mut latest).contains("Quiet"));
-        git.repos.push(facts::RepoGit {
-            path: PathBuf::from("/x/ws/web"),
-            ..git.repos[0].clone()
-        });
-        latest.apply(Message::Git(PathBuf::from("/x/ws"), git));
-        assert!(text(&mut latest).contains("Quiet"));
     }
 
     #[test]
@@ -702,7 +657,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_first_git_call_of_a_folder_gets_little_time() {
-        use crate::workspace::git::tests::{hang, init_repo};
+        use crate::git::tests::{hang, init_repo};
         let owner = vibe_core::testscratch::scratch("vibe", "screen-first-try");
         let repo = owner.canonicalize().unwrap().join("api");
         init_repo(&repo);
@@ -710,7 +665,6 @@ mod tests {
         let mut known = Known::default();
         known.places.push(Place {
             path: repo.clone(),
-            kind: Kind::Checkout,
             group: "api".to_string(),
             global_first: false,
         });
@@ -730,49 +684,70 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_first_git_round_gives_a_folder_one_second_in_all() {
-        use crate::workspace::git::tests::{hang, init_repo};
-        use crate::workspace::registry::{Entry, Repo, State};
+        use crate::git::tests::init_repo;
+        use std::os::unix::fs::PermissionsExt;
         let owner = vibe_core::testscratch::scratch("vibe", "screen-first-total");
         let base = owner.canonicalize().unwrap();
-        let repos: Vec<Repo> = ["a", "b", "c"]
-            .map(|name| {
-                let path = base.join(name);
-                init_repo(&path);
-                hang(&path);
-                Repo {
-                    name: name.to_string(),
-                    project: name.to_string(),
-                    base: "main".to_string(),
-                    path: path.clone(),
-                    spec_mode: "repo-first".to_string(),
-                    main_checkout: path,
-                }
-            })
-            .into();
-        let place = Place {
-            path: base.clone(),
-            kind: Kind::Workspace(Entry {
-                id: "ws".to_string(),
-                root: base,
-                branch: "task/ws".to_string(),
-                created: String::new(),
-                state: State::Ready,
-                repos,
-            }),
-            group: "a".to_string(),
-            global_first: false,
+        let repo = base.join("api");
+        init_repo(&repo);
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
+        // A signed commit that `log` checks with a program that hangs.
+        let commit = base.join("commit");
+        let text = format!(
+            "tree {}\nauthor t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\n\
+             gpgsig -----BEGIN PGP SIGNATURE-----\n x\n -----END PGP SIGNATURE-----\n\nsigned\n",
+            git(&["rev-parse", "HEAD^{tree}"])
+        );
+        std::fs::write(&commit, text).unwrap();
+        let signed = git(&[
+            "hash-object",
+            "-t",
+            "commit",
+            "-w",
+            commit.to_str().unwrap(),
+        ]);
+        git(&["update-ref", "HEAD", &signed]);
+        let gpg = base.join("gpg");
+        std::fs::write(&gpg, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&gpg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(&["config", "log.showSignature", "true"]);
+        git(&["config", "gpg.program", gpg.to_str().unwrap()]);
+        // A filter that makes `status` take half of the second. `log` then hangs: it ends at
+        // 1 s with one deadline, and at 1.5 s or later with a limit for each call.
+        git(&["config", "filter.slow.clean", "sleep 0.5; cat"]);
+        std::fs::write(repo.join(".git/info/attributes"), "a.txt filter=slow\n").unwrap();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(repo.join("a.txt"))
+            .unwrap();
+        file.set_modified(std::time::UNIX_EPOCH).unwrap();
+
         let mut known = Known::default();
-        known.places.push(place);
+        known.places.push(Place {
+            path: repo.clone(),
+            group: "api".to_string(),
+            global_first: false,
+        });
         let (sender, _inbox) = mpsc::channel();
         let mut before = HashMap::new();
         let all = known.places.iter().collect();
         let start = Instant::now();
         ask(&known, all, true, &mut before, &Limited::new(), &sender);
-        assert!(start.elapsed() < Duration::from_millis(1_900));
-        let git = before.values().next().unwrap();
-        assert_eq!(git.problems.len(), 3);
-        assert!(git.problems[2].ends_with("within 1s"), "{:?}", git.problems);
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(1_500), "{took:?}");
+        let git = &before[&repo];
+        assert!(git.old && git.times_missing);
+        assert_eq!(git.repos[0].unsaved, Some(0), "status answered");
+        assert_eq!(git.problems, ["api: git gave no answer within 1s"]);
     }
 
     #[test]

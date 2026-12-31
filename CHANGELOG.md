@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A release cut can no longer drop the changelog's `## [Unreleased]` heading.** v0.7.0 and v0.9.0
+  both shipped without it, each leaving a `[Unreleased]:` compare ref against a tag four releases
+  old, so the next PR that needed an entry had nowhere to write one until somebody read the file.
+  Three invariants are tests now (`crates/vibe/tests/changelog.rs`): the heading is the file's first
+  section, the ref compares the newest release to HEAD, and every version section has its link
+  definition. A `CHANGELOG.md` edit now runs the `docs` suite that carries them (vibe#255).
 - `vibe reflect` checks how a piece of work followed its workflow, from the Claude Code session
   transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
   references and no session text, and never blocks. `--current` checks the running session,
@@ -27,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.
+- With a `human_needed` review verdict, the Stop hook now lets the turn end with a warning, so that
+  you can be asked. The ship gate and `vibe flow compound` are unchanged.
+- The review no longer asks a human about steps that come after it, such as the pull request text or
+  the wrap-up.
+- The "delegate returned" note also follows the `task-builder` and `plan-reviewer` agents.
+- A refused feature gate says that an earlier yes to a question that named it counts too.
+- A change to an agent or command file, or to a Markdown file of a skill, now needs a simplify pass
+  like code does. `README.md` files do not.
 - `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
   outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
   `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
@@ -34,6 +48,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `eval/activation/`, the older activation check for OpenCode.
+
+**Task folders.** `vibe task start|list|status|archive|remove` are gone. You need to do nothing before
+the upgrade, and it deletes nothing. `vibe doctor` lists your old folders with commands for one release.
+Do not run `vibe task archive` on unfinished work: it deletes uncommitted code and ignored files.
+W is the task folder, R a repository in it, M that repository's main checkout.
+
+```text
+Go on where you are, idle or mid-flow:   vibe flow --root "$W" status
+Take a repository out, with every file:  git -C "$M" worktree move "$W/$R" "$M-task"
+  "$M-task" must not exist yet: Git moves the repository inside an existing folder
+  its flow state stays in W; copy the documents, then name the state you were in:
+  mkdir -p "$M-task/docs/superpowers" && cp -Rn "$W/docs/superpowers/." "$M-task/docs/superpowers/"
+  (with a repository named docs they are in "$W/spec/docs/superpowers/")
+  vibe flow --root "$M-task" state set feature.design <name>    # then feature.plan, feature.impl --confirm
+  if vibe keeps this repository's specs in its store, the documents belong there, not in "$M-task":
+  vibe spec branch init --from main task/<id> --checkout "$M-task"   # <id>: the folder's name; main: your base branch
+  then copy them into the "artifact_root" this command prints
+Finished and committed:                  git -C "$W/$R" status --short --ignored   # "!!" files are deleted next
+                                         git -C "$M" worktree remove "$W/$R"
+```
+
+Git refuses to move a worktree with submodules or to another disk. Go on in the folder instead.
+What is left in W (spec/, docs/, brief.md) is in no Git repository. Copy it before you delete W.
+
+### Fixed
+
+- `vibe install` now reinstalls the Claude Code plugin when its files changed but the version did
+  not, as after a rebuild. Before, Claude Code kept its cached copy. The first run after this
+  change reinstalls it once. A reinstall turns a disabled plugin on again, as an upgrade does.
+- **`vibe doctor` names a second `vibe` install on the same machine** (#300). When another `vibe`
+  with a different version sits further down `PATH`, the finding `vibe-shadowed-install` names both
+  paths and both versions and says which one the hooks run — an upgrade to the shadowed copy (a
+  Homebrew formula behind a cargo install, say) changes nothing that runs.
 
 ## [0.10.0] — 2026-12-27
 

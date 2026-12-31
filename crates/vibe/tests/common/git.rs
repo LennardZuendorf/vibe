@@ -1,4 +1,4 @@
-//! Git fixtures for the task-workspace tests: isolated from the user's and the system's git config.
+//! Git fixtures isolated from the user's and the system's git config.
 use std::fs;
 use std::path::Path;
 use std::process::Command;
