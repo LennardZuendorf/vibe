@@ -38,4 +38,5 @@ Amends [D53](d53-one-orchestrator-session-guided.md),
 [D61](d61-a-guest-leaves-no-trace.md).
 
 **Status:** approved as direction on 2026-12-28, one approval and workflow over machine on
-2026-12-29, cut to three pull requests on 2026-12-30. Not built.
+2026-12-29, cut to three pull requests on 2026-12-30. Built in
+#307 (first of three pull requests; workspaces are still there).
