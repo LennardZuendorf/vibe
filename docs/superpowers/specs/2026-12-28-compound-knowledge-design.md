@@ -39,7 +39,7 @@ Anti-goals: one file per lesson; cleanup that drops a lesson without the user se
 - Owns: the lesson format, lookup, capture, compound, cleanup and the lesson injection rules.
 - "Memory" means lessons for now. A later memory type gets its own entry type, not its own skill.
 - `spec` keeps the rules and documents. It drops the lesson format and its lesson instructions and points here.
-- `flow`, `quick`, `strategy`, `task` and `review` load `memory` for lookup and wrap-up. `vibe` routes "remember this" and "clean up the lessons" to it.
+- `flow`, `quick`, `strategy`, `task` and `review` name the `vibe memory` commands for lookup and wrap-up. They load no second skill (D68). `vibe` routes "remember this" and "clean up the lessons" to `memory`.
 - My call: the CLI is `vibe memory for|learn|tidy`. `vibe spec lessons-for` keeps working. It is the ninth skill, so the payload build and its eight-skill test change.
 
 ### 2. Lessons
