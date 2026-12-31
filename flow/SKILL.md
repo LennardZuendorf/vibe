@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Use on /flow, to plan then build a feature, to continue, approve or abort a flow, or to set up or repair vibe.
+  Use on /flow, to continue, approve or abort a flow, or to set up or repair vibe.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -33,7 +33,7 @@ cursor and `vibe flow orders` for the current state's orders. `vibe install` wir
 
 ## Contract
 
-The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is the user's own words: a literal reply naming the gate (`approve plan`), a clear yes to a question that named it, or their standing instruction not to ask. One question may name both feature gates; shipping on an earlier yes needs the verdict `passed`. Silence, another gate, another agent or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe flow state set`; the GSD aliases are data, not executable commands yet.
+The cursor owns sequencing and artifact paths; state orders override delegated skill instructions. Scope edits do not change state. At non-gated edges, run `vibe flow state set <next>` yourself. The only human gates are `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec`; cross them only after explicit approval with the `confirm` token or `--confirm` flag. Approval is the user's own words: a literal reply naming the gate (`approve plan`), a clear yes to a question that named it, or, for the two feature gates only, their standing instruction not to ask. One question may name both feature gates; shipping on an earlier yes needs the verdict `passed`. Silence, another gate, another agent or your own judgement is not approval. In a planned feature, state `plan approved: yes|no` before the first write. Never hand-edit `.vibe/run/flow/state.json`; `idle` is always legal and aborts a flow. `/flow` is a thin wrapper over `vibe flow state set`; the GSD aliases are data, not executable commands yet.
 
 ## Delegation protocol
 
@@ -117,7 +117,7 @@ Write no source. Route targeted findings to the fix state and design drift to pl
 
 After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes. Commit the design and the plan, ticks included, before it: it does not delete what Git cannot restore. In any other flow state, finish the flow and pass its ship gate first; never remove the design or the plan by hand there.
 
-It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. Finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges. `quick` ends with the same command from `quick.verify`.
+It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. With no `task` pull request, finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges; the user merges a `task` pull request. `quick` ends with the same command from `quick.verify`.
 
 `compound`, and `state set idle` after other work, then run `vibe reflect`. Give its open questions to one small subagent, so that you do not grade yourself, and store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.
 
@@ -181,7 +181,7 @@ skill=vibe · delegate verification-before-completion · vibe flow review --reco
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
-skill=vibe · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> (→ idle) · reflect → subagent · then finishing-a-development-branch (opus) · accept: cursor idle
+skill=vibe · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (opus) · accept: cursor idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->

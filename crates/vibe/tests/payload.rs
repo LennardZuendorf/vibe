@@ -409,7 +409,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`flow`",
         ),
         (
-            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; or list, resume, archive or remove a task workspace",
+            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; start a workspace for work that needs isolation, runs in parallel, or spans repositories or sessions; or list, resume, archive or remove a task workspace",
             "`task`",
         ),
         (
@@ -447,6 +447,9 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             .any(|(work, _)| work.starts_with("Plan a feature before it is built")),
         "{routes:?}"
     );
+    assert!(root.contains(
+        "The change is `quick`, whatever its size, unless it needs isolation, runs in parallel, or spans repositories or sessions: that is `task`."
+    ));
     for required in [
         "Load `vibe` only if it is absent from the current main session.",
         "Skip it for a plain question.",
@@ -474,6 +477,35 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
     }
 }
 
+/// D61: on the whole guest path the builder leaves the plan alone.
+#[test]
+fn the_task_builder_commits_only_code_on_the_guest_path() {
+    let (_home, dir) = materialized("payload-task-guest");
+    let flat = |rel: &str| {
+        let text = fs::read_to_string(dir.join(rel)).unwrap();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let builder = flat("claude/agents/task-builder.md");
+    for required in [
+        "no spec root",
+        "no `vibe:` block in `AGENTS.md` and no tracked `.vibe/`",
+        "Git excludes `docs/superpowers/`",
+        "the dispatch says guest path",
+        "run no tick command",
+        "report the steps that passed",
+        "commit only code, never `docs/superpowers/`",
+    ] {
+        assert!(builder.contains(required), "builder misses {required}");
+    }
+    let task = flat("claude/skills/task/SKILL.md");
+    for required in [
+        "no spec root, or Git excludes `docs/superpowers/`",
+        "Say \"guest path\" in the builder's dispatch",
+    ] {
+        assert!(task.contains(required), "task skill misses {required}");
+    }
+}
+
 /// D65: the `task` skill takes a feature to a pull request on one approval.
 #[test]
 fn the_task_skill_runs_a_feature_to_a_pull_request() {
@@ -497,6 +529,36 @@ fn the_task_skill_runs_a_feature_to_a_pull_request() {
             "missing Task instruction {required}"
         );
     }
+}
+
+/// The flow needs one Git checkout, so the shipped text says what to do in a workspace.
+#[test]
+fn the_task_skill_states_that_its_flow_does_not_run_at_a_workspace_root() {
+    let (_home, dir) = materialized("payload-task-workspace-limit");
+    let flat = |rel: &str| {
+        let text = fs::read_to_string(dir.join(rel)).unwrap();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let task = flat("claude/skills/task/SKILL.md");
+    for required in [
+        "covers one repository in a normal checkout",
+        "does not run at a `vibe task` workspace root",
+        "`vibe flow --root <root> orders`",
+        "commit in each repository worktree",
+        "wrap up by hand as `vibe flow compound` prints",
+    ] {
+        assert!(task.contains(required), "task skill misses {required}");
+    }
+    let readme = flat("claude/skills/task/README.md");
+    let workspaces = readme
+        .split_once("## Workspaces")
+        .and_then(|(_, rest)| rest.split_once("## Use"))
+        .map(|(section, _)| section)
+        .unwrap();
+    assert!(
+        workspaces.contains("does not run at a workspace root"),
+        "task README misses the workspace limit"
+    );
 }
 
 #[test]

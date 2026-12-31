@@ -16,7 +16,7 @@ Code paths are relative to `/root/vibe-tasks/eval-feedback/vibe`; run commands t
 
 - **A1:** A bad eval never blocks a release. The workflow reports only; the person decides before the tag.
 - **A2:** Spend limit on the evals key: $10 per run set, $30 a month.
-- **A3:** Model answers in evals: yes, reported only, but only after `docs/spec/questions/tension-reflect-model-judge.md` is settled (Task 12 is BLOCKED).
+- **A3:** Model answers in evals: yes, reported only. Settled: a model never decides a pass (`docs/spec/tech/evals.md`).
 - **A4:** `eval/activation` is deleted; Git keeps its prompts.
 
 ## Needs you (all at the end)
@@ -25,7 +25,7 @@ Code paths are relative to `/root/vibe-tasks/eval-feedback/vibe`; run commands t
 |---|---|
 | 10 | **You:** GitHub environment, secret, spend limit |
 | 11 | **Money** (about $5 for 23 runs, new case not priced) and the key |
-| 12 | **Blocked** on the tension note; then **money** per run |
+| 12 | **Money** per run |
 
 Tasks 1–9 spend nothing and need no secret.
 
@@ -224,9 +224,9 @@ Exact values: triggers `workflow_dispatch` and `push` of tags `v*`; `permissions
 - [ ] **Step 3:** Search the job log and the downloaded artifact for transcripts and raw error text. Expected: none.
 - [ ] **Step 4:** Check the D63 result for the skill change of Task 6 against the last baseline. If the host version or setup differs from the old records, `compare` refuses them and this run becomes the new baseline. A person commits it to `eval/results/`.
 
-### Task 12: Model answers in evals (BLOCKED, then MONEY)
+### Task 12: Model answers in evals (MONEY)
 
-**Blocked** until `strategy` settles `docs/spec/questions/tension-reflect-model-judge.md`. If it rules against, drop this task.
+**Settled:** a model answer is reported only (`docs/spec/tech/evals.md`).
 
 **Files:**
 - Modify: `eval/run`, `eval/selftest.py`
@@ -246,4 +246,3 @@ Exact values: triggers `workflow_dispatch` and `push` of tags `v*`; `permissions
 Done at `feature.compound`, after ship approval; `vibe flow compound` checks them.
 
 - Write the design's `## Shape changes`: `tech/evals.md`, `tech/ci.md`, `tech/cli/cli-binary.md`, `parts/flow/flows/workflow-surface.md`, `platform/file-layout.md`.
-- Settle the tension note first (`strategy`): compound refuses while it is open.

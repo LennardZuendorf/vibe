@@ -56,7 +56,7 @@ Take the first row that matches. When the work also needs a later row, load that
 | The request | Load | It owns |
 |---|---|---|
 | About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
-| Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; or list, resume, archive or remove a task workspace | `task` | the path from a brief to a pull request, and task workspaces |
+| Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; start a workspace for work that needs isolation, runs in parallel, or spans repositories or sessions; or list, resume, archive or remove a task workspace | `task` | the path from a brief to a pull request, and task workspaces |
 | Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
 | Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
@@ -79,7 +79,7 @@ review a change outside a flow. `task` runs a flow from a brief to a pull reques
 
 **If two rows seem to fit, ask:**
 
-- `quick` or `task`? Did they ask for the change, or for a feature to be planned first or taken to a pull request? The change is `quick`, whatever its size.
+- `quick` or `task`? Did they ask for the change, or for a feature to be planned first or taken to a pull request? The change is `quick`, whatever its size, unless it needs isolation, runs in parallel, or spans repositories or sessions: that is `task`.
 - `strategy` or `spec`? Does it change a rule, or a document that follows the rules? A rule is `strategy`.
 - `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering is `flow`; the rest is `task`.
 
