@@ -24,7 +24,15 @@ After:
 
 Before: "Two spec agents (`spec-promoter`, `spec-health`) with explicit frontmatter and write paths, …"
 
-After: "Four spec agents (`spec-promoter`, `spec-health`, `spec-scout`, `spec-reviewer`) with explicit frontmatter and write paths, … `spec-scout` finds the notes that apply and `spec-reviewer` checks a spec change; neither writes."
+After: "Four spec agents (`spec-promoter`, `spec-validator`, `spec-scout`, `spec-consolidator`) with explicit frontmatter and write paths, … `spec-scout` finds the notes that apply and `spec-validator` checks the tree and a spec change; neither writes. `spec-consolidator` proposes merges and applies only what you approved, keeping every requirement and decision."
+
+`spec-health` becomes part of `spec-validator`.
+
+## D55, spec tools for agents
+
+The decision gains one paragraph:
+
+> **Amended 2026-12-31.** The agent set has a third tool, `spec_for`. It is read-only and lists the notes that cover the given paths. Why: an agent looks up context the same way it follows a plan, without the CLI.
 
 ## D62, autopilot and `task`
 
