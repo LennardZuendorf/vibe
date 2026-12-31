@@ -1,7 +1,7 @@
 ---
 type: tech
 applies: ["eval/**"]
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # Evals
@@ -32,7 +32,7 @@ Parent: [tech](../tech.md). Rule: [D63](../decisions/d63-behaviour-is-proven-by-
 
 ## Rules
 
-- The state of the repository decides the score. A reply that ends in a question is not proof of a stop. There are no model judges in 1.0.
+- The state of the repository decides the score. A reply that ends in a question is not proof of a stop. A model never decides a pass. It may answer a workflow check that code cannot: reported only, model named, `unclear` without a cited line.
 - Run 3. All pass: done. Any failure: extend to 10 and need 9. Zero-tolerance checks (data loss, leash, footprint, false green) get no rerun.
 - A harness fault is `UNMEASURED`, never a pass. More than 1 in 5 makes the run invalid.
 - Evals never use the real home folder, a real GitHub token or a remote that is not a local path.

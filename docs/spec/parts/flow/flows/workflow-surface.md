@@ -1,6 +1,6 @@
 ---
 type: flow
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 
 # Workflow Surface
@@ -21,7 +21,7 @@ States, delegates, write surfaces and legal edges are **data** in `flow/state-ma
 | `feature.compound` | Write the declared shape changes, then `vibe flow compound` records the lesson, removes the design and plan and returns to `idle`. |
 | `quick.triage`, `quick.fix`, `quick.verify` | Diagnose a small issue, fix it test-first, prove the fix. |
 
-Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate.
+Three edges are human gates: `feature.plan>feature.impl`, `feature.verify>feature.compound` and `strategy.brainstorm>strategy.spec` ([D56](../../../decisions/d56-the-spec-is-context.md)). The fix and drift edges back from `feature.verify` have no gate. One question may cover both feature gates; shipping on that earlier yes needs the verdict `passed`. In a `task` flow the pull request opens in `feature.verify`, before the wrap-up.
 
 Three edges also need a receipt (`requires` in the machine); `idle` needs none and stays reachable from every state.
 
