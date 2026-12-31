@@ -19,7 +19,7 @@
 - D59's four reasons and the `vibe:request` block stay byte for byte. The `quick.verify` orders keep their text.
 - Never hand-edit `state.json`. No subagent runs `git checkout`, `restore`, `stash`, `reset` or `clean`.
 - Names a test must use: skill `debug`, agents `builder` and `debugger`, marker words `vibe-debug:begin` / `vibe-debug:end`, verbs `start note probe run report clean end`.
-- Every task ends with `bash scripts/check.sh check` and `vibe spec validate --strict`, both clean, then one commit that names the task (`quick-debug T<n>`). `shellcheck` may be absent: say so and name what did not run.
+- Every task ends with `bash scripts/check.sh check` and `vibe spec validate --strict`, both clean, then one commit that names the task (`quick-debug T<n>`). If `shellcheck` is absent, `check.sh check` stops there: run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `bash scripts/check.sh test` and `bash scripts/check.sh spec` separately, and report that `shellcheck` did not run.
 - Test behaviour, not wording. Skill text that ships may have rule tests.
 
 ## Review Focus
@@ -54,7 +54,7 @@ First, so the baseline can be recorded against the last release at any time (D63
 
 **Files:**
 - Modify: `flow/content/blocks/delegation/subagents.md`, `flow/content/blocks/delegation/workflows.md`
-- Re-render: `flow/reference/templates/AGENTS.md`, `AGENTS.md` (`vibe flow render agents-md --write` for each, from a build of this branch; never edit inside the markers)
+- Hand-copy: both block bodies, without their summaries, into the `vibe:rules` region of `flow/reference/templates/AGENTS.md` and `AGENTS.md`. Editing inside those markers is allowed for this: `vibe flow render agents-md --write` rewrites only `## Write invariants`.
 - Test: `crates/vibe-flow/tests/cli.rs`
 
 **Interfaces:**
@@ -62,7 +62,7 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Fixed copy. Summary line: `delegation: set model on EVERY sub-agent call — light (mechanical bulk) · worker (default implementation, exploration, per-task review) · strong (architecture, adversarial or final review) · unsure → the cheaper tier, escalate on failure`. The three bullets keep their descriptions under `light`, `worker`, `strong`. "Only `haiku`, `sonnet`, or `opus`." becomes "The repository's own instructions name the model for each tier."
 
 - [ ] **Step 1:** Add test `the_shipped_template_names_no_model`: the lowercased template contains none of `haiku`, `sonnet`, `opus`, `fable`, and contains `Set the `model` parameter explicitly on every call`. Also assert the two delegation blocks, summaries included, contain none of the four. The root `AGENTS.md` is not asserted: its maintainer section is user-owned. Run `cargo test -p vibe-flow --test cli`; expected: FAIL.
-- [ ] **Step 2:** Edit the two blocks, render both files.
+- [ ] **Step 2:** Edit the two blocks, hand-copy both bodies into both files.
 - [ ] **Step 3:** Run `cargo test -p vibe-flow`. Expected: PASS, including the block-parity and budget tests. `git diff AGENTS.md` changes only the two delegation sections.
 
 ### Task 3: One `builder` agent
@@ -90,7 +90,7 @@ First, so the baseline can be recorded against the last release at any time (D63
 **Interfaces:**
 - Consumes: `candidate::git_command(root)`, `simplify::{receipt, roots}`.
 - Produces: `markers::parse(line: &str) -> Option<(bool /*begin*/, String /*id*/, String /*probe*/)>`; `markers::scan(root: &Path, files: &[PathBuf]) -> Result<Scan, String>` with `enum Scan { Clean, Found(Vec<Marker>), NoGit }`; `markers::guard(paths, roots, files) -> Result<Option<String>, String>`, `Some` holding the refusal text with `file:line`.
-- A marker line is `^\s*(//|#|--|/\*|<!--)\s*vibe-debug:(begin|end) dbg-[0-9a-f]{6} p[0-9]+`. Search is `git grep --untracked -I -n -z -E` plus a direct read of `files`. The guard scans the project tree, named worktrees, the roots of the last simplify receipt and a task workspace's member repositories.
+- A marker line is `^\s*(//|#|--|/\*|<!--)\s*vibe-debug:(begin|end) dbg-[0-9a-f]{6} p[0-9]+`. Search is `git grep --untracked -I -n -z -E` plus a direct read of `files`. `git grep` skips ignored files, so Task 5 adds the session's probe paths. The guard scans the project tree, named worktrees, the roots of the last simplify receipt and a task workspace's member repositories.
 
 - [ ] **Step 1:** Tests: `a_marker_needs_a_comment_and_a_session_id` (prose and string literals do not parse); `the_guard_finds_untracked_and_ignored_probe_files` (the second through `files`); `a_git_failure_is_never_read_as_clean` (`Err`); `without_git_the_guard_says_it_scanned_nothing`; `simplify_done_compound_and_both_verify_moves_refuse_a_probe` (also `compound --dry-run`); `idle_stays_reachable_and_warns`. Build marker fixtures from pieces so this file holds no real marker. Run `cargo test -p vibe-flow --test debug`; expected: FAIL to compile.
 - [ ] **Step 2:** Implement. Call sites: `cmd::simplify::done` before the receipt is written, first in `compound::wrap_up`, in `cmd::state::set` after `check_transition` (refuse `quick.verify` and `feature.verify`, warn on `idle`).
@@ -100,7 +100,7 @@ First, so the baseline can be recorded against the last release at any time (D63
 
 **Files:**
 - Create: `crates/vibe-flow/src/debug/{session.rs,probe.rs}`, `crates/vibe-flow/src/cmd/debug.rs`
-- Modify: `crates/vibe-flow/src/{cli.rs,cmd/mod.rs}`, `crates/vibe/src/main.rs` (pass `debug` to `cmd::flow::flow` beside the `flow` branch; a `Debug` variant for help), `crates/vibe/src/ui/mod.rs` (WORK line `status - spec - flow - review - debug - task - reflect`)
+- Modify: `crates/vibe-flow/src/debug/markers.rs`, `crates/vibe-flow/src/{cli.rs,cmd/mod.rs}`, `crates/vibe/src/main.rs` (pass `debug` to `cmd::flow::flow` beside the `flow` branch; a `Debug` variant for help), `crates/vibe/src/ui/mod.rs` (WORK line `status - spec - flow - review - debug - task - reflect`)
 - Test: `crates/vibe-flow/tests/debug.rs`, `crates/vibe/tests/cli_surface.rs`
 
 **Interfaces:**
@@ -109,8 +109,8 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Note results: `ROOT_CAUSE NEEDS_USER NOT_FOUND BLOCKED DIED REFUSED NOT_FIXED`. Failures: `NOT_FOUND REFUSED NOT_FIXED DIED`. Asks: `NEEDS_USER`. `note` prints both counts and `limit reached: stop` at the second `NOT_FOUND`, the third failure or the third ask.
 - `probe --lang sh|py|js|other --hypothesis H1 --file <path>` records the path and prints a block that only adds lines: it appends an event `v,p,h,at,msg,data` to `$VIBE_DEBUG_EVENTS` and never fails the host program.
 
-- [ ] **Step 1:** Tests: `a_session_survives_a_new_process`; `a_second_start_is_refused_and_names_resume`; `a_guest_repository_gets_no_file`; `session_files_are_private`; `the_counts_stop_at_the_limits`; `a_probe_block_parses_as_one_marker_pair_and_runs` for `sh`, `py`, `js`; `vibe_debug_is_in_the_work_list`. Run `cargo test -p vibe-flow --test debug && cargo test -p vibe --test cli_surface`; expected: FAIL.
-- [ ] **Step 2:** Implement. Run again; expected: PASS.
+- [ ] **Step 1:** Tests: `a_session_survives_a_new_process`; `a_second_start_is_refused_and_names_resume`; `a_guest_repository_gets_no_file`; `session_files_are_private`; `the_counts_stop_at_the_limits`; `a_probe_block_parses_as_one_marker_pair_and_runs` for `sh`, `py`, `js`; `vibe_debug_is_in_the_work_list`; `simplify_done_refuses_a_probe_in_a_probed_ignored_file`. Run `cargo test -p vibe-flow --test debug && cargo test -p vibe --test cli_surface`; expected: FAIL.
+- [ ] **Step 2:** Implement. `markers::guard` loads the current session's probe paths itself and adds them to `files`, so every guard call site (and `end`) searches them; `clean` passes them to `markers::scan`. Run again; expected: PASS.
 
 ### Task 6: `clean` and `end`
 
@@ -159,8 +159,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 ### Task 9: `quick` conducts
 
 **Files:**
-- Modify: `quick/SKILL.md`, `quick/checks.md`, `flow/SKILL.md`, `flow/state-machine.json`, `flow/content/policy.json`, `flow/content/blocks/flow/conduct.md`, `crates/vibe-flow/src/{inject.rs,status.rs}`
-- Test: `crates/vibe-flow/tests/{state_machine.rs,hook_prompt.rs,review_prose.rs}`, fixtures `policy.json` and `conductor/{dispatch,status}-quick.*`
+- Modify: `quick/SKILL.md`, `quick/checks.md`, `flow/SKILL.md`, `flow/state-machine.json`, `flow/content/policy.json`, `flow/content/blocks/flow/conduct.md`, `crates/vibe-flow/src/{inject.rs,status.rs}`, `crates/vibe/src/reflect/checks.rs` (`MODEL`, row counts in its tests)
+- Re-render: `AGENTS.md`, `flow/reference/templates/AGENTS.md`
+- Test: `crates/vibe-flow/tests/{cli.rs,state_machine.rs,hook_prompt.rs,review_prose.rs}`, `crates/vibe/tests/hookengine.rs`, fixtures `policy.json` and `conductor/{dispatch,status}-quick.*`
 
 **Interfaces:**
 - Consumes: `vibe:builder` (Task 3), the `debug` skill (Task 8).
@@ -170,9 +171,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 - `state-machine.json`: `quick.triage` writes marked probes and one reproducer. `policy.json` `src-tests`: a `quick.triage` arm that warns and says marked probes are allowed.
 - `quick/SKILL.md` holds: the one-line exception, the break-off rules, the debug handoff (and the why-only end), the proof run as a real check while a session is open, then `vibe debug end`. No model names; the review fallback sentence stays.
 
-- [ ] **Step 1:** Tests: `dispatch_names_the_worker_tier_for_quick_fix` (`model: worker`); `quick_fix_gets_the_conduct_line`; `a_triage_probe_warns_and_names_probes_as_allowed`. Update the fixtures to the new orders. Run `cargo test -p vibe-flow`; expected: FAIL.
-- [ ] **Step 2:** Make the changes. Add `quick/checks.md` rows `quick.delegated-fix` (code beyond one line came from `builder`) and `quick.probe-free` (no probe at verify).
-- [ ] **Step 3:** Run `cargo test -p vibe-flow`. Expected: PASS, including the order and doctrine budgets (doctrine block exactly 1120 bytes or less).
+- [ ] **Step 1:** Tests: `dispatch_names_the_worker_tier_for_quick_fix` (`model: worker`); `quick_fix_gets_the_conduct_line`; `a_triage_probe_warns_and_names_probes_as_allowed`. Update the fixtures to the new orders. In `cli.rs` (about line 437) add `quick.triage->warn` to the `src-tests` arm list, in the arm's position. In `hookengine.rs` (about line 1044) set `("quick", "fix", true)`. Run `cargo test -p vibe-flow && cargo test -p vibe --test hookengine`; expected: FAIL.
+- [ ] **Step 2:** Make the changes. Add two `model` rows to `quick/checks.md`, each with all four cells, and each to `MODEL` in `checks.rs`: `quick.delegated-fix` (code beyond one line came from `builder`; applies when the session loaded `quick` or set a `quick.*` state, and edited a file that is code) and `quick.probe-free` (no probe at verify; applies when the session set `quick.verify`). Then, with a build of this branch, run `vibe flow render agents-md --write` for `AGENTS.md` and the template: the new policy arm changes `## Write invariants`.
+- [ ] **Step 3:** Run `cargo test -p vibe-flow && cargo test -p vibe` (includes `hookengine` and the check rows). Expected: PASS, including the order and doctrine budgets (doctrine block exactly 1120 bytes or less).
 
 ### Task 10: Docs, shape changes and the ship gate
 
