@@ -5,7 +5,7 @@ Status: approved on 2026-12-31, with the rule changes below. Rule changes writte
 ## Context
 
 - Serves: an agent gets the lessons that fit its work, and lessons stay easy to add and to clean up.
-- Constrained by: D8 (lesson format lives in the spec skill), D44 (one lessons file), D52 (concerns behind narrow interfaces), D58 (hooks add only repo facts), D60 (a skill load is no precondition for an edit). See `docs/spec/questions/tension-compound-knowledge.md`.
+- Constrained by: D8 (lesson format lives in the spec skill), D44 (one lessons file), D52 (concerns behind narrow interfaces), D58 (hooks add only repo facts), D60 (a skill load is no precondition for an edit). The rule changes below resolve these.
 
 ## Today
 
