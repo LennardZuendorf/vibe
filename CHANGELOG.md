@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the wrap-up.
 - The "delegate returned" note also follows the `task-builder` and `plan-reviewer` agents.
 - A refused feature gate says that an earlier yes to a question that named it counts too.
+- A change to an agent or command file, or to a Markdown file of a skill, now needs a simplify pass
+  like code does. `README.md` files do not.
 - `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
   outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
   `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
