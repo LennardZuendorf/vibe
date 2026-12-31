@@ -20,6 +20,12 @@ After:
 | "Rules are principles, requirements, decisions and milestones. Only `strategy.spec` and `setup.apply` write them." | "Rules are principles, requirements and decisions. `strategy.spec` and `setup.apply` write them. A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy." |
 | "The root plan holds milestones and current focus." | "The root plan holds long-term direction, with no milestones, items or status." |
 
+The "Carried" clause changes too, because `spec-engine` retires the check it describes.
+
+Before: "*Carried.* The `check-drift` plan-row rule (every live fallback feature folder named in the root plan) contradicts the backlog clause. It retires in a follow-up; until then fallback features keep their row. Policy guards the hubs and `decisions/`; rule notes under `concepts/` rely on the orders and review until a follow-up guards them."
+
+After: "*Carried.* Policy guards the hubs, `decisions/` and `contexts/`; rule notes under `concepts/` rely on the orders and review until a follow-up guards them."
+
 ## D36, spec agents
 
 Before: "Two spec agents (`spec-promoter`, `spec-health`) with explicit frontmatter and write paths, …"
