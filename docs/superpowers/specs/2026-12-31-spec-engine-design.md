@@ -50,7 +50,7 @@ A hook sees a path and a state, never whether an edit changes a requirement. So 
 
 ### Dead entries and tidy
 
-- An entry is dead when it matches no `git ls-files` path. It is a warning in both `check-drift` modes, never an error. Without Git, or with `spec-only` scope, the check reports that it was skipped.
+- An entry is dead when it matches no `git ls-files` path. It is a warning in both `check-drift` modes, never an error. Without Git, or with `spec-only` scope, the check reports that it was skipped, but only when the tree has a `code:` or `applies:` entry.
 - `tidy` always exits 0 when it could read the tree. It reports:
   - files per folder;
   - tiny notes: at most 5 non-blank body lines, headings and frontmatter not counted;

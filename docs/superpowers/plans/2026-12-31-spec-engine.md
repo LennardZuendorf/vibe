@@ -23,12 +23,26 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 - Skills, guides and `AGENTS.md` prose belong to other features; change them only where a task names the file.
 - Tasks run in order.
 
+## Precondition
+
+The design assumes the S0 rule text is in the decisions on this branch. Run this before Task 1:
+
+```bash
+cd docs/spec/decisions &&
+grep -q 'contexts/' d44-layered-spec-layout.md && grep -q '≤200' d44-layered-spec-layout.md &&
+grep -q 'spec_for' d55-two-spec-tools-with-ops.md &&
+tr '\n' ' ' < d56-the-spec-is-context.md | tr -s ' ' | grep -q 'A direct request that states the new behaviour may update that requirement' &&
+echo S0-present
+```
+
+Expected: `S0-present`. Otherwise stop the build, change nothing and report that S0 is not on the branch.
+
 ## Review Focus
 
 - A path argument with `./`, a trailing `/`, backslashes or `..`: normalised, or a clear error; never a silent "no context" (Task 2).
 - A `code:` value with spaces and a trailing comma, `code: a/, b,`: two entries, no empty one that matches everything (Task 1).
 - `src/bill` must not match `src/billing/x.rs`: folder prefixes end at `/` (Task 2).
-- A shallow, sparse or non-Git checkout: dead entries report "skipped", not every entry dead. A sparse checkout's files are in `git ls-files`, so they stay alive (Task 3).
+- A non-Git tree with `code:` entries: one "skipped" diagnostic, not every entry dead (Task 3).
 - A hostile glob such as `**/**/**/**/x` in frontmatter: lookup stays fast, using `glob_match`'s memo (Task 2).
 
 ---
@@ -71,7 +85,7 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 
 **Files:**
 - Create: `crates/vibe-core/src/scope.rs`, `crates/vibe-spec/src/lookup.rs`, `crates/vibe-spec/tests/lookup.rs`, `docs/spec/tech/spec/spec-lookup.md`, `contracts/fixtures/spec-json/for/{valid,invalid}/*.json`
-- Modify: `crates/vibe-core/src/lib.rs`; `crates/vibe-spec/src/{lib,api,cli,mcp}.rs`, `mcp/{schema,about}.rs`; `crates/vibe-spec/README.md`; `contracts/spec-json.schema.json`; `crates/vibe/tests/{contracts,spec_mcp}.rs`; `crates/vibe-spec/tests/mcp.rs`; `docs/cli.md`, `eval/README.md`, `docs/spec/tech/spec.md`, `spec-feature-tools.md`, `spec-projects-mcp.md`, `areas/installer-mcp.md`, `tech/contracts/contracts-spec-json.md`
+- Modify: `crates/vibe-core/src/lib.rs`; `crates/vibe-spec/src/{lib,api,cli,mcp}.rs`, `mcp/{schema,about}.rs`; `crates/vibe-spec/README.md`; `contracts/spec-json.schema.json`; `crates/vibe/tests/{contracts,spec_mcp}.rs`; `crates/vibe-spec/tests/mcp.rs`; `eval/probe`; `docs/cli.md`, `docs/spec-storage.md`, `eval/README.md`, `docs/spec/tech/spec.md`, `spec-feature-tools.md`, `spec-projects-mcp.md`, `areas/installer-mcp.md`, `tech/contracts/contracts-spec-json.md`
 
 **Interfaces:**
 - Consumes: `Frontmatter::paths`, the context places from Task 1.
@@ -98,9 +112,9 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 - [ ] **Step 4: Run** `cargo test -p vibe-spec --test lookup` — FAIL: unknown subcommand `for`.
 - [ ] **Step 5: Implement** `lookup.rs` and route CLI and MCP through `SpecApi` (the shape of the `Lessons` request), so stored spec roots work and paths resolve against the code checkout.
 - [ ] **Step 6: Add the MCP and contract tests.** `tools/list` with `--tools agent` returns exactly the three names in `AGENT` order; the full set has 31 tools; `spec_for` is read-only and idempotent and each parameter has a description; its real reply validates against the output schema. Add `for` to `REQUIRED` in `crates/vibe/tests/contracts.rs` with a valid and an invalid fixture. Add `spec_for` to the server instructions in `mcp.rs`: "Call spec_for with the files you are about to change."
-- [ ] **Step 7: Write the docs** listed above; `spec-lookup.md` needs `type: tech`, `applies:` and a link from `tech/spec.md`.
+- [ ] **Step 7: Write the docs** listed above. In `eval/probe` (lines 28-31) expect `["spec_for", "spec_plan", "spec_tick"]` and name all three in its message. In `docs/spec-storage.md` (about lines 185-200) the full set has 31 tools and `--tools agent` serves three; add `spec_for` to the list and update "Neither tool". `spec-lookup.md` needs `type: tech`, `applies:` and a link from `tech/spec.md`.
 
-  Run: `cargo test -p vibe-core -p vibe-spec -p vibe --no-fail-fast && vibe spec validate --strict`
+  Run: `cargo test -p vibe-core -p vibe-spec -p vibe --no-fail-fast && cargo run -q -p vibe-spec -- validate --strict`
   Expected: PASS, 0 errors
 - [ ] **Step 8: Commit** `feat(spec): add spec for and spec_for`
 
@@ -112,7 +126,7 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 
 **Files:**
 - Create: `crates/vibe-spec/src/tidy.rs`, `crates/vibe-spec/tests/tidy.rs`, `contracts/fixtures/spec-json/tidy/{valid,invalid}/*.json`
-- Modify: `crates/vibe-spec/src/{drift,adherence,check,api,cli,lib}.rs`; `contracts/spec-json.schema.json`; `crates/vibe/tests/contracts.rs`; `crates/vibe-spec/tests/{drift,adherence,strictness,layered}.rs`; `tests/behaviour/spec.txt`; the Feature Sequence sentence in `spec/feature.md` line 29; `docs/cli.md`, `docs/spec/tech/spec/{spec-openspec-safety,spec-adherence,spec-lookup}.md`, `tech/contracts/contracts-spec-json.md`
+- Modify: `crates/vibe-spec/src/{drift,adherence,check,api,cli,lib}.rs`; `contracts/spec-json.schema.json`; `crates/vibe/tests/contracts.rs`; `crates/vibe-spec/tests/{drift,adherence,strictness,layered,feature_tools}.rs`; `tests/behaviour/spec.txt`; the Feature Sequence sentence in `spec/feature.md` line 29; `docs/cli.md`, `docs/spec/tech/spec/{spec-openspec-safety,spec-adherence,spec-lookup}.md`, `tech/contracts/contracts-spec-json.md`
 
 **Interfaces:**
 - Consumes: `vibe_core::scope::covers`, `Frontmatter::paths`.
@@ -122,7 +136,8 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
   - A layered root with `features/demo/` and no plan row: `check-drift` exits 0 and prints no row message; `validate --strict` has no SF28; JSON `features` is `[]`.
   - A root that still sets `"SF28":"error"` in `.vibe/spec.json` loads without error.
   - `dead_entries_warn_and_never_fail`: `code: src/gone` → warning naming the note and entry, exit 0, also with `--pre-merge`; an entry matching one tracked file, and a `**` glob that matches, are silent; an untracked file does not count.
-  - `without_git_the_check_says_skipped`: no dead warnings, one diagnostic.
+  - `without_git_the_check_says_skipped`: a tree with a `code:` entry gives no dead warnings and one diagnostic; a tree with no `code:` or `applies:` entry gives no diagnostic (the `tests/behaviour` transcripts run without Git and must not gain a line).
+  - In `tests/feature_tools.rs` (lines 1542-1571) rewrite `check_reports_drift_for_a_feature_missing_from_the_sequence`: with no plan row, `drift.errors` is 0 and `drift.features` is `[]`.
 - [ ] **Step 2: Run** `cargo test -p vibe-spec --test drift` — FAIL.
 - [ ] **Step 3: Implement.** Delete rules (a) and (d), `row_status` and SF28's `feature_rows`; keep the `SF28` id registered. Read tracked files with `git ls-files -z` from the project root.
 - [ ] **Step 4: Update the old tests and transcripts.** In `tests/behaviour/spec.txt` change only the plan-row lines; list each changed case in the commit message. Diff the remaining failures against the branch base.
@@ -132,7 +147,7 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 - [ ] **Step 6: Run** `cargo test -p vibe-spec --test tidy` — FAIL: unknown subcommand. Implement `tidy.rs` with the thresholds in the design § Dead entries and tidy. Rerun — PASS.
 - [ ] **Step 7: Add the contract** (`tidy` def, `REQUIRED` entry, fixtures) and the docs.
 
-  Run: `cargo test -p vibe-spec -p vibe --no-fail-fast && vibe spec validate --strict`
+  Run: `cargo test -p vibe-spec -p vibe --no-fail-fast && cargo run -q -p vibe-spec -- validate --strict`
   Expected: PASS
 - [ ] **Step 8: Commit** `feat(spec)!: report dead paths, drop plan rows`
 
@@ -162,7 +177,7 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 **Notes:** `docs/spec/decisions/d56-the-spec-is-context.md`
 
 **Files:**
-- Modify: `flow/content/policy.json`; `crates/vibe-flow/src/policy.rs`, `crates/vibe-flow/src/cmd/policy.rs`, `crates/vibe-flow/tests/{policy,cli}.rs`; `AGENTS.md` (rendered block only); any payload copy or golden the tests name
+- Modify: `flow/content/policy.json`; `crates/vibe-flow/src/policy.rs`, `crates/vibe-flow/src/cmd/policy.rs`, `crates/vibe-flow/tests/{policy,cli}.rs`; `AGENTS.md` and `flow/reference/templates/AGENTS.md` (the rendered invariants list only); any payload copy or golden the tests name
 
 **Interfaces:**
 - Produces: rules `spec-product` (match `.spec/product.md`, `docs/spec/product.md`) and `spec-contexts` (match `.spec/contexts/*`, `docs/spec/contexts/*`). 14 rules.
@@ -177,8 +192,10 @@ It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup
 
   Run: `cargo run -q -p vibe -- flow render agents-md --write && cargo test -p vibe-flow -p vibe --no-fail-fast`
   Expected: PASS; `git diff AGENTS.md` changes only the invariants list.
+
+  `--write` updates only the root `AGENTS.md`. Copy the changed `## Write invariants` list into `flow/reference/templates/AGENTS.md` by hand, then rerun the tests. `diff <(sed -n '/^## Write invariants/,/^Check a path/p' AGENTS.md) <(sed -n '/^## Write invariants/,/^Check a path/p' flow/reference/templates/AGENTS.md)` prints nothing.
 - [ ] **Step 5: Whole-feature check**
 
-  Run: `task check`
-  Expected: PASS
+  Run: `bash scripts/check.sh check`
+  Expected: PASS. `shellcheck` may not be on `PATH` and the lint step needs it: install it (`apt-get install -y shellcheck`). If that fails, run the other checks and report the shell lint as not run, never as passed.
 - [ ] **Step 6: Commit** `feat(flow): let a direct request edit requirements`
