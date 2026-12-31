@@ -297,10 +297,7 @@ impl SpecApi {
             SpecRequest::StrategyOp(request) => self.strategy_op(request),
             SpecRequest::Tick(request) => self.tick_op(&request),
             SpecRequest::Lessons(request) => self.read_domain(&request.selector, |_, files| {
-                crate::lessons::data(
-                    files.get("spec/lessons.md").map_or(&[], Vec::as_slice),
-                    &request.tags,
-                )
+                crate::lessons::data(&crate::lessons::of_documents(files), &request.tags)
             }),
             SpecRequest::For(request) => self.read_domain(&request.selector, |context, files| {
                 let project = self

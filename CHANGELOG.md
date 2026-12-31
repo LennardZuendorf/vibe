@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
+  reads them too.
 - `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
   section, or `null`.
 - `vibe spec tidy` reports what is stale and changes nothing: files per folder, tiny notes, duplicate

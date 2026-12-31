@@ -59,14 +59,14 @@ Stage 1 only. Injection (stage 2), the shared wrap-up and the recall eval (stage
 **Interfaces:**
 - Produces: `pub enum Level { Hint, Must }`; `pub struct Entry { id: String, title: String, rule: Option<String>, applies: Vec<String>, when: Option<String>, agents: Vec<String>, level: Level, tags: Vec<String>, pinned: bool, date: Option<String>, unknown: Vec<String>, file: String, block: std::ops::Range<usize> }`; `pub fn parse(file: &str, text: &[u8]) -> Vec<Entry>` (file is `lessons.md` or `lessons/<topic>.md`); `pub fn read_dir(dir: &Path) -> Vec<Entry>` (`lessons.md`, then topic files by name). `applies` holds the entry's own field only.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - In `tests/lessons.rs`, `a_tag_is_found_in_a_topic_file`: a lesson tagged `rust` only in `lessons/rust.md`; `lessons-for rust` exits 0 and prints its title, and the output holds no `type: lessons`.
   - In `tests/memory.rs`, `entry_fields_are_read`: `**Level:** must`, `**Agents:** a, b`, `**Colour:** red` give `level == Level::Must`, `agents == ["a","b"]`, `unknown == ["Colour"]`; a tag-less entry is valid; `id` of `### Quote it, always` is `quote-it-always`.
   - `commented_and_fenced_headings_are_not_lessons` (Review Focus 2): one real entry plus `<!--\n### No\n-->` and a fenced `### No` gives `len() == 1`.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test lessons --test memory` — the new tests fail.
-- [ ] **Step 3: Implement.** `lessons.rs` takes its input from `lessons.md` plus `lessons/*.md` (strip each frontmatter, end each file with a newline) on all three paths: CLI, `--json` and `SpecRequest::Lessons` in `api.rs`, plus the managed-root read in `cli.rs`.
-- [ ] **Step 4: Run** the same command — pass. The `behaviour` test of `vibe-spec` passes unchanged: `cargo test -p vibe-spec --test behaviour`.
-- [ ] **Step 5: Commit** `feat(spec): read lesson topic files`.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test lessons --test memory` — the new tests fail.
+- [x] **Step 3: Implement.** `lessons.rs` takes its input from `lessons.md` plus `lessons/*.md` (strip each frontmatter, end each file with a newline) on all three paths: CLI, `--json` and `SpecRequest::Lessons` in `api.rs`, plus the managed-root read in `cli.rs`.
+- [x] **Step 4: Run** the same command — pass. The `behaviour` test of `vibe-spec` passes unchanged: `cargo test -p vibe-spec --test behaviour`.
+- [x] **Step 5: Commit** `feat(spec): read lesson topic files`.
 
 ### Task 2: The three places
 

@@ -1548,7 +1548,7 @@ fn managed_legacy(
                 crate::lessons::render_managed(
                     cx,
                     &context.spec_root.display().to_string(),
-                    &crate::documents::bytes(context, "spec/lessons.md")?.unwrap_or_default(),
+                    &crate::lessons::of_documents(&crate::documents::collect(context)?),
                     &args,
                 )
             })?;
