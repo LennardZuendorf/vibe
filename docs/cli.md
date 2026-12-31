@@ -217,7 +217,9 @@ Choose one scope per host: Droid refuses a project install of a plugin already i
 Every hook is `"<absolute vibe path>" hook <event> --host <id>`; rerun `vibe install`
 after moving the binary. `vibe doctor [hosts] [--local]` checks the wiring and names
 known gaps (for example OpenCode cannot force a Stop continue); it compares the hook
-binary's major.minor with the running `vibe`.
+binary's major.minor with the running `vibe`. A second `vibe` further down `PATH` whose
+version differs is named too — both paths, both versions, and which one the hooks run —
+because an upgrade to the shadowed copy changes nothing you run.
 
 ### What `vibe install` installs
 

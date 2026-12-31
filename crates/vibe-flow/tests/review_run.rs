@@ -2268,6 +2268,28 @@ fn stale_index(repo: &Path) {
     }
 }
 
+/// Spring the trap: a plain git call must refresh the index, and the refresh
+/// writes it, which is what runs the hook. `git status` skips that refresh
+/// *silently* — exit 0, no index write, so `git()` still sees success — while
+/// any other git process holds `.git/index.lock`, and the run under test may
+/// still have one in flight. Retrying (and dropping a lock that outlives a
+/// few attempts) keeps this proof about the fixture instead of about timing.
+fn spring_trap(repo: &Path, marker: &Path, what: &str) {
+    for attempt in 0..40 {
+        stale_index(repo);
+        git(repo, &["status"]);
+        if marker.exists() {
+            return;
+        }
+        if attempt > 8 {
+            // No live git keeps the lock this long; it is stale.
+            let _ = fs::remove_file(repo.join(".git/index.lock"));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("the fixture's {what} never fires");
+}
+
 #[test]
 fn review_providers_8_post_index_change_hook_never_runs() {
     let fx = Fx::new("trap-hook");
@@ -2277,9 +2299,7 @@ fn review_providers_8_post_index_change_hook_never_runs() {
     assert_eq!(verdict_of(&r), "passed", "{}", r.result);
     assert!(!marker.exists(), "a hook of the change ran");
     // The trap is armed: a plain git call springs it.
-    stale_index(&fx.repo);
-    git(&fx.repo, &["status"]);
-    assert!(marker.exists(), "the fixture's hook never fires");
+    spring_trap(&fx.repo, &marker, "hook");
 }
 
 #[test]
@@ -2292,9 +2312,7 @@ fn review_providers_8_relative_fsmonitor_never_runs() {
     assert!(!marker.exists(), "the fsmonitor of the change ran");
     candidate::snapshot(&fx.repo).unwrap();
     assert!(!marker.exists(), "the candidate digest ran the fsmonitor");
-    stale_index(&fx.repo);
-    git(&fx.repo, &["status"]);
-    assert!(marker.exists(), "the fixture's fsmonitor never fires");
+    spring_trap(&fx.repo, &marker, "fsmonitor");
 }
 
 /// A force-added file under an engine-output folder is part of the change.

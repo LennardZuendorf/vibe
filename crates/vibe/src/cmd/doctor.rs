@@ -21,18 +21,31 @@ use crate::ui::style::Style;
 use crate::{state, store};
 use checks::{Finding, Severity};
 
-/// Looks `name` up in the directories of `path_var`.
-pub fn find_on_path(name: &str, path_var: Option<&str>) -> Option<PathBuf> {
-    let dirs = std::env::split_paths(path_var?).collect::<Vec<_>>();
+/// Every executable `name` in the directories of `path_var`, in `PATH` order, each file once
+/// (a symlink and its target are one install). The first is what the shell runs; the rest is
+/// shadowed behind it.
+pub fn find_all_on_path(name: &str, path_var: Option<&str>) -> Vec<PathBuf> {
+    let Some(path_var) = path_var else {
+        return Vec::new();
+    };
+    let dirs = std::env::split_paths(path_var).collect::<Vec<_>>();
     let exts: &[&str] = if cfg!(windows) {
         &["", ".exe", ".cmd", ".bat"]
     } else {
         &[""]
     };
+    let mut seen = BTreeSet::new();
     dirs.iter()
         .filter(|d| !d.as_os_str().is_empty())
         .flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}"))))
-        .find(|p| is_executable(p))
+        .filter(|p| is_executable(p))
+        .filter(|p| seen.insert(fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())))
+        .collect()
+}
+
+/// Looks `name` up in the directories of `path_var`.
+pub fn find_on_path(name: &str, path_var: Option<&str>) -> Option<PathBuf> {
+    find_all_on_path(name, path_var).into_iter().next()
 }
 
 #[cfg(unix)]
