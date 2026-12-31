@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vibe flow compound` and `vibe flow state set idle` run `vibe reflect` after the flow returns to
   `idle`, for at most 15 seconds. A crash or a hang gives one warning and keeps the exit code.
   The `config` skill ends with `vibe reflect --current`.
+- `vibe doctor` warns once (`retired-skill-name`) when the store's `AGENTS.md` still names the skill
+  `vibe-root`, with the file and the line. It never edits the file.
 
 ### Changed
 

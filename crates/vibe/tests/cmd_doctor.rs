@@ -310,6 +310,79 @@ fn version_parts() -> (u32, u32, u32) {
     (p.next().unwrap(), p.next().unwrap(), p.next().unwrap())
 }
 
+// --- the retired skill name --------------------------------------------------------------
+
+const STORE_AGENTS: &str = ".config/vibe/AGENTS.md";
+
+/// The `retired-skill-name` findings of a `--json` run.
+fn retired(out: &Out) -> Vec<Finding> {
+    findings(out)
+        .into_iter()
+        .filter(|f| f.0 == "retired-skill-name")
+        .collect()
+}
+
+#[test]
+fn doctor_warns_once_about_the_retired_skill_name() {
+    let fx = fixture("doctor-retired-name");
+    let text = "# Global rules\n\nLoad `vibe-root` first.\nThen vibe-root again.\n";
+    fx.home.write(STORE_AGENTS, text);
+    let out = fx.doctor(&["--claude", "--codex"]);
+    assert_ok(&out);
+    assert_eq!(
+        retired(&out),
+        vec![("retired-skill-name".into(), "warning".into(), None)],
+        "{}",
+        out.text()
+    );
+    let message = findings_text(&out, &["retired-skill-name"]);
+    let at = format!("{}:3", fx.home.path(STORE_AGENTS).display());
+    assert!(message.contains(&at), "{message}");
+    assert!(message.contains("write `vibe`"), "{message}");
+    assert_eq!(fx.home.read(STORE_AGENTS), text);
+}
+
+#[test]
+fn doctor_ignores_text_without_the_retired_skill_name() {
+    let fx = fixture("doctor-no-retired-name");
+    let check = |what: &str| {
+        let out = fx.doctor(&["--claude"]);
+        assert_eq!(retired(&out), vec![], "{what}: {}", out.text());
+    };
+    check("the fixture's own file");
+    for word in [
+        "Load vibe first.",
+        "my-vibe-root",
+        "vibe-root-old",
+        "vibe-roots",
+        "vibe-root_2",
+        "_vibe-root",
+        "xvibe-root",
+        "vibe-root2",
+        "\u{e9}vibe-root",
+    ] {
+        fx.home.write(STORE_AGENTS, &format!("{word}\n"));
+        check(word);
+    }
+    fs::remove_file(fx.home.path(STORE_AGENTS)).unwrap();
+    check("a missing file");
+    fs::write(fx.home.path(STORE_AGENTS), b"vibe-root \xff\n").unwrap();
+    check("a file that is not UTF-8");
+}
+
+#[test]
+fn doctor_finds_the_retired_skill_name_after_a_longer_word() {
+    let fx = fixture("doctor-retired-name-later");
+    let at = format!("{}:1:", fx.home.path(STORE_AGENTS).display());
+    for text in ["my-vibe-root and vibe-root.\n", "vibe-root"] {
+        fx.home.write(STORE_AGENTS, text);
+        let out = fx.doctor(&["--claude"]);
+        assert_eq!(retired(&out).len(), 1, "{text:?}: {}", out.text());
+        let message = findings_text(&out, &["retired-skill-name"]);
+        assert!(message.contains(&at), "{message}");
+    }
+}
+
 // --- broken wiring: each fixture has its own name ----------------------------------------
 
 type Mutate = fn(&Fx);

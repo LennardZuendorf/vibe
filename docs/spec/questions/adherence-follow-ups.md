@@ -28,7 +28,6 @@ idle text with one line that says to invoke `vibe`. The second changes
 - Release: 0.9.0 reaches Claude with no skill description and no house rules.
 - One way in: M2 step 6 (`vibe go`) is the approved fix for routing.
 - 100 other skills: Claude Code drops vibe's descriptions at any length we tried.
-- `vibe doctor` could flag the retired name `vibe-root` in the store's `AGENTS.md`.
 - The usage cases ([evals](../tech/evals.md)) pass 9 of 9 with vibe loaded first, so they can
   no longer show an improvement. Harder ones are needed: long sessions, a large repository,
   many other skills. `eval/run` drives Claude Code only; CI and a second host come later.
