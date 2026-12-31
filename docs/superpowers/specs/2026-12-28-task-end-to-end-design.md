@@ -4,13 +4,13 @@ Status: **draft** of 2026-12-28, not approved. No plan exists. *Proposed* marks 
 
 ## Context
 
-**Serves:** groundwork for M4 "One task on autopilot" ([milestones](../../spec/concepts/product-milestones.md)). The [strategy draft](2026-12-28-task-end-to-end-strategy-design.md) proposes to place it in M3.
+**Serves:** groundwork for M4 "One task on autopilot" ([milestones](../../spec/concepts/product-milestones.md)).
 
 **Constrained by:** [D12](../../spec/decisions/d12-orders-in-the-skill.md) (orders live in the skill), [D27](../../spec/decisions/d27-the-writer-is-the-gate.md) (only the writer moves the cursor), [D45](../../spec/decisions/d45-superpowers-first-feature-layer.md) (Superpowers first), [D53](../../spec/decisions/d53-one-orchestrator-session-guided.md) (your session conducts), [D54](../../spec/decisions/d54-task-workspaces-and-the-full-vibe-cli.md) (workspaces), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (a request is its approval), [D60](../../spec/decisions/d60-workflows-not-tools.md) (every slot has a fallback), [D62](../../spec/decisions/d62-autopilot-on-a-leash.md) (fix rounds, leash), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (evals).
 
 **Conflicts:**
 
-- **D62 and the milestones.** D62 rejects the guided task-to-PR workflow and ties draft PRs to a repository list. Strategy settles this first: [tension note](../../spec/questions/tension-task-end-to-end.md), with the text in the strategy draft.
+- **D62 and the milestones.** Settled on 2026-12-31: D62 rules unattended runs only, and [D65](../../spec/decisions/d65-task-runs-end-to-end.md) rules this flow.
 - **The approved [plan-tools design](2026-12-25-skills-and-mcp-design.md)** says "Workers do not tick". Here the builder ticks. Approving this design replaces that rule.
 
 Compound knowledge, lessons and injection are [paused](2026-12-28-compound-knowledge-design.md). This design does not depend on them.

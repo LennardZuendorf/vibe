@@ -1,11 +1,16 @@
 ---
 type: decision
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 # D62 — Autopilot on a leash
 
 **Decision:** vibe may run a brief to a result by driving the host's own loop.
+
+**Scope:** this rules an unattended run: you brief it and leave, and vibe drives the
+host. A task in the session you work in follows
+[D65](d65-task-runs-end-to-end.md): after your one approval it pushes the task branch
+and opens a pull request, on any repository.
 
 - *One run.* One worktree. Checks run by vibe. A fresh reviewer. At most 3 fix rounds.
   Then it is finished, or it parks with one clear question.
@@ -30,8 +35,8 @@ updated: 2026-12-23
 a good loop, so vibe adds what the host lacks: checks it ran itself, an independent
 review, and a limit.
 
-**Instead of:** a loop of vibe's own, and the guided task-to-PR workflow. Guided is
-removed. Its open question, early GitHub writes, is answered here: they follow the leash.
+**Instead of:** a loop of vibe's own, and the guided recipe of 0.9.0, which is removed.
+Early GitHub writes of an unattended run follow the leash.
 
 Replaces the third clause of [D53](d53-one-orchestrator-session-guided.md) ("no
 unattended runner as a goal") and amends its first. Independent checks stay. Amends

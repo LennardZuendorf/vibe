@@ -1,20 +1,22 @@
 ---
 type: decision
-updated: 2026-12-25
+updated: 2026-12-31
 ---
 
 # D56 — The spec is context; features conform to it
 
 **Decision:** the spec root is the context an agent needs to change the code in line
 with the project's goals: architecture shape, requirements, concepts and principles,
-and long-horizon lifecycle milestones. Vibe practises context-driven engineering. The
+and long-term direction. Vibe practises context-driven engineering. The
 feature flow delivers plan-driven work checked against that context. A feature reads
 the spec; it never changes it.
 
 Seven clauses.
 
-- *Rules vs description.* Rules are principles, requirements, decisions and
-  milestones. Only `strategy.spec` and `setup.apply` write them. The description of
+- *Rules vs description.* Rules are principles, requirements and decisions.
+  `strategy.spec` and `setup.apply` write them. A direct request that states the new
+  behaviour may update that requirement. Every other requirement change goes through
+  strategy. The description of
   the code is architecture, contracts and components. `strategy.spec` writes it, and
   `feature.compound` may write only the shape changes the approved design declared.
 - *Conformance.* `feature.design` reads the spec when a root exists and records a
@@ -31,12 +33,11 @@ Seven clauses.
   `vibe spec init`. **Amended by [D61](d61-a-guest-leaves-no-trace.md):** a repo that has
   not adopted vibe is a guest repo, and its decisions and lessons live in your store.
   With a root, a design whose change no rule constrains records `Context: none`.
-- *Not a backlog.* The root plan holds milestones and current focus. Feature status
+- *Not a backlog.* The root plan holds long-term direction, with no
+  milestones, items or status. Feature status
   comes from the feature layer (`vibe-spec feature status`), not from root rows.
-- *Carried.* The `check-drift` plan-row rule (every live fallback feature folder
-  named in the root plan) contradicts the backlog clause. It retires in a follow-up; until then fallback features keep their row.
-  Policy guards the hubs and `decisions/`; rule notes under `concepts/` rely on
-  the orders and review until a follow-up guards them.
+- *Carried.* Policy guards the hubs, `decisions/` and `contexts/`; rule notes under
+  `concepts/` rely on the orders and review until a follow-up guards them.
 
 **Amended 2026-12-25 (wrap-up).** The ship approval also covers the shape changes the approved design declared in its `## Shape changes` section; anything else still needs a yes. After it, wrap-up is one command, `vibe flow compound`, which refuses while a declared file is unchanged since the branch base or a tension note is open. A feature without durable facts closes with `--no-facts "<reason>"` instead of a made-up edit. Why: a wrap-up of separate manual steps was skipped, and the demand for a spec change invited fake ones.
 

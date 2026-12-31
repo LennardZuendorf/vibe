@@ -1,6 +1,6 @@
 # Spec model: proposed rule text
 
-**Status: proposed. Not applied, not approved.** Plan: [spec model](2026-12-31-spec-model-design.md). The direction and the four rule changes were approved on 2026-12-31. This wording was not.
+**Status: approved by the user on 2026-12-31 ("Approve. Without the eval spend") and applied.** Plan: [spec model](2026-12-31-spec-model-design.md). 
 
 ## D44, layered spec layout
 

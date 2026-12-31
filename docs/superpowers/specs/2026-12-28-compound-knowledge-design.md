@@ -10,7 +10,7 @@ This file is the direction for five stages. Each stage gets its own feature name
 
 - Serves: an agent gets the lessons that fit its work, and the spec stays small enough to use.
 - Constrained by: [D44](../../spec/decisions/d44-layered-spec-layout.md) (layout, one lessons file), [D56](../../spec/decisions/d56-the-spec-is-context.md) (strategy writes rules), [D58](../../spec/decisions/d58-present-everywhere.md) (hooks add only repo facts), [D60](../../spec/decisions/d60-workflows-not-tools.md) (a skill load is no precondition for an edit, every slot has a fallback), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (skill changes ship against an eval baseline).
-- Conflicts: [tension note](../../spec/questions/tension-compound-knowledge.md). It still describes the wider framework of the first draft.
+- Conflicts: D58, D44 and D60, not yet settled by strategy. The tension note is on branch `claude/kind-ride-wene2g`.
 
 ## Today
 
