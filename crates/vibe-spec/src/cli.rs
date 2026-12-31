@@ -469,6 +469,14 @@ enum MemoryCommand {
         #[command(flatten)]
         selector: ManagementSelector,
     },
+    /// Report stale lessons. It changes nothing.
+    Tidy {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
     /// Save a lesson.
     Learn {
         /// The rule, at most 300 characters. Its first line is the title.
@@ -615,7 +623,7 @@ fn task_of(values: Option<&[String]>) -> Result<Option<(String, u32)>, crate::Sp
 }
 
 fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, crate::SpecError> {
-    use crate::memory::{Note, Query, home, learn, lookup};
+    use crate::memory::{Note, Query, home, learn, lookup, tidy};
     match command {
         MemoryCommand::For {
             paths,
@@ -665,6 +673,37 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
                         e.title,
                         e.id,
                         e.file
+                    )
+                })
+                .collect();
+            Ok(text.into_bytes())
+        }
+        MemoryCommand::Tidy { json, selector } => {
+            let found = tidy(&home(runtime, &selector.context())?);
+            if *json {
+                let findings: Vec<_> = found
+                    .iter()
+                    .map(|f| {
+                        serde_json::json!({
+                            "kind": f.kind.as_str(),
+                            "ids": f.ids,
+                            "file": f.file,
+                            "detail": f.detail,
+                        })
+                    })
+                    .collect();
+                let value = serde_json::json!({"v": 1, "findings": findings});
+                return Ok(format!("{value}\n").into_bytes());
+            }
+            let text: String = found
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{}\t{}\t{}\t{}\n",
+                        f.kind.as_str(),
+                        f.file,
+                        f.ids.join(","),
+                        f.detail
                     )
                 })
                 .collect();

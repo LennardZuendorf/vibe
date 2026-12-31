@@ -677,3 +677,164 @@ pub fn lookup(home: &Home, query: &Query) -> Result<Vec<Entry>, SpecError> {
         })
         .collect())
 }
+
+/// One thing `tidy` would change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub kind: Kind,
+    pub ids: Vec<String>,
+    /// `lessons.md` or `lessons/<topic>.md`, under [`Home::dir`].
+    pub file: String,
+    pub detail: String,
+}
+
+/// In the order `tidy` reports them for one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Duplicate,
+    DeadGlob,
+    LongRule,
+    NoMatch,
+    SmallTopic,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Duplicate => "duplicate",
+            Kind::DeadGlob => "dead_glob",
+            Kind::LongRule => "long_rule",
+            Kind::NoMatch => "no_match",
+            Kind::SmallTopic => "small_topic",
+        }
+    }
+}
+
+/// The tracked files of the project; `None` outside Git.
+fn tracked(home: &Home) -> Option<Vec<String>> {
+    let clean = crate::git::context_runtime(&home.runtime);
+    let out = crate::git::git(
+        &Execution::new(&clean),
+        &home.project_root,
+        &["ls-files", "-z"],
+    )?;
+    Some(
+        out.split(|&b| b == 0)
+            .filter(|p| !p.is_empty())
+            .map(lossy)
+            .collect(),
+    )
+}
+
+/// Entries that share a key, one finding for each group.
+fn duplicates(
+    entries: &[Entry],
+    what: &str,
+    key: impl Fn(&Entry) -> Option<String>,
+    out: &mut Vec<Finding>,
+) {
+    let mut groups: Vec<(String, Vec<&Entry>)> = Vec::new();
+    for entry in entries {
+        let Some(key) = key(entry) else {
+            continue;
+        };
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, group)) => group.push(entry),
+            None => groups.push((key, vec![entry])),
+        }
+    }
+    for (_, group) in groups {
+        let ids: Vec<String> = group.iter().map(|e| e.id.clone()).collect();
+        let Some(first) = group.first().filter(|_| group.len() > 1) else {
+            continue;
+        };
+        if out.iter().any(|f| f.ids == ids) {
+            continue;
+        }
+        let files: Vec<&str> = group.iter().map(|e| e.file.as_str()).collect();
+        out.push(Finding {
+            kind: Kind::Duplicate,
+            ids,
+            file: first.file.clone(),
+            detail: format!("same {what} in {}", files.join(", ")),
+        });
+    }
+}
+
+/// What is stale among the lessons. It reads only.
+pub fn tidy(home: &Home) -> Vec<Finding> {
+    let entries = read_dir(&home.dir);
+    let mut out = Vec::new();
+    duplicates(&entries, "id", |e| Some(e.id.clone()), &mut out);
+    duplicates(
+        &entries,
+        "rule",
+        |e| e.rule.as_deref().map(|r| one_line(r).to_lowercase()),
+        &mut out,
+    );
+    let tracked = tracked(home);
+    let dead = |applies: &[String], ids: Vec<String>, file: &str, out: &mut Vec<Finding>| {
+        let Some(tracked) = &tracked else {
+            return;
+        };
+        for glob in applies {
+            if !tracked.iter().any(|path| covers(glob, path).is_some()) {
+                out.push(Finding {
+                    kind: Kind::DeadGlob,
+                    ids: ids.clone(),
+                    file: file.to_owned(),
+                    detail: format!("{glob} matches no tracked file"),
+                });
+            }
+        }
+    };
+    for entry in &entries {
+        let one = |kind, detail: String| Finding {
+            kind,
+            ids: vec![entry.id.clone()],
+            file: entry.file.clone(),
+            detail,
+        };
+        dead(
+            &entry.applies,
+            vec![entry.id.clone()],
+            &entry.file,
+            &mut out,
+        );
+        let chars = entry.rule.as_deref().map_or(0, |r| r.chars().count());
+        if chars > MAX_RULE {
+            out.push(one(
+                Kind::LongRule,
+                format!("the rule has {chars} characters, over {MAX_RULE}"),
+            ));
+        }
+        if entry.file != "lessons.md"
+            && entry.applies.is_empty()
+            && file_applies(&home.dir, &entry.file).is_empty()
+        {
+            out.push(one(
+                Kind::NoMatch,
+                "no Applies on the entry or its topic, so no path finds it".into(),
+            ));
+        }
+    }
+    for path in topic_files(&home.dir) {
+        let file = format!("lessons/{}", name_of(&path));
+        dead(&file_applies(&home.dir, &file), Vec::new(), &file, &mut out);
+        let ids: Vec<String> = entries
+            .iter()
+            .filter(|e| e.file == file)
+            .map(|e| e.id.clone())
+            .collect();
+        if ids.len() < 2 {
+            out.push(Finding {
+                kind: Kind::SmallTopic,
+                detail: format!("{} of at least 2 lessons", ids.len()),
+                ids,
+                file,
+            });
+        }
+    }
+    out.sort_by(|a, b| (&a.file, a.kind).cmp(&(&b.file, b.kind)));
+    out
+}

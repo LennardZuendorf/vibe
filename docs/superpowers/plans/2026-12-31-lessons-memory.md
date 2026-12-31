@@ -178,11 +178,11 @@ An entry's match list is its `**Applies:**`, else its topic file's `applies`; an
 **Interfaces:**
 - Produces: `vibe memory tidy [--json]`, read-only, exit 0; `{"v":1,"findings":[{"kind","ids","file","detail"}]}` with `kind` one of `duplicate` (same id, or same rule ignoring case and spacing), `dead_glob` (an `applies` entry covering no path of `git ls-files -z`; skipped outside Git), `no_match` (topic entry with no `applies` of its own or its file's), `long_rule` (over 300 characters), `small_topic` (topic file with fewer than 2 entries).
 
-- [ ] **Step 1: Write the failing test** `tidy_reports_each_kind_and_changes_nothing`: one fixture per kind; asserts the five kinds and that every file's bytes are unchanged.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test memory tidy` — fails.
-- [ ] **Step 3: Implement.** If spec-engine Task 3 is present, reuse its tracked-file listing from `tidy.rs`.
-- [ ] **Step 4: Run** the same command — pass.
-- [ ] **Step 5: Commit** `feat(cli): add vibe memory tidy`.
+- [x] **Step 1: Write the failing test** `tidy_reports_each_kind_and_changes_nothing`: one fixture per kind; asserts the five kinds and that every file's bytes are unchanged.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test memory tidy` — fails.
+- [x] **Step 3: Implement.** If spec-engine Task 3 is present, reuse its tracked-file listing from `tidy.rs`.
+- [x] **Step 4: Run** the same command — pass.
+- [x] **Step 5: Commit** `feat(cli): add vibe memory tidy`.
 
 ### Task 9: Apply cleanup: `move`, `merge`, `retire`
 

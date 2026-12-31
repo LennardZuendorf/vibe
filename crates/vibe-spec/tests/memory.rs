@@ -587,3 +587,94 @@ fn task_paths_select_lessons() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(found(&guest, &["--task", "thing", "1"]), ["mind-a"]);
 }
+
+/// Every file under `dir` with its bytes.
+fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(snapshot(&path));
+        } else {
+            out.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    out
+}
+
+/// The findings of `memory tidy --json` as `kind file ids`.
+fn findings(f: &Fixture, cwd: &Path) -> Vec<String> {
+    let out = memory(f, cwd, &["tidy", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value["v"], 1);
+    value["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            assert!(x["detail"].as_str().is_some_and(|d| !d.is_empty()), "{x}");
+            let ids: Vec<&str> = x["ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i.as_str().unwrap())
+                .collect();
+            format!(
+                "{} {} {}",
+                x["kind"].as_str().unwrap(),
+                x["file"].as_str().unwrap(),
+                ids.join(",")
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn tidy_reports_each_kind_and_changes_nothing() {
+    let f = spec_fixture("memory-tidy");
+    write(&f.code, "src/a.rs", "");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        &format!(
+            "### Twice\n**Applies:** src/**, gone/**\n\
+             ### Said one way\n**Rule:** Run  the Checks\n\
+             ### Too long\n**Rule:** {}\n",
+            "x".repeat(301)
+        ),
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/one.md",
+        "---\ntype: lessons\ndescription: d\n---\n### Lonely\n**Rule:** run the checks\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/two.md",
+        "---\ntype: lessons\ndescription: d\napplies: [src, old.rs]\n---\n### Twice\n### Fine\n",
+    );
+    git(&f.code, DATE, &["add", "-A"]);
+    let before = snapshot(&f.code.join("docs"));
+    assert_eq!(
+        findings(&f, &f.code),
+        [
+            "duplicate lessons.md twice,twice",
+            "duplicate lessons.md said-one-way,lonely",
+            "dead_glob lessons.md twice",
+            "long_rule lessons.md too-long",
+            "no_match lessons/one.md lonely",
+            "small_topic lessons/one.md lonely",
+            "dead_glob lessons/two.md ",
+        ]
+    );
+    let text = memory(&f, &f.code, &["tidy"]);
+    assert_eq!(text.code, 0, "{}", text.stderr);
+    assert!(text.text().contains("gone/**"), "{}", text.text());
+    assert_eq!(snapshot(&f.code.join("docs")), before);
+    // Outside Git there is no file list, so no dead glob.
+    let plain = vibe_core::testscratch::scratch("vibe-spec-test", "memory-tidy-plain");
+    let out = memory(&f, &plain, &["learn", "Soon", "--applies", "new/**"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(findings(&f, &plain).is_empty());
+}
