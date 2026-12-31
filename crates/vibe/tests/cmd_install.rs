@@ -2963,3 +2963,142 @@ fn install_naming_claude_records_the_mcp_hash() {
     assert_ne!(st.path(&["mcp_hash"]).unwrap().as_str().unwrap(), "");
     assert_eq!(st.path(&["store_hash"]).unwrap().as_str().unwrap(), "");
 }
+
+const CLAUDE_STAMP: &str = "claude:payload:claude";
+
+/// The recorded payload stamp under `key`, when there is one.
+fn stamp(home: &Home, key: &str) -> Option<String> {
+    state(home)
+        .path(&["targets", key, "hash"])
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+/// Rewrites the stamp under `key`: what a build with other plugin files would have left.
+fn age_stamp(home: &Home, key: &str) {
+    let now = stamp(home, key).expect("stamp");
+    let text = fs::read_to_string(state_path(home)).unwrap();
+    let mut doc = json::parse(&text).unwrap();
+    obj_at(&mut doc, &["targets", key]).insert("hash", Value::str("0000000000000000"));
+    fs::write(state_path(home), json::to_pretty(&doc)).unwrap();
+    assert_ne!(stamp(home, key).unwrap(), now);
+}
+
+/// A home with Claude's plugin installed once, the call log cleared.
+fn claude_installed(name: &str) -> (Home, std::path::PathBuf) {
+    let home = store_home(name);
+    common::fake_claude(&home);
+    let kit = toolkit(&home);
+    assert_ok(&install(&home, &kit, &["--claude"]));
+    mirror_claude_json(&home);
+    clear_claude_log(&home);
+    (home, kit)
+}
+
+fn reinstall_calls() -> Vec<Vec<String>> {
+    vec![
+        s(&["uninstall", "vibe@vibe", "-s", "user"]),
+        s(&["install", "vibe@vibe", "-s", "user", "-y"]),
+    ]
+}
+
+/// Install runs Claude's plugin calls once, then has nothing left to do.
+fn assert_refreshes_once(home: &Home, kit: &Path) {
+    let dry = install(home, kit, &["--claude", "--dry-run"]);
+    assert_ok(&dry);
+    for call in [
+        "would claude plugin uninstall vibe@vibe -s user",
+        "would claude plugin install vibe@vibe -s user -y",
+    ] {
+        assert!(dry.text().contains(call), "{}", dry.text());
+    }
+    assert!(plugin_calls(home, "claude").is_empty());
+    assert_ok(&install(home, kit, &["--claude"]));
+    assert_eq!(plugin_calls(home, "claude"), reinstall_calls());
+    clear_claude_log(home);
+    let again = install(home, kit, &["--claude"]);
+    assert_ok(&again);
+    assert!(plugin_calls(home, "claude").is_empty());
+    assert!(again.text().contains("nothing to do"), "{}", again.text());
+}
+
+#[test]
+fn claude_is_reinstalled_when_the_payload_changes_at_the_same_version() {
+    let (home, kit) = claude_installed("claude-payload-changed");
+    let first = stamp(&home, CLAUDE_STAMP).expect("stamp");
+    age_stamp(&home, CLAUDE_STAMP);
+    assert_refreshes_once(&home, &kit);
+    assert_eq!(stamp(&home, CLAUDE_STAMP), Some(first));
+}
+
+#[test]
+fn claude_install_without_a_stamp_is_refreshed_once() {
+    let (home, kit) = claude_installed("claude-payload-unstamped");
+    let text = fs::read_to_string(state_path(&home)).unwrap();
+    let mut doc = json::parse(&text).unwrap();
+    obj_at(&mut doc, &["targets"]).remove(CLAUDE_STAMP);
+    fs::write(state_path(&home), json::to_pretty(&doc)).unwrap();
+    assert_eq!(stamp(&home, CLAUDE_STAMP), None);
+    assert_refreshes_once(&home, &kit);
+    assert!(stamp(&home, CLAUDE_STAMP).is_some());
+}
+
+#[test]
+fn a_failed_claude_refresh_records_no_stamp_and_is_retried() {
+    let (home, kit) = claude_installed("claude-payload-fails");
+    age_stamp(&home, CLAUDE_STAMP);
+    let args = ["install", "--toolkit", kit.to_str().unwrap(), "--claude"];
+    // A failed uninstall leaves the install alone: it would keep the cached copy.
+    let out = home.vibe(&args, &[("FAKE_FAIL_MATCH", "uninstall")]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    assert_eq!(plugin_calls(&home, "claude"), reinstall_calls()[..1]);
+    assert_eq!(
+        stamp(&home, CLAUDE_STAMP).as_deref(),
+        Some("0000000000000000")
+    );
+    clear_claude_log(&home);
+    // A failed install leaves the plugin recorded as gone.
+    let out = home.vibe(&args, &[("FAKE_FAIL_MATCH", "install")]);
+    assert_eq!(out.code, 1, "{}\n{}", out.text(), out.stderr);
+    assert_eq!(plugin_calls(&home, "claude"), reinstall_calls());
+    assert_eq!(
+        stamp(&home, CLAUDE_STAMP).as_deref(),
+        Some("0000000000000000")
+    );
+    assert!(matches!(
+        state(&home).path(&["owned", "plugin_actions", "claude", "installed"]),
+        Some(Value::Bool(false))
+    ));
+    clear_claude_log(&home);
+    assert_ok(&home.vibe(&args, &[]));
+    assert_eq!(plugin_calls(&home, "claude"), reinstall_calls()[1..]);
+    assert_ne!(
+        stamp(&home, CLAUDE_STAMP).as_deref(),
+        Some("0000000000000000")
+    );
+}
+
+#[test]
+fn each_claude_scope_has_its_own_stamp_and_uninstall_drops_them() {
+    let (home, kit) = claude_installed("claude-payload-scopes");
+    let repo = repo(&home);
+    let local = ["--claude", "--local", repo.to_str().unwrap()];
+    assert_ok(&install(&home, &kit, &local));
+    let key = format!("claude:payload:claude@{}", repo.display());
+    assert_eq!(stamp(&home, &key), stamp(&home, CLAUDE_STAMP));
+    age_stamp(&home, &key);
+    age_stamp(&home, CLAUDE_STAMP);
+    assert_ok(&install(&home, &kit, &local));
+    // Only the project's stamp is renewed: the user scope still waits for its own run.
+    assert_ne!(stamp(&home, &key).as_deref(), Some("0000000000000000"));
+    assert_eq!(
+        stamp(&home, CLAUDE_STAMP).as_deref(),
+        Some("0000000000000000")
+    );
+    assert_ok(&home.vibe(&["uninstall", "--local", repo.to_str().unwrap()], &[]));
+    assert_eq!(stamp(&home, &key), None);
+    assert!(stamp(&home, CLAUDE_STAMP).is_some());
+    assert_ok(&home.vibe(&["uninstall"], &[]));
+    let left = fs::read_to_string(state_path(&home)).unwrap_or_default();
+    assert!(!left.contains("claude:payload:"), "{left}");
+}

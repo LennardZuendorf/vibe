@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `eval/activation/`, the older activation check for OpenCode.
 
+### Fixed
+
+- `vibe install` now reinstalls the Claude Code plugin when its files changed but the version did
+  not, as after a rebuild. Before, Claude Code kept its cached copy. The first run after this
+  change reinstalls it once. A reinstall turns a disabled plugin on again, as an upgrade does.
+
 ## [0.10.0] — 2026-12-27
 
 This is the first release since v0.9.0. It carries the entries below and everything in the
