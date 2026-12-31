@@ -39,7 +39,7 @@ Anti-goals: one file per lesson; cleanup that drops a lesson without the user se
 - "Memory" means lessons for now. A later memory type gets its own entry type, not its own skill.
 - `spec` keeps the rules and documents. It drops the lesson format and its lesson instructions and points here.
 - `flow`, `quick`, `strategy`, `task` and `review` load `memory` for lookup and wrap-up. `vibe` routes "remember this" and "clean up the lessons" to it.
-- My call: the CLI is `vibe memory for|learn|tidy`. `vibe spec lessons-for` keeps working.
+- My call: the CLI is `vibe memory for|learn|tidy`. `vibe spec lessons-for` keeps working. It is the ninth skill, so the payload build and its eight-skill test change.
 
 ### 2. Lessons
 
@@ -64,6 +64,8 @@ updated: 2026-12-31
 - Optional: `When`, `Agents`, `Level` (`hint` default, `must`), `Source`, `Pinned-by`.
 - `Pattern`, `Tags` and `Date` stay. Tag-only entries stay valid. Unknown fields warn and are ignored.
 - The entry id is the heading slug. No cap on the number of lessons.
+- Every reader and guard covers the topic files: `lessons-for`, the state orders, the `AGENTS.md` digest, `validate` and the write policy.
+- `Tags` becomes optional.
 
 `vibe spec validate` fails on more than 8 topic files or a folder inside `lessons/`, and warns on a missing `Rule`. No repo has `lessons/` today, so no existing tree starts to fail.
 
@@ -71,7 +73,8 @@ updated: 2026-12-31
 
 - `vibe memory tidy` reports, read-only: duplicates, globs that match nothing, lessons with no match field, rules that are too long, near-empty topic files.
 - The agent proposes merges, moves and retirements from the report. The user approves the list once.
-- `tidy --write` applies it and refuses on a dirty tree, so Git can undo it.
+- The agent applies the approved list with `vibe memory move|merge|retire <id>`. These refuse on a dirty tree, so Git can undo them.
+- One existing rule is over 300 characters; the migration shortens it and the user reviews that.
 - The wrap-up prints one line when the report is not empty. It never cleans by itself.
 
 ### 4. One matcher
@@ -80,7 +83,7 @@ updated: 2026-12-31
 
 ### 5. Injection
 
-A rule is: `on` (session, prompt, state, subagent, read, edit, review), a match (`paths`, `states`, `agents`) and `mode` (`show`, or `stop-once` for `must`). vibe ships the rules; `vibe.json` `inject` adds or disables them. `vibe inject list|preview` shows what would fire. My call: the framework can carry other text, but this work ships lesson rules only. Claude Code first; other hosts get the events they support. Once per agent, no network, fails open, 50 ms p95.
+This extends the channels and blocks that `vibe.json` already configures; there is no second system. A lessons block adds a match (`paths`, `states`, `agents`) and `mode` (`show`, or `stop-once` for `must`). Channels add the events `subagent`, `read`, `edit` and `review`, with their own budgets; the hook templates gain the subagent hook. `vibe inject list|preview` shows what would fire. My call: this work ships lesson blocks only. Claude Code first; other hosts get the events they support. Once per agent, no network, fails open, 50 ms p95.
 
 ### 6. One wrap-up
 
@@ -88,10 +91,12 @@ Every arc (feature, strategy, quick, task) ends the same way:
 
 1. `vibe reflect` checks the process.
 2. Candidates are collected in `.vibe/run/flow/candidates.jsonl` from review findings, user corrections (`vibe memory learn "<text>"`), the agent and PR comments.
-3. Each is kept, merged or dropped. The matcher shows the closest existing lessons.
-4. `vibe flow compound` writes the kept ones and refuses while a candidate is undecided.
+3. Each gets `vibe memory keep <id> --topic <t>`, `merge <id> <lesson>` or `drop <id>`. The matcher shows the closest existing lessons.
+4. `vibe flow compound` writes all kept ones and refuses while a candidate is undecided.
 
-A guest repo has no wrap-up (D61). Candidates live in one checkout, so the wrap-up runs before the workspace is removed.
+My calls: compound also accepts `strategy.spec`, which it refuses today. Docs-only quick work runs the wrap-up only when a candidate exists. With a global spec store, compound keeps printing the manual steps.
+
+D61 puts a guest repo's lessons in the user's own store, which is planned and not part of this work; until then a guest gets no wrap-up. Candidates live in one checkout, so the wrap-up runs before the workspace is removed.
 
 ## Stages
 
