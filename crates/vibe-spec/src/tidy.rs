@@ -6,20 +6,19 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::documents::Files;
+use crate::frontmatter::body_lines;
 use crate::layered::{Place, place};
-use crate::text::{Fences, lines, lossy, trim_space};
+use crate::lookup::{physical, words};
+use crate::text::{Fences, lossy, trim_space};
 
 /// A note with at most this many body lines is tiny.
 const TINY_LINES: usize = 5;
 
 /// The non-blank lines after the frontmatter.
 fn body(text: &[u8]) -> Vec<&[u8]> {
-    let mut all = lines(text).into_iter().peekable();
-    if all.peek().is_some_and(|l| trim_space(l) == b"---") {
-        all.next();
-        all.by_ref().find(|l| trim_space(l) == b"---");
-    }
-    all.filter(|l| !trim_space(l).is_empty()).collect()
+    body_lines(text)
+        .filter(|l| !trim_space(l).is_empty())
+        .collect()
 }
 
 /// The lines of `body` outside code fences.
@@ -55,7 +54,6 @@ pub(crate) fn data(
     spec_root: &Path,
     files: &Files,
 ) -> Value {
-    let physical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
     let root = physical(spec_root);
     let prefix = project.map_or_else(
         || Path::new("spec").to_owned(),
@@ -72,10 +70,8 @@ pub(crate) fn data(
             let rel = logical.strip_prefix("spec/")?;
             let parts: Vec<&str> = rel.split('/').collect();
             let hidden = parts.iter().any(|p| p.starts_with('.'));
-            (!hidden && parts.first() != Some(&"archive")).then(|| {
-                let place = place(&parts);
-                (rel, place, text.as_slice())
-            })
+            (!hidden && parts.first() != Some(&"archive"))
+                .then(|| (rel, place(&parts), text.as_slice()))
         })
         .collect();
 
@@ -169,13 +165,8 @@ pub(crate) fn text(data: &Value) -> String {
         out += &format!("tiny\t{}\n", word(&note));
     }
     for d in rows("duplicates") {
-        let files: Vec<String> = d["files"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(word)
-            .collect();
-        out += &format!("duplicate\t{}\t{}\n", word(&d["what"]), files.join("\t"));
+        let files = words(&d["files"]).join("\t");
+        out += &format!("duplicate\t{}\t{files}\n", word(&d["what"]));
     }
     for note in rows("superseded") {
         out += &format!("superseded\t{}\n", word(&note));

@@ -9,8 +9,9 @@ use vibe_core::scope::{Rank, covers};
 
 use crate::SpecError;
 use crate::documents::Files;
+use crate::frontmatter::body_lines;
 use crate::layered::{Place, clean_target, lexical, link_targets, place, skip_target};
-use crate::text::{Fences, lines, lossy, trim_space};
+use crate::text::{Fences, lossy, trim_space};
 
 /// One lookup: the paths about to be read or changed.
 #[derive(Clone, Debug)]
@@ -34,7 +35,7 @@ fn invalid(message: String) -> SpecError {
 /// The folder a relative argument starts from: `cwd` inside this checkout,
 /// else the project root (another checkout, or a nested worktree).
 fn base(cwd: &Path, project: &Path) -> PathBuf {
-    let cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_owned());
+    let cwd = physical(cwd);
     let inside = cwd.starts_with(project)
         && cwd
             .ancestors()
@@ -99,12 +100,7 @@ fn entries(text: &[u8]) -> Vec<String> {
 /// The first `# ` heading, else the folder of a README, else the file stem.
 fn title(rel: &str, text: &[u8]) -> String {
     let mut fences = Fences::new();
-    let mut all = lines(text).into_iter().peekable();
-    if all.peek().is_some_and(|l| trim_space(l) == b"---") {
-        all.next();
-        all.by_ref().find(|l| trim_space(l) == b"---");
-    }
-    for line in all {
+    for line in body_lines(text) {
         if !fences.skip(line)
             && let Some(heading) = line.strip_prefix(b"# ")
             && !trim_space(heading).is_empty()
@@ -149,6 +145,20 @@ fn linked<'a>(
         .map(|(rel, _)| *rel)
 }
 
+/// `p` with symlinks resolved, or as given when it cannot be.
+pub(crate) fn physical(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned())
+}
+
+/// The strings of a JSON array.
+pub(crate) fn words(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// The Spec JSON v1 `for` answer.
 pub(crate) fn data(
     cwd: &Path,
@@ -157,7 +167,6 @@ pub(crate) fn data(
     files: &Files,
     args: &[String],
 ) -> Result<Value, SpecError> {
-    let physical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
     let (project, root) = (physical(project), physical(spec_root));
     let base = base(cwd, &project);
     let mut paths: Vec<String> = Vec::new();
@@ -256,21 +265,15 @@ pub(crate) fn text(data: &Value) -> String {
     let word = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let mut out = String::new();
     for note in data["notes"].as_array().into_iter().flatten() {
-        let matched: Vec<String> = note["matched"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(word)
-            .collect();
         out += &format!(
             "{} — {} ({})\n",
             word(&note["path"]),
             word(&note["title"]),
-            matched.join(", ")
+            words(&note["matched"]).join(", ")
         );
     }
-    for path in data["unowned"].as_array().into_iter().flatten() {
-        out += &format!("no context owns this path: {}\n", word(path));
+    for path in words(&data["unowned"]) {
+        out += &format!("no context owns this path: {path}\n");
     }
     out
 }

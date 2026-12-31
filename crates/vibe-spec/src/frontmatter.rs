@@ -59,6 +59,15 @@ impl Frontmatter {
     }
 }
 
+/// The lines after the frontmatter block; every line when there is none.
+pub(crate) fn body_lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut all = lines(text).into_iter().peekable();
+    if all.next_if(|l| trim_space(l) == b"---").is_some() {
+        all.by_ref().find(|l| trim_space(l) == b"---");
+    }
+    all
+}
+
 fn unquote(s: &[u8]) -> String {
     let t = trim_space(s);
     let quoted = t.len() >= 2
