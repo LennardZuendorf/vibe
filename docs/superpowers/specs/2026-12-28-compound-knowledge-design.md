@@ -1,6 +1,6 @@
 # Lessons and memory
 
-Status: draft, not approved. Replaces the earlier compound-knowledge drafts.
+Status: approved on 2026-12-31, with the rule changes below. The rule text waits for the spec-model rules (PR #319) to merge. Replaces the earlier compound-knowledge drafts.
 
 ## Context
 
@@ -91,7 +91,7 @@ updated: 2026-12-31
 
 ### 4. Paths: one base for lessons and spec
 
-The same rules serve spec notes and lessons. The spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`) takes the same rules. That plan was approved on 2026-12-31. This one is not. Order: its rule change and `spec-engine` session first, then stage 1 here.
+The same rules serve spec notes and lessons. The spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`) takes the same rules. Both were approved on 2026-12-31. Order: its rule change and `spec-engine` session first, then stage 1 here.
 
 - Lesson files are exempt from its note limit of 200 lines.
 - Its removal of `spec/strategy.md` moves format guidance to the `spec` guides. The `## Lessons` part goes to `memory`.
