@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::cmd::Outcome;
 use crate::cursor::{Cursor, read_cursor};
+use crate::debug::markers;
 use crate::hook::diagnostic_value;
 use crate::machine::Requirement;
 use crate::paths::FlowPaths;
@@ -122,6 +123,12 @@ pub fn run(paths: &FlowPaths, args: &Args) -> Outcome {
 }
 
 fn wrap_up(paths: &FlowPaths, args: &Args, cursor: &Cursor, run: &mut Run) -> Result<(), String> {
+    if let Some(why) = markers::refusal(paths, &[]) {
+        return Err(why);
+    }
+    if let Some(warning) = markers::unsearched(paths, &[]) {
+        run.warn(warning);
+    }
     let feature = match cursor.state.as_str() {
         "feature.compound" => Some(
             cursor
