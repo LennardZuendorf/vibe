@@ -126,7 +126,8 @@
         "errors": { "type": "integer", "minimum": 0 },
         "warnings": { "type": "integer", "minimum": 0 },
         "features": { "type": "array", "items": { "$ref": "#/$defs/drift-feature" } },
-        "findings": { "type": "array", "items": { "$ref": "#/$defs/drift-finding" } }
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/drift-finding" } },
+        "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" }, "description": "Optional: checks that did not run. Absent means all ran." }
       }
     },
     "drift-feature": {
@@ -177,7 +178,16 @@
         "tiny": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "duplicates": { "type": "array", "items": { "$ref": "#/$defs/tidy-duplicate" } },
         "superseded": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "dead": { "type": "array", "items": { "$ref": "#/$defs/tidy-dead" } }
+        "dead": { "type": "array", "items": { "$ref": "#/$defs/tidy-dead" } },
+        "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" }, "description": "Optional: checks that did not run. Absent means all ran." }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" }
       }
     },
     "tidy-folder": {

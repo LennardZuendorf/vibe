@@ -36,6 +36,7 @@ The spec is layered. Short hubs link to typed notes, so an agent loads what it n
 docs/spec/
 ├── product.md  tech.md  design.md  plan.md   # hubs: what and why, how, look and feel, order
 ├── lessons.md                                # tagged lessons, read by tag
+├── contexts/<context>/                       # root only: a context and its capabilities
 ├── areas/ flows/ concepts/ platform/         # typed notes the hubs link to
 └── tech/ decisions/ questions/ parts/
 ```
