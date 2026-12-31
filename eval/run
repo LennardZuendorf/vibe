@@ -210,6 +210,10 @@ def model_label(rows, requested):
     """The one model of these runs, or all of them marked as mixed."""
     hosts = sorted({r["model"] for r in rows})
     returned = sorted({model for r in rows for model in r.get("returned", [])})
+    # a `[1m]`-style suffix or a date is a spelling of the same model
+    bare = lambda names: {re.sub(r"(-\d{8})?(\[[^\]]*\])?$", "", name) for name in names}
+    if returned and bare(returned) != bare(hosts):
+        return f"mixed: {', '.join(sorted({*returned, *hosts}))}"
     for found in (returned, hosts):
         if len(found) > 1:
             return f"mixed: {', '.join(found)}"

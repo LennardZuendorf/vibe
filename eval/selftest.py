@@ -169,6 +169,13 @@ def model_labels(tmp):
                               ("runs that returned different models",
                                [{**row, "returned": ["a"]}, {**row, "returned": ["b"]}], "mixed: a, b"),
                               ("hosts that named different models", [row, {"model": "b"}], "mixed: a, b"),
+                              ("a model the host did not name", [{**row, "returned": ["b"]}] * 2, "mixed: a, b"),
+                              ("one of two hosts' models answered everything",
+                               [{**row, "returned": ["a"]}, {"model": "b", "returned": ["a"]}], "mixed: a, b"),
+                              ("the host's suffix is not another model", [{"model": "a[1m]", "returned": ["a"]}], "a[1m]"),
+                              ("a returned date is not another model", [{**row, "returned": ["a-20250101"]}], "a"),
+                              ("a date and a suffix together",
+                               [{"model": "a-20250101[1m]", "returned": ["a"]}], "a-20250101[1m]"),
                               ("no runs", [], "asked")):
         got = run.model_label(rows, "asked")
         check(f"model label: {label}", got == want, got)
@@ -399,7 +406,7 @@ home.mkdir(parents=True, exist_ok=True)
 (home / "s1.jsonl").write_text("{}\\n")
 subprocess.run(["vibe", "hook", "prompt"])
 print("@KEY@", file=sys.stderr)
-print(json.dumps({"type": "system", "subtype": "init", "model": "fake"}))
+print(json.dumps({"type": "system", "subtype": "init", "model": "one" if mode == "two-models" else "fake"}))
 if mode.startswith("debug-"):
     steps = [["start", "x"]] + ([["run", "--as", "proof"], ["end"]] if mode == "debug-done" else [])
     for step in steps:
