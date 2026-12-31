@@ -152,9 +152,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 - Consumes: the verbs of Tasks 5 to 7; the roles of Task 2.
 - Produces: `/vibe:debug <symptom>` (sets `quick.triage` from `idle`) and `vibe:debugger`. The design's sections "The flow", "The debugger's contract", "Accepting a cause" and "Probe removal" are the content; "Where each rule lives" says which file holds which. The skill starts by running `vibe debug note` to resume. The agent has no `model:` line, may not start agents, and uses phases 1 to 3 of `superpowers:systematic-debugging` when present.
 
-- [ ] **Step 1:** Update counts and add to the lists: nine shipped skills, `debug/agents/debugger.md` in every host tree and `claude/agents/`, no `model` field, `debug/x` in `changes.test.sh`. Run `cargo test -p vibe --test payload --test frontmatter --test repo_wiring && bash scripts/changes.test.sh`; expected: FAIL.
-- [ ] **Step 2:** Write the two files (the skill description says: use when the cause of a defect cannot be read from the code, or on /vibe:debug), then the packaging.
-- [ ] **Step 3:** Run the same command, then `eval/probe`. Expected: PASS; the probe shows the ninth skill and no FAIL line.
+- [x] **Step 1:** Update counts and add to the lists: nine shipped skills, `debug/agents/debugger.md` in every host tree and `claude/agents/`, no `model` field, `debug/x` in `changes.test.sh`. Run `cargo test -p vibe --test payload --test frontmatter --test repo_wiring && bash scripts/changes.test.sh`; expected: FAIL.
+- [x] **Step 2:** Write the two files (the skill description says: use when the cause of a defect cannot be read from the code, or on /vibe:debug), then the packaging.
+- [x] **Step 3:** Run the same command, then `eval/probe`. Expected: PASS; the probe shows the ninth skill and no FAIL line.
 
 ### Task 9: `quick` conducts
 
@@ -171,9 +171,9 @@ First, so the baseline can be recorded against the last release at any time (D63
 - `state-machine.json`: `quick.triage` writes marked probes and one reproducer. `policy.json` `src-tests`: a `quick.triage` arm that warns and says marked probes are allowed.
 - `quick/SKILL.md` holds: the one-line exception, the break-off rules, the debug handoff (and the why-only end), the proof run as a real check while a session is open, then `vibe debug end`. No model names; the review fallback sentence stays.
 
-- [ ] **Step 1:** Tests: `dispatch_names_the_worker_tier_for_quick_fix` (`model: worker`); `quick_fix_gets_the_conduct_line`; `a_triage_probe_warns_and_names_probes_as_allowed`. Update the fixtures to the new orders. In `cli.rs` (about line 437) add `quick.triage->warn` to the `src-tests` arm list, in the arm's position. In `hookengine.rs` (about line 1044) set `("quick", "fix", true)`. Run `cargo test -p vibe-flow && cargo test -p vibe --test hookengine`; expected: FAIL.
-- [ ] **Step 2:** Make the changes. Add two `model` rows to `quick/checks.md`, each with all four cells, and each to `MODEL` in `checks.rs`: `quick.delegated-fix` (code beyond one line came from `builder`; applies when the session loaded `quick` or set a `quick.*` state, and edited a file that is code) and `quick.probe-free` (no probe at verify; applies when the session set `quick.verify`). Then, with a build of this branch, run `vibe flow render agents-md --write` for `AGENTS.md` and the template: the new policy arm changes `## Write invariants`.
-- [ ] **Step 3:** Run `cargo test -p vibe-flow && cargo test -p vibe` (includes `hookengine` and the check rows). Expected: PASS, including the order and doctrine budgets (doctrine block exactly 1120 bytes or less).
+- [x] **Step 1:** Tests: `dispatch_names_the_worker_tier_for_quick_fix` (`model: worker`); `quick_fix_gets_the_conduct_line`; `a_triage_probe_warns_and_names_probes_as_allowed`. Update the fixtures to the new orders. In `cli.rs` (about line 437) add `quick.triage->warn` to the `src-tests` arm list, in the arm's position. In `hookengine.rs` (about line 1044) set `("quick", "fix", true)`. Run `cargo test -p vibe-flow && cargo test -p vibe --test hookengine`; expected: FAIL.
+- [x] **Step 2:** Make the changes. Add two `model` rows to `quick/checks.md`, each with all four cells, and each to `MODEL` in `checks.rs`: `quick.delegated-fix` (code beyond one line came from `builder`; applies when the session loaded `quick` or set a `quick.*` state, and edited a file that is code) and `quick.probe-free` (no probe at verify; applies when the session set `quick.verify`). Then, with a build of this branch, run `vibe flow render agents-md --write` for `AGENTS.md` and the template: the new policy arm changes `## Write invariants`.
+- [x] **Step 3:** Run `cargo test -p vibe-flow && cargo test -p vibe` (includes `hookengine` and the check rows). Expected: PASS, including the order and doctrine budgets (doctrine block exactly 1120 bytes or less).
 
 ### Task 10: Docs, shape changes and the ship gate
 
