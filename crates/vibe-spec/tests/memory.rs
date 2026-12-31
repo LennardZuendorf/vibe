@@ -275,8 +275,6 @@ fn a_new_topic_file_gets_frontmatter() {
         ids(&f.code.join("docs/spec")),
         ["quote-paths", "use-arrays"]
     );
-    let out = spec(&f.code, &["validate"], &[]);
-    assert!(!out.text().contains("lessons/"), "{}", out.text());
 }
 
 #[test]
@@ -464,4 +462,16 @@ fn a_must_is_never_cut() {
         .collect();
     write(&f.code, "docs/spec/lessons.md", &entries);
     assert_eq!(found(&f, &[]), ["m0", "m1", "m2", "m3", "m4", "m5"]);
+}
+
+#[test]
+fn a_learned_lesson_keeps_validate_strict_green() {
+    let f = fixture("memory-strict");
+    assert_eq!(spec(&f.code, &["init"], &[]).code, 0);
+    let before = spec(&f.code, &["validate", "--strict"], &[]);
+    assert_eq!(before.code, 0, "{}", before.text());
+    let out = memory(&f, &f.code, &["learn", "One"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let after = spec(&f.code, &["validate", "--strict"], &[]);
+    assert_eq!(after.code, 0, "{}", after.text());
 }

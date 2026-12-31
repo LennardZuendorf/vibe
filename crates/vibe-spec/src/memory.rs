@@ -421,6 +421,11 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     if !applies.is_empty() {
         text.push_str(&format!("**Applies:** {applies}\n"));
     }
+    // `validate --strict` asks every lesson for a `Tags` line.
+    match &note.topic {
+        Some(topic) => text.push_str(&format!("**Tags:** {topic}\n")),
+        None => text.push_str("**Tags:**\n"),
+    }
     text.push_str(&format!("**Date:** {today}\n"));
     write(home, &file, text.into_bytes())?;
     Ok(Saved { id, file })
