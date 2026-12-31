@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `eval/activation/`, the older activation check for OpenCode.
 
+### Fixed
+
+- **`vibe doctor` names a second `vibe` install on the same machine** (#300). When another `vibe`
+  with a different version sits further down `PATH`, the finding `vibe-shadowed-install` names both
+  paths and both versions and says which one the hooks run — an upgrade to the shadowed copy (a
+  Homebrew formula behind a cargo install, say) changes nothing that runs.
+
 ## [0.10.0] — 2026-12-27
 
 This is the first release since v0.9.0. It carries the entries below and everything in the
