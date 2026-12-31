@@ -23,6 +23,8 @@ pub(crate) enum Form {
 pub(crate) struct TaskInfo {
     pub id: String,
     pub title: Option<String>,
+    /// The text of the section's first `Notes:` line.
+    pub notes: Option<String>,
     /// `todo`, `in-progress` or `done`, exactly as `plan` derives it.
     pub status: &'static str,
     pub done: usize,
@@ -59,6 +61,8 @@ pub(crate) enum TickError {
 struct Section {
     id: String,
     title: Option<String>,
+    /// Set by the first `Notes:` line, even an empty one.
+    notes: Option<String>,
     boxes: Vec<Marker>,
 }
 
@@ -75,6 +79,15 @@ fn marker(line: &[u8]) -> Option<(usize, bool)> {
     count_box(line, &mut done, &mut todo);
     let indent = line.len() - trim_start_space(line).len();
     (done + todo > 0).then_some((indent + 3, done > 0))
+}
+
+/// The text after a leading `Notes:` or `**Notes:**`.
+fn notes(line: &[u8]) -> Option<String> {
+    let line = trim_space(line);
+    let rest = line
+        .strip_prefix(b"**Notes:**")
+        .or_else(|| line.strip_prefix(b"Notes:"))?;
+    Some(String::from_utf8_lossy(trim_space(rest)).into_owned())
 }
 
 fn heading(form: Form, feature: &str, line: &[u8]) -> Option<(String, Option<String>)> {
@@ -103,6 +116,7 @@ fn sections(text: &[u8], form: Form, feature: &str) -> Vec<Section> {
                 out.push(Section {
                     id,
                     title,
+                    notes: None,
                     boxes: Vec::new(),
                 });
                 open = true;
@@ -112,6 +126,9 @@ fn sections(text: &[u8], form: Form, feature: &str) -> Vec<Section> {
         let Some(section) = out.last_mut().filter(|_| open) else {
             continue;
         };
+        if section.notes.is_none() {
+            section.notes = notes(line);
+        }
         if let Some((at, done)) = marker(line) {
             let rest = line.get(at + 2..).unwrap_or_default();
             let rest = rest.strip_suffix(b"\r").unwrap_or(rest);
@@ -154,6 +171,7 @@ pub(crate) fn task_steps(text: &[u8], form: Form, feature: &str) -> Vec<TaskStep
                 info: TaskInfo {
                     id: s.id,
                     title: s.title,
+                    notes: s.notes.filter(|n| !n.is_empty()),
                     status: query::status(done, total - done),
                     done,
                     total,

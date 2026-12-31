@@ -25,9 +25,9 @@ def probe(label, install, vibe, show):
     if show:
         print(text)
     tools = sorted(re.findall(r"mcp__plugin_vibe_vibe__(spec_\w+)", text))
-    served = tools == ["spec_plan", "spec_tick"]
+    served = tools == ["spec_for", "spec_plan", "spec_tick"]
     print(f"{'PASS' if served else 'FAIL'}  {label}: vibe's MCP tools: {', '.join(tools) or 'none'} "
-          f"(spec_plan and spec_tick, once each)")
+          f"(spec_for, spec_plan and spec_tick, once each)")
     skills = box.skills(text)
     bad = [name for name, seen in skills.items() if not seen]
     ok = bool(skills) and not bad

@@ -7,4 +7,4 @@ updated: {{today}}
 
 Current direction and decisions.
 
-_Not written yet. Replace this line with the first facts._
+## Direction

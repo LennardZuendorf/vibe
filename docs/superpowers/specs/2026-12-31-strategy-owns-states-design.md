@@ -1,6 +1,6 @@
 # Strategy owns its states
 
-Status: draft, not approved, nothing built. It amends the [spec model design](2026-12-31-spec-model-design.md), which said "same two states and gate, no new commands". Both of those still hold.
+Status: nothing built. On 2026-12-31 the user chose approach A of the quick states design for both workflows, one pull request for `strategy` and `quick`, and said to go ahead with it. The repository spec move comes later, outside this stack. It amends the [spec model design](2026-12-31-spec-model-design.md), which said "same two states and gate, no new commands". Both of those still hold.
 
 ## Context
 
@@ -22,7 +22,7 @@ One mechanism, shared with `quick`: the machine names the owning skill, and `ord
 | `strategy/SKILL.md` | Gains both `vibe:orders:strategy.*` blocks (with `skill=strategy`), all cursor moves (enter, cross the gate with `--confirm`, go back, finish, abort), what counts as approval, and what to do without a delegate. "Hand back to the machine" goes |
 | `flow/SKILL.md` | Loses the two order blocks and the strategy procedure. Keeps the state table, the `## strategy` heading with one pointer, and the gate list |
 | `vibe/SKILL.md` | The `flow` row and "`flow` takes over once the cursor moves" no longer cover strategy |
-| `crates/vibe-flow/src/orders.rs` | For a skill other than `vibe`: try the copy on disk, then the one in the binary, and take the first with the block |
+| `crates/vibe-flow/src/orders.rs`, `paths.rs` | For a skill other than `vibe`: orders come first from where the machine came from (the binary for the binary's machine, the disk otherwise), then from the other. The first copy with the block wins. `embedded_skill` must answer for a repository's own machine too |
 
 The resolver fix matters: a repository with its own flow data but no `.agents/skills/strategy` would otherwise lose the strategy orders and still exit 0.
 

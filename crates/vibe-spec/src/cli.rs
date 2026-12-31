@@ -38,7 +38,7 @@ enum Command {
     Mcp {
         #[arg(long, required = true)]
         stdio: bool,
-        /// The tools to serve: the two plan tools, or every tool.
+        /// The tools to serve: the two plan tools and the lookup, or every tool.
         #[arg(long, value_enum, default_value_t)]
         tools: crate::mcp::ToolSet,
     },
@@ -106,6 +106,22 @@ enum Command {
         /// Tags, `--format <markdown|inject|json>`, `--tag <t>`, `--json`.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// List the notes that cover the given paths, which need not exist yet.
+    For {
+        /// Files or folders, relative to the current directory or absolute.
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// Print Spec JSON v1.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Report what is stale: counts, tiny and duplicate notes, superseded
+    /// decisions and dead paths. It changes nothing.
+    Tidy {
+        /// Print Spec JSON v1.
+        #[arg(long)]
+        json: bool,
     },
     /// Report pending merge blocks in feature tech docs.
     #[command(disable_help_flag = true)]
@@ -1303,6 +1319,8 @@ fn execute(
         | Command::Hook { .. }
         | Command::Strategy { .. }
         | Command::Feature { .. }
+        | Command::For { .. }
+        | Command::Tidy { .. }
         | Command::Project { .. }
         | Command::Branch { .. }
         | Command::Context { .. } => (exit::OK, Vec::new()),
@@ -1415,7 +1433,10 @@ fn managed_legacy(
         (code, format!("{}\n", response.data).into_bytes())
     };
     match command {
-        Command::Strategy { .. } | Command::Feature { .. } => {
+        Command::Strategy { .. }
+        | Command::Feature { .. }
+        | Command::For { .. }
+        | Command::Tidy { .. } => {
             let call = op.ok_or_else(|| {
                 SpecError::new(
                     "invalid_request",
@@ -1621,7 +1642,10 @@ fn repo_legacy(
     Some(match command {
         Command::Root { .. } => return None,
         Command::Plan { feature, json } => read(&|| query::plan(cx, &found, feature, *json)),
-        Command::Strategy { .. } | Command::Feature { .. } => {
+        Command::Strategy { .. }
+        | Command::Feature { .. }
+        | Command::For { .. }
+        | Command::Tidy { .. } => {
             return Some(Ok(op_cli(cx, &api, op?)));
         }
         Command::LessonsFor { .. } => read(&|| lessons::run(cx, &found, &raw)),
@@ -1721,7 +1745,13 @@ struct OpCall {
 }
 
 fn is_op_command(command: &Command) -> bool {
-    matches!(command, Command::Strategy { .. } | Command::Feature { .. })
+    matches!(
+        command,
+        Command::Strategy { .. }
+            | Command::Feature { .. }
+            | Command::For { .. }
+            | Command::Tidy { .. }
+    )
 }
 
 /// The exit code of a refused op: no spec root (either spelling) is 3, an
@@ -1730,7 +1760,7 @@ fn is_op_command(command: &Command) -> bool {
 fn op_exit(error: &crate::SpecError) -> u8 {
     match error.code.as_str() {
         "no_spec_root" | "spec_root_unavailable" => exit::NO_ROOT,
-        "invalid_feature" => exit::USAGE,
+        "invalid_feature" | "invalid_lookup_path" => exit::USAGE,
         _ => exit::FINDINGS,
     }
 }
@@ -1871,6 +1901,17 @@ fn op_call(
                 *json,
             ),
         },
+        Command::For { paths, json } => Ok(Some(OpCall {
+            request: SpecRequest::For(crate::ForRequest {
+                selector: selector.clone(),
+                paths: paths.clone(),
+            }),
+            json: *json,
+        })),
+        Command::Tidy { json } => Ok(Some(OpCall {
+            request: SpecRequest::Tidy(selector.clone()),
+            json: *json,
+        })),
         _ => Ok(None),
     }
 }
@@ -1935,6 +1976,12 @@ fn op_render(
             );
         }
     };
+    if matches!(call.request, SpecRequest::For(_)) {
+        return (code, crate::lookup::text(data).into_bytes());
+    }
+    if matches!(call.request, SpecRequest::Tidy(_)) {
+        return (code, crate::tidy::text(data).into_bytes());
+    }
     let mut out = String::new();
     let (strategy_op, feature_op) = match &call.request {
         SpecRequest::StrategyOp(r) => (Some(&r.op), None),

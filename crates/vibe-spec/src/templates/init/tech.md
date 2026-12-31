@@ -7,4 +7,10 @@ updated: {{today}}
 
 Architecture, components and technical constraints.
 
-_Not written yet. Replace this line with the first facts._
+## Boundaries
+
+## Deployables
+
+## Context map
+
+## Contracts

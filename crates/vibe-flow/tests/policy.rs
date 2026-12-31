@@ -131,7 +131,7 @@ fn the_matrix_covers_every_rule_every_state_and_every_spelling() {
 
     let raw = base();
     let raw_rules = raw["rules"].as_array().expect("rules array");
-    assert_eq!(loaded.policy.rules.len(), 12);
+    assert_eq!(loaded.policy.rules.len(), 14);
     assert_eq!(loaded.policy.rules.len(), raw_rules.len());
 
     let mut cases = 0usize;
@@ -170,9 +170,9 @@ fn the_matrix_covers_every_rule_every_state_and_every_spelling() {
             }
         }
     }
-    assert_eq!(patterns, 23);
-    assert_eq!(cases, 23 * 13);
-    assert_eq!(spelled, 23 * 13 * 7);
+    assert_eq!(patterns, 25);
+    assert_eq!(cases, 25 * 13);
+    assert_eq!(spelled, 25 * 13 * 7);
 }
 
 #[test]
@@ -658,5 +658,102 @@ fn spec_context_3_root_hubs_warn_in_compound_block_in_impl() {
     assert_eq!(
         decide(policy, path, "strategy.spec").verdict,
         Verdict::Allow
+    );
+}
+
+#[test]
+fn a_direct_request_may_update_a_requirement() {
+    use Verdict::{Allow, Block, Warn};
+    let loaded = load(&fixture_text(), "direct-request");
+    assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    let policy = &loaded.policy;
+    let sentence = "A direct request that states the new behaviour may update that requirement. \
+                    Every other requirement change goes through strategy.";
+    let cases = [
+        ("docs/spec/product.md", "spec-product", "quick.fix", Warn),
+        ("docs/spec/product.md", "spec-product", "idle", Block),
+        (
+            "docs/spec/product.md",
+            "spec-product",
+            "quick.triage",
+            Block,
+        ),
+        (
+            "docs/spec/product.md",
+            "spec-product",
+            "quick.verify",
+            Block,
+        ),
+        (
+            "docs/spec/product.md",
+            "spec-product",
+            "feature.impl",
+            Block,
+        ),
+        (
+            "docs/spec/product.md",
+            "spec-product",
+            "feature.compound",
+            Warn,
+        ),
+        (
+            "docs/spec/product.md",
+            "spec-product",
+            "strategy.spec",
+            Allow,
+        ),
+        ("docs/spec/product.md", "spec-product", "setup.apply", Allow),
+        (
+            "docs/spec/contexts/billing/refunds.md",
+            "spec-contexts",
+            "idle",
+            Warn,
+        ),
+        (
+            "docs/spec/contexts/billing/refunds.md",
+            "spec-contexts",
+            "quick.fix",
+            Warn,
+        ),
+        (
+            "docs/spec/contexts/billing/refunds.md",
+            "spec-contexts",
+            "feature.impl",
+            Warn,
+        ),
+        (
+            "docs/spec/contexts/billing/refunds.md",
+            "spec-contexts",
+            "feature.compound",
+            Warn,
+        ),
+        (
+            "docs/spec/contexts/billing/refunds.md",
+            "spec-contexts",
+            "strategy.spec",
+            Allow,
+        ),
+        (
+            "docs/spec/contexts/billing/refunds.md",
+            "spec-contexts",
+            "setup.apply",
+            Allow,
+        ),
+    ];
+    for (path, rule, state, want) in cases {
+        let decision = decide(policy, path, state);
+        assert_eq!(decision.verdict, want, "{path} at {state}");
+        assert_eq!(decision.rule_id.as_deref(), Some(rule), "{path} at {state}");
+        if want == Warn {
+            assert!(decision.reason.contains(sentence), "{}", decision.reason);
+        }
+    }
+    let blocked = decide(policy, "docs/spec/product.md", "idle").reason;
+    let triage = blocked.find("vibe flow state set quick.triage");
+    let fix = blocked.find("vibe flow state set quick.fix");
+    assert!(triage.is_some() && triage < fix, "{blocked}");
+    assert_eq!(
+        decide(policy, "docs/spec/tech.md", "quick.fix").verdict,
+        Block
     );
 }

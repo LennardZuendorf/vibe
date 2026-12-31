@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
+  section, or `null`.
+- `vibe spec tidy` reports what is stale and changes nothing: files per folder, tiny notes, duplicate
+  notes and requirement titles, superseded decisions and dead `code:` and `applies:` entries.
+- `vibe spec check-drift` warns when a `code:` or `applies:` entry matches no tracked file, and says
+  when it could not check.
+- `vibe spec for <path>...` and the MCP tool `spec_for` list the spec notes that cover some paths:
+  contexts and their capabilities, then the narrowest `code:` and `applies:` entries, `product.md`,
+  `tech.md` and the decisions and concepts they link. A path no context owns is named. `spec_for`
+  is the third tool of the agent set.
+- `vibe spec validate` accepts bounded contexts: `contexts/<context>/README.md` (`type: context`,
+  with `code:`) and capability notes beside it (`type: capability`). `code:` and `applies:` also
+  take one comma-separated line. `vibe spec init` seeds the hubs with their section headings, and
+  the promote checklist sends shape changes to `contexts/` (to `areas/` when a tree has only that).
+  Line limits rise to 150 for hubs and 200 for notes, and a `code:` path no longer has to exist.
 - **A release cut can no longer drop the changelog's `## [Unreleased]` heading.** v0.7.0 and v0.9.0
   both shipped without it, each leaving a `[Unreleased]:` compare ref against a tag four releases
   old, so the next PR that needed an entry had nowhere to write one until somebody read the file.
@@ -38,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A direct request that states the new behaviour may update that requirement: the write rule now warns
+  on `product.md` in `quick.fix` instead of blocking, and warns on `contexts/` outside
+  `strategy.spec` and `setup.apply`.
+- **Breaking:** a feature no longer needs a row in the root plan. `vibe spec check-drift` drops its
+  plan-row errors (its JSON `features` list is now always empty) and `validate` no longer reports
+  SF28; a config that names `SF28` still loads.
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.

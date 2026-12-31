@@ -392,7 +392,7 @@ pub fn cross_deps(r: &mut Report, plan: &[u8], feature: &str, label: &[u8]) {
                 label,
                 ": cross-feature unit dependency '",
                 dep,
-                "' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge"
+                "' — use a whole-feature gate, not a unit edge"
             ),
         );
     }

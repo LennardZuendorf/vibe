@@ -46,7 +46,7 @@ fn found(p: &Path, check: &str) -> Vec<String> {
 #[test]
 fn a_clean_tree_has_no_adherence_findings() {
     let p = tree("ad-clean", &["auth", "billing"]);
-    for check in ["SF26", "SF27", "SF28"] {
+    for check in ["SF26", "SF27"] {
         assert_eq!(found(&p, check), Vec::<String>::new(), "{check}");
     }
 }
@@ -197,31 +197,6 @@ fn a_missing_block_child_is_reported_once() {
     );
     assert_eq!(found(&p, "SF27"), Vec::<String>::new());
     assert_eq!(found(&p, "SF22").len(), 1);
-}
-
-#[test]
-fn feature_folders_need_a_plan_row() {
-    let p = tree("ad-rows", &["auth", "billing", "search"]);
-    assert_eq!(
-        found(&p, "SF28"),
-        ["features/search/: no row in plan.md names 'search'"]
-    );
-    std::fs::remove_file(p.join(".spec/plan.md")).unwrap();
-    assert_eq!(found(&p, "SF28").len(), 3);
-}
-
-#[test]
-fn a_fenced_plan_row_does_not_count() {
-    let p = tree("ad-fenced", &["auth", "billing", "fenced"]);
-    write(
-        &p,
-        ".spec/plan.md",
-        &format!("{PLAN}\n```\n| fenced | x |\n```\n\n~~~\n| fenced | y |\n~~~\n"),
-    );
-    assert_eq!(
-        found(&p, "SF28"),
-        ["features/fenced/: no row in plan.md names 'fenced'"]
-    );
 }
 
 fn committed(name: &str, date: &str) -> vibe_core::testscratch::Scratch {

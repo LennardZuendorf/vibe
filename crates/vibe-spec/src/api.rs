@@ -151,6 +151,8 @@ pub enum SpecRequest {
     StrategyOp(crate::StrategyOpRequest),
     Tick(crate::TickRequest),
     Lessons(crate::LessonsRequest),
+    For(crate::ForRequest),
+    Tidy(crate::ContextSelector),
     ListSpecs(crate::ContextSelector),
     ScanMerges {
         selector: crate::ContextSelector,
@@ -272,7 +274,11 @@ impl SpecApi {
                 crate::trace::data(&self.runtime, context, request.since.as_deref())
             }),
             SpecRequest::Drift(request) => self.read_domain(&request.selector, |context, _| {
-                crate::drift::data(context, &request)
+                crate::drift::data(
+                    &crate::api::Execution::new(&self.runtime),
+                    context,
+                    &request,
+                )
             }),
             SpecRequest::Feature(request) => {
                 self.read_domain(&request.selector, |context, files| {
@@ -295,6 +301,29 @@ impl SpecApi {
                     files.get("spec/lessons.md").map_or(&[], Vec::as_slice),
                     &request.tags,
                 )
+            }),
+            SpecRequest::For(request) => self.read_domain(&request.selector, |context, files| {
+                let project = self
+                    .project_dir(context, &request.selector)?
+                    .ok_or_else(|| {
+                        SpecError::new("code_context_unavailable", "a lookup needs a code checkout")
+                    })?;
+                crate::lookup::data(
+                    &self.runtime.cwd,
+                    &project,
+                    &context.spec_root,
+                    files,
+                    &request.paths,
+                )
+            }),
+            SpecRequest::Tidy(selector) => self.read_domain(&selector, |context, files| {
+                let project = self.project_dir(context, &selector)?;
+                Ok(crate::tidy::data(
+                    &crate::api::Execution::new(&self.runtime),
+                    project.as_deref(),
+                    &context.spec_root,
+                    files,
+                ))
             }),
             SpecRequest::ListSpecs(selector) => {
                 self.read_domain(&selector, |_, files| Ok(crate::list_specs::data(files)))

@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "paths": ["a.rs"],
+  "notes": [{"path": "docs/spec/product.md", "title": "Product", "matched": "always"}],
+  "unowned": []
+}

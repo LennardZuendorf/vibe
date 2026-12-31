@@ -1016,3 +1016,70 @@ fn done_refuses_artifacts_git_cannot_restore() {
         }
     }
 }
+
+/// The shape target of the CLI checklist and of the typed answer.
+fn shape_targets(p: &std::path::Path, root: &str) -> (String, String) {
+    write(p, "docs/superpowers/plans/2026-01-14-auth.md", "x\n");
+    let cli = spec(p, &["promote", "auth"], &[]);
+    assert_eq!(cli.code, 0, "{}", cli.stderr);
+    let text = cli.text();
+    let cli = text
+        .lines()
+        .find(|l| l.contains("declared shape changes"))
+        .and_then(|l| l.split('\u{2192}').nth(1))
+        .unwrap_or_else(|| panic!("no checklist: {text}"))
+        .trim()
+        .strip_prefix(&format!("{root}/"))
+        .unwrap()
+        .to_string();
+    let env = [("PATH".into(), std::env::var_os("PATH").unwrap_or_default())]
+        .into_iter()
+        .chain([("HOME".into(), p.as_os_str().to_owned())])
+        .collect();
+    let api = vibe_spec::SpecApi::new(vibe_spec::Runtime {
+        cwd: p.to_path_buf(),
+        env,
+    })
+    .unwrap();
+    let typed = api
+        .execute(vibe_spec::SpecRequest::Promote(vibe_spec::PromoteRequest {
+            selector: vibe_spec::ContextSelector::default(),
+            feature: "auth".into(),
+            expected_revision: String::new(),
+            dry_run: true,
+            done: false,
+            target: None,
+            base: None,
+        }))
+        .unwrap();
+    let typed = typed.data["checklist"][0]["target"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("spec/")
+        .unwrap()
+        .to_string();
+    (cli, typed)
+}
+
+#[test]
+fn shape_changes_go_to_contexts() {
+    let both = layered_tree("pr-shape-both");
+    write(&both, "docs/spec/contexts/billing/README.md", "# Billing\n");
+    let neither = layered_tree("pr-shape-neither");
+    for dir in ["areas", "parts"] {
+        fs::remove_dir_all(neither.join("docs/spec").join(dir)).unwrap();
+    }
+    let areas = layered_tree("pr-shape-areas");
+    for (p, want) in [
+        (&both, "contexts/"),
+        (&neither, "contexts/"),
+        (&areas, "areas/"),
+    ] {
+        let got = shape_targets(p, "docs/spec");
+        assert_eq!(got, (want.to_string(), want.to_string()));
+    }
+    let flat = project("pr-shape-flat");
+    write(&flat, ".spec/plan.md", "# Plan\n");
+    let got = shape_targets(&flat, ".spec");
+    assert_eq!(got, ("tech.md".to_string(), "tech.md".to_string()));
+}
