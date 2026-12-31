@@ -116,6 +116,9 @@ pub fn place(parts: &[&str]) -> Place {
         ["README.md"] | ["AGENTS.md"] => Place::Readme,
         ["lessons.md"] => Place::Lessons,
         ["lessons", name] if name.ends_with(".md") => Place::Lessons,
+        // What a lessons cleanup keeps; no document.
+        ["lessons.md.bak"] => Place::Exempt,
+        ["lessons", name] if name.ends_with(".md.bak") => Place::Exempt,
         ["features", _, doc] if FEATURE_DOCS.contains(doc) => Place::Feature,
         ["archive", _, _, ..] | ["templates", _, ..] => Place::Exempt,
         ["quick", slug] if slug.ends_with(".md") => Place::Exempt,

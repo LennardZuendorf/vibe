@@ -156,8 +156,13 @@ pub(crate) fn collect(context: &SpecContext) -> Result<Files, SpecError> {
     Ok(out)
 }
 /// Private history admits only Markdown beneath its two document anchors.
+/// What a lessons cleanup keeps next to the file it changed. It is no document.
+pub(crate) fn lessons_backup(spec: &Path, dir: &Path, name: &str) -> bool {
+    name.ends_with(".md.bak")
+        && (dir == spec.join("lessons") || (dir == spec && name == "lessons.md.bak"))
+}
 pub(crate) fn admit_global_tree(context: &SpecContext) -> Result<(), SpecError> {
-    fn walk(dir: &Path) -> Result<(), SpecError> {
+    fn walk(dir: &Path, spec: &Path) -> Result<(), SpecError> {
         crate::registry::confined(dir, dir).map_err(|_| invalid())?;
         let entries = match fs::read_dir(dir) {
             Ok(e) => e,
@@ -168,20 +173,20 @@ pub(crate) fn admit_global_tree(context: &SpecContext) -> Result<(), SpecError> 
             let entry = entry.map_err(io)?;
             let kind = entry.file_type().map_err(io)?;
             if kind.is_dir() {
-                walk(&entry.path())?;
+                walk(&entry.path(), spec)?;
             } else if !kind.is_file()
                 || !entry
                     .file_name()
                     .to_str()
-                    .is_some_and(|n| n.ends_with(".md"))
+                    .is_some_and(|n| n.ends_with(".md") || lessons_backup(spec, dir, n))
             {
                 return Err(invalid());
             }
         }
         Ok(())
     }
-    walk(&context.spec_root)?;
-    walk(&context.artifact_root)
+    walk(&context.spec_root, &context.spec_root)?;
+    walk(&context.artifact_root, &context.spec_root)
 }
 pub(crate) fn list(api: &SpecApi, selector: &ContextSelector) -> Result<SpecResponse, SpecError> {
     let result = api.list_documents(selector)?;

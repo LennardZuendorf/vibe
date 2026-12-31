@@ -477,6 +477,29 @@ enum MemoryCommand {
         #[command(flatten)]
         selector: ManagementSelector,
     },
+    /// Move a lesson into a topic file; `lessons` is `lessons.md`.
+    Move {
+        id: String,
+        topic: String,
+        /// The description of a new topic file.
+        #[arg(long)]
+        description: Option<String>,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Remove a lesson into another, which gains its tags and paths.
+    Merge {
+        id: String,
+        into: String,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Remove a lesson.
+    Retire {
+        id: String,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
     /// Save a lesson.
     Learn {
         /// The rule, at most 300 characters. Its first line is the title.
@@ -623,7 +646,7 @@ fn task_of(values: Option<&[String]>) -> Result<Option<(String, u32)>, crate::Sp
 }
 
 fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, crate::SpecError> {
-    use crate::memory::{Note, Query, home, learn, lookup, tidy};
+    use crate::memory::{Note, Query, home, learn, lookup, merge, relocate, retire, tidy};
     match command {
         MemoryCommand::For {
             paths,
@@ -708,6 +731,25 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
                 })
                 .collect();
             Ok(text.into_bytes())
+        }
+        MemoryCommand::Move {
+            id,
+            topic,
+            description,
+            selector,
+        } => {
+            let home = home(runtime, &selector.context())?;
+            let file = relocate(&home, id, topic, description.as_deref())?;
+            let path = home.dir.join(file);
+            Ok(format!("moved {id} to {}\n", path.display()).into_bytes())
+        }
+        MemoryCommand::Merge { id, into, selector } => {
+            merge(&home(runtime, &selector.context())?, id, into)?;
+            Ok(format!("merged {id} into {into}\n").into_bytes())
+        }
+        MemoryCommand::Retire { id, selector } => {
+            retire(&home(runtime, &selector.context())?, id)?;
+            Ok(format!("retired {id}\n").into_bytes())
         }
         MemoryCommand::Learn {
             text,

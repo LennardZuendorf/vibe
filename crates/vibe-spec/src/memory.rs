@@ -450,15 +450,19 @@ fn write(home: &Home, file: &str, content: Vec<u8>) -> Result<(), SpecError> {
         )?;
         return Ok(());
     }
-    let path = home.dir.join(file);
-    let dir = path.parent().unwrap_or(&home.dir);
-    let temp = dir.join(format!(".lesson.{}.tmp", std::process::id()));
+    replace(&home.dir.join(file), &content, "lesson")
+}
+
+/// Writes a temporary file and renames it over `path`.
+fn replace(path: &Path, content: &[u8], kind: &str) -> Result<(), SpecError> {
+    let dir = path.parent().unwrap_or(path);
+    let temp = dir.join(format!(".{kind}.{}.tmp", std::process::id()));
     std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(&temp, content))
-        .and_then(|()| std::fs::rename(&temp, &path))
+        .and_then(|()| std::fs::rename(&temp, path))
         .map_err(|e| {
             let _ = std::fs::remove_file(&temp);
-            unwritable(&path, &e)
+            unwritable(path, &e)
         })
 }
 
@@ -630,11 +634,7 @@ fn file_applies(dir: &Path, file: &str) -> Vec<String> {
 /// Whether an entry applies to the paths, and how closely: `None` drops it,
 /// `Some(None)` is a lesson of `lessons.md` that applies everywhere.
 fn matched(dir: &Path, entry: &Entry, paths: &[String]) -> Option<Option<Rank>> {
-    let applies = if entry.applies.is_empty() {
-        file_applies(dir, &entry.file)
-    } else {
-        entry.applies.clone()
-    };
+    let applies = effective(dir, entry);
     if applies.is_empty() {
         return (entry.file == "lessons.md").then_some(None);
     }
@@ -837,4 +837,420 @@ pub fn tidy(home: &Home) -> Vec<Finding> {
     }
     out.sort_by(|a, b| (&a.file, a.kind).cmp(&(&b.file, b.kind)));
     out
+}
+
+/// A change to one lessons file; `old` is `None` for a new one.
+struct Edit {
+    file: String,
+    old: Option<Vec<u8>>,
+    new: Vec<u8>,
+}
+
+/// The lessons files with their bytes, `lessons.md` first. A file that cannot
+/// be read is an error: a cleanup must see every lesson.
+fn load(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, SpecError> {
+    let names = std::iter::once("lessons.md".to_owned()).chain(
+        topic_files(dir)
+            .into_iter()
+            .map(|p| format!("lessons/{}", name_of(&p))),
+    );
+    let mut out = Vec::new();
+    for name in names {
+        if let Some(text) = read_if_any(&dir.join(&name))? {
+            out.push((name, text));
+        }
+    }
+    Ok(out)
+}
+
+fn read_if_any(path: &Path) -> Result<Option<Vec<u8>>, SpecError> {
+    match std::fs::read(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(unwritable(path, &e)),
+    }
+}
+
+/// The one lesson with this id, and the bytes of its file.
+fn only<'a>(files: &'a [(String, Vec<u8>)], id: &str) -> Result<(Entry, &'a [u8]), SpecError> {
+    let mut found: Vec<(Entry, &[u8])> = files
+        .iter()
+        .flat_map(|(file, text)| {
+            parse(file, text)
+                .into_iter()
+                .filter(|e| e.id == id)
+                .map(move |e| (e, text.as_slice()))
+        })
+        .collect();
+    if found.len() > 1 {
+        let files: Vec<&str> = found.iter().map(|(e, _)| e.file.as_str()).collect();
+        return Err(SpecError::new(
+            "ambiguous_lesson",
+            format!(
+                "lesson {id} is in {}; rename one first",
+                files.join(" and ")
+            ),
+        ));
+    }
+    found
+        .pop()
+        .ok_or_else(|| SpecError::new("lesson_not_found", format!("there is no lesson {id}")))
+}
+
+/// `text` with the bytes of `block` replaced by `with`.
+fn splice(text: &[u8], block: &Range<usize>, with: &[u8]) -> Vec<u8> {
+    let head = text.get(..block.start).unwrap_or_default();
+    let tail = text.get(block.end..).unwrap_or_default();
+    [head, with, tail].concat()
+}
+
+fn eol_of(text: &[u8]) -> &'static [u8] {
+    if text.windows(2).any(|w| w == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    }
+}
+
+/// `block` after `text`, with one blank line between them.
+fn appended(mut text: Vec<u8>, block: &[u8], eol: &[u8]) -> Vec<u8> {
+    let end = block
+        .iter()
+        .rposition(|c| !matches!(c, b'\r' | b'\n'))
+        .map_or(0, |at| at + 1);
+    if !text.is_empty() {
+        if !text.ends_with(b"\n") {
+            text.extend_from_slice(eol);
+        }
+        if !text.ends_with(b"\n\n") && !text.ends_with(b"\n\r\n") {
+            text.extend_from_slice(eol);
+        }
+    }
+    text.extend_from_slice(block.get(..end).unwrap_or_default());
+    text.extend_from_slice(eol);
+    text
+}
+
+/// `block` with `**name:** value`: the line [`parse`] reads is replaced, else
+/// one is added after the last field.
+fn with_field(block: &[u8], name: &str, value: &str, eol: &[u8]) -> Vec<u8> {
+    let mark = format!("**{name}:**");
+    let mut fences = Fences::new();
+    let mut comment = false;
+    let (mut own, mut after, mut at) = (None, 0, 0);
+    for (n, raw) in block.split_inclusive(|&c| c == b'\n').enumerate() {
+        let start = at;
+        at += raw.len();
+        let line = trim_space(raw);
+        if !comment && fences.skip(line) {
+            continue;
+        }
+        let line = lossy(line);
+        let was_comment = comment;
+        comment = in_comment(&line, comment);
+        if was_comment {
+            continue;
+        }
+        if line.starts_with(&mark) {
+            own = Some(start..at);
+        }
+        if n == 0 || (line.starts_with("**") && line.contains(":**")) {
+            after = at;
+        }
+    }
+    let mut line = format!("{mark} {value}").into_bytes();
+    if let Some(range) = own {
+        if block.get(range.clone()).is_some_and(|l| l.ends_with(b"\n")) {
+            line.extend_from_slice(eol);
+        }
+        return splice(block, &range, &line);
+    }
+    line.extend_from_slice(eol);
+    if !block.get(..after).is_some_and(|b| b.ends_with(b"\n")) {
+        line.splice(0..0, eol.iter().copied());
+    }
+    splice(block, &(after..after), &line)
+}
+
+/// Sets `updated:` in a topic file that changed.
+fn dated(file: &str, text: Vec<u8>) -> Vec<u8> {
+    if file == "lessons.md" {
+        return text;
+    }
+    match String::from_utf8(text) {
+        Ok(text) => touched(text, &crate::text::today_utc()).into_bytes(),
+        Err(error) => error.into_bytes(),
+    }
+}
+
+/// Refuses edits that would leave a lesson hidden, say behind an open comment
+/// or fence: all but `gone` must still be read, as often as before.
+fn keeps_all(edits: &[Edit], gone: Option<&str>) -> Result<(), SpecError> {
+    let lessons = |text: &[u8], file: &str| {
+        parse(file, text)
+            .into_iter()
+            .map(|e| (e.id, e.rule, e.level.as_str()))
+            .collect::<Vec<_>>()
+    };
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    for edit in edits {
+        before.extend(lessons(edit.old.as_deref().unwrap_or_default(), &edit.file));
+        after.extend(lessons(&edit.new, &edit.file));
+    }
+    if let Some(at) = before.iter().position(|(id, ..)| gone == Some(id.as_str())) {
+        before.remove(at);
+    }
+    before.sort();
+    after.sort();
+    if before != after {
+        let files: Vec<&str> = edits.iter().map(|e| e.file.as_str()).collect();
+        return Err(invalid(format!(
+            "a lesson would be lost from view; close any open comment or code fence in {}",
+            files.join(" and ")
+        )));
+    }
+    Ok(())
+}
+
+/// In a checkout Git is the undo, so the tree must be clean.
+fn clean_tree(home: &Home) -> Result<(), SpecError> {
+    let status = git_in(
+        home,
+        &home.project_root,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ],
+    );
+    match status {
+        Some(out) if out.is_empty() => Ok(()),
+        Some(_) => Err(SpecError::new(
+            "dirty_tree",
+            "commit your changes first, so that Git can undo this",
+        )),
+        None => Err(SpecError::new(
+            "dirty_tree",
+            "Git cannot tell whether the tree is clean, so it could not undo this",
+        )),
+    }
+}
+
+fn git_in(home: &Home, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let clean = crate::git::context_runtime(&home.runtime);
+    crate::git::git(&Execution::new(&clean), dir, args)
+}
+
+/// A clean status says nothing about a file Git ignores or does not watch.
+fn undoable(home: &Home, edits: &[Edit]) -> Result<(), SpecError> {
+    for edit in edits {
+        let file = edit.file.as_str();
+        let kept = if edit.old.is_some() {
+            git_in(home, &home.dir, &["ls-files", "-v", "--", file])
+                .is_some_and(|out| out.starts_with(b"H "))
+        } else {
+            git_in(home, &home.dir, &["check-ignore", "-q", "--", file]).is_none()
+        };
+        if !kept {
+            return Err(SpecError::new(
+                "dirty_tree",
+                format!("Git does not track changes to {file}, so it could not undo this"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Keeps what each changed file held, next to it.
+fn back_up(dir: &Path, edits: &[Edit]) -> Result<(), SpecError> {
+    for edit in edits {
+        if let Some(old) = &edit.old {
+            replace(&dir.join(format!("{}.bak", edit.file)), old, "bak")?;
+        }
+    }
+    Ok(())
+}
+
+/// Plans and writes one cleanup step. `plan` lists the file that gains a lesson
+/// first, so that a step which stops half way leaves it twice and not nowhere.
+fn change(
+    home: &Home,
+    gone: Option<&str>,
+    plan: impl FnOnce() -> Result<Vec<Edit>, SpecError>,
+) -> Result<(), SpecError> {
+    let planned = || {
+        let edits = plan()?;
+        keeps_all(&edits, gone)?;
+        match home.place {
+            PlaceKind::Checkout => undoable(home, &edits)?,
+            PlaceKind::StoreSpec | PlaceKind::Guest => back_up(&home.dir, &edits)?,
+        }
+        Ok::<_, SpecError>(edits)
+    };
+    if home.context.is_none() {
+        for edit in planned()? {
+            replace(&home.dir.join(&edit.file), &edit.new, "lesson")?;
+        }
+        return Ok(());
+    }
+    if home.place == PlaceKind::Checkout {
+        // Before the lock, whose own files would count as changes.
+        clean_tree(home)?;
+    }
+    crate::transaction::apply_checked_planned(
+        &crate::SpecApi::new(home.runtime.clone())?,
+        &home.selector,
+        |_| {
+            let changes = planned()?
+                .into_iter()
+                .map(|edit| crate::documents::Change {
+                    path: format!("spec/{}", edit.file),
+                    content: Some(edit.new),
+                })
+                .collect();
+            Ok((changes, crate::transaction::PlannedResponse::Receipt))
+        },
+    )?;
+    Ok(())
+}
+
+/// Moves a lesson into a topic file; `lessons` is `lessons.md`. Returns the
+/// file it is in now.
+pub fn relocate(
+    home: &Home,
+    id: &str,
+    topic: &str,
+    description: Option<&str>,
+) -> Result<String, SpecError> {
+    let target = topic_file(Some(topic).filter(|t| *t != "lessons"))?;
+    change(home, None, || {
+        let files = load(&home.dir)?;
+        let (entry, source) = only(&files, id)?;
+        // Some file systems fold case, so these would be one file.
+        if entry.file.eq_ignore_ascii_case(&target) {
+            return Err(invalid(format!("lesson {id} is in {target} already")));
+        }
+        let old = read_if_any(&home.dir.join(&target))?;
+        if old.is_none() && target != "lessons.md" && topic_files(&home.dir).len() >= MAX_TOPICS {
+            return Err(invalid(format!(
+                "there are {MAX_TOPICS} topic files already; use one of them"
+            )));
+        }
+        let block = source.get(entry.block.clone()).unwrap_or_default();
+        let eol = if block.contains(&b'\n') {
+            eol_of(block)
+        } else {
+            eol_of(source)
+        };
+        let text = old.clone().unwrap_or_else(|| {
+            if target == "lessons.md" {
+                b"# Lessons\n".to_vec()
+            } else {
+                format!(
+                    "---\ntype: lessons\ndescription: {}\nupdated: {}\n---\n",
+                    one_line(description.unwrap_or(topic)),
+                    crate::text::today_utc()
+                )
+                .into_bytes()
+            }
+        });
+        Ok(vec![
+            Edit {
+                new: dated(&target, appended(text, block, eol)),
+                file: target.clone(),
+                old,
+            },
+            Edit {
+                new: dated(&entry.file, splice(source, &entry.block, b"")),
+                old: Some(source.to_vec()),
+                file: entry.file,
+            },
+        ])
+    })?;
+    Ok(target)
+}
+
+/// Removes one lesson.
+pub fn retire(home: &Home, id: &str) -> Result<(), SpecError> {
+    change(home, Some(id), || {
+        let files = load(&home.dir)?;
+        let (entry, text) = only(&files, id)?;
+        Ok(vec![Edit {
+            new: dated(&entry.file, splice(text, &entry.block, b"")),
+            old: Some(text.to_vec()),
+            file: entry.file,
+        }])
+    })
+}
+
+/// The entry's own paths, else its topic's. Empty in `lessons.md`: everywhere.
+fn effective(dir: &Path, entry: &Entry) -> Vec<String> {
+    if entry.applies.is_empty() {
+        file_applies(dir, &entry.file)
+    } else {
+        entry.applies.clone()
+    }
+}
+
+fn union(mut all: Vec<String>, more: &[String]) -> Vec<String> {
+    for value in more {
+        if !all.contains(value) {
+            all.push(value.clone());
+        }
+    }
+    all
+}
+
+/// Removes lesson `id` and adds its tags and paths to `into`, whose text stays.
+pub fn merge(home: &Home, id: &str, into: &str) -> Result<(), SpecError> {
+    if id == into {
+        return Err(invalid("a lesson cannot be merged into itself"));
+    }
+    change(home, Some(id), || {
+        let files = load(&home.dir)?;
+        let (gone, gone_text) = only(&files, id)?;
+        let (kept, kept_text) = only(&files, into)?;
+        let mut block = kept_text
+            .get(kept.block.clone())
+            .unwrap_or_default()
+            .to_vec();
+        let eol = eol_of(kept_text);
+        let paths = effective(&home.dir, &kept);
+        // A lesson that applies everywhere must not be narrowed.
+        if !paths.is_empty() {
+            let all = union(paths.clone(), &effective(&home.dir, &gone));
+            if all != paths {
+                block = with_field(&block, "Applies", &all.join(", "), eol);
+            }
+        }
+        let tags = union(kept.tags.clone(), &gone.tags);
+        if tags != kept.tags {
+            block = with_field(&block, "Tags", &tags.join(", "), eol);
+        }
+        let new = if kept.file == gone.file {
+            // The later block first, so that the earlier range still holds.
+            if kept.block.start > gone.block.start {
+                splice(&splice(kept_text, &kept.block, &block), &gone.block, b"")
+            } else {
+                splice(&splice(kept_text, &gone.block, b""), &kept.block, &block)
+            }
+        } else {
+            splice(kept_text, &kept.block, &block)
+        };
+        let mut edits = vec![Edit {
+            new: dated(&kept.file, new),
+            old: Some(kept_text.to_vec()),
+            file: kept.file.clone(),
+        }];
+        if kept.file != gone.file {
+            edits.push(Edit {
+                new: dated(&gone.file, splice(gone_text, &gone.block, b"")),
+                old: Some(gone_text.to_vec()),
+                file: gone.file,
+            });
+        }
+        Ok(edits)
+    })
 }

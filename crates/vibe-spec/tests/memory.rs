@@ -678,3 +678,279 @@ fn tidy_reports_each_kind_and_changes_nothing() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(findings(&f, &plain).is_empty());
 }
+
+fn read(path: &Path) -> String {
+    String::from_utf8(std::fs::read(path).unwrap()).unwrap()
+}
+
+fn commit(f: &Fixture) {
+    git(&f.code, DATE, &["add", "-A"]);
+    git(&f.code, DATE, &["commit", "-qm", "lessons"]);
+}
+
+fn run_ok(f: &Fixture, args: &[&str]) {
+    let out = memory(f, &f.code, args);
+    assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+}
+
+/// The command is refused with `code` and every file keeps its bytes.
+fn refused(f: &Fixture, dir: &Path, args: &[&str], code: i32) {
+    let before = snapshot(dir);
+    let out = memory(f, &f.code, args);
+    assert_eq!(out.code, code, "{args:?}: {}", out.stderr);
+    assert_eq!(snapshot(dir), before, "{args:?}");
+}
+
+#[test]
+fn retire_removes_one_block_only() {
+    let f = spec_fixture("memory-retire");
+    let head = "# L\r\n\r\n### First\r\n**Rule:** a\r\n\r\n";
+    let middle = "### Second\r\n**Rule:** b\r\n\r\n";
+    let tail = "### Third\r\n**Rule:** c";
+    let file = f.code.join("docs/spec/lessons.md");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        &format!("{head}{middle}{tail}"),
+    );
+    commit(&f);
+    run_ok(&f, &["retire", "second"]);
+    assert_eq!(read(&file), format!("{head}{tail}"));
+    commit(&f);
+    run_ok(&f, &["retire", "third"]);
+    assert_eq!(read(&file), head);
+    assert!(!f.code.join("docs/spec/lessons.md.bak").exists());
+}
+
+#[test]
+fn move_keeps_the_entry_bytes() {
+    let f = spec_fixture("memory-move");
+    let entry = "### Moved\r\n**Rule:** b\r\n**Colour:** red\r\n\r\nProse stays.";
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        &format!("# L\r\n\r\n### Stays\r\n**Rule:** a\r\n\r\n{entry}"),
+    );
+    commit(&f);
+    run_ok(
+        &f,
+        &["move", "moved", "shell", "--description", "Shell work."],
+    );
+    let dir = f.code.join("docs/spec");
+    let topic = read(&dir.join("lessons/shell.md"));
+    assert!(
+        topic.starts_with("---\ntype: lessons\ndescription: Shell work.\nupdated: "),
+        "{topic}"
+    );
+    assert!(topic.ends_with(&format!("{entry}\r\n")), "{topic:?}");
+    assert_eq!(
+        read(&dir.join("lessons.md")),
+        "# L\r\n\r\n### Stays\r\n**Rule:** a\r\n\r\n"
+    );
+    commit(&f);
+    // Back into `lessons.md`, after what is there.
+    run_ok(&f, &["move", "moved", "lessons"]);
+    assert_eq!(
+        read(&dir.join("lessons.md")),
+        format!("# L\r\n\r\n### Stays\r\n**Rule:** a\r\n\r\n{entry}\r\n")
+    );
+    assert_eq!(ids(&dir), ["stays", "moved"]);
+}
+
+#[test]
+fn a_move_that_would_lose_the_entry_is_refused() {
+    let f = spec_fixture("memory-move-refused");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### A\n**Rule:** a\n### B\n",
+    );
+    let front = "---\ntype: lessons\ndescription: d\n---\n";
+    write(
+        &f.code,
+        "docs/spec/lessons/open.md",
+        &format!("{front}### In\n<!--\n"),
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/fence.md",
+        &format!("{front}```\n"),
+    );
+    commit(&f);
+    let dir = f.code.join("docs/spec");
+    // An open comment or fence in the target would hide the moved lesson.
+    refused(&f, &dir, &["move", "a", "open"], 2);
+    refused(&f, &dir, &["move", "a", "fence"], 2);
+    refused(&f, &dir, &["move", "a", "lessons"], 2);
+    refused(&f, &dir, &["move", "a", "../x"], 2);
+    refused(&f, &dir, &["move", "absent", "shell"], 1);
+    for n in 0..6 {
+        write(&f.code, &format!("docs/spec/lessons/t{n}.md"), front);
+    }
+    commit(&f);
+    refused(&f, &dir, &["move", "a", "ninth"], 2);
+}
+
+#[test]
+fn merge_unions_tags_and_applies() {
+    let f = spec_fixture("memory-merge");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Keep\n**Rule:** kept\n**Applies:** a.rs\n**Tags:** x\n\n\
+         ### Gone\n**Rule:** dropped\n**Applies:** b.rs, a.rs\n**Tags:** y, x\n\n\
+         ### Bare\n**Rule:** bare\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/shell.md",
+        "---\ntype: lessons\ndescription: d\napplies: [s.sh]\nupdated: 2000-01-01\n---\n\
+         ### Topic\n**Rule:** t\n",
+    );
+    commit(&f);
+    let dir = f.code.join("docs/spec");
+    refused(&f, &dir, &["merge", "gone", "gone"], 2);
+    refused(&f, &dir, &["merge", "gone", "absent"], 1);
+    run_ok(&f, &["merge", "gone", "keep"]);
+    assert_eq!(
+        read(&dir.join("lessons.md")),
+        "### Keep\n**Rule:** kept\n**Applies:** a.rs, b.rs\n**Tags:** x, y\n\n\
+         ### Bare\n**Rule:** bare\n"
+    );
+    commit(&f);
+    // Into a topic entry: its file's paths stay, and a line is added.
+    run_ok(&f, &["merge", "keep", "topic"]);
+    let topic = read(&dir.join("lessons/shell.md"));
+    assert!(
+        topic.ends_with("### Topic\n**Rule:** t\n**Applies:** s.sh, a.rs, b.rs\n**Tags:** x, y\n"),
+        "{topic}"
+    );
+    assert!(!topic.contains("2000-01-01"), "{topic}");
+    assert_eq!(ids(&dir), ["bare", "topic"]);
+    commit(&f);
+    // A lesson that applies everywhere is not narrowed.
+    run_ok(&f, &["merge", "topic", "bare"]);
+    assert_eq!(
+        read(&dir.join("lessons.md")),
+        "### Bare\n**Rule:** bare\n**Tags:** x, y\n"
+    );
+}
+
+#[test]
+fn a_dirty_tree_is_refused() {
+    let f = spec_fixture("memory-dirty");
+    write(&f.code, "docs/spec/lessons.md", "### A\n### B\n");
+    commit(&f);
+    let dir = f.code.join("docs/spec");
+    write(&f.code, "other.txt", "x");
+    for args in [
+        &["retire", "a"][..],
+        &["merge", "a", "b"],
+        &["move", "a", "shell"],
+    ] {
+        refused(&f, &dir, args, 1);
+    }
+    // A file Git does not keep cannot be brought back.
+    std::fs::remove_file(f.code.join("other.txt")).unwrap();
+    git(
+        &f.code,
+        DATE,
+        &["rm", "-q", "--cached", "docs/spec/lessons.md"],
+    );
+    write(&f.code, ".gitignore", "docs/spec/lessons.md\n");
+    commit(&f);
+    assert_eq!(status(&f), "");
+    refused(&f, &dir, &["retire", "a"], 1);
+}
+
+#[test]
+fn an_ambiguous_id_is_refused() {
+    let f = spec_fixture("memory-ambiguous");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Twice\n**Rule:** one\n### Other\n",
+    );
+    write(&f.code, "docs/spec/lessons/shell.md", "### Twice\n");
+    commit(&f);
+    let dir = f.code.join("docs/spec");
+    for args in [
+        &["retire", "twice"][..],
+        &["merge", "twice", "other"],
+        &["merge", "other", "twice"],
+        &["move", "twice", "new"],
+    ] {
+        refused(&f, &dir, args, 1);
+    }
+}
+
+#[test]
+fn the_store_keeps_a_bak_file() {
+    let f = fixture("memory-bak");
+    run_ok(&f, &["learn", "One"]);
+    run_ok(&f, &["learn", "Two"]);
+    let dir = home_of(&f.code, &f.store).dir;
+    let before = read(&dir.join("lessons.md"));
+    run_ok(&f, &["move", "one", "shell"]);
+    assert_eq!(read(&dir.join("lessons.md.bak")), before);
+    assert_eq!(ids(&dir), ["two", "one"]);
+    let topic = read(&dir.join("lessons/shell.md"));
+    run_ok(&f, &["retire", "one"]);
+    assert_eq!(read(&dir.join("lessons/shell.md.bak")), topic);
+    assert_eq!(ids(&dir), ["two"]);
+    assert_eq!(status(&f), "");
+}
+
+#[test]
+fn a_failed_write_loses_no_entry() {
+    let f = fixture("memory-fail");
+    run_ok(&f, &["learn", "One"]);
+    run_ok(&f, &["learn", "Two"]);
+    let dir = home_of(&f.code, &f.store).dir;
+    let source = read(&dir.join("lessons.md"));
+    // No place for the backup: nothing changes.
+    std::fs::create_dir(dir.join("lessons.md.bak")).unwrap();
+    let out = memory(&f, &f.code, &["move", "one", "shell"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(read(&dir.join("lessons.md")), source);
+    assert!(!dir.join("lessons/shell.md").exists());
+    std::fs::remove_dir(dir.join("lessons.md.bak")).unwrap();
+    // The second file cannot be written: the entry is in both, not in none.
+    std::fs::create_dir(dir.join(format!(".lesson.{}.tmp", std::process::id()))).unwrap();
+    std::fs::create_dir_all(dir.join("lessons")).unwrap();
+    let h = home_of(&f.code, &f.store);
+    let err = vibe_spec::memory::relocate(&h, "one", "shell", None).unwrap_err();
+    assert_eq!(err.code, "io_error", "{err}");
+    assert_eq!(read(&dir.join("lessons.md")), source);
+    assert_eq!(ids(&dir), ["one", "two", "one"]);
+}
+
+#[test]
+fn a_global_first_project_stays_usable_after_cleanup() {
+    let f = fixture("memory-clean-global");
+    let out = spec(
+        &f.code,
+        &["project", "init", "--mode", "global-first"],
+        &[("VIBE_STORE", f.store.to_str().unwrap())],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    for text in ["One", "Two", "Three"] {
+        run_ok(&f, &["learn", text]);
+    }
+    let dir = home_of(&f.code, &f.store).dir;
+    let before = read(&dir.join("lessons.md"));
+    run_ok(&f, &["move", "one", "shell"]);
+    assert_eq!(read(&dir.join("lessons.md.bak")), before);
+    run_ok(&f, &["merge", "two", "three"]);
+    run_ok(&f, &["retire", "three"]);
+    run_ok(&f, &["learn", "Four"]);
+    assert_eq!(ids(&dir), ["four", "one"]);
+    let out = memory(&f, &f.code, &["for"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let out = spec(
+        &f.code,
+        &["validate"],
+        &[("VIBE_STORE", f.store.to_str().unwrap())],
+    );
+    assert!(!out.text().contains(".bak"), "{}", out.text());
+}

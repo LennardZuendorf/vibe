@@ -194,11 +194,11 @@ An entry's match list is its `**Applies:**`, else its topic file's `applies`; an
 
 Guard: in a checkout, refuse when `git status --porcelain` is not empty, so each step is committed before the next. In the store (guest or global-first spec root) there is no guard; keep each changed file's previous content as `<file>.bak` next to it, and `validate` stays clean with it there. An unknown or ambiguous id exits 1.
 
-- [ ] **Step 1: Write the failing tests:** `retire_removes_one_block_only` (CRLF, no final newline; Review Focus 5); `move_keeps_the_entry_bytes`; `merge_unions_tags_and_applies`; `a_dirty_tree_is_refused`; `the_store_keeps_a_bak_file`; `an_ambiguous_id_is_refused`.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test memory` — they fail.
-- [ ] **Step 3: Implement** by splicing `Entry::block`. Spec places write all changed files in one `transaction::apply`; only a guest folder uses temporary file and rename.
-- [ ] **Step 4: Run** the same command — pass.
-- [ ] **Step 5: Commit** `feat(cli): apply lesson cleanup`.
+- [x] **Step 1: Write the failing tests:** `retire_removes_one_block_only` (CRLF, no final newline; Review Focus 5); `move_keeps_the_entry_bytes`; `merge_unions_tags_and_applies`; `a_dirty_tree_is_refused`; `the_store_keeps_a_bak_file`; `an_ambiguous_id_is_refused`.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test memory` — they fail.
+- [x] **Step 3: Implement** by splicing `Entry::block`. Spec places write all changed files in one `transaction::apply`; only a guest folder uses temporary file and rename.
+- [x] **Step 4: Run** the same command — pass.
+- [x] **Step 5: Commit** `feat(cli): apply lesson cleanup`.
 
 ### Task 10: MCP `memory_for` and `memory_learn`
 

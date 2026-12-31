@@ -803,7 +803,12 @@ fn document_entries(root: &Path, directory: &Path, out: &mut Vec<u8>) -> Result<
         .map_err(|e| SpecError::new("context_unreadable", e.to_string()))?;
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
-        if entry.file_name() == ".git" {
+        if entry.file_name() == ".git"
+            || entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| crate::documents::lessons_backup(root, directory, name))
+        {
             continue;
         }
         let path = entry.path();

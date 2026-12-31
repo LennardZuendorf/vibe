@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plan task lists, keep the lessons whose `applies` covers them, the closest first.
 - `vibe memory tidy` reports duplicate lessons, `applies` entries that match no tracked file, topic
   lessons no path finds, rules over 300 characters and near-empty topic files. It changes nothing.
+- `vibe memory move <id> <topic>`, `merge <id> <into-id>` and `retire <id>` clean the lessons. In a
+  checkout they need a clean Git tree; in the store they keep each changed file as `<file>.bak`.
 - Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
   reads them too.
 - `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
