@@ -9,6 +9,7 @@ pub mod hooks_json;
 pub mod legacy;
 pub mod links;
 pub mod localstate;
+pub mod old_workspaces;
 pub mod paths;
 pub mod payload;
 pub mod plan;

@@ -56,9 +56,9 @@ old task folder '/home/u/vibe-tasks/login-fix': vibe no longer manages it and de
   its design, plan and brief are in no Git repository: copy them before you delete the folder
 ```
 
-- [ ] **Step 1: Freeze the old format.** While `vibe task start` still exists, save the `workspaces.json` it writes (version 2) as a fixture with placeholder paths. Take version 1 from `docs/spec/tech/cli/cli-registry.md`.
-- [ ] **Step 2: Failing tests.** Build the folder and worktree by hand from the fixture, not with `task start`. (a) Both versions are listed, and the store and the folder are byte-identical afterwards. (b) Run the printed command on a mid-flow folder with a staged, a changed, an untracked and an ignored file, in a path with a space and a `'`: all four arrive. (c) A folder that is gone is not listed. (d) A file that is no JSON gives one line that names it. (e) The exit code and `--json` do not change.
-- [ ] **Step 3: Write it.** `pub fn lines(store: &Path) -> Vec<String>`. It needs `id`, `root` and `repos[].{path,main_checkout}` and ignores unknown fields and versions. It only reads. It replaces the workspace lock lines in the plain and the rich report. A comment says: remove in the release after the next one.
+- [x] **Step 1: Freeze the old format.** While `vibe task start` still exists, save the `workspaces.json` it writes (version 2) as a fixture with placeholder paths. Take version 1 from `docs/spec/tech/cli/cli-registry.md`.
+- [x] **Step 2: Failing tests.** Build the folder and worktree by hand from the fixture, not with `task start`. (a) Both versions are listed, and the store and the folder are byte-identical afterwards. (b) Run the printed command on a mid-flow folder with a staged, a changed, an untracked and an ignored file, in a path with a space and a `'`: all four arrive. (c) A folder that is gone is not listed. (d) A file that is no JSON gives one line that names it. (e) The exit code and `--json` do not change.
+- [x] **Step 3: Write it.** `pub fn lines(store: &Path) -> Vec<String>`. It needs `id`, `root` and `repos[].{path,main_checkout}` and ignores unknown fields and versions. It only reads. It replaces the workspace lock lines in the plain and the rich report. A comment says: remove in the release after the next one.
 
 Check: `cargo test --locked -p vibe --test cmd_doctor`
 
