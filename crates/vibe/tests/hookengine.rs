@@ -1038,7 +1038,7 @@ fn cli_bundled_conduct_summary_rides_only_dispatch_edges_and_preserves_level_byt
         .unwrap();
     for (flow, phase, want) in [
         ("feature", "impl", true),
-        ("quick", "fix", false),
+        ("quick", "fix", true),
         ("idle", "idle", false),
         ("setup", "apply", false),
         ("setup", "detect", false),

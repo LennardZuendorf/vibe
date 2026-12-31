@@ -434,7 +434,17 @@ fn policy_list_prints_one_line_per_rule() {
         stdout.contains("gsd-planning  match=.planning/*  arms=[idle->allow, *->block]"),
         "{stdout}"
     );
-    assert!(stdout.contains("arms=[feature.impl->warn, feature.verify->warn, quick.verify->warn, feature.impl|quick.fix|setup.apply->allow, *->warn]"), "{stdout}");
+    assert!(stdout.contains("arms=[feature.impl->warn, feature.verify->warn, quick.verify->warn, quick.triage->warn, feature.impl|quick.fix|setup.apply->allow, *->warn]"), "{stdout}");
+}
+
+#[test]
+fn a_triage_probe_warns_and_names_probes_as_allowed() {
+    let root = support::root("triage-probe");
+    install_policy(&root, &shipped_policy());
+    let (code, stdout, stderr) = run(&root, &["policy", "decide", "src/a.rs", "quick.triage"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("warn"), "{stdout}");
+    assert!(stdout.contains("marked probes"), "{stdout}");
 }
 
 #[test]
@@ -647,6 +657,14 @@ mod conductor {
             assert!(stderr.is_empty(), "{state}: {stderr}");
             assert_eq!(stdout, fixture(&format!("dispatch-{state}.txt")), "{state}");
         }
+    }
+
+    #[test]
+    fn dispatch_names_the_worker_tier_for_quick_fix() {
+        let root = sandbox("dispatch-worker");
+        at(&root, "quick.fix");
+        let (_, stdout, _) = run(&root, &["dispatch"]);
+        assert!(stdout.contains("\nmodel: worker\n"), "{stdout}");
     }
 
     #[test]
