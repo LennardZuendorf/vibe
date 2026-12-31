@@ -31,7 +31,7 @@ const LOCKS: [&str; 9] = [
 pub struct Changed {
     /// Relative to its root.
     pub path: String,
-    /// Neither a document nor a lock file.
+    /// Neither a plain document nor a lock file.
     pub code: bool,
 }
 
@@ -45,11 +45,34 @@ pub(crate) struct Receipt {
     pub base: Option<String>,
 }
 
-fn is_code(path: &str) -> bool {
+/// Whether a Markdown file is one an agent runs or reads: an agent or command
+/// file, or part of a skill.
+fn is_agent_text(root: &Path, path: &Path) -> bool {
+    if path.extension().is_none_or(|e| e != "md") {
+        return false;
+    }
+    // A file at the root is a plain document, whatever lies beside it.
+    let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) else {
+        return false;
+    };
+    // `docs/` writes about agents and commands, and about a skill at the root.
+    let docs = path.starts_with("docs");
+    let named = !docs && folder.iter().any(|f| f == "agents" || f == "commands");
+    named
+        || folder
+            .ancestors()
+            .filter(|f| !docs || !f.as_os_str().is_empty())
+            .any(|f| root.join(f).join("SKILL.md").is_file())
+}
+
+fn is_code(root: &Path, path: &str) -> bool {
     let path = Path::new(path);
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     // Agents run a skill file.
     if name == "SKILL.md" {
+        return true;
+    }
+    if name != "README.md" && is_agent_text(root, path) {
         return true;
     }
     let document = path.starts_with("docs")
@@ -83,7 +106,7 @@ pub fn changed(root: &Path, base: Option<&str>) -> Result<Vec<Changed>, String> 
         .filter(|p| !p.is_empty() && !p.ends_with('/'))
         .filter(|p| !candidate::OWN.iter().any(|own| p.starts_with(own)))
         .map(|path| Changed {
-            code: is_code(&path),
+            code: is_code(root, &path),
             path,
         })
         .collect())

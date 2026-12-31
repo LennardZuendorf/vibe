@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.
+- With a `human_needed` review verdict, the Stop hook now lets the turn end with a warning, so that
+  you can be asked. The ship gate and `vibe flow compound` are unchanged.
+- The review no longer asks a human about steps that come after it, such as the pull request text or
+  the wrap-up.
+- The "delegate returned" note also follows the `task-builder` and `plan-reviewer` agents.
+- A refused feature gate says that an earlier yes to a question that named it counts too.
+- A change to an agent or command file, or to a Markdown file of a skill, now needs a simplify pass
+  like code does. `README.md` files do not.
 - `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
   outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
   `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
@@ -41,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vibe install` now reinstalls the Claude Code plugin when its files changed but the version did
+  not, as after a rebuild. Before, Claude Code kept its cached copy. The first run after this
+  change reinstalls it once. A reinstall turns a disabled plugin on again, as an upgrade does.
 - **`vibe doctor` names a second `vibe` install on the same machine** (#300). When another `vibe`
   with a different version sits further down `PATH`, the finding `vibe-shadowed-install` names both
   paths and both versions and says which one the hooks run — an upgrade to the shadowed copy (a

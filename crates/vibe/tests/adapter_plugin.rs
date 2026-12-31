@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use vibe::adapters::plugin::{PluginTarget, plan_install, plan_uninstall};
 use vibe::adapters::{Ctx, Mode};
 use vibe::paths::{Harness, Paths, Scope};
+use vibe::payload::claude_fingerprint;
 use vibe::plan::{CliOp, OnFailure, OwnedEdit, PlanItem, Projection};
 use vibe::state::{PluginAction, State};
 use vibe::store;
@@ -59,6 +60,16 @@ fn user_market(h: Harness) -> Option<String> {
     (h == Harness::Claude).then(|| "user".to_string())
 }
 
+/// The payload stamp a Claude install leaves beside its record.
+fn stamp(state: &mut State, key: &str, version: &str) {
+    if key.starts_with("claude") {
+        state.apply(OwnedEdit::Target {
+            key: format!("claude:payload:{key}"),
+            hash: Some(claude_fingerprint(Path::new(BIN), version).unwrap()),
+        });
+    }
+}
+
 fn recorded(h: Harness, version: &str, scope: &str) -> State {
     let dir = format!("/data/vibe/plugins/{version}");
     let marketplace = if h == Harness::Droid { version } else { "vibe" };
@@ -76,6 +87,7 @@ fn recorded(h: Harness, version: &str, scope: &str) -> State {
             marketplace_scope: user_market(h),
         }),
     });
+    stamp(&mut state, h.id(), version);
     state
 }
 
@@ -306,6 +318,7 @@ fn two_scopes(h: Harness, version: &str) -> State {
             marketplace_scope: user_market(h),
         }),
     });
+    stamp(&mut state, &format!("{}@/repo", h.id()), version);
     state
 }
 
@@ -648,6 +661,7 @@ fn legacy_record_counts_as_changed() {
                 marketplace_scope: scope.map(str::to_string),
             }),
         });
+        stamp(&mut state, &key, "0.4.0");
         state
     };
     for legacy in [None, Some("project")] {
