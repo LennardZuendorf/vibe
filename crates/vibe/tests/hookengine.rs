@@ -891,10 +891,10 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
             &home.dir,
         );
         assert!(additional_context(&out).contains("delegate returned"));
-        // The task skill's agents are delegates too, without a dispatch packet.
+        // The builder and the plan reviewer are delegates too, without a dispatch packet.
         for kind in [
-            "task-builder",
-            "vibe:task-builder",
+            "builder",
+            "vibe:builder",
             "plan-reviewer",
             "vibe:plan-reviewer",
         ] {
@@ -911,7 +911,7 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
                 "{kind}"
             );
         }
-        for kind in ["Explore", "vibe:spec-health", "other:task-builder"] {
+        for kind in ["Explore", "vibe:spec-health", "other:builder"] {
             let mut agent = payload.clone();
             agent["tool_input"] = serde_json::json!({"subagent_type":kind,"prompt":"look"});
             let (code, out, _) = vibe_hook(
@@ -1069,7 +1069,7 @@ fn cli_bundled_conduct_summary_rides_only_dispatch_edges_and_preserves_level_byt
         .unwrap();
     for (flow, phase, want) in [
         ("feature", "impl", true),
-        ("quick", "fix", false),
+        ("quick", "fix", true),
         ("idle", "idle", false),
         ("setup", "apply", false),
         ("setup", "detect", false),

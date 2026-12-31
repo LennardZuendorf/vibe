@@ -74,6 +74,11 @@ enum Command {
         #[arg(long, value_name = "PATH", global = true)]
         worktree: Vec<PathBuf>,
     },
+    /// Diagnose a defect: the session, its notes and its probes.
+    Debug {
+        #[command(subcommand)]
+        verb: cmd::debug::Verb,
+    },
     /// Wrap up in `feature.compound` or `quick.verify`: check, add the lesson, render the
     /// rules, remove the design and plan, return to `idle`.
     Compound(cmd::compound::Args),
@@ -224,7 +229,7 @@ pub fn run_embedded(
     if let Some(embedded) = embedded {
         paths = paths.with_embedded(embedded);
     }
-    let outcome = dispatch(&paths, parsed.command);
+    let outcome = dispatch(&paths, cwd, parsed.command);
     (
         outcome.code,
         outcome.stdout.into_bytes(),
@@ -232,8 +237,9 @@ pub fn run_embedded(
     )
 }
 
-fn dispatch(paths: &FlowPaths, command: Command) -> Outcome {
+fn dispatch(paths: &FlowPaths, cwd: &Path, command: Command) -> Outcome {
     match command {
+        Command::Debug { verb } => cmd::debug::run(paths, cwd, verb),
         Command::State { command } => match command {
             StateCommand::Get => cmd::state::run_get(paths),
             StateCommand::Set {

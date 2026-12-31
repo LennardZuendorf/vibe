@@ -288,14 +288,18 @@ fn every_host_manifest_present() {
 }
 
 #[test]
-fn the_task_agents_ship_to_claude_and_beside_the_task_skill() {
+fn the_agents_ship_to_claude_and_beside_their_skill() {
     let (_home, dir) = materialized("payload-task-agents");
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in ["task-builder", "plan-reviewer"] {
-        let source = fs::read(repo.join(format!("tasks/agents/{name}.md"))).unwrap();
+    for (name, from, skill) in [
+        ("builder", "flow", "flow"),
+        ("plan-reviewer", "tasks", "task"),
+        ("debugger", "debug", "debug"),
+    ] {
+        let source = fs::read(repo.join(format!("{from}/agents/{name}.md"))).unwrap();
         let mut shipped = vec![format!("claude/agents/{name}.md")];
         for host in ["claude", "codex", "droid", "omp"] {
-            shipped.push(format!("{host}/skills/task/agents/{name}.md"));
+            shipped.push(format!("{host}/skills/{skill}/agents/{name}.md"));
         }
         for rel in shipped {
             assert_eq!(fs::read(dir.join(&rel)).ok(), Some(source.clone()), "{rel}");
@@ -460,13 +464,13 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
 
 /// D61: on the whole guest path the builder leaves the plan alone.
 #[test]
-fn the_task_builder_commits_only_code_on_the_guest_path() {
+fn the_builder_commits_only_code_on_the_guest_path() {
     let (_home, dir) = materialized("payload-task-guest");
     let flat = |rel: &str| {
         let text = fs::read_to_string(dir.join(rel)).unwrap();
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     };
-    let builder = flat("claude/agents/task-builder.md");
+    let builder = flat("claude/agents/builder.md");
     for required in [
         "no spec root",
         "no `vibe:` block in `AGENTS.md` and no tracked `.vibe/`",
@@ -505,7 +509,7 @@ fn the_task_skill_runs_a_feature_to_a_pull_request() {
     let task = task.split_whitespace().collect::<Vec<_>>().join(" ");
     for required in [
         "\"Approve plan and approve ship for `<feature>`: build it, push this branch, open the PR and wrap up once the review has passed?\"",
-        "`vibe:task-builder`",
+        "`vibe:builder`",
         "`vibe:plan-reviewer`",
         "one builder at a time",
         "vibe flow review --record",
@@ -569,6 +573,7 @@ fn skills_copied_not_symlinked() {
             ("review", "review"),
             ("task", "task"),
             ("config", "config"),
+            ("debug", "debug"),
         ] {
             let skill_md = tree
                 .get(&format!("{host}/skills/{dir}/SKILL.md"))
@@ -612,6 +617,7 @@ fn skills_copied_not_symlinked() {
         ("skills/review/SKILL.md", "review/SKILL.md"),
         ("skills/review/README.md", "review/README.md"),
         ("skills/config/SKILL.md", "config/SKILL.md"),
+        ("skills/debug/SKILL.md", "debug/SKILL.md"),
     ] {
         let Some(Entry::File { bytes, .. }) = tree.get(&format!("claude/{shipped}")) else {
             panic!("claude/{shipped} missing");
@@ -625,11 +631,11 @@ fn skills_copied_not_symlinked() {
 }
 
 #[test]
-fn the_shipped_skill_set_is_exactly_eight_named_skills() {
-    // The pin: the installed set is these names, no more and no fewer. A ninth skill, a
+fn the_shipped_skill_set_is_exactly_nine_named_skills() {
+    // The pin: the installed set is these names, no more and no fewer. A tenth skill, a
     // renamed one, or the retired second router fails here — this is not a count.
-    const EXPECTED: [&str; 8] = [
-        "config", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
+    const EXPECTED: [&str; 9] = [
+        "config", "debug", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
     ];
     let (_home, dir) = materialized("payload-skill-set");
     let tree = snapshot(&dir);
@@ -666,7 +672,7 @@ fn the_shipped_skill_set_is_exactly_eight_named_skills() {
     assert_eq!(
         dirs,
         [
-            "config", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
+            "config", "debug", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
         ],
         "the installed directories changed"
     );
@@ -692,6 +698,7 @@ fn the_shipped_skill_set_is_exactly_eight_named_skills() {
         "`quick`",
         "`review`",
         "`task`",
+        "`debug`",
     ] {
         assert!(
             text.contains(capability),
@@ -898,7 +905,7 @@ fn tooling_skill_reliability_6_full_dedup_preserves_legacy_runtime() {
     let dir = materialize(&p, Path::new(BIN), VERSION).unwrap();
     let mut state = vibe::state::State::default();
     for name in [
-        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config", "debug",
     ] {
         let source = home.path(&format!("toolkit/{name}"));
         copy_tree(&dir.join("omp/skills").join(name), &source);
@@ -933,7 +940,7 @@ fn tooling_skill_reliability_7_all_packaged_skill_links_resolve() {
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect();
-    assert_eq!(entries.len(), 8);
+    assert_eq!(entries.len(), 9);
     for skill in entries {
         let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
         let name = skill.file_name().unwrap().to_str().unwrap();

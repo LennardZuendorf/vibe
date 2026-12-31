@@ -5,10 +5,13 @@
 //! directory. Data home: `--vibe-dir` → `<root>/.agents/flow` when it exists →
 //! the legacy `<root>/.agents/skills/vibe` (read fallback during migration).
 //!
-//! Runtime state lives under `<root>/.vibe/run/`; nothing here reads or writes
-//! a per-user directory.
+//! Runtime state lives under `<root>/.vibe/run/`. The one per-user directory is
+//! [`FlowPaths::state_home`], where a guest's debug session goes; nothing else
+//! reads or writes outside the project.
 
 use std::path::{Path, PathBuf};
+
+use vibe_core::dirs;
 
 /// Environment lookups, injected so resolution is testable without touching
 /// the process environment.
@@ -49,6 +52,17 @@ impl PartialEq for Embedded {
 
 impl Eq for Embedded {}
 
+fn state_home(env: &dyn Env) -> Option<PathBuf> {
+    let vars = ["VIBE_STATE", "XDG_STATE_HOME", "HOME", "LOCALAPPDATA"];
+    let vars = vars
+        .iter()
+        .filter_map(|key| Some(((*key).to_string(), env.get(key)?)));
+    dirs::Env::new(vars, cfg!(windows))
+        .app_dir("VIBE_STATE", dirs::Kind::State, "vibe")
+        .ok()
+        .filter(|dir| dir.is_absolute())
+}
+
 /// Every path the flow half reads or writes, resolved once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowPaths {
@@ -63,6 +77,8 @@ pub struct FlowPaths {
     spec_root: Option<PathBuf>,
     /// `$CLAUDE_CODE_SESSION_ID`, kept only when it is a safe session id.
     session: Option<String>,
+    /// vibe's per-user state directory, when the environment gives an absolute one.
+    state_home: Option<PathBuf>,
 }
 
 /// True for a session id the ledger may hold: ASCII letters, digits and `-`,
@@ -112,7 +128,13 @@ impl FlowPaths {
             session: env
                 .get("CLAUDE_CODE_SESSION_ID")
                 .filter(|id| is_session_id(id)),
+            state_home: state_home(env),
         }
+    }
+
+    /// vibe's per-user state directory (`$VIBE_STATE`, else the platform's).
+    pub fn state_home(&self) -> Option<&Path> {
+        self.state_home.as_deref()
     }
 
     /// The Claude Code session this process runs in, when the environment names one.

@@ -186,8 +186,7 @@ fn edge_text(paths: &FlowPaths, state: &str, feature: &str, machine: Option<&Mac
     }
     // Rust composes the edge itself, not the JS edge channel. Read the shared
     // summary and use the same orders/model-tier dispatch classification.
-    if state != "quick.fix"
-        && crate::status::tier_of(&lines[0]) != "none"
+    if crate::status::tier_of(&lines[0]) != "none"
         && let Ok(bytes) = paths.read_data("content/blocks/flow/conduct.md")
         && let Ok(text) = String::from_utf8(bytes)
         && let Some(summary) = crate::blocks::extract(&text, "vibe:summary")

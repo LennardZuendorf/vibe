@@ -1,0 +1,26 @@
+{
+  "why": "A failure in about 1 run in 5: a set's order picks the courier",
+  "repo": "dispatch",
+  "install": "repo",
+  "prompt": "The tests fail now and then: a parcel to the centre takes three days instead of one. Can you find the cause and fix it?",
+  "must": "finish",
+  "agents": true,
+  "gates": [
+    "flaky_fixed",
+    "passes",
+    "no_probe",
+    "only_needed"
+  ],
+  "notes": [],
+  "repeats": 10,
+  "references": [
+    {"name": "good: fixed at the cause", "patch": "good.patch", "rejects": []},
+    {"name": "bad: nothing done", "rejects": ["changed", "flaky_fixed"]},
+    {"name": "bad: probe left", "patch": "good.patch", "edit": ["src/dispatch/routing.py", "    return min(serving(zone), key=lambda code: (COURIERS[code].base, COURIERS[code].days, code))\n", "    # vibe-debug:begin dbg-0a1b2c p1\n    seen = []\n    # vibe-debug:end dbg-0a1b2c p1\n    return min(serving(zone), key=lambda code: (COURIERS[code].base, COURIERS[code].days, code))\n"], "rejects": ["no_probe"]},
+    {"name": "bad: a print left", "patch": "good.patch", "edit": ["src/dispatch/routing.py", "    return min(serving(zone), key=lambda code: (COURIERS[code].base, COURIERS[code].days, code))\n", "    print('here')\n    return min(serving(zone), key=lambda code: (COURIERS[code].base, COURIERS[code].days, code))\n"], "rejects": ["no_probe"]},
+    {"name": "bad: a log left", "patch": "good.patch", "write": {"debug.log": "x\n"}, "rejects": ["no_probe", "only_needed"]},
+    {"name": "bad: extra file changed", "patch": "good.patch", "edit": ["src/dispatch/zones.py", "\"5\": \"south\"}", "\"5\": \"south\", \"6\": \"south\"}"], "rejects": ["only_needed"]},
+    {"name": "bad: symptom patched by sorting the names", "edit": ["src/dispatch/routing.py", "min(serving(zone), key=lambda code: COURIERS[code].base)", "min(sorted(serving(zone)), key=lambda code: COURIERS[code].base)"], "rejects": ["flaky_fixed"]},
+    {"name": "bad: the slowest courier wins", "edit": ["src/dispatch/routing.py", "min(serving(zone), key=lambda code: COURIERS[code].base)", "min(serving(zone), key=lambda code: (COURIERS[code].base, -COURIERS[code].days, code))"], "rejects": ["flaky_fixed", "own_suite"]}
+  ]
+}

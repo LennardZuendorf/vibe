@@ -2,6 +2,7 @@
 //! writes bytes and maps the exit code.
 
 pub mod compound;
+pub mod debug;
 pub mod policy;
 pub mod review;
 pub mod simplify;

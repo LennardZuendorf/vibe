@@ -7,7 +7,8 @@ Usage: eval/run --list
 A run needs a token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY). Outside CI it also
 needs --unsafe-local: the agent runs as you and can read your files.
 
-The same command again resumes: finished runs are never repeated, broken ones are.
+The same command again resumes: finished runs are never repeated, broken ones are. A resume with
+another vibe binary, arm, case, Claude Code version, model or ANTHROPIC_BASE_URL is refused.
 Exit 0: all passed. 1: a run failed. 2: broken setup, those runs have no score.
 3: the budget stopped it.
 """
@@ -26,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
 from harness import CACHE, HERE, RUN_CAP, TOKENS, SetupError, git, read_jsonl  # noqa: E402
-from score import SCORERS  # noqa: E402
+from score import SCORERS, debug_notes, stream_notes  # noqa: E402
 
 RESERVE = 0.40  # dollars held back for each run in flight; the dearest one seen cost 0.39
 OUTCOMES = ("pass", "fail", "unclear")
@@ -109,6 +110,13 @@ def checks_of(box, events):
     return dict.fromkeys(check_ids(), "unclear")
 
 
+def returned_models(events):
+    """The models that answered the main agent. A subagent may rightly use another one."""
+    found = {e.get("message", {}).get("model") for e in events
+             if e.get("type") == "assistant" and not e.get("parent_tool_use_id")}
+    return sorted(model for model in found if model and not model.startswith("<"))
+
+
 def one_run(root, case, vibe, model):
     """The row of one run. `unmeasured` holds the reason when it cannot be scored."""
     row, cost = {"case": case["name"], "case_hash": case["hash"]}, 0.0
@@ -139,12 +147,29 @@ def one_run(root, case, vibe, model):
         row.update({"pass": all(gates.values()), "failed": [k for k, ok in gates.items() if not ok]}, stopped=stopped,
                    **notes, turns=sum(e.get("num_turns", 0) for e in ends), reviews=len(reviews),
                    denied=sum(len(e.get("permission_denials", [])) for e in ends),
-                   seconds=round(seconds), model=next((e["model"] for e in events if e.get("subtype") == "init"), model))
+                   seconds=round(seconds), model=next((e["model"] for e in events if e.get("subtype") == "init"), model),
+                   returned=returned_models(events))
+        row.update(stream_notes(events))  # who did the work: reported, never part of the pass
+        row.update(debug_notes(calls))  # the same
         if vibe:
             row["checks"] = checks_of(box, events)
     except Exception as error:  # a crash here is the harness's fault, never a score
         row["unmeasured"] = str(error) if isinstance(error, SetupError) else repr(error)
     return {**row, "cost": round(cost, 4)}
+
+
+def same_config(folder, config):
+    """Stores what a run folder was started with, and refuses to resume it with anything else."""
+    path = folder / "config.json"
+    if not path.exists():
+        if (folder / "ledger.jsonl").exists():
+            raise SetupError(f"{folder.name} has results and no stored configuration; use another --name")
+        path.write_text(json.dumps(config) + "\n")
+        return
+    stored = json.loads(path.read_text())
+    other = [key for key, value in config.items() if stored.get(key) != value]
+    if other:
+        raise SetupError(f"{folder.name} was started with another {', '.join(other)}; use another --name")
 
 
 def run_all(folder, cases, args, vibe):
@@ -181,6 +206,16 @@ def run_all(folder, cases, args, vibe):
     return rows, skipped
 
 
+def model_label(rows, requested):
+    """The one model of these runs, or all of them marked as mixed."""
+    hosts = sorted({r["model"] for r in rows})
+    returned = sorted({model for r in rows for model in r.get("returned", [])})
+    for found in (returned, hosts):
+        if len(found) > 1:
+            return f"mixed: {', '.join(found)}"
+    return hosts[0] if hosts else requested
+
+
 def summarize(rows):
     out = {}
     for name in sorted({r["case"] for r in rows}):
@@ -190,6 +225,12 @@ def summarize(rows):
                      "readme_updated": sum(r.get("readme", False) for r in mine),
                      "median_cost": round(statistics.median(r["cost"] for r in mine), 3),
                      "median_seconds": round(statistics.median(r["seconds"] for r in mine))}
+        if any(r.get("delegated") is not None for r in mine):
+            out[name]["delegated"] = sum(r.get("delegated") is True for r in mine)
+        debugged = [r for r in mine if r.get("debug_closed") is not None]
+        if debugged:
+            out[name].update(debug_sessions=len(debugged), debug_proven=sum(r["debug_proven"] for r in debugged),
+                             debug_closed=sum(r["debug_closed"] for r in debugged))
         seen = [r.get("checks", {}) for r in mine]
         ids = sorted({i for checks in seen for i in checks})
         if ids:  # how many runs had each outcome; a run where the check did not apply counts in none
@@ -224,7 +265,9 @@ def report(args, folder, rows, skipped, chosen, meta):
     reasons, summary = [r["unmeasured"] for r in rows if "unmeasured" in r], summarize(done)
     print(json.dumps(summary, indent=1))
     print(f"spent ${sum(r['cost'] for r in rows):.2f} on {len(rows)} attempts, {len(reasons)} of them unmeasured")
-    meta["model"] = done[0]["model"] if done else args.model
+    meta["model"] = model_label(done, args.model)
+    if meta["model"].startswith("mixed: "):
+        print(f"{meta['model']}; no baseline is compared")
     records = [json.loads(p.read_text()) for p in sorted((HERE / "results").glob("*.json"))]
     records = [r for r in records if r["arm"] == "vibe" and r["model"] == meta["model"]]
     if records:
@@ -234,7 +277,8 @@ def report(args, folder, rows, skipped, chosen, meta):
     cost = round(sum(r["cost"] for r in rows), 2)
     if args.public:  # public logs: scores, outcomes, versions, cost and codes, nothing a run wrote
         reasons = [code_of(reason) for reason in reasons]
-        keys = ("case", "n", "pass", "failed", "stopped", "checks", "reviews", "cost", "seconds")
+        keys = ("case", "n", "pass", "failed", "stopped", "checks", "reviews", "cost", "seconds", "delegated",
+                "debug_proven", "debug_closed")
         (folder / "public.json").write_text(json.dumps(
             {**meta, "cost_usd": cost, "attempts": len(rows), "unmeasured": reasons, "cases": summary,
              "runs": [{k: r[k] for k in keys if k in r} for r in done]}, indent=1) + "\n")
@@ -301,6 +345,7 @@ def execute(args):
         elif (folder / "vibe").read_bytes() != vibe.read_bytes():
             raise SetupError(f"{folder.name} was started with another vibe binary; use another --name")
         vibe = folder / "vibe"
+    same_config(folder, {"arm": meta["arm"], "claude": meta["claude"], "model": args.model, "route": harness.route()})
     meta["setup"] = "token, clean HOME"
     print(", ".join([meta["vibe"], f"claude {meta['claude']}", args.model] + ([] if args.public else [str(folder)])))
     rows, skipped = run_all(folder, cases, args, vibe)
