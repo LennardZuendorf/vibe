@@ -139,8 +139,8 @@ fn shipped_frontmatter_is_valid_yaml() {
         }
     }
 
-    // Four trees (claude, codex, droid, omp) with eight skills each, four agents, two commands.
-    assert_eq!((skills, agents, commands), (32, 4, 2));
+    // Four trees (claude, codex, droid, omp) with nine skills each, five agents, two commands.
+    assert_eq!((skills, agents, commands), (36, 5, 2));
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
@@ -154,8 +154,8 @@ fn the_lint_rejects_what_yaml_rejects() {
     assert_eq!(fields["d"].as_deref(), Some("e"));
 }
 
-/// The eight shipped skills: source directory and skill name.
-const SKILLS: [(&str, &str); 8] = [
+/// The nine shipped skills: source directory and skill name.
+const SKILLS: [(&str, &str); 9] = [
     ("vibe", "vibe"),
     ("flow", "flow"),
     ("strategy", "strategy"),
@@ -164,6 +164,7 @@ const SKILLS: [(&str, &str); 8] = [
     ("review", "review"),
     ("tasks", "task"),
     ("config", "config"),
+    ("debug", "debug"),
 ];
 
 fn repo() -> PathBuf {
@@ -254,11 +255,17 @@ fn spec_agents_declare_name_tools_and_model() {
 
 #[test]
 fn task_agents_declare_name_tools_and_model() {
-    // The builder names no model: the dispatch takes it from the repository's instructions.
+    // The builder and the debugger name no model: the dispatch takes it from the repository's instructions.
     for (name, dir, model, tools) in [
         (
             "builder",
             "flow",
+            None,
+            "Read, Write, Edit, Bash, Glob, Grep, Skill",
+        ),
+        (
+            "debugger",
+            "debug",
             None,
             "Read, Write, Edit, Bash, Glob, Grep, Skill",
         ),

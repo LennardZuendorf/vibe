@@ -288,12 +288,13 @@ fn every_host_manifest_present() {
 }
 
 #[test]
-fn the_task_agents_ship_to_claude_and_beside_the_task_skill() {
+fn the_agents_ship_to_claude_and_beside_their_skill() {
     let (_home, dir) = materialized("payload-task-agents");
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (name, from, skill) in [
         ("builder", "flow", "flow"),
         ("plan-reviewer", "tasks", "task"),
+        ("debugger", "debug", "debug"),
     ] {
         let source = fs::read(repo.join(format!("{from}/agents/{name}.md"))).unwrap();
         let mut shipped = vec![format!("claude/agents/{name}.md")];
@@ -584,6 +585,7 @@ fn skills_copied_not_symlinked() {
             ("review", "review"),
             ("task", "task"),
             ("config", "config"),
+            ("debug", "debug"),
         ] {
             let skill_md = tree
                 .get(&format!("{host}/skills/{dir}/SKILL.md"))
@@ -627,6 +629,7 @@ fn skills_copied_not_symlinked() {
         ("skills/review/SKILL.md", "review/SKILL.md"),
         ("skills/review/README.md", "review/README.md"),
         ("skills/config/SKILL.md", "config/SKILL.md"),
+        ("skills/debug/SKILL.md", "debug/SKILL.md"),
     ] {
         let Some(Entry::File { bytes, .. }) = tree.get(&format!("claude/{shipped}")) else {
             panic!("claude/{shipped} missing");
@@ -640,11 +643,11 @@ fn skills_copied_not_symlinked() {
 }
 
 #[test]
-fn the_shipped_skill_set_is_exactly_eight_named_skills() {
-    // The pin: the installed set is these names, no more and no fewer. A ninth skill, a
+fn the_shipped_skill_set_is_exactly_nine_named_skills() {
+    // The pin: the installed set is these names, no more and no fewer. A tenth skill, a
     // renamed one, or the retired second router fails here — this is not a count.
-    const EXPECTED: [&str; 8] = [
-        "config", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
+    const EXPECTED: [&str; 9] = [
+        "config", "debug", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
     ];
     let (_home, dir) = materialized("payload-skill-set");
     let tree = snapshot(&dir);
@@ -681,7 +684,7 @@ fn the_shipped_skill_set_is_exactly_eight_named_skills() {
     assert_eq!(
         dirs,
         [
-            "config", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
+            "config", "debug", "flow", "quick", "review", "spec", "strategy", "task", "vibe",
         ],
         "the installed directories changed"
     );
@@ -707,6 +710,7 @@ fn the_shipped_skill_set_is_exactly_eight_named_skills() {
         "`quick`",
         "`review`",
         "`task`",
+        "`debug`",
     ] {
         assert!(
             text.contains(capability),
@@ -913,7 +917,7 @@ fn tooling_skill_reliability_6_full_dedup_preserves_legacy_runtime() {
     let dir = materialize(&p, Path::new(BIN), VERSION).unwrap();
     let mut state = vibe::state::State::default();
     for name in [
-        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config",
+        "vibe", "flow", "strategy", "quick", "spec", "review", "task", "config", "debug",
     ] {
         let source = home.path(&format!("toolkit/{name}"));
         copy_tree(&dir.join("omp/skills").join(name), &source);
@@ -948,7 +952,7 @@ fn tooling_skill_reliability_7_all_packaged_skill_links_resolve() {
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect();
-    assert_eq!(entries.len(), 8);
+    assert_eq!(entries.len(), 9);
     for skill in entries {
         let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
         let name = skill.file_name().unwrap().to_str().unwrap();

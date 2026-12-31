@@ -1,9 +1,9 @@
 //! Generates the table of files the `vibe` binary embeds (`$OUT_DIR/embedded.rs`).
 //!
 //! Two sources feed it. The plugin payload templates live in `crates/vibe/payload/`. The skills
-//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`) are embedded from their
-//! repository sources, `vibe/`, `spec/`, `flow/`, `strategy/`, `quick/`, `review/`, `tasks/` and
-//! `config/`, because no checkout exists where the binary runs. Each skill has an explicit
+//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`, `debug`) are embedded from their
+//! repository sources, `vibe/`, `spec/`, `flow/`, `strategy/`, `quick/`, `review/`, `tasks/`,
+//! `config/` and `debug/`, because no checkout exists where the binary runs. Each skill has an explicit
 //! allowlist of what it needs at runtime, so a new source-only file never ships by accident.
 //! Whatever the allowlist names, a `tests` directory at any depth and every dotfile are skipped
 //! (`.claude-plugin/` is a directory, so the payload manifest inside it ships).
@@ -43,6 +43,7 @@ struct Skill {
 /// `task`: the agent-facing half of `vibe task`; the README is the human half.
 /// `config`: the store model — what `~/.config/vibe` holds, how install and sync project it, and
 /// why a host's own file is never the place to edit. The CLI reference stays in `docs/cli.md`.
+/// `debug`: the method of a diagnosis and its debugger agent; the runs are counted by `vibe debug`.
 const SKILLS: &[Skill] = &[
     Skill {
         name: "vibe",
@@ -109,6 +110,12 @@ const SKILLS: &[Skill] = &[
         dir: "config",
         source: "config",
         allow: &["SKILL.md", "checks.md"],
+    },
+    Skill {
+        name: "debug",
+        dir: "debug",
+        source: "debug",
+        allow: &["SKILL.md", "agents/"],
     },
 ];
 

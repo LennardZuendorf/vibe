@@ -3,7 +3,7 @@ name: vibe
 description: >-
   Use when starting any work in a vibe repository: a fix, feature, review, plan, resume or setup. Load it first.
 user-invocable: true
-argument-hint: "[spec|flow|strategy|quick|review|task|config]"
+argument-hint: "[spec|flow|strategy|quick|review|task|config|debug]"
 compatibility: "Required: vibe. Optional: bash, jq."
 metadata:
   author: lennarddib
@@ -14,8 +14,8 @@ metadata:
 
 ## What this is
 
-vibe is a workflow harness for coding agents. One cursor decides where the work is, and seven
-capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task` and `config`.
+vibe is a workflow harness for coding agents. One cursor decides where the work is, and eight
+capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config` and `debug`.
 This skill is the entry point. It owns the cursor, states the precedence, and points at the one
 capability skill the request needs. Load that skill after this one, never instead of it.
 
@@ -61,6 +61,7 @@ Take the first row that matches. When the work also needs a later row, load that
 | Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+| Find why a defect happens when the cause cannot be read from the code, or `/vibe:debug` | `debug` | the diagnosis: reproduce, probe, count the runs, accept a cause; `quick` then fixes |
 | Any other change to code or docs: a bug, a typo, a rename, a flag, a command, a feature asked for outright | `quick` | the quick track, its states and the request rule |
 
 Choose the workspace before design: before new work, check `vibe task list --json` and resume

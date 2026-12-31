@@ -258,6 +258,7 @@ fn build(vibe_bin: &Path, version: &str) -> Result<Vec<Out>, String> {
                 out.push(("claude/commands/flow.md".into(), flow_cmd.to_vec(), false));
                 for (path, bytes, exec) in embedded::EMBEDDED {
                     let agent = [
+                        "skills/debug/agents/",
                         "skills/flow/agents/",
                         "skills/spec/agents/",
                         "skills/task/agents/",

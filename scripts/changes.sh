@@ -66,7 +66,7 @@ classify() { # classify <status> <path>
     AGENTS.md|CLAUDE.md|README.md|docs/*.md|*/README.md|flow/AGENTS.md|spec/AGENTS.md)
       docs=true spec=true ;;
     # Markdown and data that ship to users are code.
-    flow/*|spec/*|vibe/*|quick/*|strategy/*|review/*|tasks/*|config/*) test=true e2e=true ;;
+    flow/*|spec/*|vibe/*|quick/*|strategy/*|review/*|tasks/*|config/*|debug/*) test=true e2e=true ;;
     *) printf 'changes: no rule for %s\n' "$path" >&2; everything ;;
   esac
   case $path in *.sh) lint=true ;; esac
