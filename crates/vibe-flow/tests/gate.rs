@@ -405,25 +405,6 @@ mod review_binding {
             gate(&case.root, "{\"stop_hook_active\":true}"),
             (0, String::new(), String::new())
         );
-
-        let quick = bound(
-            "bound-human",
-            "quick.verify",
-            &front("human_needed", RUN_ID, &c),
-            Store::File(record("human_needed", &c)),
-        );
-        let (code, stderr, _) = gate(&quick.root, "{}");
-        assert_eq!(code, 2);
-        assert!(
-            stderr.starts_with(
-                "vibe-gate: BLOCKED — the review verdict is human_needed, not passed.\n"
-            ),
-            "{stderr}"
-        );
-        assert!(
-            stderr.contains("vibe flow state set quick.fix and fix them"),
-            "{stderr}"
-        );
     }
 
     #[test]
@@ -1089,6 +1070,58 @@ mod receipt_scope {
         let (code, err) = ship(&root);
         assert_eq!(code, 1, "{err}");
         assert!(err.contains("changed since the review"), "{err}");
+    }
+
+    #[test]
+    fn a_human_needed_verdict_lets_the_turn_end_so_the_user_can_be_asked() {
+        let (root, receipt) = shipping("stop-human");
+        let paths = support::paths_for(&root);
+        verdict(&root, &receipt, "human_needed");
+        let (code, err) = stop(&paths);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            err,
+            "vibe-gate: the review verdict is human_needed — ask the user; the ship gate still needs their yes. (warn-only)\n"
+        );
+        // Ending the turn is not shipping.
+        let (code, _, err) = support::run(&root, &["state", "set", "feature.compound"]);
+        assert_eq!(code, 1);
+        assert!(err.contains("is a human gate"), "{err}");
+
+        verdict(&root, &receipt, "gaps_found");
+        assert_eq!(stop(&paths).0, 2);
+
+        verdict(&root, &receipt, "human_needed");
+        let edited = fs::read_to_string(&receipt)
+            .expect("receipt")
+            .replace("verdict: human_needed", "verdict: passed");
+        fs::write(&receipt, edited).expect("receipt");
+        let (code, err) = stop(&paths);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("does not match its review run"), "{err}");
+
+        verdict(&root, &receipt, "human_needed");
+        fs::write(root.join("work.rs"), "fn other() {}\n").expect("edit");
+        age(&root.join("work.rs"), 60);
+        let (code, err) = stop(&paths);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("changed since the review"), "{err}");
+    }
+
+    #[test]
+    fn a_human_needed_quick_review_lets_the_turn_end_but_not_the_wrap_up() {
+        let (root, paths) = repo("stop-human-quick");
+        let receipt = root.join(".vibe/run/flow/evidence/quick.md");
+        verdict(&root, &receipt, "human_needed");
+        let (code, err) = stop(&paths);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            err,
+            "vibe-gate: the review verdict is human_needed — ask the user; `vibe flow compound` still refuses it. (warn-only)\n"
+        );
+        let (code, _, err) = support::run(&root, &["compound", "--no-lesson", "none"]);
+        assert_eq!(code, 1, "{err}");
+        assert!(err.contains("human_needed, not passed"), "{err}");
     }
 
     #[test]

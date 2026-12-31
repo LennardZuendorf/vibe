@@ -422,6 +422,12 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Tags:** strategy.spec, feature.plan, planning, review
 **Date:** 2026-12-29
 
+### Do not make the ship review wait for a later step
+**Pattern:** A review with no findings ended `human_needed` twice. It could not run the check command, and the plan left spec edits to the wrap-up, which only starts after the review.
+**Rule:** Before the review, write each check result into the plan with its commit. Name the steps that come after the gate when you ask for approval, so that one answer also covers `human_needed` for them.
+**Tags:** review, planning, feature.verify, feature.plan
+**Date:** 2026-12-30
+
 ### A dogfood proves only what the session loaded
 **Pattern:** After a reinstall at the same version, Claude kept the cached plugin, and an open session kept the old agent text. A dogfood of new builder rules ran the old ones.
 **Rule:** Before you count a real run as proof, check what it ran: compare the installed files with the branch, start a new session, or have the agent quote the rule under test.

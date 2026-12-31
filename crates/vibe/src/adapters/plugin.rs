@@ -4,12 +4,16 @@
 //! host, the host's `plugin` commands against that directory. Each run is recorded in the state
 //! as a [`PluginAction`]; a changed version, binary path, directory or scope is an upgrade: the
 //! recorded plugin and marketplace are removed, then the new ones are added.
+//!
+//! Claude also keeps its own copy of the plugin, keyed by the version, so a rebuild with other
+//! files needs an uninstall and an install. A stamp in `state.targets` tells the builds apart.
 use std::path::{Path, PathBuf};
 
 use vibe_core::markers::Style;
 
 use super::{Ctx, shared};
 use crate::paths::{Harness, Scope};
+use crate::payload;
 use crate::plan::{CliOp, Note, OnFailure, OwnedEdit, PlanItem, Projection, block_item};
 use crate::state::{PluginAction, is_host_key, plugin_key};
 
@@ -19,6 +23,9 @@ const PLUGIN: &str = "vibe";
 const MARKETPLACE: &str = "vibe";
 /// Target key prefix of the project-level Codex config block.
 pub(crate) const CODEX_PROJECT_KEY: &str = "codex:plugin-project:";
+
+/// Target key prefix of the Claude payload stamp; the plugin action's key follows.
+const CLAUDE_STAMP_PREFIX: &str = "claude:payload:";
 
 /// What `vibe install` points the host at.
 #[derive(Clone, Debug)]
@@ -223,11 +230,35 @@ fn push_market_remove(
 }
 
 fn drop_record(key: &str, at: Option<usize>, p: &mut Projection) {
+    let at = at.unwrap_or(usize::MAX);
     p.edits.push((
-        at.unwrap_or(usize::MAX),
+        at,
         OwnedEdit::PluginAction {
             key: key.to_string(),
             action: None,
+        },
+    ));
+    if is_host_key(key, Harness::Claude) {
+        p.edits.push((
+            at,
+            OwnedEdit::Target {
+                key: format!("{CLAUDE_STAMP_PREFIX}{key}"),
+                hash: None,
+            },
+        ));
+    }
+}
+
+/// Records `want` as not yet installed once item `at` succeeds.
+fn record_uninstalled(p: &mut Projection, at: usize, key: &str, want: &PluginAction) {
+    p.edits.push((
+        at,
+        OwnedEdit::PluginAction {
+            key: key.to_string(),
+            action: Some(PluginAction {
+                installed: false,
+                ..want.clone()
+            }),
         },
     ));
 }
@@ -347,8 +378,16 @@ pub fn plan_install(ctx: &Ctx, h: Harness, t: &PluginTarget) -> Projection {
             ..c.clone()
         } == want
     });
-    let done = same && current.is_some_and(|c| c.installed);
-    if !done {
+    let installed = same && current.is_some_and(|c| c.installed);
+    // A payload that cannot be rendered cannot be laid down either; the run fails on that.
+    let stamp = (h == Harness::Claude)
+        .then(|| payload::claude_fingerprint(ctx.vibe_bin, &t.version).ok())
+        .flatten()
+        .map(|hash| (format!("{CLAUDE_STAMP_PREFIX}{key}"), hash));
+    let stale = stamp
+        .as_ref()
+        .is_some_and(|(k, hash)| ctx.state.targets.get(k) != Some(hash));
+    if !installed || stale {
         let repo = project_dir(h, &t.scope).map(Path::to_path_buf);
         let flag = scope_flag(&t.scope);
         // `same` and not installed: an earlier install registered the marketplace and stopped
@@ -391,17 +430,14 @@ pub fn plan_install(ctx: &Ctx, h: Harness, t: &PluginTarget) -> Projection {
                 );
                 // Only the marketplace is registered once this call succeeds: record that, so
                 // an uninstall or a retry sees it even if the install call fails.
-                p.edits.push((
-                    at,
-                    OwnedEdit::PluginAction {
-                        key: key.clone(),
-                        action: Some(PluginAction {
-                            installed: false,
-                            ..want.clone()
-                        }),
-                    },
-                ));
+                record_uninstalled(&mut p, at, &key, &want);
             }
+        } else if installed
+            // The same version with other files: only an uninstall drops the host's copy. A
+            // failed one stops the chain, so no stamp claims a refresh that did not happen.
+            && let Some(at) = push_uninstall(h, &want, OnFailure::GoneIfAbsent, &mut p)
+        {
+            record_uninstalled(&mut p, at, &key, &want);
         }
         let at = push_cli(
             &mut p,
@@ -417,6 +453,15 @@ pub fn plan_install(ctx: &Ctx, h: Harness, t: &PluginTarget) -> Projection {
                 action: Some(want),
             },
         ));
+        if let Some((key, hash)) = stamp {
+            p.edits.push((
+                at,
+                OwnedEdit::Target {
+                    key,
+                    hash: Some(hash),
+                },
+            ));
+        }
         if h == Harness::Codex {
             p.notes.push(Note::Info(
                 "codex: ACTION NEEDED \u{2014} new or changed vibe hooks do not run until you trust them: open /hooks in Codex"

@@ -2,7 +2,7 @@
 type: hub
 scope: technical
 children: [tech/ci.md, concepts/architecture-overview.md, concepts/cross-tool-contracts.md, concepts/engine-module-boundaries.md, concepts/risks-and-mitigations.md, platform/layers.md, platform/file-layout.md, platform/adapter-contract.md, tech/contracts.md, tech/rust.md, tech/spec.md, tech/cli.md, tech/evals.md, tech/flow-review.md, tech/flow-review-summary.md, tech/milestone-spec-feature-contract.md]
-updated: 2026-12-25
+updated: 2026-12-31
 ---
 
 # vibe — Technical Architecture
@@ -11,8 +11,8 @@ Vibe is one product with four concerns, kept apart by narrow interfaces
 ([D52](decisions/d52-one-product-four-concerns.md)); part and tech notes say
 "tool" for "concern". Memory (spec) owns documents, feature artifact backends and
 validation. Flow owns the cursor for planned work, evidence and review. Steering
-owns the house rules and their projection into every host. Tasks (cli) own
-isolated working copies. Host adapters carry all four.
+owns the house rules and their projection into every host. Tasks (cli) own the
+view of every task on the machine; the host or the agent makes the worktrees. Host adapters carry all four.
 
 The session you work in does the work
 ([D53](decisions/d53-one-orchestrator-session-guided.md)). vibe starts a process
@@ -54,7 +54,7 @@ order lives in the [product milestones](concepts/product-milestones.md).
 | [tech-contracts.md](tech/contracts.md) | Payload, marker grammar, provider manifest, spec JSON — schemas, examples, exit codes, versioning. |
 | [tech-rust.md](tech/rust.md) | Workspace, crates, behaviour tests, distribution. |
 | [tech-spec.md](tech/spec.md) | Root discovery, migration, OpenSpec interchange, strictness, subagents, hooks. |
-| [tech-cli.md](tech/cli.md) | The `vibe` binary, the global store, the workspace registry and task workspaces. |
+| [tech-cli.md](tech/cli.md) | The `vibe` binary, the global store and the status screen. |
 | [ci.md](tech/ci.md) | CI jobs, the change rules and where tests go. |
 | [evals.md](tech/evals.md) | How agent behaviour is measured: tiers, cases, baseline, exit criteria. |
 | [flow-review.md](tech/flow-review.md) | Independent review. |

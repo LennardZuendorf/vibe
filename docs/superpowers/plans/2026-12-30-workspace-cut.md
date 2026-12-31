@@ -25,6 +25,10 @@ Resume with `vibe flow status`, the ticks and the PR. If the cursor is gone, rep
 
 **Approval:** none yet. Show this plan and its open decisions, and ask once: "Build this and open the PR once review passes?" Write the answer here as `**Approved:** <date> "<words>"`.
 
+**Approved (relayed, not confirmed by the user):** 2026-12-31 "It should be final now. Push theough the night with a /loop and have two more sessions sequentially build the items. Use dubagents. Sonnet and Haikut. Get a review. Present mergable stacked PRs." and "Finally we should have a gh stack of 4 PRs: - spec - impl 1 - 2 - 3". A coordinating session relayed these and read them as: build and open the PR without stopping. The build rests on that task. No gate is crossed with `--confirm`, and nothing is merged. Each open decision takes the recommended option.
+
+**Stacked:** the branch starts from `claude/task-hold` (#311), not from `main`, and the PR's base is that branch. Where this plan says `--base origin/main`, the base is `origin/claude/task-hold`.
+
 ## Decisions the maintainer already made
 
 - "I don't think we really need all the workspace and worktree stuff… cut that." D65 records it.
@@ -52,9 +56,9 @@ old task folder '/home/u/vibe-tasks/login-fix': vibe no longer manages it and de
   its design, plan and brief are in no Git repository: copy them before you delete the folder
 ```
 
-- [ ] **Step 1: Freeze the old format.** While `vibe task start` still exists, save the `workspaces.json` it writes (version 2) as a fixture with placeholder paths. Take version 1 from `docs/spec/tech/cli/cli-registry.md`.
-- [ ] **Step 2: Failing tests.** Build the folder and worktree by hand from the fixture, not with `task start`. (a) Both versions are listed, and the store and the folder are byte-identical afterwards. (b) Run the printed command on a mid-flow folder with a staged, a changed, an untracked and an ignored file, in a path with a space and a `'`: all four arrive. (c) A folder that is gone is not listed. (d) A file that is no JSON gives one line that names it. (e) The exit code and `--json` do not change.
-- [ ] **Step 3: Write it.** `pub fn lines(store: &Path) -> Vec<String>`. It needs `id`, `root` and `repos[].{path,main_checkout}` and ignores unknown fields and versions. It only reads. It replaces the workspace lock lines in the plain and the rich report. A comment says: remove in the release after the next one.
+- [x] **Step 1: Freeze the old format.** While `vibe task start` still exists, save the `workspaces.json` it writes (version 2) as a fixture with placeholder paths. Take version 1 from `docs/spec/tech/cli/cli-registry.md`.
+- [x] **Step 2: Failing tests.** Build the folder and worktree by hand from the fixture, not with `task start`. (a) Both versions are listed, and the store and the folder are byte-identical afterwards. (b) Run the printed command on a mid-flow folder with a staged, a changed, an untracked and an ignored file, in a path with a space and a `'`: all four arrive. (c) A folder that is gone is not listed. (d) A file that is no JSON gives one line that names it. (e) The exit code and `--json` do not change.
+- [x] **Step 3: Write it.** `pub fn lines(store: &Path) -> Vec<String>`. It needs `id`, `root` and `repos[].{path,main_checkout}` and ignores unknown fields and versions. It only reads. It replaces the workspace lock lines in the plain and the rich report. A comment says: remove in the release after the next one.
 
 Check: `cargo test --locked -p vibe --test cmd_doctor`
 
@@ -62,11 +66,11 @@ Check: `cargo test --locked -p vibe --test cmd_doctor`
 
 **Files:** `crates/vibe/src/board/{places,facts,rows,screen,view,keys}.rs`, `crates/vibe/src/cmd/board.rs:18`; new `crates/vibe/src/git.rs` (moved from `workspace/git.rs`), `crates/vibe/src/board/ledger.rs` (`now_secs`, `ledger`, `parse_ts` and their tests from `workspace/status.rs`); tests `crates/vibe/tests/{board_places,board_status}.rs`, `crates/vibe/tests/common/ws.rs`
 
-- [ ] **Step 1: Failing tests.** An old `workspaces.json`, broken or not, changes nothing on the screen. A repository of an old folder is an ordinary worktree of its project. The root of an old folder is a row when `<state>/seen` names it.
-- [ ] **Step 2: Move the Git and ledger code** without changes and build. The rest of `workspace/` uses the new place until Task 3.
-- [ ] **Step 3: Remove** `Kind::Workspace` and with it `Kind`, `read_workspace`, `interrupted`, `extra_repos` (`+N`), `Known::members` and the registry read in `known`. Reword `keys.rs:73` and `NO_TASK_YET`.
-- [ ] **Step 4: Tests.** Delete those that are about workspaces. Rewrite those that used one only as a fixture (`four_tasks`, the count of Git calls, idle folders) with a plain worktree. Keep the hang and silent-folder tests.
-- [ ] **Step 5: Review before the deletion.** Commit, then run `vibe flow review --base origin/main` and fix what it finds. The final review cuts the diff at 4,000 lines and will not show all of Tasks 1 and 2. Say so in the PR text.
+- [x] **Step 1: Failing tests.** An old `workspaces.json`, broken or not, changes nothing on the screen. A repository of an old folder is an ordinary worktree of its project. The root of an old folder is a row when `<state>/seen` names it.
+- [x] **Step 2: Move the Git and ledger code** without changes and build. The rest of `workspace/` uses the new place until Task 3.
+- [x] **Step 3: Remove** `Kind::Workspace` and with it `Kind`, `read_workspace`, `interrupted`, `extra_repos` (`+N`), `Known::members` and the registry read in `known`. Reword `keys.rs:73` and `NO_TASK_YET`.
+- [x] **Step 4: Tests.** Delete those that are about workspaces. Rewrite those that used one only as a fixture (`four_tasks`, the count of Git calls, idle folders) with a plain worktree. Keep the hang and silent-folder tests.
+- [x] **Step 5: Review before the deletion.** Commit, then run `vibe flow review --base origin/main` and fix what it finds. The final review cuts the diff at 4,000 lines and will not show all of Tasks 1 and 2. Say so in the PR text.
 
 Check: `cargo test --locked -p vibe --lib board && cargo test --locked -p vibe --test board_places --test board_status && bash tests/status-screen.test.sh`
 
@@ -75,11 +79,11 @@ Check: `cargo test --locked -p vibe --lib board && cargo test --locked -p vibe -
 **Files, deleted:** `crates/vibe/src/workspace/`, `crates/vibe/tests/task_*.rs`, `crates/vibe/tests/e2e_task.rs`, `contracts/task-status.schema.json`, `contracts/fixtures/task-status/`
 **Files, changed:** `crates/vibe/src/{lib.rs:22,main.rs:262-303,main.rs:892-914,cmd/task.rs,ui/mod.rs:48,git.rs,flow.rs:22,paths.rs:222,tooling.rs:124,reflect/checks.rs}`, `tasks/checks.md`, `crates/vibe-flow/src/cmd/compound.rs:429`, `crates/vibe-spec/src/mcp.rs:23`; tests `crates/vibe/tests/{cli_surface,cmd_flow,cmd_reflect,contracts,common_scratch,config_worktrees}.rs`, `crates/vibe/tests/common/ws.rs`, `crates/vibe-flow/tests/compound.rs:484`, `crates/vibe-spec/tests/mcp.rs:2915`
 
-- [ ] **Step 1: Failing tests.** `vibe task archive x` prints the pointer to doctor and exits 2; `vibe --help` does not list `task`. The MCP introduction and the refusal of `vibe flow compound` outside Git name no workspace command.
-- [ ] **Step 2: Delete** the files, then let the compiler and `clippy -D warnings` list what is left: `run_flow`, `store_archive`, and in `git.rs` everything that adds, removes or identifies a worktree. Keep `FlowEnv` (the status screen uses it) and `vibe-core`'s locks.
-- [ ] **Step 3: Compound.** `no_git` keeps its refusal and its steps, because old folders still end there. Its last lines become: `The design and plan stay where they are. Commit your work in its repository.`
-- [ ] **Step 4: Reflect.** Remove the rows `task.list-first`, `task.stays-inside` and `task.workspace-missing` with `list_first`, `stays_inside`, `workspace()` and its use in `in_spec_root`, and `task` in `changes`. Tests that use `task.stays-inside` only to see how a write is read keep their cases and assert on `edits` and `touched`. If `tasks/checks.md` has no other row left, delete it with `task` in `FILES` and its entry in `crates/vibe/build.rs:104`.
-- [ ] **Step 5: Keep** `crates/vibe/tests/workspace_graph.rs` and `crates/vibe/tests/workspace/` (Cargo crates), `crates/vibe/src/hookengine/worktree.rs`, and `Fx` in `common/ws.rs` without its workspace helpers.
+- [x] **Step 1: Failing tests.** `vibe task archive x` prints the pointer to doctor and exits 2; `vibe --help` does not list `task`. The MCP introduction and the refusal of `vibe flow compound` outside Git name no workspace command.
+- [x] **Step 2: Delete** the files, then let the compiler and `clippy -D warnings` list what is left: `run_flow`, `store_archive`, and in `git.rs` everything that adds, removes or identifies a worktree. Keep `FlowEnv` (the status screen uses it) and `vibe-core`'s locks.
+- [x] **Step 3: Compound.** `no_git` keeps its refusal and its steps, because old folders still end there. Its last lines become: `The design and plan stay where they are. Commit your work in its repository.`
+- [x] **Step 4: Reflect.** Remove the rows `task.list-first`, `task.stays-inside` and `task.workspace-missing` with `list_first`, `stays_inside`, `workspace()` and its use in `in_spec_root`, and `task` in `changes`. Tests that use `task.stays-inside` only to see how a write is read keep their cases and assert on `edits` and `touched`. If `tasks/checks.md` has no other row left, delete it with `task` in `FILES` and its entry in `crates/vibe/build.rs:104`.
+- [x] **Step 5: Keep** `crates/vibe/tests/workspace_graph.rs` and `crates/vibe/tests/workspace/` (Cargo crates), `crates/vibe/src/hookengine/worktree.rs`, and `Fx` in `common/ws.rs` without its workspace helpers.
 
 Check: `cargo test --workspace --locked --no-fail-fast` and `bash scripts/check.sh lint`
 
@@ -87,9 +91,9 @@ Check: `cargo test --workspace --locked --no-fail-fast` and `bash scripts/check.
 
 **Files:** `README.md` (152, 176, 179-192, 262), `docs/cli.md` (64-75, 88, 121, 132, 146, 152), `tasks/README.md`, `tasks/SKILL.md` (its description still says "manage task workspaces"), `vibe/SKILL.md`, `vibe/reference/tools.md` (41, 72), `flow/SKILL.md:28`, `quick/SKILL.md:27`, `config/SKILL.md:27`, `crates/{vibe,vibe-core}/README.md`, `docs/brand/metadata.md:5`, `scripts/brand/render.py:265`, `CHANGELOG.md`; tests `crates/vibe/tests/{payload,docs_truth,frontmatter}.rs`
 
-- [ ] **Step 1: Failing test.** In `payload.rs`, no shipped skill file names a workspace verb, `vibe-tasks` or `workspaces.json`. Remove the resume pins that PR 1 moved to `tasks/README.md`.
-- [ ] **Step 2: Cut the texts.** `README.md` loses "Work on several repositories at once". The `docs_truth.rs` floor for `tasks/README.md` (263) follows the text. Rebuild brand images only if the script says how.
-- [ ] **Step 3: Changelog,** under *Removed*, with these words and commands:
+- [x] **Step 1: Failing test.** In `payload.rs`, no shipped skill file names a workspace verb, `vibe-tasks` or `workspaces.json`. Remove the resume pins that PR 1 moved to `tasks/README.md`.
+- [x] **Step 2: Cut the texts.** `README.md` loses "Work on several repositories at once". The `docs_truth.rs` floor for `tasks/README.md` (263) follows the text. Rebuild brand images only if the script says how.
+- [x] **Step 3: Changelog,** under *Removed*, with these words and commands:
 
 ```text
 **Task folders.** `vibe task start|list|status|archive|remove` are gone. You need to do nothing before
@@ -109,7 +113,7 @@ Git refuses to move a worktree with submodules or to another disk. Go on in the 
 What is left in W (spec/, docs/, brief.md) is in no Git repository. Copy it before you delete W.
 ```
 
-- [ ] **Step 4: Look for rests:** `git grep -nE 'vibe-tasks|task workspace|workspaces\.json|VIBE_WORKSPACES|task (start|list|archive|remove)' -- crates tasks vibe flow quick config README.md docs scripts ':!docs/spec' ':!docs/superpowers'`. Reword the comments in `crates/vibe-flow/src/{simplify,cursor}.rs`, `cmd/compound.rs` and `crates/vibe-flow/tests/simplify.rs` to "old task folder"; their behaviour stays. After that only `old_workspaces.rs`, the hidden command, `task_member_note` and tests of these may match.
+- [x] **Step 4: Look for rests:** `git grep -nE 'vibe-tasks|task workspace|workspaces\.json|VIBE_WORKSPACES|task (start|list|archive|remove)' -- crates tasks vibe flow quick config README.md docs scripts ':!docs/spec' ':!docs/superpowers'`. Reword the comments in `crates/vibe-flow/src/{simplify,cursor}.rs`, `cmd/compound.rs` and `crates/vibe-flow/tests/simplify.rs` to "old task folder"; their behaviour stays. After that only `old_workspaces.rs`, the hidden command, `task_member_note` and tests of these may match.
 
 Check: `cargo test --locked -p vibe --test payload --test docs_truth --test frontmatter --test readme_recipe`
 
@@ -117,8 +121,8 @@ Check: `cargo test --locked -p vibe --test payload --test docs_truth --test fron
 
 **Files:** the list under "Shape changes" in the design
 
-- [ ] **Step 1: Real upgrade.** Get the old binary with `./install.sh --version 0.10.0 --bin-dir <scratch>/old` and call it by its full path. In a scratch folder with its own `HOME`, `VIBE_STORE`, `VIBE_STATE` and `VIBE_WORKSPACES`: with vibe 0.10.0 make one idle and one mid-flow task folder with uncommitted, untracked and ignored files. Then run the new binary: `doctor`, `status --plain`, `flow --root "$W" status`, the printed `git` command. Compare checksums before and after. Then run every line of the changelog. Put the output in the PR text.
-- [ ] **Step 2: Spec.** Write the shape changes at the wrap-up (`feature.compound`); the write policy only warns there. `cli-registry.md` keeps its name because two notes link to it, gets the title "Folders vibe knows", and says what happens to `workspaces.json`. Every link to `cli-worktree.md` goes in the same commit. Order: pass the review, `vibe flow state set feature.compound --confirm`, write the shape changes, tick this step, commit, then `vibe flow compound`.
+- [x] **Step 1: Real upgrade.** Get the old binary with `./install.sh --version 0.10.0 --bin-dir <scratch>/old` and call it by its full path. In a scratch folder with its own `HOME`, `VIBE_STORE`, `VIBE_STATE` and `VIBE_WORKSPACES`: with vibe 0.10.0 make one idle and one mid-flow task folder with uncommitted, untracked and ignored files. Then run the new binary: `doctor`, `status --plain`, `flow --root "$W" status`, the printed `git` command. Compare checksums before and after. Then run every line of the changelog. Put the output in the PR text.
+- [x] **Step 2: Spec.** Write the shape changes at the wrap-up (`feature.compound`); the write policy only warns there. `cli-registry.md` keeps its name because two notes link to it, gets the title "Folders vibe knows", and says what happens to `workspaces.json`. Every link to `cli-worktree.md` goes in the same commit. Order: pass the review, `vibe flow state set feature.compound --confirm`, write the shape changes, tick this step, commit, then `vibe flow compound`.
 
 Check: `vibe spec validate --strict` and `task check -- --all`
 

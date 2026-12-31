@@ -640,9 +640,7 @@ impl Pen<'_> {
             (rows.iter().map(width)).max().unwrap_or(0).max(cells(head))
         };
         let mark = self.mark();
-        let name = widest("Task", &|row| {
-            cells(&self.style.clean(&row.name)) + cells(&extra_repos(row))
-        });
+        let name = widest("Task", &|row| cells(&self.style.clean(&row.name)));
         let flow = widest("Flow", &|row| cells(&self.style.clean(&row.state)));
         let plan = |bar: bool| {
             widest("Plan", &|row| {
@@ -711,9 +709,7 @@ impl Pen<'_> {
             ""
         };
         let gap = " ".repeat(columns.gap);
-        let extra = extra_repos(row);
-        let room = columns.task.saturating_sub(cells(&extra));
-        let name = self.cut(&self.style.clean(&row.name), room) + &extra;
+        let name = self.cut(&self.style.clean(&row.name), columns.task);
         let mut spans = vec![
             self.paint(VOLT, self.fit(here, columns.mark)),
             Span::raw(self.fit(&name, columns.task) + &gap),
@@ -929,21 +925,13 @@ impl Pen<'_> {
         let path = self.short_path(&row.facts.place.path);
         // Without any repository an old answer is no answer, not a folder outside Git.
         let git = (row.facts.git.as_ref()).filter(|git| !(git.old && git.repos.is_empty()));
-        let repos = git.map_or(&[][..], |git| &git.repos);
-        let old = repos.iter().map(old).find(|note| !note.is_empty());
-        let branch = match (git, repos) {
-            (None, _) => format!("branch {}", self.pending()),
-            (_, []) => String::new(),
-            (_, [repo]) => self.branch(repo),
-            (_, repos) => format!("{} repositories", repos.len()),
+        let repo = git.and_then(|git| git.repos.first());
+        let (branch, unsaved) = match (git, repo) {
+            (None, _) => (format!("branch {}", self.pending()), self.unsaved(None)),
+            (Some(_), None) => (String::new(), String::new()),
+            (_, Some(repo)) => (self.branch(repo), self.unsaved(repo.unsaved)),
         };
-        let unsaved = match git {
-            Some(_) if repos.is_empty() => String::new(),
-            _ => {
-                let all = repos.iter().map(|repo| repo.unsaved).sum::<Option<usize>>();
-                self.unsaved(all.filter(|_| git.is_some()))
-            }
-        };
+        let old = repo.map(old);
         self.with_notes(&path, &branch, &[&unsaved, old.unwrap_or_default()])
     }
 
@@ -1045,14 +1033,6 @@ impl Pen<'_> {
             }
         }
         lines.push(self.entry("Folder", self.folder(row)));
-        let repos = row.facts.git.as_ref().map_or(&[][..], |git| &git.repos);
-        if repos.len() > 1 {
-            lines.push(Line::default());
-            lines.push(self.rail("Repositories", &repos.len().to_string()));
-            for repo in repos {
-                lines.extend(self.repository(repo));
-            }
-        }
         if !row.facts.moves.is_empty() {
             lines.push(Line::default());
             lines.push(self.rail("Last flow moves", "newest first"));
@@ -1063,27 +1043,6 @@ impl Pen<'_> {
             }
         }
         lines
-    }
-
-    /// One line per repository, or two when the notes do not fit beside the name.
-    fn repository(&self, repo: &RepoGit) -> Vec<Line<'static>> {
-        let name = format!("{:1$}{2}", "", self.mark(), self.style.clean(&repo.name));
-        let branch = self.branch(repo);
-        let unsaved = self.unsaved(repo.unsaved);
-        let kept: Vec<&str> = [unsaved.as_str(), old(repo)]
-            .into_iter()
-            .filter(|note| !note.is_empty())
-            .collect();
-        let room = self.width.saturating_sub(cells(&name));
-        let notes = self.notes(&branch, &kept, usize::MAX);
-        if cells(&notes) <= room {
-            return vec![vec![Span::raw(name), self.paint(SMOKE, notes)].into()];
-        }
-        let mut notes = self.notes(&branch, &kept, self.width);
-        if cells(&notes) > self.width {
-            notes = kept.join(" ");
-        }
-        vec![self.cut(&name, self.width).into(), self.quiet(&notes)]
     }
 
     /// Every task of the plan with its count.
@@ -1190,14 +1149,6 @@ fn old(repo: &RepoGit) -> &'static str {
     if repo.old && kept { "old" } else { "" }
 }
 
-/// ` +1` for a workspace with a second repository.
-fn extra_repos(row: &Row) -> String {
-    match row.extra_repos {
-        0 => String::new(),
-        more => format!(" +{more}"),
-    }
-}
-
 fn push(lines: &mut [String], text: &str) {
     if let Some(line) = lines.last_mut() {
         line.push_str(text);
@@ -1231,7 +1182,7 @@ pub(super) mod tests {
 
     use super::*;
     use crate::board::facts::{Facts, GitFacts, UNKNOWN};
-    use crate::board::places::{Kind, Place};
+    use crate::board::places::Place;
     use crate::board::rows::board;
 
     pub(in crate::board) const NOW: u64 = 1_800_000_000;
@@ -1252,7 +1203,6 @@ pub(super) mod tests {
         Facts {
             place: Place {
                 path: path.clone(),
-                kind: Kind::Checkout,
                 group: group.to_string(),
                 global_first: false,
             },
@@ -1267,17 +1217,16 @@ pub(super) mod tests {
             verdict_at: None,
             moves: Vec::new(),
             git: Some(GitFacts {
-                repos: vec![repo(name, Some(name), Some(0))],
+                repos: vec![repo(Some(name), Some(0))],
                 ..GitFacts::default()
             }),
             problems: Vec::new(),
         }
     }
 
-    fn repo(name: &str, branch: Option<&str>, unsaved: Option<usize>) -> RepoGit {
+    fn repo(branch: Option<&str>, unsaved: Option<usize>) -> RepoGit {
         RepoGit {
-            name: name.to_string(),
-            path: PathBuf::from("/home/me/code").join(name),
+            path: PathBuf::from("/home/me/code/api"),
             branch: branch.map(str::to_string),
             unsaved,
             touched: None,
@@ -1812,7 +1761,7 @@ pub(super) mod tests {
         let text = frame(&mut shown(Style::PLAIN, vec![facts]), 48, 18);
         assert!(text.contains("Folder  .../the/code/api    no"), "{text}");
 
-        let problem = "/srv/very/long/way/down/to/the/store/workspaces.json: not valid";
+        let problem = "/srv/very/long/way/down/to/the/store/registry.json: not valid";
         let mut view = View::new(Style::PLAIN, PathBuf::from("/home/me"));
         view.update(board(invented(), vec![problem.to_string()], NOW, false));
         let text = frame(&mut view, 48, 18);
@@ -1906,14 +1855,10 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn details_show_repositories_older_plans_and_whole_problems() {
+    fn details_show_older_plans_and_whole_problems() {
         let mut facts = task("api", "big", "feature.impl", 60);
         facts.git = Some(GitFacts {
-            repos: vec![
-                repo("api", Some("task/big"), Some(2)),
-                old(repo("web", None, Some(1))),
-                old(repo("docs", None, None)),
-            ],
+            repos: vec![old(repo(Some("task/big"), Some(2)))],
             old: true,
             ..GitFacts::default()
         });
@@ -1925,14 +1870,7 @@ pub(super) mod tests {
         let mut view = shown(MONO, vec![facts]);
         view.key(Key::Open);
         let text = frame(&mut view, 80, 60);
-        for want in [
-            "a long problem end\n",
-            "Older   2026-11-01-big.md",
-            "3 repositories    \u{2026} unsaved files    old",
-            "api    branch task/big    2 unsaved files\n",
-            "web    no branch    1 unsaved file    old\n",
-            "docs    branch \u{2026}    \u{2026} unsaved files\n",
-        ] {
+        for want in ["a long problem end\n", "Older   2026-11-01-big.md"] {
             assert!(text.contains(want), "{want}: {text}");
         }
         assert!(!text.contains("big: a long"), "{text}");
@@ -1986,13 +1924,13 @@ pub(super) mod tests {
                 ..GitFacts::default()
             })
         };
-        facts.git = kept(repo("api", Some("login"), Some(0)));
+        facts.git = kept(repo(Some("login"), Some(0)));
         let text = frame(&mut shown(MONO, vec![facts.clone()]), 80, 24);
         assert!(
             text.contains("branch login    no unsaved files    old\n"),
             "{text}"
         );
-        facts.git = kept(repo("api", None, None));
+        facts.git = kept(repo(None, None));
         let text = frame(&mut shown(MONO, vec![facts]), 80, 24);
         assert!(
             text.contains("branch \u{2026}    \u{2026} unsaved files\n"),
@@ -2003,8 +1941,8 @@ pub(super) mod tests {
     #[test]
     fn a_narrow_git_line_keeps_the_count_and_old() {
         let branch = format!("{}/the-tail", "x".repeat(51));
-        let many = repo("api", Some(&branch), Some(1234));
-        for (stale, repos) in [(false, 1), (true, 1), (false, 2), (true, 2)] {
+        let many = repo(Some(&branch), Some(1234));
+        for stale in [false, true] {
             let one = if stale {
                 old(many.clone())
             } else {
@@ -2012,7 +1950,7 @@ pub(super) mod tests {
             };
             let mut facts = task("api", "login", "feature.impl", 60);
             facts.git = Some(GitFacts {
-                repos: vec![one; repos],
+                repos: vec![one],
                 old: stale,
                 ..GitFacts::default()
             });
@@ -2024,15 +1962,12 @@ pub(super) mod tests {
                     let counted: Vec<_> = (text.lines())
                         .filter(|line| line.contains("unsaved"))
                         .collect();
-                    let lines = if keys.is_empty() || repos == 1 { 1 } else { 3 };
-                    assert_eq!(counted.len(), lines, "{width}: {text}");
+                    assert_eq!(counted.len(), 1, "{width}: {text}");
                     for line in counted {
-                        let count = line.contains("1234 unsaved files")
-                            || line.contains("2468 unsaved files");
-                        assert!(count, "{width}: {text}");
+                        assert!(line.contains("1234 unsaved files"), "{width}: {text}");
                         assert_eq!(line.ends_with(" old"), stale, "{width}: {text}");
                     }
-                    if width == 80 && repos == 1 {
+                    if width == 80 {
                         assert!(text.contains("the-tail    1234"), "{text}");
                         assert!(text.contains("branch \u{2026}"), "{text}");
                     }
@@ -2150,12 +2085,7 @@ pub(super) mod tests {
         facts.plan = plan(odd, &[(odd, 0, 1), (odd, 1, 1)]);
         facts.moves = vec![odd.to_string()];
         facts.problems = vec![odd.to_string()];
-        facts
-            .git
-            .as_mut()
-            .unwrap()
-            .repos
-            .push(repo(odd, Some(odd), None));
+        facts.git.as_mut().unwrap().repos[0].branch = Some(odd.to_string());
         for style in [MONO, Style::PLAIN] {
             let mut view = View::new(style, PathBuf::new());
             view.update(board(

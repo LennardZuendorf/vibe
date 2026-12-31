@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::candidate::tree_of;
-use crate::hook::{self, diagnostic_value};
+use crate::hook::{self, HumanNeeded, diagnostic_value};
 use crate::machine::Requirement;
 use crate::paths::FlowPaths;
 use crate::review::run::default_base;
@@ -149,14 +149,15 @@ fn reviewed(
         return Err("vibe state: ERROR: shipping needs a feature name, so that its review can be found. Pass it: vibe flow state set feature.compound <feature> --confirm\n".to_string());
     }
     let mut warnings = Vec::new();
-    let blocked = hook::evidence_receipt_check(
-        paths,
-        evidence,
-        feature,
-        &tree,
-        state == "feature.verify",
-        &mut |warning| warnings.push(warning.to_string()),
-    );
+    let human = if state == "feature.verify" {
+        HumanNeeded::Confirmed
+    } else {
+        HumanNeeded::Blocks
+    };
+    let blocked =
+        hook::evidence_receipt_check(paths, evidence, feature, &tree, human, &mut |warning| {
+            warnings.push(warning.to_string())
+        });
     match blocked {
         Some(why) => Err(why),
         None => Ok((!warnings.is_empty()).then(|| warnings.join("; "))),

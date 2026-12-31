@@ -1,6 +1,6 @@
 ---
 type: platform
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # Layers
@@ -10,7 +10,7 @@ updated: 2026-12-22
 | Memory | The spec root, feature artifacts, lessons, managed instruction blocks, project config | Repo, committed; personal tier in the user store |
 | Flow | Cursor and state machine for planned work, evidence, review | The `vibe` CLI |
 | Steering | Configuration projection, house rules, injected guidance | The `vibe` CLI and host files |
-| Tasks | Worktrees, per-repo cursors, the registry, bootstrap and cleanup | The `vibe` CLI |
+| Tasks | The status screen: reading Git worktrees, flow ledgers and remembered folders | The `vibe` CLI |
 | Core | Root resolution, atomic writes, marker grammar, hook input parsing | Internal to the CLI |
 | Contracts | Versioned formats for persisted state, payloads and the host boundary | Schemas and golden fixtures |
 | Hosts | Adapters, hook shims, plugin manifests, the installer | Per-host files and the installer |

@@ -480,8 +480,14 @@ fn a_root_without_git_is_refused_with_the_manual_steps() {
     for args in [&["--lesson", "-"][..], &["--lesson", "-", "--dry-run"]] {
         fx.refused(args, LESSON, "is no Git repository");
         fx.refused(args, LESSON, "vibe flow state set idle");
-        fx.refused(args, LESSON, "commit your work first");
-        fx.refused(args, LESSON, "vibe task archive <id>");
+        fx.refused(
+            args,
+            LESSON,
+            "The design and plan stay where they are. Commit your work in its repository.",
+        );
+        let (_, _, err) = fx.run_with(&[&["compound"][..], args].concat(), LESSON);
+        assert!(!err.contains("vibe task"), "{err}");
+        assert!(!err.contains("workspace"), "{err}");
     }
 }
 
