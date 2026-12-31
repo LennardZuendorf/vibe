@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-31-spec-lookup-wiring-design.md`
 
+**Approved:** 2026-12-31 "Approve. Without the eval spend" (plan and ship, asked for all three features; no paid evals)
+
 ## Global Constraints
 
 - Start after `spec-engine` is on the base: `vibe spec for docs/cli.md` must answer. If `vibe` on `PATH` is older, run `cargo install --path crates/vibe`.

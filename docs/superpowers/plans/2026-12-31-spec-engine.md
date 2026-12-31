@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-31-spec-engine-design.md`
 
+**Approved:** 2026-12-31 "Approve. Without the eval spend" (plan and ship, asked for all three features; no paid evals)
+
 It builds on `docs/superpowers/specs/2026-12-31-spec-model-design.md` (§ Lookup and "Scope added"). Read both.
 
 ## Global Constraints
