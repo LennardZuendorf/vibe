@@ -10,7 +10,7 @@ A repository keeps its durable knowledge in one place: why it exists, what it mu
 
 ## Spec and progress
 
-The spec can be ahead of the code: a requirement may be agreed before it is built. An agent treats it as the agreed target. What is not built yet shows in the plan in `docs/superpowers/`, not in the spec. If a build shows that a requirement is wrong, the agent says so and the fix goes through strategy.
+The spec can be ahead of the code: a requirement may be agreed before it is built. An agent treats it as the agreed target. The strategy report names what is not built yet (see the strategy flow), not the spec. If a build shows that a requirement is wrong, the agent says so and the fix goes through strategy.
 
 The model prescribes no pull request sequence. How the work is split is the user's choice for each feature.
 
@@ -89,3 +89,42 @@ Proposed contexts for this repository (my call): Memory, Flow, Steering, Tasks, 
 ## Open
 
 Does `plan.md` keep a short direction text, or should it go? The current milestone table would move to issues either way.
+
+## The strategy flow
+
+It follows what the `task` rework settled: the workflow owns the path and the machine holds the cursor and gate (D65); one approval that names what it covers; skill text first, engine later. The two states and the gate stay. No new states or commands.
+
+**Core, every time:**
+
+| Step | State | Does |
+|---|---|---|
+| 1. Align with you | `strategy.brainstorm` | Domain first (contexts, terms, how they relate), then requirements and direction. Nothing is written |
+| 2. You approve | gate | "Approve this direction and write it to the spec?" For a wording fix, your request is the approval |
+| 3. Write | `strategy.spec` | Write the spec, settle tensions, validate |
+
+**When it helps:**
+
+| Extra | When |
+|---|---|
+| `spec-scout` | The spec is too large to read directly |
+| Two fresh reviewers: one against your words, one for what to cut | A new or split context, or a direction across several features |
+| `spec-reviewer` | Requirements or decisions changed |
+| Push and pull request | You ask and there is a remote; the approval question then names them |
+| Issues for the features | Only when you ask (my call) |
+
+**Unbuilt requirements.** The strategy report, or its PR text, names what is agreed and not built. An agent that finds a requirement with no code says "agreed, not built", not "bug". Dropping a feature means strategy removes its requirements. Guest repositories have no strategy flow.
+
+**Into the task flow.** `/vibe:task` takes the brief or issue as before. The spec change must be on the task's base branch before the task branch starts, because the review reads cited rules as they were there. A stacked branch passes `--base <strategy branch>`.
+
+**Back from the task flow.** A wrong requirement becomes a tension note. The feature conforms, or it pauses: go to `idle`, settle the rule on its own branch and merge it, bring the base into the feature branch, delete the note, then pass the plan gate again. No tension is carried: wrap-up refuses while any exists.
+
+**A small direct change** may update a requirement in a context and shows the old and new text in its report. A product-wide requirement goes through strategy.
+
+**Changes needed.** The validator and write rule come first, then the texts.
+
+- `contexts/` in the validator, with `code:` optional, so a context can exist before its code.
+- A write rule for `contexts/`: allow `strategy.spec`, `setup.apply` and `quick.fix`; `feature.compound` warns that only declared shape changes go in.
+- Text: the `strategy`, `spec`, `flow`, `task`, `quick` and `vibe` skills, `spec-promoter`, the plan and product guides and templates, and the state exits that say "carried".
+- "Milestones" out of D56 and those texts.
+
+**Before the first feature here:** a strategy run has to settle the two tension notes, because every wrap-up is refused while they exist. It also settles D62 against the shipped `task` skill, and `plan.md`, which still names M1.
