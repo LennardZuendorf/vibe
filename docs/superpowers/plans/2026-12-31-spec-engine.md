@@ -197,7 +197,7 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
   Expected: PASS; `git diff AGENTS.md` changes only the invariants list.
 
   `--write` updates only the root `AGENTS.md`. Copy the changed `## Write invariants` list into `flow/reference/templates/AGENTS.md` by hand, then rerun the tests. `diff <(sed -n '/^## Write invariants/,/^Check a path/p' AGENTS.md) <(sed -n '/^## Write invariants/,/^Check a path/p' flow/reference/templates/AGENTS.md)` prints nothing.
-- [ ] **Step 5: Whole-feature check**
+- [x] **Step 5: Whole-feature check**
 
   Run: `bash scripts/check.sh check`
   Expected: PASS. `shellcheck` may not be on `PATH` and the lint step needs it: install it (`apt-get install -y shellcheck`). If that fails, run the other checks and report the shell lint as not run, never as passed.
