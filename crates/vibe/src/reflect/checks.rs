@@ -380,6 +380,8 @@ fn vibe_args(command: &[String]) -> Option<Vec<&str>> {
                 rest.next();
             }
             a if a.starts_with("--root=") || a.starts_with("--checkout=") => {}
+            // A help call runs nothing.
+            "--help" | "-h" => return None,
             a => args.push(a),
         }
     }
@@ -827,16 +829,38 @@ impl<'a> Work<'a> {
             .map(|(n, item)| ((n, 0), item))
     }
 
-    /// `first` must be seen before the first edit that `wanted` picks.
+    /// Whether `item` happened while its session was in a state of a flow other than `quick`.
+    fn in_another_flow(&self, item: &Item) -> bool {
+        let mut other = false;
+        for seen in self.history().filter(|i| i.session == item.session) {
+            if std::ptr::eq(seen, item) {
+                break;
+            }
+            for command in &seen.commands {
+                if let Some(state) = state_set(command) {
+                    other = state != "idle" && !state.starts_with("quick.");
+                } else if vibe_args(command).is_some_and(|args| {
+                    args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
+                }) {
+                    other = false;
+                }
+            }
+        }
+        other
+    }
+
+    /// `first` must be seen before the first edit that `wanted` picks, in an event that `counts`.
     fn before_edit(
         &self,
         first: impl Fn(&Item) -> bool,
+        counts: impl Fn(&Item) -> bool,
         wanted: impl Fn(&Edit) -> bool,
         pass: &str,
         fail: &str,
     ) -> Option<Verdict> {
-        let any = self.first_event(|i| i.edits.iter().any(&wanted))?;
-        let sure = self.first_event(|i| i.edits.iter().any(|e| e.certain() && wanted(e)));
+        let any = self.first_event(|i| counts(i) && i.edits.iter().any(&wanted))?;
+        let sure =
+            self.first_event(|i| counts(i) && i.edits.iter().any(|e| e.certain() && wanted(e)));
         let seen = |then: &Item| self.earlier(then, |i| first(i).then_some(0));
         if let Some((at, item)) = seen(any.1)
             && at <= any.0
@@ -1117,6 +1141,7 @@ fn triage_first(work: &Work) -> Option<Verdict> {
     }
     work.before_edit(
         |i| i.states().any(|s| s == "quick.triage"),
+        |i| !work.in_another_flow(i),
         |_| true,
         "`quick.triage` was set before the first edit",
         "a file was edited before `quick.triage` was set",
@@ -1473,6 +1498,7 @@ fn hubs_first(work: &Work) -> Option<Verdict> {
     }
     work.before_edit(
         reads_hub,
+        |_| true,
         |e| in_spec_root(e.path.as_deref().unwrap_or(&e.raw)),
         "a hub was read before the first spec write",
         "the spec was written before a hub was read",
@@ -1972,6 +1998,29 @@ mod tests {
         assert_eq!(outcome("vibe.first", &dry), None);
         let real = main(vec![sh("vibe flow compound")]);
         assert_eq!(outcome("vibe.first", &real), Some(Outcome::Fail));
+    }
+
+    #[test]
+    fn an_edit_under_another_flows_state_needs_no_triage() {
+        let code = || edit("/work/demo/a.rs");
+        let triage = || state("quick.triage");
+        let feature = main(vec![state("feature.impl demo"), code(), triage(), code()]);
+        assert_eq!(outcome("quick.triage-first", &feature), Some(Outcome::Pass));
+        // Once the other flow is over, an edit before triage counts again.
+        for end in [state("idle"), sh("vibe flow compound --no-lesson x")] {
+            let after = main(vec![state("feature.impl demo"), end, code(), triage()]);
+            assert_eq!(outcome("quick.triage-first", &after), Some(Outcome::Fail));
+        }
+    }
+
+    #[test]
+    fn asking_a_vibe_command_for_help_runs_nothing() {
+        for command in ["vibe task start --help", "vibe config sync -h"] {
+            let asked = main(vec![sh(command)]);
+            assert_eq!(outcome("task.list-first", &asked), None, "{command}");
+            assert_eq!(outcome("config.status-first", &asked), None, "{command}");
+            assert_eq!(outcome("vibe.first", &asked), None, "{command}");
+        }
     }
 
     fn run_all(sessions: &[Session], span: &Span, repo: Option<bool>) -> (Vec<Answer>, usize) {

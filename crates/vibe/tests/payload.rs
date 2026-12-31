@@ -506,6 +506,16 @@ fn the_task_builder_commits_only_code_on_the_guest_path() {
     }
 }
 
+/// The guest path sets `quick.*` states, so it loads the skill that owns them.
+#[test]
+fn the_task_skill_loads_quick_on_the_guest_path() {
+    let (_home, dir) = materialized("payload-task-guest-quick");
+    let task = fs::read_to_string(dir.join("claude/skills/task/SKILL.md")).unwrap();
+    let (_, guest) = task.split_once("## Without vibe or a spec root").unwrap();
+    let guest = guest.split("\n## ").next().unwrap();
+    assert!(guest.contains("Load `quick` too"), "{guest}");
+}
+
 /// D65: the `task` skill takes a feature to a pull request on one approval.
 #[test]
 fn the_task_skill_runs_a_feature_to_a_pull_request() {
