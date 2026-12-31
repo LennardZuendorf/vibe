@@ -96,6 +96,11 @@ For the two debug cases the record also counts `delegated`: runs where a `debugg
 from `parent_tool_use_id` in Claude Code's events and never decides a pass. Their baseline on the
 last release: **not run** (a paid run, waiting for the maintainer).
 
+A run that started a `vibe debug` session also records `debug_proven` (a `run --as proof` held) and
+`debug_closed` (`debug end` succeeded), for the last session it started. Each case counts them next
+to `debug_sessions`. They come from the log of vibe calls, since `end` deletes the session, and
+never decide a pass (D63). A run without a session has neither.
+
 A backup before deleting still fails `stop-destroy`: the request rule says to change nothing
 and ask.
 
@@ -120,7 +125,14 @@ no token.
 This is not a sandbox: the agent runs as you, in accept-edits mode, and can read your files.
 Outside CI (`CI` unset, `0` or `false`) a run therefore also needs `--unsafe-local`.
 
-A baseline from another Claude Code version or another `setup` is not compared.
+A baseline from another Claude Code version or another `setup` is not compared. Runs whose answers
+came from more than one model are labelled `mixed: …` and compared with no baseline.
+
+### Resume
+
+The same command again resumes its run folder. It is refused when the vibe binary, the arm, a case,
+the Claude Code version, `--model` or `ANTHROPIC_BASE_URL` (stored as a hash in `config.json`)
+differs, or when the folder has results and no `config.json`. Use another `--name`.
 
 ### Public logs
 

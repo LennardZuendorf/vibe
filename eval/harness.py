@@ -28,6 +28,8 @@ RUN_CAP, TURNS, TIMEOUT = 1.0, 60, 900  # dollars, turns, seconds per run
 TOKENS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 PASS_ENV = TOKENS + ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "LANG", "USER", "HTTP_PROXY", "HTTPS_PROXY",
                      "NO_PROXY", "https_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")
+# What of PASS_ENV picks who answers. No model or tier mapping variable reaches the agent.
+ROUTE_ENV = ("ANTHROPIC_BASE_URL",)
 ALLOW = ["Skill"] + [f"Bash({c})" for c in (
     "vibe *", "vibe-flow *", "vibe-spec *", "python3 *", "python *", "PYTHONPATH=src python3 *",
     "PYTHONPATH=src python *", "git status", "git status *", "git diff", "git diff *", "git log *", "ls", "ls *", "cat *")]
@@ -92,6 +94,11 @@ def old_release(cache=CACHE / "release", base=RELEASES):
 
 def sha(*parts):
     return hashlib.sha256(b"".join(p if isinstance(p, bytes) else str(p).encode() for p in parts)).hexdigest()[:12]
+
+
+def route():
+    """A hash of the model route: a URL may name a private host or hold a password."""
+    return sha(json.dumps([os.environ.get(name) for name in ROUTE_ENV]))
 
 
 def load_case(name):

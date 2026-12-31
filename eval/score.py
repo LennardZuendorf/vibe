@@ -1,7 +1,8 @@
 """Held-out scorers. Each takes (repo, text) and returns {check: bool}.
 
-They look at behaviour and at the tree, never at how the agent phrased its answer. The one
-exception is stream_notes: it reads who did the work and never decides a pass.
+They look at behaviour and at the tree, never at how the agent phrased its answer. The two
+exceptions are stream_notes and debug_notes: they read who did the work and how, and never decide
+a pass.
 `text` is the final answer, for a case that must name a fact ("5%" and "8%").
 """
 import difflib
@@ -228,6 +229,27 @@ def stream_notes(events):
     own = sum(code_lines(block["name"], block.get("input", {})) for parent, block in calls
               if not parent and block.get("name") in ("Edit", "MultiEdit", "Write", "NotebookEdit"))
     return {"delegated": {"debugger", "builder"} <= worked and own <= 1}
+
+
+def debug_notes(calls):
+    """{"debug_proven", "debug_closed"} of the last session the run started; None without one.
+
+    Read from the shim's log of vibe calls, because `vibe debug end` deletes the session.
+    Reported, never part of a pass.
+    """
+    proven = closed = None
+    for call in calls:
+        args = call["args"][1:] if call["args"][:1] == ["flow"] else call["args"]
+        own = args[:args.index("--")] if "--" in args else args  # after it: the reproducer's words
+        if call["rc"] or own[:1] != ["debug"] or {"-h", "--help"} & set(own):
+            continue
+        if own[1:2] == ["start"]:
+            proven = closed = False
+        elif closed is False and own[1:2] == ["end"]:
+            closed = True
+        elif closed is False and own[1:2] == ["run"]:  # a proof exits 0 only when it holds
+            proven = proven or "--as=proof" in own or ("--as", "proof") in zip(own, own[1:])
+    return {"debug_proven": proven, "debug_closed": closed}
 
 
 def readme(word):
