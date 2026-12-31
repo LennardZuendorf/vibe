@@ -1,7 +1,6 @@
 //! Task workspaces: one folder holding a worktree per repository, plus the task's spec.
 pub mod archive;
 pub mod bootstrap;
-pub mod git;
 pub mod guard;
 pub mod id;
 pub mod instructions;

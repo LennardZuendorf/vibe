@@ -640,9 +640,7 @@ impl Pen<'_> {
             (rows.iter().map(width)).max().unwrap_or(0).max(cells(head))
         };
         let mark = self.mark();
-        let name = widest("Task", &|row| {
-            cells(&self.style.clean(&row.name)) + cells(&extra_repos(row))
-        });
+        let name = widest("Task", &|row| cells(&self.style.clean(&row.name)));
         let flow = widest("Flow", &|row| cells(&self.style.clean(&row.state)));
         let plan = |bar: bool| {
             widest("Plan", &|row| {
@@ -711,9 +709,7 @@ impl Pen<'_> {
             ""
         };
         let gap = " ".repeat(columns.gap);
-        let extra = extra_repos(row);
-        let room = columns.task.saturating_sub(cells(&extra));
-        let name = self.cut(&self.style.clean(&row.name), room) + &extra;
+        let name = self.cut(&self.style.clean(&row.name), columns.task);
         let mut spans = vec![
             self.paint(VOLT, self.fit(here, columns.mark)),
             Span::raw(self.fit(&name, columns.task) + &gap),
@@ -1190,14 +1186,6 @@ fn old(repo: &RepoGit) -> &'static str {
     if repo.old && kept { "old" } else { "" }
 }
 
-/// ` +1` for a workspace with a second repository.
-fn extra_repos(row: &Row) -> String {
-    match row.extra_repos {
-        0 => String::new(),
-        more => format!(" +{more}"),
-    }
-}
-
 fn push(lines: &mut [String], text: &str) {
     if let Some(line) = lines.last_mut() {
         line.push_str(text);
@@ -1231,7 +1219,7 @@ pub(super) mod tests {
 
     use super::*;
     use crate::board::facts::{Facts, GitFacts, UNKNOWN};
-    use crate::board::places::{Kind, Place};
+    use crate::board::places::Place;
     use crate::board::rows::board;
 
     pub(in crate::board) const NOW: u64 = 1_800_000_000;
@@ -1252,7 +1240,6 @@ pub(super) mod tests {
         Facts {
             place: Place {
                 path: path.clone(),
-                kind: Kind::Checkout,
                 group: group.to_string(),
                 global_first: false,
             },
@@ -1812,7 +1799,7 @@ pub(super) mod tests {
         let text = frame(&mut shown(Style::PLAIN, vec![facts]), 48, 18);
         assert!(text.contains("Folder  .../the/code/api    no"), "{text}");
 
-        let problem = "/srv/very/long/way/down/to/the/store/workspaces.json: not valid";
+        let problem = "/srv/very/long/way/down/to/the/store/registry.json: not valid";
         let mut view = View::new(Style::PLAIN, PathBuf::from("/home/me"));
         view.update(board(invented(), vec![problem.to_string()], NOW, false));
         let text = frame(&mut view, 48, 18);

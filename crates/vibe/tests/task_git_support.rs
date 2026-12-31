@@ -2,7 +2,7 @@
 //! The git fixtures behind the task-workspace tests.
 mod common;
 use common::git::{commit_all, git, init_repo};
-use vibe::workspace::git as wgit;
+use vibe::git as wgit;
 use vibe_core::testscratch::scratch;
 
 #[test]

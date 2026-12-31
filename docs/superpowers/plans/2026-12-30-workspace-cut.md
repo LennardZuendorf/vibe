@@ -66,10 +66,10 @@ Check: `cargo test --locked -p vibe --test cmd_doctor`
 
 **Files:** `crates/vibe/src/board/{places,facts,rows,screen,view,keys}.rs`, `crates/vibe/src/cmd/board.rs:18`; new `crates/vibe/src/git.rs` (moved from `workspace/git.rs`), `crates/vibe/src/board/ledger.rs` (`now_secs`, `ledger`, `parse_ts` and their tests from `workspace/status.rs`); tests `crates/vibe/tests/{board_places,board_status}.rs`, `crates/vibe/tests/common/ws.rs`
 
-- [ ] **Step 1: Failing tests.** An old `workspaces.json`, broken or not, changes nothing on the screen. A repository of an old folder is an ordinary worktree of its project. The root of an old folder is a row when `<state>/seen` names it.
-- [ ] **Step 2: Move the Git and ledger code** without changes and build. The rest of `workspace/` uses the new place until Task 3.
-- [ ] **Step 3: Remove** `Kind::Workspace` and with it `Kind`, `read_workspace`, `interrupted`, `extra_repos` (`+N`), `Known::members` and the registry read in `known`. Reword `keys.rs:73` and `NO_TASK_YET`.
-- [ ] **Step 4: Tests.** Delete those that are about workspaces. Rewrite those that used one only as a fixture (`four_tasks`, the count of Git calls, idle folders) with a plain worktree. Keep the hang and silent-folder tests.
+- [x] **Step 1: Failing tests.** An old `workspaces.json`, broken or not, changes nothing on the screen. A repository of an old folder is an ordinary worktree of its project. The root of an old folder is a row when `<state>/seen` names it.
+- [x] **Step 2: Move the Git and ledger code** without changes and build. The rest of `workspace/` uses the new place until Task 3.
+- [x] **Step 3: Remove** `Kind::Workspace` and with it `Kind`, `read_workspace`, `interrupted`, `extra_repos` (`+N`), `Known::members` and the registry read in `known`. Reword `keys.rs:73` and `NO_TASK_YET`.
+- [x] **Step 4: Tests.** Delete those that are about workspaces. Rewrite those that used one only as a fixture (`four_tasks`, the count of Git calls, idle folders) with a plain worktree. Keep the hang and silent-folder tests.
 - [ ] **Step 5: Review before the deletion.** Commit, then run `vibe flow review --base origin/main` and fix what it finds. The final review cuts the diff at 4,000 lines and will not show all of Tasks 1 and 2. Say so in the PR text.
 
 Check: `cargo test --locked -p vibe --lib board && cargo test --locked -p vibe --test board_places --test board_status && bash tests/status-screen.test.sh`

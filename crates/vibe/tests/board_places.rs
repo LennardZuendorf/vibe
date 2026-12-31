@@ -12,9 +12,9 @@ use common::Out;
 use common::git::{git, init_repo};
 use common::ws::{Fx, put, snapshot};
 use serde_json::Value;
-use vibe::board::places::{self, Kind, Known, Place};
+use vibe::board::places::{self, Known, Place};
+use vibe::git::{run_within, worktrees};
 use vibe::paths::Paths;
-use vibe::workspace::git::{run_within, worktrees};
 use vibe_core::dirs::Env;
 
 /// The environment [`Fx::command`] gives the binary.
@@ -229,16 +229,14 @@ fn a_linked_seen_directory_is_not_used() {
 }
 
 #[test]
-fn registered_noted_and_workspace_folders_are_found_once() {
+fn registered_and_noted_folders_are_found_once() {
     let fx = Fx::new("places-once");
     let api = fx.registered("api", "service", true);
-    fx.start("login", &["--repo", "service"]);
     let noted = repo(&fx, "noted");
     let link = fx.base.join("link");
     symlink(fx.base.join("code"), &link).unwrap();
     places::note(&paths(&fx), &link.join("noted"));
     places::note(&paths(&fx), &api);
-    places::note(&paths(&fx), &fx.ws("login"));
     let here = repo(&fx, "here");
     fs::create_dir_all(here.join("src")).unwrap();
 
@@ -246,17 +244,8 @@ fn registered_noted_and_workspace_folders_are_found_once() {
     assert_eq!(found.problems, Vec::<String>::new());
     assert_eq!(
         folders(&found),
-        sorted(vec![
-            api.clone(),
-            fx.ws("login"),
-            noted.clone(),
-            here.clone()
-        ])
+        sorted(vec![api.clone(), noted.clone(), here.clone()])
     );
-    let workspace = place(&found, &fx.ws("login"));
-    assert!(matches!(&workspace.kind, Kind::Workspace(entry) if entry.id == "login"));
-    assert_eq!(workspace.group, "api");
-    assert!(matches!(place(&found, &api).kind, Kind::Checkout));
     assert_eq!(place(&found, &api).group, "api");
     assert!(
         !remembered(&fx).contains(&here),
@@ -265,10 +254,7 @@ fn registered_noted_and_workspace_folders_are_found_once() {
 
     let all = places::with_worktrees(found);
     assert_eq!(all.problems, Vec::<String>::new());
-    assert_eq!(
-        folders(&all),
-        sorted(vec![api, fx.ws("login"), noted, here])
-    );
+    assert_eq!(folders(&all), sorted(vec![api, noted, here]));
 }
 
 #[test]
@@ -364,32 +350,6 @@ fn a_submodule_is_a_place_but_its_git_directory_is_not() {
 }
 
 #[test]
-fn workspace_members_are_not_places() {
-    let fx = Fx::new("places-members");
-    let api = fx.registered("api", "api", true);
-    fx.start("login", &["--repo", "api"]);
-    let member = fx.ws("login").join("api");
-    places::note(&paths(&fx), &member);
-    let found = known(&fx, &member);
-    let want = sorted(vec![api, fx.ws("login")]);
-    assert_eq!(folders(&found), want);
-    assert_eq!(folders(&places::with_worktrees(found)), want);
-}
-
-#[test]
-fn a_workspace_whose_folder_is_missing_stays_visible() {
-    let fx = Fx::new("places-missing");
-    fx.registered("api", "api", true);
-    fx.start("login", &["--repo", "api"]);
-    fs::remove_dir_all(fx.ws("login")).unwrap();
-    let found = known(&fx, &fx.plain_dir());
-    assert!(matches!(
-        place(&found, &fx.ws("login")).kind,
-        Kind::Workspace(_)
-    ));
-}
-
-#[test]
 fn the_home_directory_is_never_a_place() {
     let fx = Fx::new("places-home");
     git(&fx.base, &["init", "-q", "-b", "main"]);
@@ -410,17 +370,12 @@ fn the_home_directory_is_never_a_place() {
 fn a_corrupt_registry_is_a_problem_and_hides_nothing_else() {
     let fx = Fx::new("places-corrupt");
     let api = fx.registered("api", "api", true);
-    fx.start("login", &["--repo", "api"]);
-    let noted = repo(&fx, "noted");
+    let (noted, side) = (repo(&fx, "noted"), fx.base.join("side"));
+    worktree(&api, &side, "side");
     places::note(&paths(&fx), &noted);
+    places::note(&paths(&fx), &side);
     fs::write(paths(&fx).seen_dir().join("broken.json"), "{").unwrap();
-    let (workspaces, projects) = (
-        fx.store().join("workspaces.json"),
-        fx.store().join("spec/registry.json"),
-    );
-    let good = fs::read(&projects).unwrap();
-
-    fs::write(&projects, "{").unwrap();
+    fs::write(fx.store().join("spec/registry.json"), "{").unwrap();
     let found = known(&fx, &fx.plain_dir());
     assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
     assert!(
@@ -428,20 +383,8 @@ fn a_corrupt_registry_is_a_problem_and_hides_nothing_else() {
         "{:?}",
         found.problems
     );
-    assert_eq!(folders(&found), sorted(vec![fx.ws("login"), noted.clone()]));
+    assert_eq!(folders(&found), sorted(vec![noted, side]));
     assert!(folders(&places::with_worktrees(found)).contains(&api));
-
-    fs::write(&projects, good).unwrap();
-    fs::write(&workspaces, "{").unwrap();
-    let found = known(&fx, &fx.plain_dir());
-    assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
-    assert!(
-        found.problems[0].contains("workspaces.json"),
-        "{:?}",
-        found.problems
-    );
-    let all = folders(&found);
-    assert!(all.contains(&api) && all.contains(&noted), "{all:?}");
 }
 
 #[test]

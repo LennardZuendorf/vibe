@@ -18,12 +18,13 @@ use std::path::{Component, Path, PathBuf};
 use vibe_core::dirs::Env;
 use vibe_core::exit;
 
+use super::guard;
 use super::id;
 use super::layout::{self, Layout};
 use super::registry::{self, Cleanup, Entry};
 use super::residue;
 use super::start::{lock_workspace, one_line};
-use super::{git, guard};
+use crate::git;
 use crate::paths::Paths;
 
 /// Runs `vibe task remove <id>`; returns the exit code. Warnings go to `err`.
@@ -468,7 +469,7 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
             continue;
         }
         let root = residue::spec_root(&repo.path).map_err(|e| format!("{}: {e}", repo.name))?;
-        let changes = super::git::changes(&repo.path).map_err(|e| format!("{}: {e}", repo.name))?;
+        let changes = git::changes(&repo.path).map_err(|e| format!("{}: {e}", repo.name))?;
         // A tracked file that is already gone is not lost by removing the worktree.
         let paths: Vec<String> = changes
             .into_iter()
@@ -523,9 +524,9 @@ fn warn_uncommitted(entry: &Entry, err: &mut dyn Write) -> Result<(), String> {
 /// per file), everything else with a wholly ignored folder as one `name/` entry. A build
 /// folder is one line, not one per file.
 fn ignored_to_warn(worktree: &Path, root: Option<&str>) -> Result<Vec<String>, String> {
-    let mut out = super::git::ignored_spec(worktree, root)?;
+    let mut out = git::ignored_spec(worktree, root)?;
     out.extend(
-        super::git::ignored_collapsed(worktree, root)?
+        git::ignored_collapsed(worktree, root)?
             .into_iter()
             .filter(|p| !residue::is_spec_path(p, root)),
     );
@@ -568,7 +569,7 @@ fn remove_worktree(
     err: &mut dyn Write,
 ) -> Result<(), String> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => super::git::worktree_remove(main, path)
+        Ok(meta) if meta.is_dir() => git::worktree_remove(main, path)
             .map_err(|e| format!("{name}: cannot remove worktree {}: {e}", path.display())),
         Ok(_) => Err(format!(
             "{name}: {} is not a worktree folder — kept",

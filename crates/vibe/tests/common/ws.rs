@@ -152,6 +152,20 @@ impl Fx {
         out
     }
 
+    /// An old task folder as vibe 0.10.0 left it, built by hand: `<ws>/login-fix/api`, a worktree
+    /// of `main`, and its entry in `<store>/workspaces.json`. Gives the folder.
+    pub fn old_folder(&self, main: &Path) -> PathBuf {
+        let root = self.ws("login-fix");
+        let member = root.join("api");
+        let at = member.to_str().unwrap();
+        git(main, &["worktree", "add", "-q", "-b", "task/login-fix", at]);
+        let text = include_str!("../fixtures/old-workspaces/v2.json")
+            .replace("/home/u/vibe-tasks/login-fix", root.to_str().unwrap())
+            .replace("/code/api", main.to_str().unwrap());
+        put(&self.store().join("workspaces.json"), &text);
+        root
+    }
+
     pub fn registry(&self) -> Value {
         match fs::read(self.store().join("workspaces.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap(),

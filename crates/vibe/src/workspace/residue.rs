@@ -19,9 +19,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::git;
 use super::layout::Layout;
 use super::registry::Repo;
+use crate::git;
 
 /// The worktree-relative spec root as `vibe-spec` discovers it — `docs/spec`, the legacy
 /// `.spec/`, or the `.vibe/spec.json` `root` — `/`-joined; `None` when the repo has no spec // literal

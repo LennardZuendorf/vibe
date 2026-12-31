@@ -12,12 +12,12 @@ use vibe_core::json::{self, Object, Value};
 use vibe_core::lock::STALE;
 
 use super::common;
+use crate::git;
 use crate::localstate;
 use crate::old_workspaces;
 use crate::paths::{Harness, Paths};
 use crate::tooling;
 use crate::ui::style::Style;
-use crate::workspace::git;
 use crate::{state, store};
 use checks::{Finding, Severity};
 

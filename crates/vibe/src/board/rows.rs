@@ -5,9 +5,7 @@ use std::collections::HashMap;
 use vibe_spec::TaskStatus;
 
 use super::facts::{Facts, IDLE, NO_ANSWER, Plan, UNKNOWN};
-use super::places::Kind;
 use crate::ui::style::{ERROR, Glyphs, SMOKE, Tone, VOLT, WARN};
-use crate::workspace::registry::State;
 
 /// How long nothing may change before a plan counts as written, in seconds.
 const SETTLED: u64 = 2 * 60;
@@ -24,7 +22,7 @@ pub enum Status {
     CheckPlan,
     /// The review asks for a person.
     ReviewNeedsYou,
-    /// The folder is missing, its cursor is unreadable or its creation was interrupted.
+    /// The cursor is unreadable.
     Broken,
     /// The folder does not answer, so what it last said may no longer be true.
     NoAnswer,
@@ -59,12 +57,10 @@ pub enum Progress {
 /// One task.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    /// The workspace id, else the feature, else the branch, else the folder name.
+    /// The feature, else the branch, else the folder name.
     pub name: String,
     /// The project.
     pub group: String,
-    /// How many repositories the workspace has besides its first.
-    pub extra_repos: usize,
     /// The flow state.
     pub state: String,
     /// The plan.
@@ -200,9 +196,9 @@ pub fn board(facts: Vec<Facts>, mut problems: Vec<String>, now: u64, show_idle: 
     }
 }
 
-/// Whether the folder has no task: it answers, has no active flow and no interrupted creation.
+/// Whether the folder has no task: it answers and has no active flow.
 pub fn is_idle(facts: &Facts) -> bool {
-    facts.state == IDLE && !interrupted(facts) && !silent(facts)
+    facts.state == IDLE && !silent(facts)
 }
 
 /// Whether the folder did not answer in time, so that the facts are from before.
@@ -245,10 +241,6 @@ fn row(facts: Facts, now: u64) -> Row {
     Row {
         name: name(&facts),
         group: facts.place.group.clone(),
-        extra_repos: match &facts.place.kind {
-            Kind::Checkout => 0,
-            Kind::Workspace(entry) => entry.repos.len().saturating_sub(1),
-        },
         state: facts.state.clone(),
         progress: progress(&facts),
         status: status(&facts, changed.filter(|_| changed_known), now),
@@ -260,14 +252,11 @@ fn row(facts: Facts, now: u64) -> Row {
 
 fn name(facts: &Facts) -> String {
     let branch = || facts.git.as_ref()?.repos.first()?.branch.clone();
-    match &facts.place.kind {
-        Kind::Workspace(entry) => entry.id.clone(),
-        Kind::Checkout => facts.feature.clone().or_else(branch).unwrap_or_else(|| {
-            let path = &facts.place.path;
-            let folder = path.file_name().unwrap_or(path.as_os_str());
-            folder.to_string_lossy().into_owned()
-        }),
-    }
+    facts.feature.clone().or_else(branch).unwrap_or_else(|| {
+        let path = &facts.place.path;
+        let folder = path.file_name().unwrap_or(path.as_os_str());
+        folder.to_string_lossy().into_owned()
+    })
 }
 
 fn progress(facts: &Facts) -> Progress {
@@ -318,7 +307,7 @@ fn status(facts: &Facts, changed: Option<u64>, now: u64) -> Status {
     if verdict == Some("human_needed") {
         return Status::ReviewNeedsYou;
     }
-    if state == UNKNOWN || interrupted(facts) {
+    if state == UNKNOWN {
         return Status::Broken;
     }
     if verdict == Some("gaps_found") {
@@ -338,11 +327,6 @@ fn status(facts: &Facts, changed: Option<u64>, now: u64) -> Status {
 fn current_verdict(facts: &Facts) -> Option<&str> {
     let current = facts.verdict_at? >= facts.moved?;
     facts.verdict.as_deref().filter(|_| current)
-}
-
-/// Whether `vibe task start` did not finish.
-fn interrupted(facts: &Facts) -> bool {
-    matches!(&facts.place.kind, Kind::Workspace(entry) if entry.state == State::Creating)
 }
 
 fn work(state: &str) -> &'static str {
@@ -372,7 +356,6 @@ mod tests {
     use super::*;
     use crate::board::facts::{GitFacts, RepoGit};
     use crate::board::places::Place;
-    use crate::workspace::registry::{Entry, Repo};
 
     const NOW: u64 = 1_800_000_000;
 
@@ -381,7 +364,6 @@ mod tests {
         Facts {
             place: Place {
                 path: PathBuf::from("/code").join(folder),
-                kind: Kind::Checkout,
                 group: "api".to_string(),
                 global_first: false,
             },
@@ -442,25 +424,6 @@ mod tests {
         })
     }
 
-    fn workspace(repos: usize, state: State) -> Kind {
-        let repo = |index| Repo {
-            name: format!("r{index}"),
-            project: "p".to_string(),
-            base: "main".to_string(),
-            path: PathBuf::from("/ws/r"),
-            spec_mode: "repo-first".to_string(),
-            main_checkout: PathBuf::from("/code/api"),
-        };
-        Kind::Workspace(Entry {
-            id: "ws-id".to_string(),
-            root: PathBuf::from("/ws"),
-            branch: "task/ws-id".to_string(),
-            created: String::new(),
-            state,
-            repos: (0..repos).map(repo).collect(),
-        })
-    }
-
     fn only(facts: Facts) -> Row {
         let mut board = board(vec![facts], Vec::new(), NOW, true);
         assert_eq!(board.rows.len(), 1);
@@ -512,15 +475,11 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_cursor_or_an_interrupted_start_is_broken() {
+    fn an_unreadable_cursor_is_broken() {
         assert_eq!(shown(facts("login", UNKNOWN)), is(4, "Broken"));
-        let mut started = facts("login", IDLE);
-        started.place.kind = workspace(1, State::Creating);
-        assert!(!is_idle(&started));
-        assert_eq!(shown(started.clone()), is(4, "Broken"));
-        started.place.kind = workspace(1, State::Ready);
-        assert!(is_idle(&started));
-        assert_eq!(shown(started), is(8, "Idle"));
+        assert!(!is_idle(&facts("login", UNKNOWN)));
+        assert!(is_idle(&facts("login", IDLE)));
+        assert_eq!(shown(facts("login", IDLE)), is(8, "Idle"));
     }
 
     #[test]
@@ -817,16 +776,11 @@ mod tests {
     }
 
     #[test]
-    fn a_task_is_named_by_workspace_then_feature_then_branch() {
+    fn a_task_is_named_by_feature_then_branch_then_folder() {
         let mut all = facts("folder", "feature.impl");
         all.feature = Some("feature".to_string());
         all.git = git(Some("branch"), None);
-        all.place.kind = workspace(3, State::Ready);
-        let row = only(all.clone());
-        assert_eq!((row.name.as_str(), row.extra_repos), ("ws-id", 2));
-        all.place.kind = Kind::Checkout;
-        let row = only(all.clone());
-        assert_eq!((row.name.as_str(), row.extra_repos), ("feature", 0));
+        assert_eq!(only(all.clone()).name, "feature");
         all.feature = None;
         assert_eq!(only(all.clone()).name, "branch");
         all.git = git(None, None);

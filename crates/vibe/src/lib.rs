@@ -4,6 +4,7 @@ pub mod board;
 pub mod cmd;
 pub mod exec;
 pub mod flow;
+pub mod git;
 pub mod hookengine;
 pub mod hooks_json;
 pub mod legacy;

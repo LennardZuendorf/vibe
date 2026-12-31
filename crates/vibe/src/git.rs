@@ -457,9 +457,9 @@ impl CheckoutIdentity {
             .git_dir
             .path
             .join(backlink.trim_end_matches(['\r', '\n']));
-        super::guard::future_path(path).is_ok_and(|path| {
+        crate::workspace::guard::future_path(path).is_ok_and(|path| {
             self.directory.path == path
-                && super::guard::future_path(&marker)
+                && crate::workspace::guard::future_path(&marker)
                     .is_ok_and(|marker| marker == path.join(".git"))
         }) && admin_path(&self.git_dir.path, "commondir").as_ref() == Some(&self.common.path)
     }

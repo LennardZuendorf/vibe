@@ -13,7 +13,7 @@ use common::ws::{Fx, put, write_cursor};
 
 const PLAN: &str = "docs/superpowers/plans/2026-12-20-login.md";
 const HALF_DONE: &str = "# Login\n\n### Task 1: One\n- [x] do\n\n### Task 2: Two\n- [ ] do\n";
-const NO_TASK_YET: &str = "vibe knows no task yet. A folder appears here after its first flow move (vibe flow state set) or vibe task start.\n";
+const NO_TASK_YET: &str = "vibe knows no task yet. A folder appears here after its first flow move (vibe flow state set).\n";
 
 fn status(fx: &Fx) -> Out {
     fx.vibe(&fx.plain_dir(), &["status"])
@@ -56,7 +56,7 @@ fn worktree(main: &Path, at: &Path, branch: &str) {
     );
 }
 
-/// A registered checkout, a worktree made by hand, a workspace and a corrupt cursor.
+/// A registered checkout, two worktrees made by hand and a corrupt cursor.
 fn four_tasks(name: &str) -> (Fx, PathBuf) {
     let fx = Fx::new(name);
     let api = fx.registered_unique("api", "api", false, "repo-first");
@@ -66,8 +66,9 @@ fn four_tasks(name: &str) -> (Fx, PathBuf) {
     worktree(&api, &side, "typo-side");
     write_cursor(&side, "quick", "fix", "typo");
     let web = fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("search", &["--repo", "web"]);
-    write_cursor(&fx.ws("search"), "feature", "design", "search");
+    let search = fx.base.join("search-side");
+    worktree(&web, &search, "search-side");
+    write_cursor(&search, "feature", "design", "search");
     put(&web.join(".vibe/run/flow/state.json"), "{");
     (fx, api)
 }
@@ -97,43 +98,12 @@ fn every_kind_of_task_is_printed() {
     let search = cells(&out, "search");
     assert_eq!(search[1..4], ["web", "feature.design", "no plan yet"]);
     assert!(search[4].starts_with("~ Designing - "), "{search:?}");
-    assert_eq!(search[5], fx.ws("search").to_str().unwrap());
+    assert_eq!(search[5], fx.base.join("search-side").to_str().unwrap());
 
     let first = text.lines().nth(1).unwrap();
     assert!(first.starts_with("main"), "named by its branch: {first}");
     assert!(first.contains("x Broken"), "{first}");
     assert!(out.stderr.contains("malformed"), "{}", out.stderr);
-}
-
-#[test]
-fn an_old_workspace_shows_its_progress() {
-    let fx = Fx::new("board-old-ws");
-    fx.registered("api", "api", false);
-    fx.start("login", &["--repo", "api"]);
-    write_cursor(&fx.ws("login"), "feature", "impl", "login");
-    put(&fx.ws("login").join("spec").join(PLAN), HALF_DONE);
-    assert_eq!(cells(&status(&fx), "login")[3], "1/2");
-    put(&fx.ws("login").join(PLAN), &HALF_DONE.replace("[ ]", "[x]"));
-    assert_eq!(cells(&status(&fx), "login")[3], "2/2", "the new place wins");
-}
-
-#[test]
-fn a_repository_named_docs_does_not_lend_its_plans_to_the_workspace() {
-    let fx = Fx::new("board-docs-repo");
-    fx.registered("docs", "docs", false);
-    fx.start("login", &["--repo", "docs"]);
-    let ws = fx.ws("login");
-    write_cursor(&ws, "feature", "impl", "login");
-    put(
-        &ws.join("docs/superpowers/plans/2026-12-24-login.md"),
-        HALF_DONE,
-    );
-    assert_eq!(cells(&status(&fx), "login")[3], "-");
-    put(
-        &ws.join("spec").join(PLAN),
-        &HALF_DONE.replace("[ ]", "[x]"),
-    );
-    assert_eq!(cells(&status(&fx), "login")[3], "2/2");
 }
 
 #[test]
@@ -202,66 +172,16 @@ fn a_receipt_counts_from_the_last_flow_move_on() {
 }
 
 #[test]
-fn an_idle_workspace_shows_the_task_of_its_member() {
-    let fx = Fx::new("board-member");
-    fx.registered_unique("api", "api", false, "repo-first");
-    fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("big", &["--repo", "api", "--repo", "web"]);
-    let member = fx.ws("big").join("web");
-    write_cursor(&member, "feature", "impl", "login");
-    put(&member.join(PLAN), HALF_DONE);
-    let out = status(&fx);
-    let row = cells(&out, "big");
-    assert_eq!(row[1..4], ["api +1", "feature.impl", "1/2"]);
-    assert!(row[4].starts_with("~ Building"), "{row:?}");
-    assert_eq!(row[5], fx.ws("big").to_str().unwrap());
-    assert_eq!(out.stderr, "");
-
-    put(&member.join(".vibe/run/flow/state.json"), "{");
-    let out = status(&fx);
-    assert_eq!(cells(&out, "big")[4], "x Broken");
-    assert!(out.stderr.contains("malformed"), "{}", out.stderr);
-}
-
-#[test]
-fn an_active_workspace_names_a_member_with_its_own_task() {
-    let fx = Fx::new("board-member-too");
-    fx.registered_unique("api", "api", false, "repo-first");
-    fx.start("big", &["--repo", "api"]);
-    write_cursor(&fx.ws("big"), "feature", "design", "big");
-    write_cursor(&fx.ws("big").join("api"), "quick", "fix", "typo");
-    let out = status(&fx);
-    assert_eq!(cells(&out, "big")[2], "feature.design");
-    assert!(
-        out.stderr
-            .contains("big: api has its own flow state quick.fix"),
-        "{}",
-        out.stderr
-    );
-}
-
-#[test]
-fn a_missing_workspace_is_broken_and_a_missing_checkout_is_no_row() {
+fn a_missing_checkout_is_no_row() {
     let fx = Fx::new("board-missing");
     let api = fx.registered_unique("api", "api", false, "repo-first");
     let web = fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("gone", &["--repo", "api"]);
-    fx.start("half", &["--repo", "api"]);
-    fx.edit_entry("half", |entry| entry["state"] = "creating".into());
+    write_cursor(&api, "quick", "fix", "local");
     write_cursor(&web, "quick", "fix", "typo");
-    fs::remove_dir_all(fx.ws("gone")).unwrap();
     fs::remove_dir_all(&web).unwrap();
     let out = status(&fx);
-    assert_eq!(out.text().lines().count(), 3, "{}", out.text());
-    assert_eq!(cells(&out, "gone")[4], "x Broken");
-    assert_eq!(cells(&out, "half")[4], "x Broken");
-    assert!(out.stderr.contains("gone: "), "{}", out.stderr);
-    assert!(
-        out.stderr.contains("vibe task start half"),
-        "{}",
-        out.stderr
-    );
-    assert!(api.is_dir());
+    assert_eq!(out.text().lines().count(), 2, "{}", out.text());
+    assert_eq!(cells(&out, "local")[2], "quick.fix");
 }
 
 #[test]
@@ -292,9 +212,9 @@ fn the_environment_of_the_caller_does_not_redirect_another_folder() {
 #[test]
 fn idle_folders_are_only_counted() {
     let fx = Fx::new("board-idle");
-    fx.registered_unique("api", "api", false, "repo-first");
+    let api = fx.registered_unique("api", "api", false, "repo-first");
     fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("later", &["--repo", "api"]);
+    worktree(&api, &fx.base.join("later"), "later");
     for args in [&["status"][..], &["status", "--plain"], &[]] {
         let out = fx.vibe(&fx.plain_dir(), args);
         assert_eq!((out.code, out.stderr.as_str()), (0, ""), "{args:?}");
@@ -327,10 +247,6 @@ fn status_without_any_task_explains_how_tasks_appear() {
     let out = status(&fx);
     assert_eq!((out.code, out.stderr.as_str()), (0, ""));
     assert_eq!(out.text(), NO_TASK_YET);
-    put(&fx.store().join("workspaces.json"), "{");
-    let out = status(&fx);
-    assert_eq!(out.code, 0);
-    assert!(out.stderr.contains("workspaces.json"), "{}", out.stderr);
 }
 
 #[test]
@@ -340,11 +256,11 @@ fn status_makes_two_git_calls_per_folder_and_one_per_repository() {
     let web = fx.registered_unique("web", "web", false, "repo-first");
     let side = fx.base.join("side");
     worktree(&api, &side, "side");
-    fx.start("big", &["--repo", "api", "--repo", "web"]);
-    for (root, feature) in [(&api, "a"), (&web, "w"), (&side, "s")] {
+    let other = fx.base.join("other");
+    worktree(&web, &other, "other");
+    for (root, feature) in [(&api, "a"), (&web, "w"), (&side, "s"), (&other, "o")] {
         write_cursor(root, "quick", "fix", feature);
     }
-    write_cursor(&fx.ws("big"), "feature", "impl", "big");
 
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|dir| dir.join("git"))
@@ -373,12 +289,11 @@ fn status_makes_two_git_calls_per_folder_and_one_per_repository() {
         .map(str::to_string)
         .collect();
     calls.sort();
-    let ws = fx.ws("big");
     let mut want: Vec<String> = [&api, &web]
         .iter()
         .map(|main| format!("{} worktree list --porcelain -z locks=0", main.display()))
         .collect();
-    for folder in [&api, &web, &side, &ws.join("api"), &ws.join("web")] {
+    for folder in [&api, &web, &side, &other] {
         for call in [
             "-c core.fsmonitor=false status --porcelain=v2 --branch -z --untracked-files=normal",
             "log -1 --format=%ct",
@@ -418,7 +333,7 @@ fn status_writes_nothing_in_a_repository() {
         api.clone(),
         fx.base.join("typo-side"),
         fx.base.join("main/web"),
-        fx.ws("search"),
+        fx.base.join("search-side"),
     ];
     let before: Vec<_> = folders.iter().map(|dir| state_of(dir)).collect();
     assert!(before[0].contains_key(&api.join(".git/index")));
@@ -569,91 +484,6 @@ fn a_changed_design_is_a_change() {
 }
 
 #[test]
-fn a_workspace_shows_a_plan_that_a_member_repository_holds() {
-    let fx = Fx::new("board-member-plan");
-    fx.registered_unique("api", "api", false, "repo-first");
-    fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("big", &["--repo", "api", "--repo", "web"]);
-    let ws = fx.ws("big");
-    write_cursor(&ws, "feature", "impl", "login");
-    assert_eq!(cells(&status(&fx), "big")[3], "-");
-    let unit = "| Unit | Status |\n|---|---|\n| U1 | done |\n";
-    put(&ws.join("api/docs/spec/product.md"), "# P\n");
-    put(&ws.join("api/docs/spec/features/login/plan.md"), unit);
-    assert_eq!(cells(&status(&fx), "big")[3], "1/1", "the fallback plan");
-    put(&ws.join("web").join(PLAN), HALF_DONE);
-    assert_eq!(cells(&status(&fx), "big")[3], "1/2", "before a fallback");
-    put(&ws.join("api").join(PLAN), &HALF_DONE.replace("[ ]", "[x]"));
-    assert_eq!(cells(&status(&fx), "big")[3], "2/2", "the first member");
-    put(&ws.join(PLAN), "### Task 1: x\n- [ ] a\n");
-    assert_eq!(cells(&status(&fx), "big")[3], "0/1", "the workspace itself");
-}
-
-#[test]
-fn a_workspace_design_does_not_hide_the_plan_of_a_member() {
-    let fx = Fx::new("board-ws-design");
-    fx.registered_unique("api", "api", false, "repo-first");
-    fx.start("big", &["--repo", "api"]);
-    let ws = fx.ws("big");
-    write_cursor(&ws, "feature", "plan", "login");
-    put(
-        &ws.join("docs/superpowers/specs/2026-12-20-login-design.md"),
-        "# Design\n",
-    );
-    assert_eq!(cells(&status(&fx), "big")[3], "no plan yet");
-    put(&ws.join("api").join(PLAN), HALF_DONE);
-    assert_eq!(cells(&status(&fx), "big")[3], "1/2");
-}
-
-#[test]
-fn an_unreadable_member_hides_no_plan_of_a_later_one() {
-    let fx = Fx::new("board-member-unreadable");
-    fx.registered_unique("api", "api", false, "repo-first");
-    fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("big", &["--repo", "api", "--repo", "web"]);
-    let ws = fx.ws("big");
-    write_cursor(&ws, "feature", "impl", "login");
-    let link = ws.join("api").join(PLAN);
-    fs::create_dir_all(link.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink("elsewhere.md", &link).unwrap();
-    let out = status(&fx);
-    assert_eq!(cells(&out, "big")[3], "unreadable");
-    assert_eq!(out.stderr.matches("is a symlink").count(), 1);
-
-    let web = ws.join("web");
-    put(&web.join("docs/spec/product.md"), "# P\n");
-    put(
-        &web.join("docs/spec/features/login/plan.md"),
-        "| Unit | Status |\n|---|---|\n| U1 | done |\n",
-    );
-    for want in ["1/1", "1/2"] {
-        let out = status(&fx);
-        assert_eq!(cells(&out, "big")[3], want);
-        assert!(out.stderr.contains("big: api: plan: "), "{}", out.stderr);
-        assert_eq!(out.stderr.matches("is a symlink").count(), 1);
-        put(&web.join(PLAN), HALF_DONE);
-    }
-}
-
-#[test]
-fn a_global_first_member_means_plan_in_store_when_nothing_else_is_found() {
-    let fx = Fx::new("board-store-member");
-    fx.registered_unique("api", "api", false, "global-first");
-    fx.registered_unique("web", "web", false, "repo-first");
-    fx.start("big", &["--repo", "api", "--repo", "web"]);
-    let ws = fx.ws("big");
-    write_cursor(&ws, "feature", "plan", "login");
-    put(
-        &ws.join("docs/superpowers/specs/2026-12-20-login-design.md"),
-        "# Design\n",
-    );
-    put(&ws.join("api").join(PLAN), HALF_DONE);
-    assert_eq!(cells(&status(&fx), "big")[3], "plan in store");
-    put(&ws.join("web").join(PLAN), &HALF_DONE.replace("[ ]", "[x]"));
-    assert_eq!(cells(&status(&fx), "big")[3], "2/2");
-}
-
-#[test]
 fn an_idle_folder_is_not_known_because_vibe_runs_there() {
     let fx = Fx::new("board-here");
     let here = fx.base.join("code/here");
@@ -766,14 +596,76 @@ fn a_pipe_in_place_of_a_flow_file_does_not_hang() {
 #[test]
 fn a_problem_of_an_idle_folder_is_not_lost() {
     let fx = Fx::new("board-idle-problem");
-    fx.registered_unique("api", "api", false, "repo-first");
-    fx.start("later", &["--repo", "api"]);
-    fs::remove_dir_all(fx.ws("later").join("api")).unwrap();
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let later = fx.base.join("later");
+    worktree(&api, &later, "later");
+    fs::create_dir_all(later.join(".vibe/run/flow/ledger.jsonl")).unwrap();
     let out = status(&fx);
     assert_eq!(out.text(), "Nothing active. 2 idle folders.\n");
     assert!(
-        out.stderr.contains("later: api: the worktree is missing"),
+        out.stderr.contains("later: ledger ") && out.stderr.contains("not a regular file"),
         "{}",
         out.stderr
     );
+}
+
+/// Every row without its status, whose age moves with the clock, and the problem lines.
+fn untimed(out: &Out) -> (Vec<Vec<String>>, String) {
+    let text = out.text();
+    let rows = text.lines().map(|line| {
+        let mut cells: Vec<String> = line
+            .split("  ")
+            .map(str::trim)
+            .filter(|cell| !cell.is_empty())
+            .map(str::to_string)
+            .collect();
+        if cells.len() == 6 {
+            cells.remove(4);
+        }
+        cells
+    });
+    (rows.collect(), out.stderr.clone())
+}
+
+#[test]
+fn an_old_workspaces_json_changes_nothing_on_the_screen() {
+    let fx = Fx::new("board-old-registry");
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let root = fx.old_folder(&api);
+    write_cursor(&api, "quick", "fix", "typo");
+    write_cursor(&root.join("api"), "feature", "impl", "login");
+    let file = fx.store().join("workspaces.json");
+    let with_it = untimed(&status(&fx));
+    put(&file, "{");
+    assert_eq!(untimed(&status(&fx)), with_it, "broken");
+    fs::remove_file(&file).unwrap();
+    assert_eq!(untimed(&status(&fx)), with_it, "absent");
+    assert_eq!(with_it.1, "");
+}
+
+#[test]
+fn a_repository_of_an_old_folder_is_an_ordinary_worktree() {
+    let fx = Fx::new("board-old-member");
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let member = fx.old_folder(&api).join("api");
+    write_cursor(&member, "feature", "impl", "login");
+    put(&member.join(PLAN), HALF_DONE);
+    let row = cells(&status(&fx), "login");
+    assert_eq!(row[1..4], ["api", "feature.impl", "1/2"]);
+    assert_eq!(row[5], member.to_str().unwrap());
+}
+
+#[test]
+fn the_root_of_an_old_folder_is_a_row_after_a_flow_move_there() {
+    let fx = Fx::new("board-old-root");
+    let api = fx.registered_unique("api", "api", false, "repo-first");
+    let root = fx.old_folder(&api);
+    write_cursor(&api, "quick", "fix", "typo");
+    let out = status(&fx);
+    assert_eq!(out.text().lines().count(), 2, "{}", out.text());
+    let moved = fx.vibe(&root, &["flow", "state", "set", "quick.triage", "rootwork"]);
+    assert_eq!(moved.code, 0, "{}", moved.stderr);
+    let row = cells(&status(&fx), "rootwork");
+    assert_eq!(row[1..4], ["login-fix", "quick.triage", "-"]);
+    assert_eq!(row[5], root.to_str().unwrap());
 }

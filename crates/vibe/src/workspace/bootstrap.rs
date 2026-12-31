@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use vibe_core::dirs::Env;
 use vibe_core::markers::{self, Style};
 
-use super::git;
 use super::instructions;
 use super::layout::Layout;
 use super::lessons;
 use super::registry::{Entry, Repo};
 use super::residue;
 use crate::flow::run_flow;
+use crate::git;
 use crate::links;
 use crate::paths::Paths;
 

@@ -9,12 +9,12 @@ use vibe_core::exit;
 use vibe_flow::cursor;
 use vibe_flow::paths::FlowPaths;
 
-use super::git::{self, CheckoutIdentity, Directory};
 use super::registry::{Entry, RegistryView};
 use crate::flow::FlowEnv;
+use crate::git::{self, CheckoutIdentity, Directory};
 
 /// Resolve the existing ancestors of planned paths, including symlinks.
-pub(super) fn future_path(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn future_path(path: &Path) -> Result<PathBuf, String> {
     match fs::canonicalize(path) {
         Ok(path) => Ok(path),
         Err(e)
@@ -228,9 +228,9 @@ impl CleanupTarget {
     pub fn read(path: &Path) -> Result<Self, String> {
         let physical = future_path(path)?;
         let checkout = if let Some(parent) = physical.ancestors().find(|path| path.is_dir())
-            && super::git::is_repo(parent)
+            && git::is_repo(parent)
         {
-            let root = super::git::toplevel(parent)?;
+            let root = git::toplevel(parent)?;
             Some(CheckoutIdentity::read(&root)?)
         } else {
             None

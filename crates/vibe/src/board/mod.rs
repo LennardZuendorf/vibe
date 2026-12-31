@@ -6,6 +6,7 @@ use std::time::Duration;
 pub mod facts;
 mod input;
 mod keys;
+pub(crate) mod ledger;
 mod limited;
 pub mod places;
 pub mod plain;
@@ -101,13 +102,11 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::Instant;
 
-    use super::places::Kind;
     use super::*;
 
     fn folder(name: &str) -> Place {
         Place {
             path: PathBuf::from("/nowhere").join(name),
-            kind: Kind::Checkout,
             group: name.to_string(),
             global_first: false,
         }

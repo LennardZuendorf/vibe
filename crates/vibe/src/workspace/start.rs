@@ -18,11 +18,11 @@ use vibe_core::exit;
 use vibe_core::lock::{Acquired, Lock, STALE};
 
 use super::bootstrap;
-use super::git;
 use super::id;
 use super::layout::{self, Layout};
 use super::registry::{self, Entry, Repo, State};
 use super::residue;
+use crate::git;
 use crate::paths::Paths;
 
 /// Folder names a repository may not take: they belong to the workspace itself.

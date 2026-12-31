@@ -12,10 +12,8 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use vibe_core::lock::{Acquired, Lock, STALE};
 
-use super::{
-    git::{CheckoutIdentity, Directory},
-    id,
-};
+use super::id;
+use crate::git::{CheckoutIdentity, Directory};
 use crate::paths::Paths;
 
 /// Lock attempts before `update` gives up; one attempt every [`LOCK_WAIT`].

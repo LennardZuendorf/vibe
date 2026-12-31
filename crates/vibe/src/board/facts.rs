@@ -13,12 +13,10 @@ use vibe_flow::cursor;
 use vibe_flow::paths::FlowPaths;
 use vibe_spec::PlanProgress;
 
-use super::places::{Kind, Place};
+use super::ledger::{ledger, parse_ts};
+use super::places::Place;
 use crate::flow::FlowEnv;
-use crate::workspace::git;
-use crate::workspace::layout::Layout;
-use crate::workspace::registry::{Entry, Repo, State};
-use crate::workspace::status::{ledger, parse_ts};
+use crate::git;
 
 /// The state of a folder without an active flow.
 pub const IDLE: &str = "idle";
@@ -26,7 +24,7 @@ pub const IDLE: &str = "idle";
 pub const UNKNOWN: &str = "unknown";
 /// The problem of a folder whose files could not be read in time.
 pub const NO_ANSWER: &str = "the folder does not answer";
-/// How many changed files are checked for their time, per repository.
+/// How many changed files are checked for their time.
 const FILE_TIMES: usize = 200;
 
 /// The plan of the cursor's feature.
@@ -129,94 +127,12 @@ impl Facts {
 /// Reads the files of one folder. Runs no Git, writes nothing, never fails: what cannot be read
 /// is a line in [`Facts::problems`] or an unreadable plan.
 pub fn read(place: &Place) -> Facts {
-    match &place.kind {
-        Kind::Checkout => {
-            let flow = Flow::read(&place.path);
-            let plans = Plans {
-                project: &place.path,
-                artifacts: vec![artifacts(&place.path)],
-                in_store: place.global_first,
-                members: Vec::new(),
-            };
-            facts(place, flow, &plans, Vec::new())
-        }
-        Kind::Workspace(entry) => read_workspace(place, entry),
-    }
-}
-
-/// A workspace has one cursor in its root. An agent can still move a cursor inside a member
-/// worktree: with an idle root that is the task, otherwise it is worth a line.
-fn read_workspace(place: &Place, entry: &Entry) -> Facts {
-    let mut problems = Vec::new();
-    if entry.state == State::Creating {
-        problems.push(format!(
-            "its creation was interrupted; run `vibe task start {}` to finish it",
-            entry.id
-        ));
-    }
-    if !place.path.is_dir() {
-        problems.push(format!("the folder {} is missing", place.path.display()));
-    }
-    let root = Flow::read(&place.path);
-    let mut members = Vec::new();
-    for repo in &entry.repos {
-        if is_worktree(&repo.path) {
-            members.push((repo, Flow::read(&repo.path)));
-        } else if place.path.is_dir() {
-            problems.push(format!("{}: the worktree is missing", repo.name));
-        }
-    }
-    members.retain(|(_, flow)| flow.state != IDLE);
-    let shown = (root.state == IDLE && !members.is_empty()).then(|| {
-        let readable = members.iter().position(|(_, flow)| flow.state != UNKNOWN);
-        members.remove(readable.unwrap_or(0))
-    });
-    for (repo, flow) in members {
-        problems.push(match flow.problem {
-            Some(problem) => format!("{}: {problem}", repo.name),
-            None => format!("{} has its own flow state {}", repo.name, flow.state),
-        });
-    }
-    if let Some((repo, flow)) = shown {
-        let plans = Plans {
-            project: &repo.path,
-            artifacts: vec![artifacts(&repo.path)],
-            in_store: in_store(repo),
-            members: Vec::new(),
-        };
-        return facts(place, flow, &plans, problems);
-    }
-    let layout = Layout {
-        root: place.path.clone(),
-    };
-    let mut homes = vec![layout.artifact_home(&entry.repos), layout.old_artifacts()];
-    homes.dedup();
-    let plans = Plans {
-        project: &place.path,
-        artifacts: homes,
-        in_store: false,
-        members: (entry.repos.iter())
-            .filter(|repo| is_worktree(&repo.path))
-            .collect(),
-    };
-    facts(place, root, &plans, problems)
-}
-
-fn facts(place: &Place, flow: Flow, plans: &Plans, mut problems: Vec<String>) -> Facts {
+    let flow = Flow::read(&place.path);
     let feature = flow.feature.as_deref().filter(|_| flow.state != IDLE);
-    let (plan, design) = feature.map_or((Plan::None, None), |feature| {
-        plans.of(feature, &mut problems)
-    });
-    problems.extend(flow.problem);
-    // A missing workspace reads as an absent cursor, but it is not an idle one.
-    let state = if place.kind == Kind::Checkout || place.path.is_dir() {
-        flow.state
-    } else {
-        UNKNOWN.to_string()
-    };
+    let (plan, design) = feature.map_or((Plan::None, None), |feature| plan_of(place, feature));
     Facts {
         place: place.clone(),
-        state,
+        state: flow.state,
         feature: flow.feature,
         moved: flow.moved,
         plan_touched: match &plan {
@@ -230,7 +146,7 @@ fn facts(place: &Place, flow: Flow, plans: &Plans, mut problems: Vec<String>) ->
         verdict_at: flow.verdict_at,
         moves: flow.moves,
         git: None,
-        problems,
+        problems: flow.problem.into_iter().collect(),
     }
 }
 
@@ -288,112 +204,24 @@ impl Flow {
     }
 }
 
-/// Where the plans of one folder are.
-struct Plans<'a> {
-    project: &'a Path,
-    /// The `docs/superpowers` folders, in the order in which they count.
-    artifacts: Vec<PathBuf>,
-    in_store: bool,
-    /// The repositories of a workspace. They are searched when the workspace itself has no plan
-    /// of the feature.
-    members: Vec<&'a Repo>,
-}
-
-impl Plans<'_> {
-    /// The plan and the design of `feature`. A member that cannot be read is a line in
-    /// `problems` when another plan is shown.
-    fn of(&self, feature: &str, problems: &mut Vec<String>) -> (Plan, Option<PathBuf>) {
-        match self.own(feature) {
-            (Plan::None, design) => self.of_members(feature, design, problems),
-            found => found,
-        }
+/// The plan and the design of `feature`. Plans in the store are not read.
+fn plan_of(place: &Place, feature: &str) -> (Plan, Option<PathBuf>) {
+    if place.global_first {
+        return (Plan::InStore, None);
     }
-
-    /// The first plan in the `docs/superpowers` of a member, else the first fallback plan in a
-    /// spec root. Plans in the store are not read, so they count only when nothing is found.
-    fn of_members(
-        &self,
-        feature: &str,
-        own: Option<PathBuf>,
-        problems: &mut Vec<String>,
-    ) -> (Plan, Option<PathBuf>) {
-        let (stored, readable): (Vec<&Repo>, Vec<&Repo>) =
-            self.members.iter().partition(|repo| in_store(repo));
-        let mut unreadable = Vec::new();
-        let mut found = None;
-        let mut design = None;
-        for repo in readable {
-            let home = artifacts(&repo.path);
-            let plans = Plans {
-                project: &repo.path,
-                artifacts: vec![home.clone()],
-                in_store: false,
-                members: Vec::new(),
-            };
-            let (plan, beside) = plans.own(feature);
-            match plan {
-                Plan::Read(plan) => {
-                    let fallback = !plan.plan.starts_with(&home);
-                    if !fallback || found.is_none() {
-                        found = Some((Plan::Read(plan), beside));
-                    }
-                    if !fallback {
-                        break;
-                    }
-                }
-                Plan::Unreadable(why) => {
-                    unreadable.push((repo.name.as_str(), why));
-                    design = design.or(beside);
-                }
-                Plan::None | Plan::InStore => design = design.or(beside),
-            }
+    let home = place.path.join("docs/superpowers");
+    let design = || vibe_spec::feature_design(&place.path, &home, feature);
+    match vibe_spec::plan_progress(&place.path, &home, feature) {
+        Ok(Some(plan)) => {
+            let design = plan.design.clone().or_else(design);
+            (Plan::Read(plan), design)
         }
-        let (plan, design) = match found {
-            Some((plan, beside)) => (plan, own.or(beside).or(design)),
-            None if !unreadable.is_empty() => {
-                let (name, why) = unreadable.remove(0);
-                (Plan::Unreadable(format!("{name}: {why}")), own.or(design))
-            }
-            None if !stored.is_empty() => (Plan::InStore, own.or(design)),
-            None => (Plan::None, own.or(design)),
-        };
-        let lines = unreadable.iter();
-        problems.extend(lines.map(|(name, why)| format!("{name}: plan: {why}")));
-        (plan, design)
-    }
-
-    fn own(&self, feature: &str) -> (Plan, Option<PathBuf>) {
-        if self.in_store {
-            return (Plan::InStore, None);
-        }
-        let design = || {
-            self.artifacts
-                .iter()
-                .find_map(|home| vibe_spec::feature_design(self.project, home, feature))
-        };
-        for home in &self.artifacts {
-            match vibe_spec::plan_progress(self.project, home, feature) {
-                Ok(Some(plan)) => {
-                    let design = plan.design.clone().or_else(design);
-                    return (Plan::Read(plan), design);
-                }
-                Ok(None) => {}
-                Err(why) => return (Plan::Unreadable(why), design()),
-            }
-        }
-        (Plan::None, design())
+        Ok(None) => (Plan::None, design()),
+        Err(why) => (Plan::Unreadable(why), design()),
     }
 }
 
-fn in_store(repo: &Repo) -> bool {
-    repo.spec_mode == "global-first"
-}
-
-fn artifacts(project: &Path) -> PathBuf {
-    project.join("docs/superpowers")
-}
-
-/// Asks Git about the checkout, or about every worktree of a workspace: two calls for each.
+/// Asks Git about the checkout: two calls.
 /// A value that Git does not give comes from `previous`.
 pub fn read_git(place: &Place, previous: Option<&GitFacts>) -> GitFacts {
     read_git_within(place, previous, Limit::Call(git::PROBE_LIMIT))
@@ -413,50 +241,34 @@ pub(super) fn read_git_within(
     previous: Option<&GitFacts>,
     limit: Limit,
 ) -> GitFacts {
-    let checkouts: Vec<(String, &Path)> = match &place.kind {
-        Kind::Checkout => {
-            let name = place.path.file_name().unwrap_or_default();
-            vec![(name.to_string_lossy().into_owned(), &place.path)]
-        }
-        Kind::Workspace(entry) => entry
-            .repos
-            .iter()
-            .map(|repo| (repo.name.clone(), repo.path.as_path()))
-            .collect(),
-    };
     let mut facts = GitFacts::default();
-    for (name, path) in checkouts {
-        let top = path.ancestors().find(|dir| is_worktree(dir));
-        if top.is_none() && place.kind == Kind::Checkout {
-            continue; // a plain folder: there is nothing to ask
+    let path = place.path.as_path();
+    let Some(top) = path.ancestors().find(|dir| is_worktree(dir)) else {
+        return facts; // a plain folder: there is nothing to ask
+    };
+    let name = path.file_name().unwrap_or_default();
+    let name = name.to_string_lossy().into_owned();
+    let mut repo = previous
+        .and_then(|git| git.repos.iter().find(|repo| repo.path == path))
+        .cloned()
+        .unwrap_or_else(|| RepoGit {
+            name: name.clone(),
+            path: path.to_path_buf(),
+            branch: None,
+            unsaved: None,
+            touched: None,
+            old: false,
+        });
+    let answer = ask(&mut repo, top, limit);
+    repo.old = answer.is_err();
+    match answer {
+        Ok(complete) => facts.times_missing = !complete,
+        Err(problem) => {
+            (facts.old, facts.times_missing) = (true, true);
+            facts.problems.push(format!("{name}: {problem}"));
         }
-        let mut repo = previous
-            .and_then(|git| git.repos.iter().find(|repo| repo.path == path))
-            .cloned()
-            .unwrap_or_else(|| RepoGit {
-                name: name.clone(),
-                path: path.to_path_buf(),
-                branch: None,
-                unsaved: None,
-                touched: None,
-                old: false,
-            });
-        let answer = match top.filter(|top| place.kind == Kind::Checkout || *top == path) {
-            Some(top) => ask(&mut repo, top, limit).map_err(Some),
-            None => Err(None), // a missing worktree of a workspace; `read` names it
-        };
-        repo.old = answer.is_err();
-        match answer {
-            Ok(complete) => facts.times_missing |= !complete,
-            Err(problem) => {
-                (facts.old, facts.times_missing) = (true, true);
-                facts
-                    .problems
-                    .extend(problem.map(|p| format!("{name}: {p}")));
-            }
-        }
-        facts.repos.push(repo);
     }
+    facts.repos.push(repo);
     facts
 }
 
@@ -707,7 +519,6 @@ mod tests {
     fn checkout(path: &Path) -> Place {
         Place {
             path: path.to_path_buf(),
-            kind: Kind::Checkout,
             group: "api".to_string(),
             global_first: false,
         }
@@ -780,7 +591,7 @@ mod tests {
         use std::time::Instant;
 
         use super::*;
-        use crate::workspace::git::tests::{hang, init_repo};
+        use crate::git::tests::{hang, init_repo};
 
         fn age_file(path: &Path, seconds: u64) {
             let file = fs::File::options().write(true).open(path);
@@ -941,44 +752,6 @@ mod tests {
             assert!(!git.old, "{:?}", git.problems);
             assert_eq!(git.repos[0].branch.as_deref(), Some("main"));
             assert_eq!(git.repos[0].touched, None);
-        }
-
-        #[test]
-        fn a_missing_worktree_of_a_workspace_is_unknown_not_clean() {
-            let owner = scratch("vibe", "facts-member");
-            let root = owner.canonicalize().unwrap().join("ws");
-            // The repository around the workspace must not answer for the missing worktree.
-            init_repo(root.parent().unwrap());
-            init_repo(&root.join("api"));
-            let repo = |name: &str| Repo {
-                name: name.to_string(),
-                project: "p".to_string(),
-                base: "main".to_string(),
-                path: root.join(name),
-                spec_mode: "repo-first".to_string(),
-                main_checkout: root.join(name),
-            };
-            let place = Place {
-                kind: Kind::Workspace(Entry {
-                    id: "big".to_string(),
-                    root: root.clone(),
-                    branch: "main".to_string(),
-                    created: String::new(),
-                    state: State::Ready,
-                    repos: vec![repo("api"), repo("web")],
-                }),
-                ..checkout(&root)
-            };
-            let git = read_git(&place, None);
-            assert!(git.old);
-            let unsaved: Vec<_> = git.repos.iter().map(|r| (&*r.name, r.unsaved)).collect();
-            assert_eq!(unsaved, [("api", Some(0)), ("web", None)]);
-            let old: Vec<_> = git.repos.iter().map(|r| r.old).collect();
-            assert_eq!(old, [false, true]);
-            let mut before = git.clone();
-            before.repos[0].old = true;
-            assert!(!read_git(&place, Some(&before)).repos[0].old);
-            assert_eq!(read(&place).problems, ["web: the worktree is missing"]);
         }
 
         #[test]
