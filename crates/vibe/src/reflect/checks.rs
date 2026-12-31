@@ -830,9 +830,10 @@ impl<'a> Work<'a> {
             .map(|(n, item)| ((n, 0), item))
     }
 
-    /// For each event, whether a flow other than `quick` was active before its commands and after
-    /// them. Where the two differ, which holds for its edits is not known. A session that has set
-    /// no state may still be in the one an earlier session left in the checkout.
+    /// For each event, whether a flow other than `quick` was certainly, and whether it was
+    /// possibly, active while its call ran. Where the two differ, which holds for its edits is
+    /// not known. A session that has set no state may still be in the one an earlier session left
+    /// in the checkout.
     fn other_flows(&self) -> HashMap<*const Item<'a>, (bool, bool)> {
         let mut own: HashMap<usize, bool> = HashMap::new();
         let mut last = false;
@@ -845,22 +846,27 @@ impl<'a> Work<'a> {
                 _ => (false, true),
             };
             let before = held(own.get(&item.session).copied(), last);
+            // Every state the call may have held: (all of them another flow, any of them).
+            let mut call = before;
             let mut set = None;
             for command in &item.commands {
-                if let Some(state) = state_set(command) {
-                    set = Some(state != "idle" && !state.starts_with("quick."));
+                let other = if let Some(state) = state_set(command) {
+                    state != "idle" && !state.starts_with("quick.")
                 } else if vibe_args(command).is_some_and(|args| {
                     args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
                 }) {
-                    set = Some(false);
-                }
+                    false
+                } else {
+                    continue;
+                };
+                call = (call.0 && other, call.1 || other);
+                set = Some(other);
             }
             if let Some(other) = set {
                 own.insert(item.session, other);
                 last = other;
             }
-            let after = held(own.get(&item.session).copied(), last);
-            flows.insert(std::ptr::from_ref(item), (before.0, after.1));
+            flows.insert(std::ptr::from_ref(item), call);
         }
         flows
     }
@@ -2110,6 +2116,31 @@ mod tests {
             let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
             assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear), "{mine}");
         }
+    }
+
+    #[test]
+    fn a_flow_held_for_part_of_one_call_is_unknown() {
+        let inherited = main(vec![state("feature.impl demo")]);
+        let mut second = main(vec![
+            sh("rm /work/demo/a.rs && vibe flow state set idle"),
+            state("quick.triage"),
+        ]);
+        for event in &mut second.events {
+            event.at = event.at.replace("T10:", "T11:");
+        }
+        let (answers, _) = run_all(&[inherited, second], &Span::default(), Some(true));
+        let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
+        assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear));
+        let within = main(vec![
+            sh(
+                "vibe flow state set feature.impl demo && rm /work/demo/a.rs && vibe flow state set idle",
+            ),
+            state("quick.triage"),
+        ]);
+        assert_eq!(
+            outcome("quick.triage-first", &within),
+            Some(Outcome::Unclear)
+        );
     }
 
     #[test]
