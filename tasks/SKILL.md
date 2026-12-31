@@ -73,9 +73,6 @@ no spec root, or Git excludes `docs/superpowers/`: plan in `quick.triage`, build
 - An overruled finding goes first in the PR, and the task ends with `vibe flow state set idle`.
   Never write a review receipt by hand to pass. Put the lesson into your report.
 
-## Resume and workspaces
+## Resume
 
-Resume from `vibe flow status`, the ticks, the `Approved` line and the PR. To start, list, resume, archive or
-remove a `vibe task` workspace, follow [README.md](README.md). The table above covers one repository in a normal
-checkout. It does not run at a `vibe task` workspace root, which is no Git repository. There, follow
-`vibe flow --root <root> orders`, commit in each repository worktree and wrap up by hand as `vibe flow compound` prints.
+Resume from `vibe flow status`, the ticks, the `Approved` line and the PR.

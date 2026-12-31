@@ -21,7 +21,6 @@ pub mod store;
 pub mod tooling;
 pub mod translate;
 pub mod ui;
-pub mod workspace;
 
 use std::ffi::OsStr;
 use std::path::Path;

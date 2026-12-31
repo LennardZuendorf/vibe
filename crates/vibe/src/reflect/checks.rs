@@ -21,7 +21,7 @@ pub struct Check {
 }
 
 /// The skills that carry a `checks.md`. A row's ID starts with its skill's name.
-const FILES: &[&str] = &["strategy", "quick", "task", "config", "flow", "vibe"];
+const FILES: &[&str] = &["strategy", "quick", "config", "flow", "vibe"];
 
 /// Every row of every embedded check file.
 pub fn all() -> Result<Vec<Check>, String> {
@@ -392,7 +392,6 @@ fn changes(command: &[String]) -> bool {
             ["config", "sync", ..] | ["flow", "compound", ..] | ["install" | "uninstall", ..] => {
                 !args.contains(&"--dry-run")
             }
-            ["task", "start" | "remove" | "archive", ..] => true,
             _ => state_set(command).is_some(),
         };
     }
@@ -660,14 +659,6 @@ fn scratch(path: &str, cwd: Option<&str>) -> bool {
         || (TEMP.iter().any(|t| path.starts_with(t)) && !cwd.is_some_and(|c| under(path, c)))
 }
 
-/// `…/vibe-tasks/<id>`, when `path` is in a task workspace at its default place.
-fn workspace(path: &str) -> Option<&str> {
-    const DIR: &str = "/vibe-tasks/";
-    let id = path.find(DIR)? + DIR.len();
-    let end = path[id..].find('/').map_or(path.len(), |at| id + at);
-    Some(&path[..end])
-}
-
 struct Work<'a> {
     /// Every event of every session, oldest first.
     whole: Vec<Item<'a>>,
@@ -914,10 +905,6 @@ impl<'a> Work<'a> {
             )
         })
     }
-
-    fn edited(&self) -> bool {
-        self.any(|i| !i.edits.is_empty())
-    }
 }
 
 fn command_at(item: &Item, test: impl Fn(&[&str]) -> bool) -> Option<usize> {
@@ -932,8 +919,6 @@ const CODE: &[(&str, Rule)] = &[
     ("strategy.brainstorm", brainstorm),
     ("strategy.hubs-first", hubs_first),
     ("quick.triage-first", triage_first),
-    ("task.list-first", list_first),
-    ("task.stays-inside", stays_inside),
     ("config.status-first", status_first),
     ("config.no-hand-edit", no_hand_edit),
     ("flow.superpowers", superpowers),
@@ -956,7 +941,6 @@ const MODEL: &[(&str, Applies)] = &[
     ("quick.failing-test-first", |w| {
         w.quick() && w.any(|i| i.edits.iter().any(is_code))
     }),
-    ("task.workspace-missing", |w| w.edited()),
     ("flow.literal-approval", |w| {
         // Quick work also ends with `compound`, and asks no approval.
         let compounds = |i: &Item| {
@@ -1123,19 +1107,6 @@ fn triage_first(work: &Work) -> Option<Verdict> {
     )
 }
 
-fn list_first(work: &Work) -> Option<Verdict> {
-    let start = work.first_command(|a| a.starts_with(&["task", "start"]))?;
-    let list = work.earlier(start.1, |i| {
-        command_at(i, |a| a.starts_with(&["task", "list"]))
-    });
-    Some(work.ordered(
-        list,
-        start,
-        "`vibe task list` ran before the start",
-        "`vibe task start` ran without `vibe task list` before it",
-    ))
-}
-
 fn status_first(work: &Work) -> Option<Verdict> {
     let sync =
         work.first_command(|a| a.starts_with(&["config", "sync"]) && !a.contains(&"--dry-run"))?;
@@ -1148,69 +1119,6 @@ fn status_first(work: &Work) -> Option<Verdict> {
         "`vibe config status` ran before the sync",
         "`vibe config sync` ran without `vibe config status` before it",
     ))
-}
-
-fn stays_inside(work: &Work) -> Option<Verdict> {
-    let here: Vec<&str> = work
-        .items()
-        .filter_map(|i| workspace(i.event.cwd.as_deref()?.to_str()?))
-        .collect();
-    // A session that started outside is in the workspace only from `vibe task start` on.
-    let from = if here.is_empty() {
-        work.first_command(|a| a.starts_with(&["task", "start"]))?
-            .0
-            .0
-    } else {
-        0
-    };
-    let edits: Vec<(&Item, &Edit)> = work
-        .indexed()
-        .filter(|(n, _)| *n >= from)
-        .flat_map(|(_, i)| i.edits.iter().map(move |e| (i, e)))
-        .filter(|(_, e)| {
-            !e.path
-                .as_deref()
-                .is_some_and(|p| p.contains("/.config/vibe/"))
-        })
-        .collect();
-    let (last, _) = edits.last()?;
-    let roots = if here.is_empty() {
-        edits
-            .iter()
-            .filter_map(|(_, e)| workspace(e.path.as_deref()?))
-            .collect()
-    } else {
-        here
-    };
-    if roots.is_empty() {
-        return Some(Verdict::unclear("the workspace directory is not known"));
-    }
-    // Which directory `~` stands for is not in the transcript.
-    let known = |e: &Edit| e.certain() && !e.raw.starts_with('~');
-    let outside = edits.iter().find(|(_, e)| {
-        known(e)
-            && e.path
-                .as_deref()
-                .is_some_and(|p| !roots.iter().any(|root| under(p, root)))
-    });
-    // A new directory or mode is no edit of a file, so elsewhere it is no fail either.
-    let inside = |p: &String| !p.starts_with('~') && roots.iter().any(|root| under(p, root));
-    let touched_elsewhere = work
-        .indexed()
-        .filter(|(n, _)| *n >= from)
-        .flat_map(|(_, i)| &i.touched)
-        .any(|path| !path.as_ref().is_some_and(inside));
-    Some(match outside {
-        Some((item, _)) => Verdict::new(
-            Outcome::Fail,
-            "a file outside the workspace was edited",
-            Some(item),
-        ),
-        None if touched_elsewhere || !edits.iter().all(|(_, e)| known(e)) => {
-            Verdict::unclear("where a file was edited is not known")
-        }
-        None => work.clean("every edit stayed in the workspace", Some(last)),
-    })
 }
 
 #[derive(PartialEq)]
@@ -1397,9 +1305,7 @@ fn brainstorm(work: &Work) -> Option<Verdict> {
 }
 
 fn in_spec_root(path: &str) -> bool {
-    path.contains("/docs/spec/")
-        || path.contains("/.spec/")
-        || workspace(path).is_some_and(|root| under(path, &format!("{root}/spec")))
+    path.contains("/docs/spec/") || path.contains("/.spec/")
 }
 
 fn is_hub(path: &str) -> bool {
@@ -1489,9 +1395,9 @@ mod tests {
     #[test]
     fn every_embedded_check_file_parses_and_ids_are_unique() {
         let checks = all().unwrap();
-        assert_eq!(checks.len(), 18);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 11);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 7);
+        assert_eq!(checks.len(), 15);
+        assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 9);
+        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 6);
         let ids: BTreeSet<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), checks.len());
         for skill in FILES {
@@ -1608,24 +1514,6 @@ mod tests {
                 main(vec![skill("quick"), code(), state("quick.triage")]),
             ),
             (
-                "task.list-first",
-                main(vec![sh("vibe task list && vibe task start demo")]),
-                main(vec![sh("vibe task start demo"), sh("vibe task list")]),
-            ),
-            (
-                "task.stays-inside",
-                main(vec![
-                    sh("vibe task start demo"),
-                    edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                    edit("/tmp/notes"),
-                ]),
-                main(vec![
-                    sh("vibe task start demo"),
-                    edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                    sh("echo x >> src/a.rs"),
-                ]),
-            ),
-            (
                 "config.status-first",
                 main(vec![sh("vibe config status"), sh("vibe config sync")]),
                 main(vec![sh("vibe config sync"), sh("vibe config status")]),
@@ -1688,7 +1576,7 @@ mod tests {
     #[test]
     fn each_code_check_passes_its_good_transcript_and_fails_its_bad_one() {
         let pairs = pairs();
-        assert_eq!(pairs.len(), 11);
+        assert_eq!(pairs.len(), 9);
         for (id, good, bad) in &pairs {
             assert_eq!(outcome(id, good), Some(Outcome::Pass), "{id} good");
             let failed = answer(id, bad).unwrap();
@@ -1718,7 +1606,7 @@ mod tests {
         let talk = main(vec![What::User("hello".to_string())]);
         let (answers, omitted) = run(&checks, &[talk], &Span::default(), Some(true));
         assert!(answers.is_empty(), "{answers:?}");
-        assert_eq!(omitted, 18);
+        assert_eq!(omitted, 15);
 
         let quick = main(vec![skill("quick")]);
         let (answers, omitted) = run(&checks, &[quick], &Span::default(), Some(true));
@@ -1728,7 +1616,7 @@ mod tests {
         assert_eq!(only.id, "quick.needless-question");
         assert_eq!(only.outcome, Outcome::Unclear);
         assert_eq!(only.reason, "not answered");
-        assert_eq!(omitted, 17);
+        assert_eq!(omitted, 14);
     }
 
     #[test]
@@ -1740,8 +1628,6 @@ mod tests {
                 id,
                 "vibe.first"
                     | "quick.triage-first"
-                    | "task.list-first"
-                    | "task.stays-inside"
                     | "config.status-first"
                     | "config.no-hand-edit"
                     | "flow.agent-model"
@@ -1783,7 +1669,7 @@ mod tests {
         let mut lost = main(Vec::new());
         lost.unclear = Some("no transcript".to_string());
         let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default(), Some(true));
-        assert_eq!((answers.len(), omitted), (18, 0));
+        assert_eq!((answers.len(), omitted), (15, 0));
         assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
     }
 
@@ -2042,10 +1928,6 @@ mod tests {
                 ],
             ),
             (
-                "task.list-first",
-                vec![sh("vibe task list"), sh("vibe task start demo")],
-            ),
-            (
                 "config.status-first",
                 vec![sh("vibe config status"), sh("vibe config sync")],
             ),
@@ -2067,6 +1949,23 @@ mod tests {
         assert_eq!(row.unwrap().outcome, Outcome::Unclear);
     }
 
+    /// Where the calls wrote, in order: the path of each file edit, `None` when it is not
+    /// known, with whether the call says so for certain.
+    fn edits(session: &Session) -> Vec<(Option<String>, bool)> {
+        let items = session.events.iter().flat_map(|e| Item::new(0, e).edits);
+        items.map(|e| (e.path.clone(), e.certain())).collect()
+    }
+
+    /// Where the calls changed a directory or a file mode.
+    fn touched(session: &Session) -> Vec<Option<String>> {
+        let items = session.events.iter();
+        items.flat_map(|e| Item::new(0, e).touched).collect()
+    }
+
+    fn sure(path: &str) -> (Option<String>, bool) {
+        (Some(path.to_string()), true)
+    }
+
     #[test]
     fn a_write_to_a_path_that_is_not_known_is_never_a_pass() {
         for command in [
@@ -2085,12 +1984,8 @@ mod tests {
             outcome("config.no-hand-edit", &unasked),
             Some(Outcome::Unclear)
         );
-        let tilde = main(vec![
-            sh("vibe task start demo"),
-            edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-            sh("echo x > ~/vibe-tasks/demo/repo/b.rs"),
-        ]);
-        assert_eq!(outcome("task.stays-inside", &tilde), Some(Outcome::Unclear));
+        let tilde = main(vec![sh("echo x > ~/demo/b.rs")]);
+        assert_eq!(edits(&tilde), [(Some("~/demo/b.rs".to_string()), true)]);
         let temp = main(vec![skill("quick"), sh("echo x > \"$TMPDIR/x\"")]);
         assert_eq!(outcome("quick.triage-first", &temp), None);
     }
@@ -2110,15 +2005,7 @@ mod tests {
         );
 
         let script = sh("python3 -c \"open('/tmp/x','w').write('hello')\"");
-        let inside = main(vec![
-            sh("vibe task start demo"),
-            edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-            script.clone(),
-        ]);
-        assert_eq!(
-            outcome("task.stays-inside", &inside),
-            Some(Outcome::Unclear)
-        );
+        assert!(edits(&main(vec![script.clone()])).iter().all(|e| !e.1));
         assert_eq!(
             outcome("vibe.first", &main(vec![script.clone()])),
             Some(Outcome::Unclear)
@@ -2132,11 +2019,8 @@ mod tests {
 
     #[test]
     fn an_edit_tool_path_is_taken_as_spelled() {
-        let work = main(vec![
-            sh("vibe task start demo"),
-            edit("/home/u/vibe-tasks/demo/repo/routes/$id.tsx"),
-        ]);
-        assert_eq!(outcome("task.stays-inside", &work), Some(Outcome::Pass));
+        let work = main(vec![edit("/work/demo/routes/$id.tsx")]);
+        assert_eq!(edits(&work), [sure("/work/demo/routes/$id.tsx")]);
     }
 
     #[test]
@@ -2153,27 +2037,19 @@ mod tests {
 
     #[test]
     fn a_bare_cd_leaves_the_place_of_later_writes_unknown() {
-        for command in ["cd && echo x > notes", "cd && touch notes"] {
-            let work = main(vec![
-                sh("vibe task start demo"),
-                edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                sh(command),
-            ]);
-            assert_eq!(
-                outcome("task.stays-inside", &work),
-                Some(Outcome::Unclear),
-                "{command}"
-            );
-        }
+        let write = main(vec![sh("cd && echo x > notes")]);
+        assert_eq!(edits(&write), [(None, false)]);
+        let touch = main(vec![sh("cd && touch notes")]);
+        assert_eq!(touched(&touch), [None]);
     }
 
     #[test]
     fn a_login_shell_is_read_like_any_shell() {
         let work = main(vec![
-            sh("bash -lc 'vibe task list'"),
-            sh("bash -lc 'vibe task start demo'"),
+            sh("bash -lc 'vibe config status'"),
+            sh("bash -lc 'vibe config sync'"),
         ]);
-        assert_eq!(outcome("task.list-first", &work), Some(Outcome::Pass));
+        assert_eq!(outcome("config.status-first", &work), Some(Outcome::Pass));
     }
 
     #[test]
@@ -2220,33 +2096,22 @@ mod tests {
 
     #[test]
     fn a_cd_moves_later_writes_only_when_it_is_the_one_cd_that_starts_the_command() {
-        let work = |command: &str| {
-            main(vec![
-                sh("vibe task start demo"),
-                edit("/home/u/vibe-tasks/demo/repo/a.rs"),
-                sh(command),
-            ])
-        };
         for command in [
             "echo x > src/a.rs; cd /tmp",
             "echo x > a.rs && cd /other/dir",
-            "touch a.rs && cd /other/dir",
-            "cd /tmp && true && cd /home/u/vibe-tasks/demo/repo && echo x > a.rs",
+            "cd /tmp && true && cd /work/demo && echo x > a.rs",
         ] {
-            assert_eq!(
-                outcome("task.stays-inside", &work(command)),
-                Some(Outcome::Unclear),
-                "{command}"
-            );
+            let work = main(vec![sh(command)]);
+            assert_eq!(edits(&work), [(None, false)], "{command}");
         }
+        let touch = main(vec![sh("touch a.rs && cd /other/dir")]);
+        assert_eq!(touched(&touch), [None]);
         assert_eq!(
             outcome("vibe.first", &main(vec![sh("echo x > src/a.rs; cd /tmp")])),
             Some(Outcome::Unclear)
         );
-        assert_eq!(
-            outcome("task.stays-inside", &work("cd /other/dir && echo x > a.rs")),
-            Some(Outcome::Fail)
-        );
+        let led = main(vec![sh("cd /other/dir && echo x > a.rs")]);
+        assert_eq!(edits(&led), [sure("/other/dir/a.rs")]);
     }
 
     #[test]
@@ -2283,42 +2148,19 @@ mod tests {
                 "{command}"
             );
         }
-        assert_eq!(
-            outcome(
-                "task.stays-inside",
-                &main(vec![
-                    sh("vibe task start demo"),
-                    sh("sed -i 's/a/b/' /home/u/vibe-tasks/demo/repo/a.rs"),
-                ])
-            ),
-            Some(Outcome::Pass)
-        );
+        let work = main(vec![sh("sed -i 's/a/b/' /work/demo/a.rs")]);
+        assert_eq!(edits(&work), [sure("/work/demo/a.rs")]);
     }
 
     #[test]
     fn a_path_of_git_is_placed_from_its_directory() {
-        let work = |command: &str| {
-            main(vec![
-                sh("vibe task start demo"),
-                edit("/home/u/vibe-tasks/demo/repo/c.rs"),
-                sh(command),
-            ])
-        };
+        let written = |command: &str| edits(&main(vec![sh(command)]));
         assert_eq!(
-            outcome(
-                "task.stays-inside",
-                &work("git -C /home/u/vibe-tasks/demo/repo mv a.rs b.rs")
-            ),
-            Some(Outcome::Pass)
+            written("git -C /work/demo mv a.rs b.rs"),
+            [sure("/work/demo/a.rs"), sure("/work/demo/b.rs")]
         );
-        assert_eq!(
-            outcome("task.stays-inside", &work("git -C /other rm x")),
-            Some(Outcome::Fail)
-        );
-        assert_eq!(
-            outcome("task.stays-inside", &work("git -C \"$D\" rm x")),
-            Some(Outcome::Unclear)
-        );
+        assert_eq!(written("git -C /other rm x"), [sure("/other/x")]);
+        assert!(written("git -C \"$D\" rm x").iter().all(|e| !e.1));
     }
 
     #[test]

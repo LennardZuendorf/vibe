@@ -10,15 +10,6 @@ use std::time::{Duration, Instant};
 /// How long the status screen waits for one Git call.
 pub const PROBE_LIMIT: Duration = Duration::from_secs(5);
 
-/// One uncommitted path.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Change {
-    /// The path relative to the worktree root.
-    pub path: String,
-    /// True for a file git does not track.
-    pub untracked: bool,
-}
-
 /// Variables of the caller, besides the ones that name another repository, that change what
 /// Git prints or make it write files. `GIT_TRACE*` is removed as a group.
 const SIDE_EFFECTS: [&str; 14] = [
@@ -270,204 +261,9 @@ pub(crate) fn path_from_git(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
-/// Whether `dir` is inside a git work tree.
-pub fn is_repo(dir: &Path) -> bool {
-    run(dir, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|s| s.trim() == "true")
-}
-
 /// The root of the work tree containing `dir`.
 pub fn toplevel(dir: &Path) -> Result<PathBuf, String> {
     run(dir, &["rev-parse", "--show-toplevel"]).map(|s| PathBuf::from(s.trim()))
-}
-
-/// The checked-out branch; `None` when `HEAD` is detached.
-pub fn head_branch(dir: &Path) -> Result<Option<String>, String> {
-    let out = output(dir, &["symbolic-ref", "-q", "--short", "HEAD"])?;
-    if out.status.success() {
-        return Ok(Some(
-            String::from_utf8_lossy(&out.stdout).trim().to_string(),
-        ));
-    }
-    // `-q` exits 1 with no message for a detached `HEAD`; anything else is a real failure.
-    if out.status.code() == Some(1) && out.stderr.is_empty() {
-        Ok(None)
-    } else {
-        Err(failure(&out))
-    }
-}
-
-/// A physical directory can keep its identity even when its locator changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Directory {
-    pub path: PathBuf,
-    pub device: u64,
-    pub inode: u64,
-}
-
-impl Directory {
-    pub fn read(path: &Path) -> Result<Self, String> {
-        let path = path
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let meta = fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        if !meta.is_dir() {
-            return Err(format!("{} is not a directory", path.display()));
-        }
-        let (device, inode) = directory_key(&meta);
-        Ok(Self {
-            path,
-            device,
-            inode,
-        })
-    }
-
-    pub fn same_object(&self, other: &Self) -> bool {
-        self.path == other.path
-            || (self.inode != 0 && self.device == other.device && self.inode == other.inode)
-    }
-
-    pub fn current(&self) -> bool {
-        Self::read(&self.path).is_ok_and(|found| self == &found)
-    }
-}
-
-pub(super) fn directory_key(meta: &fs::Metadata) -> (u64, u64) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        (meta.dev(), meta.ino())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        (0, 0)
-    }
-}
-
-/// Checkout root, private Git administration directory, and shared repository identity.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CheckoutIdentity {
-    pub directory: Directory,
-    pub git_dir: Directory,
-    pub common: Directory,
-}
-
-impl CheckoutIdentity {
-    pub fn read(path: &Path) -> Result<Self, String> {
-        let directory = Directory::read(path)?;
-        if !is_repo(&directory.path)
-            || toplevel(&directory.path)?.canonicalize().ok().as_ref() != Some(&directory.path)
-        {
-            return Err(format!(
-                "{} is not a Git checkout root",
-                directory.path.display()
-            ));
-        }
-        let git_path = run(&directory.path, &["rev-parse", "--absolute-git-dir"])?;
-        let git_dir = Directory::read(Path::new(git_path.trim_end_matches('\n')))?;
-        let common = common_directory(&directory.path)?;
-        let identity = Self {
-            directory,
-            git_dir,
-            common,
-        };
-        if !identity.still_located() {
-            return Err(format!(
-                "{} has a mismatched Git worktree locator",
-                identity.directory.path.display()
-            ));
-        }
-        let head = fs::read_to_string(identity.git_dir.path.join("HEAD"))
-            .map_err(|e| format!("cannot read worktree HEAD: {e}"))?;
-        let expected = head.trim_end().strip_prefix("ref: ").map_or_else(
-            || "detached".to_owned(),
-            |reference| format!("branch {reference}"),
-        );
-        let list = run(
-            &identity.directory.path,
-            &["worktree", "list", "--porcelain", "-z"],
-        )?;
-        if !list.split("\0\0").any(|record| {
-            let mut fields = record.split('\0');
-            fields
-                .next()
-                .and_then(|line| line.strip_prefix("worktree "))
-                .is_some_and(|path| {
-                    Path::new(path).canonicalize().ok().as_ref() == Some(&identity.directory.path)
-                })
-                && fields.any(|line| line == expected)
-        }) {
-            return Err(format!(
-                "{} does not match its Git worktree registration",
-                identity.directory.path.display()
-            ));
-        }
-        Ok(identity)
-    }
-
-    /// The current linked checkout locator comes from the same private
-    /// admin directory even after Git moves the checkout.
-    pub fn linked_checkout(&self) -> Option<PathBuf> {
-        if self.git_dir.path == self.common.path || !self.git_dir.current() {
-            return None;
-        }
-        let marker = admin_path(&self.git_dir.path, "gitdir")?;
-        let checkout = marker.parent()?;
-        if marker != checkout.join(".git")
-            || checkout_admin(checkout).as_ref() != Some(&self.git_dir.path)
-        {
-            return None;
-        }
-        Some(checkout.to_owned())
-    }
-
-    /// Recheck both sides of the Git locator without executing Git under the
-    /// registry lock.
-    pub fn still_located(&self) -> bool {
-        self.directory.current()
-            && self.git_dir.current()
-            && self.common.current()
-            && checkout_admin(&self.directory.path).as_ref() == Some(&self.git_dir.path)
-            && (self.git_dir.path == self.common.path
-                || (admin_path(&self.git_dir.path, "commondir").as_ref()
-                    == Some(&self.common.path)
-                    && self.linked_checkout().as_ref() == Some(&self.directory.path)))
-    }
-
-    pub fn current(&self, branch: &str) -> bool {
-        self.still_located()
-            && fs::read_to_string(self.git_dir.path.join("HEAD"))
-                .is_ok_and(|head| head.trim_end() == format!("ref: refs/heads/{branch}"))
-    }
-
-    /// The private registration for a missing linked checkout still refers
-    /// to the same reserved path. Never prune repo-wide to remove this entry.
-    pub fn claims_missing_path(&self, path: &Path) -> bool {
-        if self.git_dir.path == self.common.path
-            || !self.git_dir.current()
-            || !self.common.current()
-            || !fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        {
-            return false;
-        }
-        let Ok(backlink) = fs::read_to_string(self.git_dir.path.join("gitdir")) else {
-            return false;
-        };
-        let marker = self
-            .git_dir
-            .path
-            .join(backlink.trim_end_matches(['\r', '\n']));
-        crate::workspace::guard::future_path(path).is_ok_and(|path| {
-            self.directory.path == path
-                && crate::workspace::guard::future_path(&marker)
-                    .is_ok_and(|marker| marker == path.join(".git"))
-        }) && admin_path(&self.git_dir.path, "commondir").as_ref() == Some(&self.common.path)
-    }
-
-    pub fn same_checkout(&self, other: &Self) -> bool {
-        self.directory.same_object(&other.directory)
-            || (self.common.same_object(&other.common) && self.git_dir.same_object(&other.git_dir))
-    }
 }
 
 fn admin_path(git_dir: &Path, name: &str) -> Option<PathBuf> {
@@ -495,194 +291,6 @@ fn checkout_admin(checkout: &Path) -> Option<PathBuf> {
 pub(crate) fn common_from_files(checkout: &Path) -> Option<PathBuf> {
     let admin = checkout_admin(checkout)?;
     Some(admin_path(&admin, "commondir").unwrap_or(admin))
-}
-
-pub(super) fn common_directory(path: &Path) -> Result<Directory, String> {
-    let common = run(
-        path,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    Directory::read(Path::new(common.trim_end_matches('\n')))
-}
-
-pub(super) fn commit_at(path: &Path, reference: &str) -> Result<String, String> {
-    let revision = format!("{reference}^{{commit}}");
-    run(
-        path,
-        &["rev-parse", "--verify", "--end-of-options", &revision],
-    )
-    .map(|s| s.trim().to_owned())
-}
-
-fn mutate(dir: &Path, args: &[&str]) -> Result<(), String> {
-    let out = command(dir, args)
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(failure(&out))
-    }
-}
-
-/// Whether local branch `branch` exists.
-pub fn branch_exists(dir: &Path, branch: &str) -> bool {
-    let reference = format!("refs/heads/{branch}");
-    output(dir, &["show-ref", "--verify", "--quiet", &reference])
-        .is_ok_and(|out| out.status.success())
-}
-
-/// Adds a worktree at `path` on `branch`, cut from `base` unless the branch already exists.
-pub fn worktree_add(main: &Path, path: &Path, branch: &str, base: &str) -> Result<(), String> {
-    if branch.starts_with('-') || base.starts_with('-') {
-        return Err(format!(
-            "invalid ref {:?}",
-            if base.starts_with('-') { base } else { branch }
-        ));
-    }
-    let path = path
-        .to_str()
-        .ok_or_else(|| format!("{}: path is not valid UTF-8", path.display()))?;
-    if branch_exists(main, branch) {
-        mutate(main, &["worktree", "add", "--", path, branch])?;
-    } else {
-        mutate(main, &["worktree", "add", "-b", branch, "--", path, base])?;
-    }
-    Ok(())
-}
-
-/// Whether `path` is a worktree of `main` with `branch` checked out.
-pub fn worktree_on_branch(main: &Path, path: &Path, branch: &str) -> bool {
-    let Ok(list) = run(main, &["worktree", "list", "--porcelain"]) else {
-        return false;
-    };
-    let want = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let wanted_ref = format!("refs/heads/{branch}");
-    list.split("\n\n").any(|block| {
-        let mut dir = None;
-        let mut on_branch = false;
-        for line in block.lines() {
-            if let Some(d) = line.strip_prefix("worktree ") {
-                dir = Some(PathBuf::from(d));
-            } else if line.strip_prefix("branch ") == Some(wanted_ref.as_str()) {
-                on_branch = true;
-            }
-        }
-        on_branch && dir.is_some_and(|d| fs::canonicalize(&d).unwrap_or(d) == want)
-    })
-}
-
-/// Removes the worktree at `path`, discarding uncommitted files.
-pub fn worktree_remove(main: &Path, path: &Path) -> Result<(), String> {
-    let path = path
-        .to_str()
-        .ok_or_else(|| format!("{}: path is not valid UTF-8", path.display()))?;
-    mutate(main, &["worktree", "remove", "--force", "--", path])
-}
-
-/// Drops the registrations of worktrees whose folder is gone (`git worktree prune`).
-pub fn worktree_prune(main: &Path) -> Result<(), String> {
-    mutate(main, &["worktree", "prune"])
-}
-
-/// The harness's own run folder; it is excluded from git and holds no user data.
-const RUN_DIR: &str = ".vibe/run/";
-
-/// The spec areas of a worktree for git's pathspec: the superpowers artifacts and the project's
-/// spec root, as the caller resolved it from the project's config — never a second literal.
-fn spec_areas(root: Option<&str>) -> Vec<String> {
-    let mut areas = vec!["docs/superpowers".to_string()];
-    if let Some(root) = root
-        && !areas.iter().any(|area| area == root)
-    {
-        areas.push(root.to_string());
-    }
-    areas
-}
-
-/// `git ls-files` for the ignored, untracked paths in `dir`, apart from the harness's own
-/// `.vibe/run/` stanza, sorted. `extra` are further arguments (`--directory`, a pathspec).
-fn ls_ignored(dir: &Path, extra: &[&str]) -> Result<Vec<String>, String> {
-    let mut args = vec![
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "-z",
-    ];
-    args.extend_from_slice(extra);
-    let text = run(dir, &args)?;
-    let mut out: Vec<String> = text
-        .split('\0')
-        .filter(|p| !p.is_empty() && !p.starts_with(RUN_DIR))
-        .map(str::to_owned)
-        .collect();
-    out.sort();
-    Ok(out)
-}
-
-/// Every git-ignored file under the spec areas of `dir` ([`spec_areas`]), relative to it and
-/// sorted. The pathspec keeps git from walking build output elsewhere in the worktree; spec
-/// residue is decided per file, so these are never collapsed.
-pub fn ignored_spec(dir: &Path, root: Option<&str>) -> Result<Vec<String>, String> {
-    let mut extra: Vec<String> = vec!["--".to_string()];
-    extra.extend(spec_areas(root));
-    let args: Vec<&str> = extra.iter().map(String::as_str).collect();
-    ls_ignored(dir, &args)
-}
-
-/// Every git-ignored path in `dir` with wholly ignored folders collapsed to one `name/` entry
-/// (`target/`, `node_modules/`), relative to it and sorted, apart from the harness's own
-/// `.vibe/run/` stanza. `git worktree remove --force` deletes these without a trace, so they
-/// are named before removal, but a build folder is one line, not tens of thousands.
-pub fn ignored_collapsed(dir: &Path, root: Option<&str>) -> Result<Vec<String>, String> {
-    let areas = spec_areas(root);
-    let mut out = Vec::new();
-    for entry in ls_ignored(dir, &["--directory"])? {
-        if must_expand(&entry, &areas) {
-            out.extend(ls_ignored(dir, &["--", &entry])?);
-        } else {
-            out.push(entry);
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
-/// Whether a collapsed folder is the harness's run area or a spec area, or holds one: `.vibe/`
-/// is collapsed when the run dir is all it holds, `docs/` when only an ignored spec folder is
-/// in it. Those are listed file by file, so that only the run dir is left out and spec files
-/// stay per file. They are small.
-fn must_expand(entry: &str, areas: &[String]) -> bool {
-    entry.ends_with('/')
-        && (RUN_DIR.starts_with(entry)
-            || areas
-                .iter()
-                .any(|area| format!("{area}/").starts_with(entry)))
-}
-
-/// The uncommitted paths in `dir`, untracked files included.
-pub fn changes(dir: &Path) -> Result<Vec<Change>, String> {
-    let text = run(
-        dir,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-    )?;
-    let mut entries = text.split('\0');
-    let mut out = Vec::new();
-    while let Some(entry) = entries.next() {
-        let Some((status, path)) = entry.split_at_checked(3) else {
-            continue; // the empty tail after the last NUL
-        };
-        let status = status.trim_end();
-        if status.contains(['R', 'C']) {
-            entries.next(); // the rename source follows as its own entry
-        }
-        out.push(Change {
-            path: path.to_string(),
-            untracked: status == "??",
-        });
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -731,19 +339,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn is_repo_and_toplevel() {
+    fn toplevel_is_the_root_of_the_work_tree() {
         let s = scratch("vibe", "git-top");
         let repo = s.join("r");
         init_repo(&repo);
         fs::create_dir_all(repo.join("sub")).unwrap();
-        assert!(is_repo(&repo.join("sub")));
         assert_eq!(
             fs::canonicalize(toplevel(&repo.join("sub")).unwrap()).unwrap(),
             fs::canonicalize(&repo).unwrap()
         );
         let plain = s.join("plain");
         fs::create_dir_all(&plain).unwrap();
-        assert!(!is_repo(&plain));
         assert!(toplevel(&plain).is_err());
     }
 
@@ -865,196 +471,46 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn worktree_add_creates_branch_and_dir() {
-        let s = scratch("vibe", "git-wt-add");
-        let repo = s.join("r");
-        init_repo(&repo);
-        let wt = s.join("wt");
-        worktree_add(&repo, &wt, "task/x", "main").unwrap();
-        assert!(wt.join("a.txt").is_file());
-        assert!(branch_exists(&repo, "task/x"));
-        assert_eq!(head_branch(&wt).unwrap().as_deref(), Some("task/x"));
-        assert!(worktree_on_branch(&repo, &wt, "task/x"));
-        assert!(!worktree_on_branch(&repo, &wt, "main"));
-        assert!(!worktree_on_branch(&repo, &s.join("elsewhere"), "task/x"));
-    }
-
-    #[test]
-    fn worktree_add_is_noop_safe_when_branch_exists() {
-        let s = scratch("vibe", "git-wt-exists");
-        let repo = s.join("r");
-        init_repo(&repo);
-        git(&repo, &["branch", "task/y"]);
-        let wt = s.join("wt");
-        worktree_add(&repo, &wt, "task/y", "main").unwrap();
-        assert_eq!(head_branch(&wt).unwrap().as_deref(), Some("task/y"));
-        // The same branch cannot be checked out twice: the error comes from git.
-        assert!(worktree_add(&repo, &s.join("wt2"), "task/y", "main").is_err());
-    }
-
-    #[test]
-    fn worktree_add_refuses_an_option_like_ref() {
-        let s = scratch("vibe", "git-wt-opt");
-        let repo = s.join("r");
-        init_repo(&repo);
-        assert!(worktree_add(&repo, &s.join("wt"), "task/z", "--detach").is_err());
-        assert!(worktree_add(&repo, &s.join("wt"), "-b", "main").is_err());
-        assert!(!s.join("wt").exists());
-    }
-
-    #[test]
-    fn head_branch_none_when_detached() {
-        let s = scratch("vibe", "git-detached");
-        let repo = s.join("r");
-        init_repo(&repo);
-        assert_eq!(head_branch(&repo).unwrap().as_deref(), Some("main"));
-        git(&repo, &["checkout", "-q", "--detach"]);
-        assert_eq!(head_branch(&repo).unwrap(), None);
-        assert!(
-            head_branch(&s).is_err(),
-            "not a repo is an error, not detached"
+    fn a_probe_does_not_fetch_a_promised_object() {
+        let s = scratch("vibe", "git-promisor");
+        let origin = s.join("origin");
+        init_repo(&origin);
+        git(&origin, &["config", "uploadpack.allowFilter", "true"]);
+        git(
+            &origin,
+            &["config", "uploadpack.allowAnySHA1InWant", "true"],
         );
-    }
-
-    #[test]
-    fn changes_reports_untracked_and_modified() {
-        let s = scratch("vibe", "git-changes");
-        let repo = s.join("r");
-        init_repo(&repo);
-        assert_eq!(changes(&repo).unwrap(), vec![]);
-        fs::write(repo.join("a.txt"), "two\n").unwrap();
-        fs::create_dir_all(repo.join("spec/deep")).unwrap();
-        fs::write(repo.join("spec/deep/new.md"), "x\n").unwrap();
-        let mut got = changes(&repo).unwrap();
-        got.sort_by(|a, b| a.path.cmp(&b.path));
-        assert_eq!(
-            got,
-            vec![
-                Change {
-                    path: "a.txt".into(),
-                    untracked: false
-                },
-                Change {
-                    path: "spec/deep/new.md".into(),
-                    untracked: true
-                },
-            ]
+        git(&origin, &["switch", "-q", "-c", "unselected"]);
+        git(&origin, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        let missing = git(&origin, &["rev-parse", "HEAD"]);
+        let missing = missing.trim();
+        git(&origin, &["switch", "-q", "main"]);
+        let code = s.join("code");
+        let url = format!("file://{}", origin.display());
+        git(
+            &origin,
+            &[
+                "clone",
+                "-q",
+                "--filter=blob:none",
+                "--single-branch",
+                "--no-tags",
+                &url,
+                code.to_str().unwrap(),
+            ],
         );
-    }
-
-    #[test]
-    fn changes_handles_renames_and_odd_names() {
-        let s = scratch("vibe", "git-rename");
-        let repo = s.join("r");
-        init_repo(&repo);
-        git(&repo, &["mv", "a.txt", "b c.txt"]);
-        fs::write(repo.join("naïve \"q\".md"), "x\n").unwrap();
-        let mut got = changes(&repo).unwrap();
-        got.sort_by(|a, b| a.path.cmp(&b.path));
-        let paths: Vec<_> = got.iter().map(|c| c.path.as_str()).collect();
-        assert_eq!(paths, ["b c.txt", "naïve \"q\".md"], "{got:?}");
-        assert!(!got[0].untracked);
-        assert!(got[1].untracked);
-    }
-
-    #[test]
-    fn ignored_collapsed_names_folders_once_and_skips_the_harness_run_dir() {
-        let s = scratch("vibe", "git-ignored");
-        let repo = s.join("r");
-        init_repo(&repo);
-        fs::write(repo.join(".gitignore"), ".env\nbuild/\n/.vibe/run/\n").unwrap();
-        git(&repo, &["add", "-A"]);
-        git(&repo, &["commit", "-q", "-m", "ignore"]);
-        assert_eq!(
-            ignored_collapsed(&repo, Some("docs/spec")).unwrap(),
-            Vec::<String>::new()
-        );
-        fs::create_dir_all(repo.join("build/deep")).unwrap();
-        fs::create_dir_all(repo.join(".vibe/run/flow")).unwrap();
-        fs::write(repo.join(".env"), "x\n").unwrap();
-        fs::write(repo.join("build/deep/a.bin"), "x\n").unwrap();
-        fs::write(repo.join("build/b.bin"), "x\n").unwrap();
-        fs::write(repo.join(".vibe/run/flow/state.json"), "{}\n").unwrap();
-        fs::write(repo.join("tracked-not-ignored.txt"), "x\n").unwrap();
-        assert_eq!(
-            ignored_collapsed(&repo, Some("docs/spec")).unwrap(),
-            [".env", "build/"]
-        );
-    }
-
-    #[test]
-    fn ignored_spec_lists_spec_files_one_by_one_and_nothing_else() {
-        let s = scratch("vibe", "git-ignored-spec");
-        let repo = s.join("r");
-        init_repo(&repo);
-        fs::write(
-            repo.join(".gitignore"),
-            ".env\nbuild/\ndocs/spec/features/x/\ndocs/superpowers/plans/*.md\n",
-        )
-        .unwrap();
-        git(&repo, &["add", "-A"]);
-        git(&repo, &["commit", "-q", "-m", "ignore"]);
-        for rel in [
-            ".env",
-            "build/a.bin",
-            "docs/spec/features/x/spec.md",
-            "docs/spec/features/x/deep/more.md",
-            "docs/superpowers/plans/p.md",
-        ] {
-            let path = repo.join(rel);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "x\n").unwrap();
-        }
-        assert_eq!(
-            ignored_spec(&repo, Some("docs/spec")).unwrap(),
-            [
-                "docs/spec/features/x/deep/more.md",
-                "docs/spec/features/x/spec.md",
-                "docs/superpowers/plans/p.md"
-            ]
-        );
-    }
-
-    #[test]
-    fn worktree_prune_drops_a_registration_whose_folder_is_gone() {
-        let s = scratch("vibe", "git-wt-prune");
-        let repo = s.join("r");
-        init_repo(&repo);
-        let wt = s.join("wt");
-        worktree_add(&repo, &wt, "task/p", "main").unwrap();
-        fs::remove_dir_all(&wt).unwrap();
-        assert!(git(&repo, &["worktree", "list", "--porcelain"]).contains("/wt"));
-        worktree_prune(&repo).unwrap();
-        assert!(!git(&repo, &["worktree", "list", "--porcelain"]).contains("/wt"));
-    }
-
-    #[test]
-    fn worktree_remove_deletes_dir() {
-        let s = scratch("vibe", "git-wt-rm");
-        let repo = s.join("r");
-        init_repo(&repo);
-        let wt = s.join("wt");
-        worktree_add(&repo, &wt, "task/r", "main").unwrap();
-        fs::write(wt.join("dirty.txt"), "x\n").unwrap();
-        worktree_remove(&repo, &wt).unwrap();
-        assert!(!wt.exists());
-        let list = git(&repo, &["worktree", "list", "--porcelain"]);
-        assert!(!list.lines().any(|l| l.ends_with("/wt")), "{list}");
-        assert!(branch_exists(&repo, "task/r"), "the branch is kept");
-    }
-
-    #[test]
-    fn a_copied_git_locator_is_not_that_checkout() {
-        let base = scratch("vibe-git", "copied-locator");
-        let main = base.join("main");
-        init_repo(&main);
-        let (old, other) = (base.join("old"), base.join("other"));
-        worktree_add(&main, &old, "old", "HEAD").unwrap();
-        worktree_add(&main, &other, "other", "HEAD").unwrap();
-        fs::rename(&old, base.join("offline")).unwrap();
-        fs::create_dir(&old).unwrap();
-        fs::copy(other.join(".git"), old.join(".git")).unwrap();
-        assert!(CheckoutIdentity::read(&old).is_err());
-        assert!(CheckoutIdentity::read(&other).unwrap().current("other"));
+        let packs = || {
+            fs::read_dir(code.join(".git/objects/pack"))
+                .unwrap()
+                .count()
+        };
+        let before = packs();
+        let range = format!("{missing}...HEAD");
+        let args = ["rev-list", "--left-right", "--count", range.as_str()];
+        run_within(&code, &args, Duration::from_secs(60)).unwrap_err();
+        assert_eq!(packs(), before);
+        // The fixture discriminates: Git without the guard does fetch.
+        git(&code, &args);
+        assert_ne!(packs(), before);
     }
 }

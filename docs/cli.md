@@ -61,19 +61,6 @@ A server you call `vibe` yourself wins on Codex, Droid, OpenCode and Hermes. To 
 
 Agents get the same model from the `vibe:config` skill: edit the store, then `vibe config sync`; a host's own config file is never the place to edit, because the next sync overwrites it and `status` then reports drift the user never caused.
 
-### Tasks — `vibe task`
-
-One task gets one folder: a git worktree per repository, all on one branch, a task-level `AGENTS.md`, and a single flow cursor. Work that is interrupted resumes instead of restarting, and the main checkout is never half-finished.
-
-```bash
-vibe task start login-fix --repo api --repo web --brief "Fix the login redirect"
-vibe task list
-vibe task status login-fix
-vibe task archive login-fix   # keep the spec files, remove the workspace
-```
-
-Workspaces live under `~/vibe-tasks`. `vibe task archive` moves uncommitted and ignored task spec files to `~/.config/vibe/archive/<id>/` (`VIBE_STORE` moves the store), prints that path, and adds nothing to the repository. vibe does not sync or commit that folder; if you version your store yourself, the archived text is in it. `vibe task remove` refuses a workspace that is mid-flow and names unsaved files before it deletes them with the worktree.
-
 ### Status — `vibe status`
 
 `vibe` alone, or `vibe status`, shows every task on this machine: flow state, plan progress and what
@@ -118,7 +105,6 @@ excerpts are printed and not saved. The exit code is 0 whatever the results are.
 - `vibe spec` — project registration, spec seeding, strict validation, MCP stdio, drift checks and feature promotion.
 - `vibe flow` — the cursor, the state machine, per-turn orders, write policy, hooks, simplify and wrap-up.
 - `vibe review` — headless reviewers on your change, with every finding checked and one verdict.
-- `vibe task` — multi-repository task workspaces with one branch and one cursor.
 - `vibe status` — one screen of the tasks vibe knows on this machine.
 - `vibe reflect` — checks of how a piece of work followed its workflow, from the session transcripts.
 - `vibe config` — one store for instructions, MCP servers and skills, projected into every host.

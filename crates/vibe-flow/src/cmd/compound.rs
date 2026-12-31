@@ -426,7 +426,7 @@ fn no_git(feature: &str) -> String {
         "this folder is no Git repository, so `vibe-spec promote --done` finds no branch base and no command closes {feature} here. Wrap up by hand:
   1. write the durable facts and any lesson into the spec of the repository they concern, and commit them there
   2. vibe flow state set idle
-The design and plan stay where they are. In a task workspace, `vibe task archive <id>` saves them when the task ends. It removes the workspace with every uncommitted file in its repositories: commit your work first."
+The design and plan stay where they are. Commit your work in its repository."
     )
 }
 

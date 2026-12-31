@@ -81,6 +81,8 @@ pub fn read_cursor(paths: &FlowPaths) -> Result<Cursor, String> {
 /// root": the workspace root holds the only one). The member keeps its isolated,
 /// empty `.vibe/run/` and resolves nothing from the root; it only says where to look.
 /// `None` anywhere else, and in a member that has a cursor of its own.
+///
+/// Old folders only. Remove together with `vibe`'s `old_workspaces.rs`, one release later.
 pub(crate) fn task_member_note(paths: &FlowPaths) -> Option<String> {
     let root = paths.root();
     let own = [

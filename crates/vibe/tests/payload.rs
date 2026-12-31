@@ -392,7 +392,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         .split_once("## Which skill loads when\n")
         .unwrap()
         .1
-        .split_once("\n\nChoose the workspace before design")
+        .split_once("\n\n`config` appears in both lists")
         .unwrap()
         .0
         .lines()
@@ -456,25 +456,6 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
     ] {
         assert!(root.contains(required), "missing entry rule {required}");
     }
-    // How a workspace resumes is in the task README, which ships beside the skill.
-    let readme = fs::read_to_string(dir.join("claude/skills/task/README.md")).unwrap();
-    for required in [
-        "`VIBE_STORE` when set",
-        "absolute `XDG_CONFIG_HOME`",
-        "`$HOME/.config/vibe`",
-        "matching `workspaces[]` entry's persisted `root`",
-        "Check any supplied path against the stored root",
-        "compare status with the entry",
-        "vibe task status <task-id> --json",
-        "vibe flow --root \"$CODE\" status",
-        "vibe flow --root \"$CODE\" orders",
-        "Every conductor turn",
-    ] {
-        assert!(
-            readme.contains(required),
-            "missing resume instruction {required}"
-        );
-    }
 }
 
 /// D61: on the whole guest path the builder leaves the plan alone.
@@ -529,36 +510,6 @@ fn the_task_skill_runs_a_feature_to_a_pull_request() {
             "missing Task instruction {required}"
         );
     }
-}
-
-/// The flow needs one Git checkout, so the shipped text says what to do in a workspace.
-#[test]
-fn the_task_skill_states_that_its_flow_does_not_run_at_a_workspace_root() {
-    let (_home, dir) = materialized("payload-task-workspace-limit");
-    let flat = |rel: &str| {
-        let text = fs::read_to_string(dir.join(rel)).unwrap();
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    let task = flat("claude/skills/task/SKILL.md");
-    for required in [
-        "covers one repository in a normal checkout",
-        "does not run at a `vibe task` workspace root",
-        "`vibe flow --root <root> orders`",
-        "commit in each repository worktree",
-        "wrap up by hand as `vibe flow compound` prints",
-    ] {
-        assert!(task.contains(required), "task skill misses {required}");
-    }
-    let readme = flat("claude/skills/task/README.md");
-    let workspaces = readme
-        .split_once("## Workspaces")
-        .and_then(|(_, rest)| rest.split_once("## Use"))
-        .map(|(section, _)| section)
-        .unwrap();
-    assert!(
-        workspaces.contains("does not run at a workspace root"),
-        "task README misses the workspace limit"
-    );
 }
 
 #[test]

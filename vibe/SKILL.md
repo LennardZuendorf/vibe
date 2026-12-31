@@ -63,11 +63,6 @@ Take the first row that matches. When the work also needs a later row, load that
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 | Any other change to code or docs: a bug, a typo, a rename, a flag, a command, a feature asked for outright | `quick` | the quick track, its states and the request rule |
 
-Choose the workspace before design: before new work, check `vibe task list --json` and resume
-matching work from its `flow_root`. A single-repository change otherwise stays in the current
-checkout. An unregistered repository stays there unless the user asks to register it.
-Outside Git, explicitly invoke the installed Task skill with the workspace ID to resume.
-
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.
 
@@ -88,8 +83,8 @@ review a change outside a flow. `task` runs a flow from a brief to a pull reques
 vibe has one CLI and one small MCP server over the same files.
 
 - **Plans:** use the MCP tools `spec_plan` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
-- **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, `vibe task` and `vibe config`.
-- **In a worktree,** pass its path as `checkout` in every MCP call. In a `vibe task` workspace pass the workspace root instead: [why](reference/tools.md#in-a-worktree-or-another-folder).
+- **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, and `vibe config`.
+- **In a worktree,** pass its path as `checkout` in every MCP call.
 - **Tick** a plan step as soon as you saw its check pass. Builders tick their own steps.
 
 Before your first plan read, tick or spec check, read [reference/tools.md](reference/tools.md). It has the tool and the command for each job.

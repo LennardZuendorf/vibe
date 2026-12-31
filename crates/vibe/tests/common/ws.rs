@@ -1,12 +1,10 @@
-//! Task-workspace fixtures shared by the lifecycle tests: a scratch store, a scratch
-//! workspaces root, real git repositories registered as vibe-spec projects, and the real
-//! `vibe` binary with a scrubbed environment.
+//! Fixtures with real Git repositories: a scratch store, repositories registered as vibe-spec
+//! projects, an old task folder, and the real `vibe` binary with a scrubbed environment.
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
 use vibe_core::testscratch::scratch;
 
 use super::git::{commit_all, git, init_repo};
@@ -42,7 +40,7 @@ fn add_flow_data(repo: &Path) {
     commit_all(repo, "add flow data");
 }
 
-/// One scratch world: `<base>/{store,ws,main,cwd}`.
+/// One scratch world: `<base>/{store,ws,main,cwd}`, where `ws` holds old task folders.
 pub struct Fx {
     pub base: PathBuf,
     /// Keeps the reservation alive: `base` lives inside it, and dropping it cleans up.
@@ -62,12 +60,9 @@ impl Fx {
         }
     }
 
-    pub fn ws_root(&self) -> PathBuf {
-        self.base.join("ws")
-    }
-
+    /// The task folder `id`, as an earlier vibe laid it out.
     pub fn ws(&self, id: &str) -> PathBuf {
-        self.ws_root().join(id)
+        self.base.join("ws").join(id)
     }
 
     pub fn store(&self) -> PathBuf {
@@ -87,7 +82,6 @@ impl Fx {
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", &self.base)
             .env("VIBE_STORE", self.store())
-            .env("VIBE_WORKSPACES", self.ws_root())
             .env("LC_ALL", "C")
             .env("TZ", "UTC")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -143,15 +137,6 @@ impl Fx {
         assert_eq!(out.code, 0, "project init: {}", out.stderr);
     }
 
-    /// Runs `vibe task start <id> <extra…>` from a plain directory and asserts success.
-    pub fn start(&self, id: &str, extra: &[&str]) -> Out {
-        let mut args = vec!["task", "start", id];
-        args.extend_from_slice(extra);
-        let out = self.vibe(&self.plain_dir(), &args);
-        assert_eq!(out.code, 0, "task start: {}", out.stderr);
-        out
-    }
-
     /// An old task folder as vibe 0.10.0 left it, built by hand: `<ws>/login-fix/api`, a worktree
     /// of `main`, and its entry in `<store>/workspaces.json`. Gives the folder.
     pub fn old_folder(&self, main: &Path) -> PathBuf {
@@ -164,36 +149,6 @@ impl Fx {
             .replace("/code/api", main.to_str().unwrap());
         put(&self.store().join("workspaces.json"), &text);
         root
-    }
-
-    pub fn registry(&self) -> Value {
-        match fs::read(self.store().join("workspaces.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap(),
-            Err(_) => serde_json::json!({"v": 1, "workspaces": []}),
-        }
-    }
-
-    /// Hand-edits the registry entry `id`, as a user with a text editor could.
-    pub fn edit_entry(&self, id: &str, edit: impl FnOnce(&mut Value)) {
-        let mut reg = self.registry();
-        let entry = reg["workspaces"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|e| e["id"] == id)
-            .unwrap();
-        edit(entry);
-        let mut bytes = serde_json::to_vec_pretty(&reg).unwrap();
-        bytes.push(b'\n');
-        fs::write(self.store().join("workspaces.json"), bytes).unwrap();
-    }
-
-    pub fn has_entry(&self, id: &str) -> bool {
-        self.registry()["workspaces"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["id"] == id)
     }
 }
 
@@ -245,27 +200,6 @@ pub fn snapshot(dir: &Path) -> BTreeMap<String, String> {
     out
 }
 
-/// Every regular file under `dir`, as paths relative to `dir`; empty when `dir` is absent.
-pub fn files_under(dir: &Path) -> Vec<String> {
-    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
-        for item in fs::read_dir(dir).unwrap() {
-            let path = item.unwrap().path();
-            let meta = fs::symlink_metadata(&path).unwrap();
-            if meta.is_dir() {
-                walk(base, &path, out);
-            } else {
-                out.push(path.strip_prefix(base).unwrap().display().to_string());
-            }
-        }
-    }
-    let mut out = Vec::new();
-    if dir.is_dir() {
-        walk(dir, dir, &mut out);
-    }
-    out.sort();
-    out
-}
-
 /// The worktree paths git lists for `main`.
 pub fn worktrees(main: &Path) -> Vec<String> {
     git(main, &["worktree", "list", "--porcelain"])
@@ -273,11 +207,4 @@ pub fn worktrees(main: &Path) -> Vec<String> {
         .filter_map(|l| l.strip_prefix("worktree "))
         .map(str::to_owned)
         .collect()
-}
-
-/// How many uncommitted paths git reports in `dir`.
-pub fn uncommitted(dir: &Path) -> usize {
-    git(dir, &["status", "--porcelain", "--untracked-files=all"])
-        .lines()
-        .count()
 }
