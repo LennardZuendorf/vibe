@@ -776,3 +776,178 @@ fn clean_reaches_the_trees_the_guard_names() {
     assert!(ok(debug(&root, &["clean"])).contains("api/src/a.sh"));
     assert_eq!(fs::read_to_string(member.join("src/a.sh")).unwrap(), "");
 }
+
+/// An adopted repository with an open session.
+fn started(name: &str) -> Scratch {
+    let root = adopted(name);
+    ok(debug(&root, &["start", "run"]));
+    root
+}
+
+/// `debug run` with `flags`, then `script` as `sh run.sh`.
+fn sh(root: &Path, flags: &[&str], script: &str) -> (u8, String, String) {
+    put(root, "local/run.sh", script);
+    debug(
+        root,
+        &[&["run"][..], flags, &["--", "sh", "local/run.sh"]].concat(),
+    )
+}
+
+/// Fails every fifth call, the first one included.
+const ONE_IN_FIVE: &str =
+    "n=$(cat local/n 2>/dev/null || echo 0)\necho $((n + 1)) >local/n\ntest $((n % 5)) -ne 0\n";
+
+#[test]
+fn a_batch_counts_failures_and_passes() {
+    let root = started("debug-batch");
+    let out = ok(sh(&root, &["--repeat", "5"], ONE_IN_FIVE));
+    assert!(out.contains("b1 fails: 1 failed, 4 passed"), "{out}");
+    let script = "echo \"$VIBE_DEBUG_RUN\"\ntest -n \"$VIBE_DEBUG_EVENTS\"\n";
+    let out = ok(sh(&root, &["--as", "contrast"], script));
+    assert!(out.contains("b2 contrast: 0 failed, 1 passed"), "{out}");
+    let log = root.join(".vibe/run/debug/out/r6.log");
+    assert_eq!(fs::read_to_string(log).unwrap(), "r6\n");
+
+    ok(sh(&root, &[], "head -c 70000 /dev/zero; echo end\n"));
+    let tail = fs::read(root.join(".vibe/run/debug/out/r7.log")).unwrap();
+    assert_eq!(tail.len(), 64 * 1024);
+    assert!(tail.ends_with(b"end\n"));
+}
+
+#[test]
+fn a_run_that_cannot_start_counts_for_nothing() {
+    let root = started("debug-cannot");
+    for code in [125, 126, 127] {
+        let (status, out, err) = sh(&root, &["--repeat", "3"], &format!("exit {code}\n"));
+        assert_eq!(status, 1, "{out}{err}");
+        assert!(out.contains("0 failed, 0 passed, 1 did not run"), "{out}");
+    }
+    let (status, out, err) = debug(&root, &["run", "--", "./no-such-program"]);
+    assert_eq!(status, 1, "{out}{err}");
+    assert!(out.contains("0 failed, 0 passed, 1 did not run"), "{out}");
+}
+
+#[test]
+fn a_timeout_fails_and_leaves_no_child() {
+    let root = started("debug-timeout");
+    let script = "sleep 20 &\necho $! >local/pid\nwait\n";
+    let out = ok(sh(&root, &["--timeout", "1"], script));
+    assert!(out.contains("1 failed, 0 passed, 1 timed out"), "{out}");
+    let pid = fs::read_to_string(root.join("local/pid")).unwrap();
+    // The group is killed; init may take a moment to reap the child.
+    let alive = || {
+        let state = fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+        match state {
+            Ok(stat) => !stat.contains(") Z "),
+            Err(_) if Path::new("/proc/self").exists() => false,
+            Err(_) => std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .status()
+                .unwrap()
+                .success(),
+        }
+    };
+    for _ in 0..100 {
+        if !alive() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the child {pid} is still alive");
+}
+
+#[test]
+fn a_steady_failure_is_proven_by_three_clean_runs() {
+    let root = started("debug-proven");
+    let (code, out, err) = sh(&root, &["--as", "proof"], "exit 0\n");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("not proven: no failing run recorded"), "{out}");
+
+    ok(sh(&root, &["--repeat", "3"], "exit 1\n"));
+    put(&root, "local/run.sh", "exit 0\n");
+    // The proof takes the failing command from the record.
+    let out = ok(debug(&root, &["run", "--as", "proof"]));
+    assert!(out.contains("b2 proof: 0 failed, 3 passed"), "{out}");
+    assert!(out.contains("proven: 3 clean runs, 3 needed"), "{out}");
+
+    let (code, _, err) = debug(&root, &["run", "--as", "proof", "--", "true"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("sh local/run.sh"), "{err}");
+
+    let (code, out, _) = debug(&root, &["run", "--as", "proof", "--repeat", "2"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("not proven: 0 failed, 2 passed, 3 needed"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_one_in_five_failure_needs_twenty() {
+    let root = started("debug-flaky-proof");
+    ok(sh(&root, &["--repeat", "5"], ONE_IN_FIVE));
+    put(&root, "local/run.sh", "exit 0\n");
+    let out = ok(debug(&root, &["run", "--as", "proof"]));
+    assert!(out.contains("proven: 20 clean runs, 20 needed"), "{out}");
+
+    // One failure in forty: 120 runs.
+    let root = started("debug-rare-proof");
+    ok(sh(&root, &[], "exit 1\n"));
+    ok(sh(&root, &["--repeat", "39"], "exit 0\n"));
+    let out = ok(debug(&root, &["run", "--as", "proof"]));
+    assert!(out.contains("proven: 120 clean runs, 120 needed"), "{out}");
+}
+
+#[test]
+fn one_failure_in_the_proof_is_not_proven() {
+    let root = started("debug-unproven");
+    ok(sh(&root, &["--repeat", "3"], "exit 1\n"));
+    put(&root, "local/run.sh", ONE_IN_FIVE);
+    let (code, out, err) = debug(&root, &["run", "--as", "proof"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.contains("not proven: 1 failed, 2 passed, 3 needed"),
+        "{out}"
+    );
+}
+
+#[test]
+fn brief_report_shows_batches_without_events() {
+    let root = started("debug-report");
+    let (code, ..) = debug(&root, &["run", "--manual", "failed", "--", "true"]);
+    assert_eq!(code, 1);
+    let out = ok(debug(&root, &["run", "--manual", "failed"]));
+    assert!(out.contains("b1 fails: 1 failed, 0 passed"), "{out}");
+    let script = "printf '{\"v\":1,\"p\":\"p1\",\"h\":\"H1\",\"at\":1,\"msg\":\"row gone\",\"data\":\"7\"}\\n' >>\"$VIBE_DEBUG_EVENTS\"\n";
+    ok(sh(&root, &["--as", "contrast"], script));
+    // A probe in a program the user ran by hand.
+    put(
+        &root,
+        ".vibe/run/debug/events.ndjson",
+        "{\"v\":1,\"p\":\"p2\",\"h\":\"H2\",\"at\":2,\"msg\":\"by hand\",\"data\":{\"n\":1}}\nnot json\n",
+    );
+
+    let brief = ok(debug(&root, &["report", "--brief"]));
+    assert!(
+        brief.contains("b1 fails: 1 failed, 0 passed (manual)"),
+        "{brief}"
+    );
+    assert!(
+        brief.contains("b2 contrast: 0 failed, 1 passed: sh local/run.sh"),
+        "{brief}"
+    );
+    for hidden in ["H1", "row gone", "by hand"] {
+        assert!(!brief.contains(hidden), "{hidden}: {brief}");
+    }
+    let full = ok(debug(&root, &["report"]));
+    assert!(full.starts_with(&brief), "{full}");
+    for shown in [
+        "H1: 1 event",
+        "r2 p1 row gone 7",
+        "H2: 1 event",
+        "manual p2 by hand {\"n\":1}",
+        "1 line is not an event",
+    ] {
+        assert!(full.contains(shown), "{shown}: {full}");
+    }
+}

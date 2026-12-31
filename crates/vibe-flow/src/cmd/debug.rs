@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::cmd::Outcome;
-use crate::debug::{clean, probe, session};
+use crate::debug::{clean, probe, report, run as runs, session};
 use crate::hook::diagnostic_value;
 use crate::paths::FlowPaths;
 
@@ -31,6 +31,14 @@ pub enum Verb {
         hypothesis: String,
         #[arg(long, value_name = "PATH")]
         file: std::path::PathBuf,
+    },
+    /// Run the reproducer and record the batch.
+    Run(runs::Args),
+    /// Print the batches and their counts, and the events per hypothesis.
+    Report {
+        /// The batches only.
+        #[arg(long)]
+        brief: bool,
     },
     /// Remove every marked block from the tree.
     Clean {
@@ -62,6 +70,9 @@ fn counts(session: &session::Session) -> String {
 
 fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<String, String> {
     match verb {
+        // It has an exit code of its own: see `run`.
+        Verb::Run(_) => Err("not handled here".to_string()),
+        Verb::Report { brief } => report::report(&open_session(paths)?, brief),
         Verb::Clean { .. } => clean::remove(paths),
         Verb::End => {
             let session = open_session(paths)?;
@@ -115,6 +126,7 @@ fn perform(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Result<String, String> 
 pub fn run(paths: &FlowPaths, cwd: &Path, verb: Verb) -> Outcome {
     let done = match verb {
         Verb::Clean { check: true } => clean::check(paths),
+        Verb::Run(args) => open_session(paths).and_then(|s| runs::record(&s, cwd, &args)),
         verb => perform(paths, cwd, verb).map(|out| (0, out)),
     };
     match done {
