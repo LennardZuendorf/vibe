@@ -79,18 +79,18 @@ updated: 2026-12-31
 
 ### 4. Paths: one base for lessons and spec
 
-The same rules serve spec notes and lessons. They are proposed to the spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`), not yet agreed.
+The same rules serve spec notes and lessons. The spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`) takes the same rules. Neither plan is approved.
 
 | Key | Meaning | Used on |
 |---|---|---|
 | `code:` | this note describes that code (ownership) | area and context notes; capabilities inherit it |
 | `applies:` / `**Applies:**` | this rule governs those paths (relevance) | tech notes, lesson files and entries |
 
-- One entry syntax for both keys. An entry with no `*` or `?` is literal: that file, or all below that folder. Any other entry is a glob over the whole path (`vibe_core::glob`): `*` and `?` stay in one segment, `**` crosses. No braces, no negation.
+- One entry syntax for both keys. An entry with no `*` or `?` is literal: that file, or all below that folder. Any other entry is a glob over the whole path (`vibe_core::glob`): `*` and `?` stay in one segment, `**` crosses, `[...]` is a character class (`[!...]` negates). No braces, no `!` exclusions. So `app/[id]/page.tsx` is literal, but `[id]` inside a glob is a class.
 - Entries and queries are relative to the project root, with `/`, without `./` or `..`. Hosts pass absolute paths; the lookup strips the root. A queried path need not exist.
 - A value is a YAML list or one comma-separated line.
-- Order: exact file, then more literal leading segments, then entries that start with `**` in their own group.
-- `validate` warns when an entry matches nothing. It skips `.git/` and paths that Git ignores. Today 9 of 134 spec entries match no tracked file, mostly run output.
+- Order: context README, then its capabilities, then exact file, then more literal leading segments, then entries that start with `**` in their own group.
+- `check-drift` notes an entry that matches nothing; `validate` does not, because `--strict` would block unbuilt code and run output. Today 9 of 134 spec entries match no tracked file, mostly run output.
 - One function in `vibe-core` does the matching. `vibe spec for`, `vibe memory for` and injection call it. The first stage to ship builds it.
 
 ### 5. Lesson lookup
