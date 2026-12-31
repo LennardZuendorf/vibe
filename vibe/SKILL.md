@@ -56,9 +56,8 @@ Take the first row that matches. When the work also needs a later row, load that
 | The request | Load | It owns |
 |---|---|---|
 | About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
-| List, resume, archive or remove a task, or work that needs isolation, runs in parallel, spans repositories or spans sessions | `task` | task workspaces and their five verbs |
+| Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; start a workspace for work that needs isolation, runs in parallel, or spans repositories or sessions; or list, resume, archive or remove a task workspace | `task` | the path from a brief to a pull request, and task workspaces |
 | Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
-| Plan a feature before it is built: a wanted plan, or a brief or issue to be planned first | `flow` | the feature arc at the current checkout: `spec` decides the rules, `review` gives the verdict |
 | Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
@@ -76,13 +75,13 @@ Outside Git, explicitly invoke the installed Task skill with the workspace ID to
 takes over once the cursor moves. `spec` and `flow` are not alternatives. `flow` sequences the
 work and hands its spec states to `spec`; `spec` decides what the rules are, `flow` decides when
 they are written. `review` is called by `flow`'s verify state, and can also be loaded directly to
-review a change outside a flow. `task` wraps a flow in a workspace; it does not replace it.
+review a change outside a flow. `task` runs a flow from a brief to a pull request; it does not replace it.
 
 **If two rows seem to fit, ask:**
 
-- `quick` or `flow`? Did they ask for the change, or for a plan first? The change is `quick`, whatever its size.
+- `quick` or `task`? Did they ask for the change, or for a feature to be planned first or taken to a pull request? The change is `quick`, whatever its size, unless it needs isolation, runs in parallel, or spans repositories or sessions: that is `task`.
 - `strategy` or `spec`? Does it change a rule, or a document that follows the rules? A rule is `strategy`.
-- `flow` or `task`? Does the work need its own folder? Only then load `task`, and `flow` runs inside it.
+- `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering is `flow`; the rest is `task`.
 
 ## The tools
 
@@ -91,7 +90,7 @@ vibe has one CLI and one small MCP server over the same files.
 - **Plans:** use the MCP tools `spec_plan` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
 - **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, `vibe task` and `vibe config`.
 - **In a worktree,** pass its path as `checkout` in every MCP call. In a `vibe task` workspace pass the workspace root instead: [why](reference/tools.md#in-a-worktree-or-another-folder).
-- **Tick** a plan step as soon as you saw its check pass. Workers do not tick.
+- **Tick** a plan step as soon as you saw its check pass. Builders tick their own steps.
 
 Before your first plan read, tick or spec check, read [reference/tools.md](reference/tools.md). It has the tool and the command for each job.
 

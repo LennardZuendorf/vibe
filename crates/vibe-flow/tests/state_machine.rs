@@ -218,7 +218,7 @@ fn idle_says_what_each_state_is_for() {
 fn the_build_order_says_who_ticks() {
     let impl_orders = orders(&machine(), &read("flow/SKILL.md"), "feature.impl");
     assert!(
-        impl_orders.contains("root ticks passed steps"),
+        impl_orders.contains("builder ticks its steps"),
         "{impl_orders}"
     );
 }

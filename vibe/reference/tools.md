@@ -31,7 +31,6 @@ Read and edit spec notes as normal files.
 |---|---|
 | See where the work is and what to do | `vibe flow status`, then `vibe flow orders` |
 | Move the cursor | `vibe flow state set <state> [<feature>]`; add `--confirm` only after the user approved that gate |
-| Get the prompt for a worker | `vibe flow dispatch` |
 | Ask if a file may be written now | `vibe flow policy decide <path>` |
 | Simplify before verify | `vibe flow simplify`, then `vibe flow simplify done --check "<test command>"` |
 | Review and record the receipt | `vibe flow review --record`; the `review` skill has the rest |
@@ -47,7 +46,7 @@ Read and edit spec notes as normal files.
 2. Do the step and see its check pass in this session.
 3. Tick that one step with its number and text. The answer names the next open step.
 
-**Who:** the session that conducts the flow. A worker reports its result and does not tick.
+**Who:** the agent that saw the step's check pass, builders included.
 **When:** after each step, not all at the end. If a check fails later, untick the step.
 Superpowers keeps its own task list. Tick the plan as well: only the plan survives the session.
 **Untick:** `spec_tick` with `done: false`, or the CLI command with `--undone` in place of `--done`.
