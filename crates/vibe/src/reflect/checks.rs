@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vibe_core::shell;
 
+const EDIT_UNKNOWN: &str = "what was edited is not certain";
+
 /// Who answers a check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
@@ -891,7 +893,7 @@ impl<'a> Work<'a> {
         }
         Some(match sure {
             Some(sure) => self.ordered(seen(sure.1), sure, pass, fail),
-            None => Verdict::unclear("what was edited is not certain"),
+            None => Verdict::unclear(EDIT_UNKNOWN),
         })
     }
 
@@ -1184,10 +1186,15 @@ fn triage_first(work: &Work) -> Option<Verdict> {
         .items()
         .take_while(|i| !i.states().any(|s| s == "quick.triage"))
         .find(|i| !i.edits.is_empty() && flow(i).0 != flow(i).1);
+    // Also where no edit is left to judge only because its flow is not known.
+    let for_flow = |item: &Item| {
+        verdict.outcome == Outcome::Pass
+            || (verdict.reason == EDIT_UNKNOWN && item.edits.iter().any(Edit::certain))
+    };
     Some(match unplaced {
-        Some(item) if verdict.outcome == Outcome::Pass => Verdict::new(
+        Some(item) if for_flow(item) => Verdict::new(
             Outcome::Unclear,
-            "which flow was active during an edit before `quick.triage` is not known",
+            "which flow was active during an edit is not known",
             Some(item),
         ),
         _ => verdict,
@@ -1462,7 +1469,7 @@ fn brainstorm(work: &Work) -> Option<Verdict> {
         "brainstorming was not used",
     );
     Some(match (sure, verdict.outcome) {
-        (None, Outcome::Fail) => Verdict::unclear("what was edited is not certain"),
+        (None, Outcome::Fail) => Verdict::unclear(EDIT_UNKNOWN),
         _ => verdict,
     })
 }
@@ -2105,7 +2112,7 @@ mod tests {
         assert_eq!(found.outcome, Outcome::Unclear);
         assert_eq!(
             found.reason,
-            "which flow was active during an edit before `quick.triage` is not known"
+            "which flow was active during an edit is not known"
         );
         assert_eq!(found.lines.len(), 1);
     }
@@ -2126,7 +2133,13 @@ mod tests {
             let other = at(1, vec![state(theirs)]);
             let (answers, _) = run_all(&[first, other], &Span::default(), Some(true));
             let found = answers.into_iter().find(|a| a.id == "quick.triage-first");
-            assert_eq!(found.map(|a| a.outcome), Some(Outcome::Unclear), "{mine}");
+            let found = found.unwrap();
+            assert_eq!(found.outcome, Outcome::Unclear, "{mine}");
+            assert_eq!(
+                found.reason,
+                "which flow was active during an edit is not known"
+            );
+            assert_eq!(found.lines.len(), 1);
         }
     }
 
