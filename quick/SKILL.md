@@ -60,7 +60,10 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
    real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
    While a debug session is open, `vibe debug run --as proof` is one of the real checks. A `not proven:`
-   result sends the work back to `quick.fix`. After the verdict `passed`, run `vibe debug end`.
+   result sends the work back to `quick.fix`. A `by hand:` result is not a failure: the failure was
+   recorded by hand, so ask the user to repeat the steps. If it is gone, `vibe debug run --manual clean`
+   is the proof; if not, record `--manual failed` and go back to `quick.fix`.
+   After the verdict `passed`, run `vibe debug end`.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 (in quick there is no gate: state it in the reported verdict)

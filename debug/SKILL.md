@@ -82,7 +82,9 @@ passes, the cause is refused.
 
 - `quick` continues at its fix step. Hand the builder the cause, the reproducer and the check. The
   session stays open for the proof: `vibe debug run --as proof` repeats the failing command and prints
-  `proven:` or `not proven:`. It counts runs of that command only. After the verdict, `vibe debug end`.
+  `proven:` or `not proven:`. It counts runs of that command only. For a failure recorded only by hand
+  it prints `by hand:`: the user repeats the steps, then `vibe debug run --manual clean`. After the
+  verdict, `vibe debug end`.
 - The user only asked why: answer with the cause and the counts, run `vibe debug end`, then
   `vibe flow state set idle`.
 - The fix does not hold: record `NOT_FIXED` and dispatch again. The cursor stays in `quick.fix`.

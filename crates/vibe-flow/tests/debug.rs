@@ -625,6 +625,7 @@ fn clean_restores_the_file_byte_for_byte() {
     put(&root, "src/lf.sh", "one\ntwo\n");
     put(&root, "src/crlf.sh", "one\r\ntwo\r\n");
     put(&root, "src/bare.sh", "one\ntwo");
+    put(&root, "src/open.sh", "one\n");
     put(&root, "src/bare_crlf.sh", "one\r\ntwo");
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "files"]);
@@ -649,6 +650,8 @@ fn clean_restores_the_file_byte_for_byte() {
             "one\r\ntwo",
             format!("one\r\ntwo\r\n{}", block.trim_end()),
         ),
+        // Appended at the end without a newline, below one the file had.
+        ("src/open.sh", "one\n", format!("one\n{}", block.trim_end())),
         (
             "src/dirty.sh",
             "not committed\nstill not",
@@ -884,6 +887,43 @@ fn a_one_in_five_failure_needs_twenty() {
     ok(sh(&root, &["--repeat", "39"], "exit 0\n"));
     let out = ok(debug(&root, &["run", "--as", "proof"]));
     assert!(out.contains("proven: 120 clean runs, 120 needed"), "{out}");
+}
+
+#[test]
+fn a_proof_runs_more_than_a_thousand_times_when_it_needs_to() {
+    let root = started("debug-very-rare-proof");
+    ok(sh(&root, &[], "exit 1\n"));
+    ok(sh(&root, &["--repeat", "334"], "exit 0\n"));
+    let out = ok(debug(&root, &["run", "--as", "proof"]));
+    assert!(
+        out.contains("proven: 1005 clean runs, 1005 needed"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_proof_keeps_the_timeout_of_the_failing_run() {
+    let root = started("debug-proof-timeout");
+    ok(sh(&root, &["--timeout", "1"], "sleep 3\n"));
+    let (code, out, err) = debug(&root, &["run", "--as", "proof", "--repeat", "1"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("1 failed, 0 passed, 1 timed out"), "{out}");
+
+    // A given --timeout wins.
+    let flags = ["run", "--as", "proof", "--repeat", "1", "--timeout", "30"];
+    let (_, out, _) = debug(&root, &flags);
+    assert!(out.contains("0 failed, 1 passed"), "{out}");
+}
+
+#[test]
+fn a_failure_recorded_by_hand_is_proven_by_hand() {
+    let root = started("debug-manual-proof");
+    ok(debug(&root, &["run", "--manual", "failed"]));
+    let (code, out, err) = debug(&root, &["run", "--as", "proof"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.starts_with("by hand: "), "{out}");
+    assert!(out.contains("vibe debug run --manual clean"), "{out}");
+    assert!(!out.contains("not proven:"), "{out}");
 }
 
 #[test]

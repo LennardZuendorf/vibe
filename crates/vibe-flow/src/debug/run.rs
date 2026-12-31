@@ -15,6 +15,8 @@ use crate::hook::diagnostic_value;
 
 const TAIL: u64 = 64 * 1024;
 const POLL: Duration = Duration::from_millis(10);
+/// Seconds a run may take where nothing else says.
+const TIMEOUT: u64 = 120;
 
 /// What a batch is meant to show.
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,10 +51,10 @@ pub struct Args {
     /// How often to run; a proof takes the number it needs.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=1000))]
     pub repeat: Option<u32>,
-    /// Seconds before a run counts as a failure.
-    #[arg(long, value_name = "S", default_value_t = 120,
-          value_parser = clap::value_parser!(u64).range(1..))]
-    pub timeout: u64,
+    /// Seconds before a run counts as a failure (default 120; a proof: that of
+    /// the failing run).
+    #[arg(long, value_name = "S", value_parser = clap::value_parser!(u64).range(1..))]
+    pub timeout: Option<u64>,
     /// Record one attempt by the user instead of running a command.
     #[arg(long, value_enum, conflicts_with_all = ["kind", "repeat", "timeout", "command"])]
     pub manual: Option<Manual>,
@@ -124,16 +126,24 @@ pub fn line(batch: &Value) -> String {
     line
 }
 
-/// The command of the last `fails` batch in which a run failed, and how many
-/// clean runs prove that it no longer does: 3 where every run of at least 3
-/// failed, else `max(20, ceil(3 / fail rate))`.
-fn target(all: &[Value]) -> Option<(Vec<String>, usize)> {
+/// What a proof has to repeat.
+struct Target {
+    command: Vec<String>,
+    /// How many clean runs prove that it no longer fails.
+    needed: usize,
+    /// The seconds each run of the failing batch had.
+    timeout: Option<u64>,
+}
+
+/// The last `fails` batch with a command in which a run failed. It needs 3 clean
+/// runs where every run of at least 3 failed, else
+/// `max(20, ceil(3 / fail rate))`.
+fn target(all: &[Value]) -> Option<Target> {
     let fails = || all.iter().filter(|b| b["as"] == "fails");
-    let command = fails()
+    let failing = fails()
         .rev()
-        .filter(|b| count(b, "failed") > 0)
-        .map(command_of)
-        .find(|command| !command.is_empty())?;
+        .find(|b| count(b, "failed") > 0 && !command_of(b).is_empty())?;
+    let command = command_of(failing);
     let (mut failed, mut passed) = (0, 0);
     for batch in fails().filter(|b| command_of(b) == command) {
         failed += count(batch, "failed");
@@ -144,7 +154,11 @@ fn target(all: &[Value]) -> Option<(Vec<String>, usize)> {
     } else {
         (3 * (failed + passed)).div_ceil(failed).max(20)
     };
-    Some((command, needed))
+    Some(Target {
+        command,
+        needed,
+        timeout: failing["timeout"].as_u64(),
+    })
 }
 
 /// Keeps the last [`TAIL`] bytes of `file`.
@@ -257,20 +271,33 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
     let mut command = args.command.clone();
     let mut repeat = args.repeat.map_or(1, |n| n as usize);
     let mut needed = None;
+    let mut timeout = args.timeout;
     if args.kind == Kind::Proof {
-        let Some((failing, n)) = target(&all) else {
-            return Ok((1, "not proven: no failing run recorded\n".to_string()));
+        let Some(failing) = target(&all) else {
+            // With no command to repeat, a failure on record was seen by hand.
+            let by_hand = all
+                .iter()
+                .any(|b| b["as"] == "fails" && count(b, "failed") > 0);
+            let why = if by_hand {
+                "by hand: the failure was recorded with --manual, so there is no command to repeat.\n\
+                 The proof is the user repeating the steps, then: vibe debug run --manual clean\n"
+            } else {
+                "not proven: no failing run recorded\n"
+            };
+            return Ok((1, why.to_string()));
         };
-        if !command.is_empty() && command != failing {
+        if !command.is_empty() && command != failing.command {
             return Err(format!(
                 "a proof repeats the failing command: {}",
-                shown(&failing)
+                shown(&failing.command)
             ));
         }
-        command = failing;
-        repeat = args.repeat.map_or(n.min(1000), |n| n as usize);
-        needed = Some(n);
+        command = failing.command;
+        repeat = args.repeat.map_or(failing.needed, |n| n as usize);
+        needed = Some(failing.needed);
+        timeout = timeout.or(failing.timeout);
     }
+    let timeout = timeout.unwrap_or(TIMEOUT);
     if command.is_empty() && args.manual.is_none() {
         return Err("name the command after --, or record an attempt with --manual".to_string());
     }
@@ -279,6 +306,7 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
     all.push(json!({
         "id": batch, "as": args.kind.name(), "runs": [],
         "cmd": if args.manual.is_some() { Value::Null } else { json!(command) },
+        "timeout": if args.manual.is_some() { Value::Null } else { json!(timeout) },
     }));
     let at = all.len() - 1;
     let file = session.dir().join("runs.json");
@@ -289,7 +317,7 @@ pub fn record(session: &Session, cwd: &Path, args: &Args) -> Result<(u8, String)
             Some(Manual::Failed) => json!({ "id": id, "outcome": "failed" }),
             Some(Manual::Clean) => json!({ "id": id, "outcome": "passed" }),
             None => {
-                let limit = Duration::from_secs(args.timeout);
+                let limit = Duration::from_secs(timeout);
                 once(session, cwd, &command, limit, &id)?
             }
         };

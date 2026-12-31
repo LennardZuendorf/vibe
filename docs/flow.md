@@ -222,7 +222,10 @@ else in vibe's state directory. A probe sits between a `vibe-debug:begin <id> <p
 | `state set idle` | warns and goes on |
 
 A proof run (`vibe debug run --as proof`) repeats the failing command. It needs 3 clean runs if every one
-of at least 3 runs failed before, else `max(20, 3 / fail rate)`.
+of at least 3 runs failed before, else `max(20, 3 / fail rate)`. It runs that many times, also above the
+limit of `--repeat`. Each run has the `--timeout` of the failing batch, unless you give one. If the failure
+was recorded only with `--manual failed`, there is no command to repeat: the proof prints `by hand:` and
+exits 1. Then the user repeats the steps, and you record `vibe debug run --manual clean`.
 
 Limits of the probe guard. A clean result does not prove that nothing is left, so read the diff too.
 

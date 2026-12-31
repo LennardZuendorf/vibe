@@ -63,14 +63,16 @@ vibe debug end                                     # delete the session; refused
 | `start <slug>` | — |
 | `note [<text>]` | `--result` `ROOT_CAUSE`, `NEEDS_USER`, `NOT_FOUND`, `BLOCKED`, `DIED`, `REFUSED` or `NOT_FIXED` |
 | `probe` | `--lang sh\|py\|js\|other`, `--hypothesis <H>`, `--file <path>` (all required) |
-| `run -- <cmd>` | `--as fails\|contrast\|proof` (default `fails`), `--repeat` 1 to 1000, `--timeout <seconds>` (default 120), `--manual failed\|clean` |
+| `run -- <cmd>` | `--as fails\|contrast\|proof` (default `fails`), `--repeat` 1 to 1000, `--timeout <seconds>` (default 120; a proof: that of the failing batch), `--manual failed\|clean` |
 | `report` | `--brief` leaves out the events per hypothesis |
 | `clean` | `--check` changes nothing and exits 1 while a probe remains |
 | `end` | — |
 
 A command runs without a shell. A timeout counts as a failure, and exit codes 125 to 127 count as a run
-that did not happen. A proof prints `proven:` or `not proven:`. See [debug sessions and
-probes](flow.md#debug-sessions-and-probes) for the session, the guard and its limits.
+that did not happen. A proof prints `proven:` or `not proven:`. Without `--repeat` it runs as often as it
+needs, also more than 1000 times. For a failure recorded only with `--manual failed` it prints `by hand:`
+and exits 1. See [debug sessions and probes](flow.md#debug-sessions-and-probes) for the session, the
+guard and its limits.
 
 ### Config — `vibe install` and `vibe config sync`
 

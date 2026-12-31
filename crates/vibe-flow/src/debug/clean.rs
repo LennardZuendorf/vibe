@@ -62,7 +62,15 @@ fn without(bytes: &[u8], before: Option<&[u8]>) -> Result<Vec<u8>, usize> {
             b""
         };
         let rest = &kept[..kept.len() - ending.len()];
-        if !bytes.ends_with(b"\n") || before == Some(rest) {
+        // What the file held decides; the missing newline is only a guess.
+        let cut = if before == Some(rest) {
+            true
+        } else if before == Some(kept.as_slice()) {
+            false
+        } else {
+            !bytes.ends_with(b"\n")
+        };
+        if cut {
             kept.truncate(rest.len());
         }
     }
