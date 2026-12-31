@@ -34,6 +34,7 @@ mod layered;
 mod lessons;
 mod list_specs;
 mod literal;
+mod lookup;
 pub mod mcp;
 mod migrate;
 mod openspec;
@@ -105,6 +106,7 @@ pub use feature_ops::{
     StrategyOpRequest, TickRequest,
 };
 pub use lessons::LessonsRequest;
+pub use lookup::ForRequest;
 pub use query::{FeatureRequest, PlanRequest};
 
 pub use drift::DriftRequest;

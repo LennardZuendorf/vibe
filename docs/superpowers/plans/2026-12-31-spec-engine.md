@@ -99,27 +99,27 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
   - CLI `vibe spec for <path>... [--json]`; MCP `spec_for {paths, checkout?, project?, branch?}`; `AGENT = ["spec_plan", "spec_for", "spec_tick"]`.
   - JSON: `{"v":1,"paths":[..],"notes":[{"path","title","matched":[..]}],"unowned":[..]}`, all four required, and `path`, `title`, `matched` per note.
 
-- [ ] **Step 1: Write the matcher tests** in `scope.rs`:
+- [x] **Step 1: Write the matcher tests** in `scope.rs`:
   - `covers("src/billing", "src/billing/a/b.rs")` is `Some` with `prefix`; `covers("src/bill", "src/billing/x.rs")` is `None`; `covers("src/a.rs", "src/a.rs")` has `prefix == false`.
   - `covers("src/*.rs", "src/a/b.rs")` is `None`; `covers("**/*.rs", "src/a/b.rs")` has `any_depth`.
   - Rank order: exact file < `src/billing` < `src` < `**/*.rs`.
   - Leading `./` or `/` and trailing `/` on either side change nothing; an empty entry is `None`.
-- [ ] **Step 2: Run** `cargo test -p vibe-core scope` — FAIL: module missing. Implement it on `glob::glob_match` (entries without `*` or `?` are compared by segment). Rerun — PASS.
-- [ ] **Step 3: Write the lookup tests** in `tests/lookup.rs`:
+- [x] **Step 2: Run** `cargo test -p vibe-core scope` — FAIL: module missing. Implement it on `glob::glob_match` (entries without `*` or `?` are compared by segment). Rerun — PASS.
+- [x] **Step 3: Write the lookup tests** in `tests/lookup.rs`:
   - `order_is_context_capabilities_then_specificity`: exact note paths and order for a fixture with one context, one capability, an exact-file area, a folder area and a `**` tech note, ending with `product.md`, `tech.md`, then linked decision and concept.
   - `a_shared_file_lists_both_contexts`.
   - `an_unmatched_path_says_so`: output holds `no context owns this path: src/other.rs`, exit 0, also when a `**` note matches.
   - `a_path_that_does_not_exist_is_looked_up`; `./src/x` and an absolute path inside the project answer as `src/x`; a path outside the project exits 2.
   - `json_answer_has_the_contract_keys`.
   - A text line is `<project-relative note path> — <title> (<matched>)`; the title is the first `# ` heading, else the folder name for a README, else the file stem.
-- [ ] **Step 4: Run** `cargo test -p vibe-spec --test lookup` — FAIL: unknown subcommand `for`.
-- [ ] **Step 5: Implement** `lookup.rs` and route CLI and MCP through `SpecApi` (the shape of the `Lessons` request), so stored spec roots work and paths resolve against the code checkout.
-- [ ] **Step 6: Add the MCP and contract tests.** `tools/list` with `--tools agent` returns exactly the three names in `AGENT` order; the full set has 31 tools; `spec_for` is read-only and idempotent and each parameter has a description; its real reply validates against the output schema. Add `for` to `REQUIRED` in `crates/vibe/tests/contracts.rs` with a valid and an invalid fixture. Add `spec_for` to the server instructions in `mcp.rs`: "Call spec_for with the files you are about to change."
-- [ ] **Step 7: Write the docs** listed above. In `eval/probe` (lines 28-31) expect `["spec_for", "spec_plan", "spec_tick"]` and name all three in its message. In `docs/spec-storage.md` (about lines 185-200) the full set has 31 tools and `--tools agent` serves three; add `spec_for` to the list and update "Neither tool". `spec-lookup.md` needs `type: tech`, `applies:` and a link from `tech/spec.md`.
+- [x] **Step 4: Run** `cargo test -p vibe-spec --test lookup` — FAIL: unknown subcommand `for`.
+- [x] **Step 5: Implement** `lookup.rs` and route CLI and MCP through `SpecApi` (the shape of the `Lessons` request), so stored spec roots work and paths resolve against the code checkout.
+- [x] **Step 6: Add the MCP and contract tests.** `tools/list` with `--tools agent` returns exactly the three names in `AGENT` order; the full set has 31 tools; `spec_for` is read-only and idempotent and each parameter has a description; its real reply validates against the output schema. Add `for` to `REQUIRED` in `crates/vibe/tests/contracts.rs` with a valid and an invalid fixture. Add `spec_for` to the server instructions in `mcp.rs`: "Call spec_for with the files you are about to change."
+- [x] **Step 7: Write the docs** listed above. In `eval/probe` (lines 28-31) expect `["spec_for", "spec_plan", "spec_tick"]` and name all three in its message. In `docs/spec-storage.md` (about lines 185-200) the full set has 31 tools and `--tools agent` serves three; add `spec_for` to the list and update "Neither tool". `spec-lookup.md` needs `type: tech`, `applies:` and a link from `tech/spec.md`.
 
   Run: `cargo test -p vibe-core -p vibe-spec -p vibe --no-fail-fast && cargo run -q -p vibe-spec -- validate --strict`
   Expected: PASS, 0 errors
-- [ ] **Step 8: Commit** `feat(spec): add spec for and spec_for`
+- [x] **Step 8: Commit** `feat(spec): add spec for and spec_for`
 
 ---
 

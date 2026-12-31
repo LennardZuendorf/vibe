@@ -243,7 +243,7 @@ fn names(
 }
 
 /// A link target that is not a local path: empty (`#anchor`), a template, or a URL scheme.
-fn skip_target(t: &[u8]) -> bool {
+pub(crate) fn skip_target(t: &[u8]) -> bool {
     let colon = t.iter().position(|&c| c == b':');
     let slash = t.iter().position(|&c| c == b'/');
     t.is_empty()
@@ -252,7 +252,7 @@ fn skip_target(t: &[u8]) -> bool {
 }
 
 /// A link target as a path: no `?query`, no CommonMark title, no `<...>`, trimmed.
-fn clean_target(raw: &[u8]) -> Vec<u8> {
+pub(crate) fn clean_target(raw: &[u8]) -> Vec<u8> {
     let mut t = trim_space(raw);
     if let Some(inner) = t.strip_prefix(b"<") {
         t = inner
@@ -310,7 +310,7 @@ fn without_code_spans(line: &[u8]) -> Vec<u8> {
 }
 
 /// The raw targets of every link in `text`, fenced code and inline code spans skipped.
-fn link_targets(text: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn link_targets(text: &[u8]) -> Vec<Vec<u8>> {
     let mut fences = Fences::new();
     let mut out = Vec::new();
     for line in lines(text) {

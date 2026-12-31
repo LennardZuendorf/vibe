@@ -24,6 +24,8 @@ const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
         &[
             ("*root", "root source v"),
             ("*lessons-for", "lessons tags v"),
+            ("*for", "notes paths unowned v"),
+            ("for-note", "matched path title"),
             ("lesson", "rule tags title"),
             ("*plan", "feature rows v"),
             ("plan-row", "id status"),

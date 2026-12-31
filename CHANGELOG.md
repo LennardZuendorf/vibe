@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `vibe spec for <path>...` and the MCP tool `spec_for` list the spec notes that cover some paths:
+  contexts and their capabilities, then the narrowest `code:` and `applies:` entries, `product.md`,
+  `tech.md` and the decisions and concepts they link. A path no context owns is named. `spec_for`
+  is the third tool of the agent set.
 - `vibe spec validate` accepts bounded contexts: `contexts/<context>/README.md` (`type: context`,
   with `code:`) and capability notes beside it (`type: capability`). `code:` and `applies:` also
   take one comma-separated line. `vibe spec init` seeds the hubs with their section headings, and

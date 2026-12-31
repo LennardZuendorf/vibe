@@ -3,18 +3,19 @@ type: tech
 applies:
   - "contracts/spec-json.schema.json"
   - "crates/vibe-spec/**"
-updated: 2026-11-29
+updated: 2026-12-31
 ---
 
 # Spec JSON v1
 
-Nine queries, each `--json`, each exit 0 with a JSON object on success.
+Ten queries, each `--json`, each exit 0 with a JSON object on success.
 `promote` and `import` write files; their JSON reports what was written.
 
 | Query | Answers |
 |---|---|
 | `root` | absolute spec root + how it was found (`source`) |
 | `lessons-for --tag <state>` | lessons tagged for the given flow state |
+| `for <path>...` | the notes that cover the paths, and the paths no context owns |
 | `plan --feature <f>` | that feature's plan rows |
 | `feature status <f>` | that feature's layer, docs, task rows, source revisions and digest (replaces the positional `feature <f>`). `docs[].path` is a logical, anchor-relative path (`spec/...`, `superpowers/...`; schema def `logical-doc`), not a repo path; `plan --feature` keeps its project-relative `source.path` (schema def `doc`) |
 | `validate` | layout, strictness, examined count, error and warning counts, `checks` (`{id, level}`) and `findings` (`{check, severity, file?, message}`) |
@@ -32,7 +33,7 @@ answer — never a hard failure.
 
 Fields are defined in `contracts/spec-json.schema.json`. Required sets are
 minimal: `root {v, root, source}`, `lessons-for {v, tags, lessons}`,
-`plan {v, feature, rows}`, `feature {v, feature, layer, docs}`.
+`plan {v, feature, rows}`, `for {v, paths, notes, unowned}` with `{path, title, matched}` per note, `feature {v, feature, layer, docs}`.
 `root.source` names the discovery step that hit: `flag`, `env`, `config`,
 `docs-spec`, `dot-spec`. Spec JSON is a new `--json` output; the legacy
 `lessons-for.sh --format json` array is a different shape and stays

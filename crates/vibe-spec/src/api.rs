@@ -151,6 +151,7 @@ pub enum SpecRequest {
     StrategyOp(crate::StrategyOpRequest),
     Tick(crate::TickRequest),
     Lessons(crate::LessonsRequest),
+    For(crate::ForRequest),
     ListSpecs(crate::ContextSelector),
     ScanMerges {
         selector: crate::ContextSelector,
@@ -294,6 +295,20 @@ impl SpecApi {
                 crate::lessons::data(
                     files.get("spec/lessons.md").map_or(&[], Vec::as_slice),
                     &request.tags,
+                )
+            }),
+            SpecRequest::For(request) => self.read_domain(&request.selector, |context, files| {
+                let project = self
+                    .project_dir(context, &request.selector)?
+                    .ok_or_else(|| {
+                        SpecError::new("code_context_unavailable", "a lookup needs a code checkout")
+                    })?;
+                crate::lookup::data(
+                    &self.runtime.cwd,
+                    &project,
+                    &context.spec_root,
+                    files,
+                    &request.paths,
                 )
             }),
             SpecRequest::ListSpecs(selector) => {
