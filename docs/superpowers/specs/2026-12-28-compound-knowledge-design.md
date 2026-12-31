@@ -9,7 +9,7 @@ Status: approved on 2026-12-31, with the rule changes below. Rule changes writte
 
 ## Today
 
-- `lessons.md`: one file, 71 entries, matched only by free tags that mix areas and flow states.
+- `lessons.md`: one file, 72 entries, matched only by free tags that mix areas and flow states.
 - Agents get a five-entry digest in `AGENTS.md` and the lessons tagged with the current state. Nothing matches by path or agent.
 - The `spec` skill owns the lesson format. No tool finds duplicates or dead lessons.
 - `vibe reflect` checks process. `vibe flow compound` writes lessons. They are separate steps.
@@ -40,7 +40,7 @@ Anti-goals: one file per lesson; cleanup that drops a lesson without the user se
 - "Memory" means lessons for now. A later memory type gets its own entry type, not its own skill.
 - `spec` keeps the rules and documents. It drops the lesson format and its lesson instructions and points here.
 - `flow`, `quick`, `strategy`, `task` and `review` name the `vibe memory` commands for lookup and wrap-up. They load no second skill (D68). `vibe` routes "remember this" and "clean up the lessons" to `memory`.
-- My call: the CLI is `vibe memory for|learn|tidy`. `vibe spec lessons-for` keeps working. It is the ninth skill, so the payload build and its eight-skill test change.
+- My call: the CLI is `vibe memory for|learn|tidy`. `vibe spec lessons-for` keeps working. It is the tenth skill, so the payload build and its nine-skill test change.
 
 ### 2. Lessons
 
@@ -135,7 +135,7 @@ A repo without vibe spec gets the same wrap-up. Its candidates live in the state
 
 Each is its own plan and ships alone.
 
-1. Skill, format, matcher, the three places, `learn` and `for` (CLI and MCP), `tidy`, validation and the migration of the 71 entries.
+1. Skill, format, matcher, the three places, `learn` and `for` (CLI and MCP), `tidy`, validation and the migration of the 72 entries.
 2. Injection.
 3. Shared wrap-up, with a `recall` eval (at least 4 of 5 and better than a plain agent). Paid evals need maintainer approval.
 
