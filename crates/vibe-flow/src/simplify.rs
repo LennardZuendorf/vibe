@@ -142,7 +142,7 @@ pub(crate) fn roots(paths: &FlowPaths, worktrees: &[PathBuf]) -> Result<Vec<Path
     Ok(roots)
 }
 
-/// Refuses a root that is no Git work tree. A task workspace is one: its
+/// Refuses a root that is no Git work tree. An old task folder is one: its
 /// repositories are member folders, so the message lists them.
 pub(crate) fn repositories(paths: &FlowPaths, roots: &[PathBuf]) -> Result<(), String> {
     let Some(plain) = roots

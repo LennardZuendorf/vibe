@@ -1,9 +1,9 @@
 ---
 name: task
 description: >-
-  Use when a feature should be planned and built up to a pull request, to continue one, or to manage task workspaces.
+  Use when a feature should be planned and built up to a pull request, or to continue one.
 user-invocable: true
-argument-hint: "[<brief|issue>|continue|start <id>|list|status [<id>]|resume <id>|archive <id>|remove <id>]"
+argument-hint: "[<brief|issue>|continue]"
 compatibility: "Required: vibe. Optional: none."
 ---
 
@@ -75,4 +75,5 @@ no spec root, or Git excludes `docs/superpowers/`: plan in `quick.triage`, build
 
 ## Resume
 
-Resume from `vibe flow status`, the ticks, the `Approved` line and the PR.
+Resume from `vibe flow status`, the ticks, the `Approved` line and the PR. An old task folder's root is no Git
+repository: `vibe flow compound` refuses there and prints the steps to do by hand.

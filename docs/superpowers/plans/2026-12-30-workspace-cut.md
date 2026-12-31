@@ -70,7 +70,7 @@ Check: `cargo test --locked -p vibe --test cmd_doctor`
 - [x] **Step 2: Move the Git and ledger code** without changes and build. The rest of `workspace/` uses the new place until Task 3.
 - [x] **Step 3: Remove** `Kind::Workspace` and with it `Kind`, `read_workspace`, `interrupted`, `extra_repos` (`+N`), `Known::members` and the registry read in `known`. Reword `keys.rs:73` and `NO_TASK_YET`.
 - [x] **Step 4: Tests.** Delete those that are about workspaces. Rewrite those that used one only as a fixture (`four_tasks`, the count of Git calls, idle folders) with a plain worktree. Keep the hang and silent-folder tests.
-- [ ] **Step 5: Review before the deletion.** Commit, then run `vibe flow review --base origin/main` and fix what it finds. The final review cuts the diff at 4,000 lines and will not show all of Tasks 1 and 2. Say so in the PR text.
+- [x] **Step 5: Review before the deletion.** Commit, then run `vibe flow review --base origin/main` and fix what it finds. The final review cuts the diff at 4,000 lines and will not show all of Tasks 1 and 2. Say so in the PR text.
 
 Check: `cargo test --locked -p vibe --lib board && cargo test --locked -p vibe --test board_places --test board_status && bash tests/status-screen.test.sh`
 
@@ -91,9 +91,9 @@ Check: `cargo test --workspace --locked --no-fail-fast` and `bash scripts/check.
 
 **Files:** `README.md` (152, 176, 179-192, 262), `docs/cli.md` (64-75, 88, 121, 132, 146, 152), `tasks/README.md`, `tasks/SKILL.md` (its description still says "manage task workspaces"), `vibe/SKILL.md`, `vibe/reference/tools.md` (41, 72), `flow/SKILL.md:28`, `quick/SKILL.md:27`, `config/SKILL.md:27`, `crates/{vibe,vibe-core}/README.md`, `docs/brand/metadata.md:5`, `scripts/brand/render.py:265`, `CHANGELOG.md`; tests `crates/vibe/tests/{payload,docs_truth,frontmatter}.rs`
 
-- [ ] **Step 1: Failing test.** In `payload.rs`, no shipped skill file names a workspace verb, `vibe-tasks` or `workspaces.json`. Remove the resume pins that PR 1 moved to `tasks/README.md`.
-- [ ] **Step 2: Cut the texts.** `README.md` loses "Work on several repositories at once". The `docs_truth.rs` floor for `tasks/README.md` (263) follows the text. Rebuild brand images only if the script says how.
-- [ ] **Step 3: Changelog,** under *Removed*, with these words and commands:
+- [x] **Step 1: Failing test.** In `payload.rs`, no shipped skill file names a workspace verb, `vibe-tasks` or `workspaces.json`. Remove the resume pins that PR 1 moved to `tasks/README.md`.
+- [x] **Step 2: Cut the texts.** `README.md` loses "Work on several repositories at once". The `docs_truth.rs` floor for `tasks/README.md` (263) follows the text. Rebuild brand images only if the script says how.
+- [x] **Step 3: Changelog,** under *Removed*, with these words and commands:
 
 ```text
 **Task folders.** `vibe task start|list|status|archive|remove` are gone. You need to do nothing before
@@ -113,7 +113,7 @@ Git refuses to move a worktree with submodules or to another disk. Go on in the 
 What is left in W (spec/, docs/, brief.md) is in no Git repository. Copy it before you delete W.
 ```
 
-- [ ] **Step 4: Look for rests:** `git grep -nE 'vibe-tasks|task workspace|workspaces\.json|VIBE_WORKSPACES|task (start|list|archive|remove)' -- crates tasks vibe flow quick config README.md docs scripts ':!docs/spec' ':!docs/superpowers'`. Reword the comments in `crates/vibe-flow/src/{simplify,cursor}.rs`, `cmd/compound.rs` and `crates/vibe-flow/tests/simplify.rs` to "old task folder"; their behaviour stays. After that only `old_workspaces.rs`, the hidden command, `task_member_note` and tests of these may match.
+- [x] **Step 4: Look for rests:** `git grep -nE 'vibe-tasks|task workspace|workspaces\.json|VIBE_WORKSPACES|task (start|list|archive|remove)' -- crates tasks vibe flow quick config README.md docs scripts ':!docs/spec' ':!docs/superpowers'`. Reword the comments in `crates/vibe-flow/src/{simplify,cursor}.rs`, `cmd/compound.rs` and `crates/vibe-flow/tests/simplify.rs` to "old task folder"; their behaviour stays. After that only `old_workspaces.rs`, the hidden command, `task_member_note` and tests of these may match.
 
 Check: `cargo test --locked -p vibe --test payload --test docs_truth --test frontmatter --test readme_recipe`
 

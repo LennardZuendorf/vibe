@@ -149,7 +149,7 @@ Guide: [review](review/README.md)
 
 ### See every task
 
-Run `vibe` in a terminal. One screen lists each checkout, worktree and task workspace on this
+Run `vibe` in a terminal. One screen lists each checkout and worktree on this
 machine that has a flow running, with its plan progress. What waits for you is at the top.
 It only reads. A project that keeps its specs in the vibe store shows `plan in store`.
 
@@ -173,8 +173,9 @@ the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
 
 The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
 that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
-this version on. An older folder appears after its next flow move, unless it is a task workspace, a
-registered project, the folder you are in or another worktree of a repository that vibe knows.
+this version on. An older folder appears after its next flow move, unless it is a registered project,
+the folder you are in or another worktree of a repository that vibe knows. The root of an old task
+folder is none of these: it shows after its next flow move, or when you run vibe inside it.
 
 ### Configure every agent in one place
 

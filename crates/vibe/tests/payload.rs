@@ -409,7 +409,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`flow`",
         ),
         (
-            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; continue one; start a workspace for work that needs isolation, runs in parallel, or spans repositories or sessions; or list, resume, archive or remove a task workspace",
+            "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one",
             "`task`",
         ),
         (
@@ -448,7 +448,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         "{routes:?}"
     );
     assert!(root.contains(
-        "The change is `quick`, whatever its size, unless it needs isolation, runs in parallel, or spans repositories or sessions: that is `task`."
+        "The change is `quick`, whatever its size. A feature to plan first or to deliver as a pull request is `task`."
     ));
     for required in [
         "Load `vibe` only if it is absent from the current main session.",
@@ -510,6 +510,33 @@ fn the_task_skill_runs_a_feature_to_a_pull_request() {
             "missing Task instruction {required}"
         );
     }
+}
+
+/// D65: the workspaces are gone, so no shipped file sends an agent to one.
+#[test]
+fn no_shipped_file_names_a_removed_workspace_command() {
+    let (_home, dir) = materialized("payload-no-workspaces");
+    let mut read = 0;
+    for (rel, entry) in snapshot(&dir) {
+        let Entry::File { bytes, .. } = entry else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = text.to_lowercase();
+        for gone in [
+            "vibe task",
+            "task workspace",
+            "vibe-tasks",
+            "workspaces.json",
+            "archive <id>",
+            "remove <id>",
+        ] {
+            assert!(!text.contains(gone), "{rel} names {gone}");
+        }
+        read += 1;
+    }
+    assert!(read > 50, "only {read} files read");
 }
 
 #[test]

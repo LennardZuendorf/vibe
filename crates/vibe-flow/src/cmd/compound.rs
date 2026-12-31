@@ -331,7 +331,7 @@ fn finish_feature(
             }
         }
     }
-    // `promote --done` reads the branch base from Git, and a task workspace has none.
+    // `promote --done` reads the branch base from Git, and an old task folder has none.
     if promote && git(paths.root(), &["rev-parse", "--is-inside-work-tree"]).is_err() {
         return Err(no_git(feature));
     }

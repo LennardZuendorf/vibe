@@ -1,8 +1,8 @@
 # Repo metadata (apply manually)
 
-**Description** (GitHub About, 141 chars; "The vibe coding toolkit." is the category label, the headline is "Vibe coding with structure.")
+**Description** (GitHub About, 124 chars; "The vibe coding toolkit." is the category label, the headline is "Vibe coding with structure.")
 
-> The vibe coding toolkit. Specs, a gated flow, headless review, task workspaces and one config store for every agent you use. One Rust binary.
+> The vibe coding toolkit. Specs, a gated flow, headless review and one config store for every agent you use. One Rust binary.
 
 **Topics**
 

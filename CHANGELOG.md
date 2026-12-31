@@ -41,6 +41,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `eval/activation/`, the older activation check for OpenCode.
 
+**Task folders.** `vibe task start|list|status|archive|remove` are gone. You need to do nothing before
+the upgrade, and it deletes nothing. `vibe doctor` lists your old folders with commands for one release.
+Do not run `vibe task archive` on unfinished work: it deletes uncommitted code and ignored files.
+W is the task folder, R a repository in it, M that repository's main checkout.
+
+```text
+Go on where you are, idle or mid-flow:   vibe flow --root "$W" status
+Take a repository out, with every file:  git -C "$M" worktree move "$W/$R" "$M-task"
+  its flow state stays in W; copy the documents, then name the state you were in:
+  mkdir -p "$M-task/docs/superpowers" && cp -Rn "$W/docs/superpowers/." "$M-task/docs/superpowers/"
+  (with a repository named docs they are in "$W/spec/docs/superpowers/")
+  vibe flow --root "$M-task" state set feature.design <name>    # then feature.plan, feature.impl --confirm
+Finished and committed:                  git -C "$W/$R" status --short --ignored   # "!!" files are deleted next
+                                         git -C "$M" worktree remove "$W/$R"
+```
+
+Git refuses to move a worktree with submodules or to another disk. Go on in the folder instead.
+What is left in W (spec/, docs/, brief.md) is in no Git repository. Copy it before you delete W.
+
 ### Fixed
 
 - `vibe install` now reinstalls the Claude Code plugin when its files changed but the version did
