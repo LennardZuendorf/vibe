@@ -23,7 +23,7 @@ one comma-separated line; every kind note
 reachable from a hub; required feature files present; frontmatter
 `type/scope/children/updated` complete and enum-valid; every `children:`
 path exists and every branch doc backlinks its parent; feature folder
-name matches its plan row, a row with no folder is drift; `updated:`
+name needs no plan row; `updated:`
 bumped by the commit that changes the note — the previous version's stamp
 must move, a stamp already naming the commit day needs none, and a note a
 commit adds keeps its author's stamp; a squash merge dates its commit with
@@ -31,12 +31,12 @@ the merge day, so a date gap proves nothing; grammar (≥1 scenario per
 requirement, WHEN and THEN present, SHALL/MUST word-bounded).
 
 Shipped (F17): SF24 requirement population, SF25 scenario WHEN/THEN,
-SF26 frontmatter values, SF27 children and backlinks, SF28 feature
-folder → plan row, SF29 freshness against git, and on layered roots
+SF26 frontmatter values, SF27 children and backlinks, SF29 freshness against git, and on layered roots
 (a root hub declares `type: hub`) SF30 allowlist, SF31 budgets, SF32
 names, SF33 typed notes (`context`, `capability`, `code:`, `applies:`), SF34 hub reachability;
 in both layouts SF35/SF36 check `docs/superpowers/` names and each
-plan's `**Spec:**` path. `trace` reads units from fallback feature plans
+plan's `**Spec:**` path. SF28 (a plan row per feature folder) is retired:
+its id stays accepted in `.vibe/spec.json` and never fires. `trace` reads units from fallback feature plans
 only; superpowers plans carry no unit ids.
 `trace` refuses on zero units (exit 1, nothing on stdout). A shallow clone skips commit citations (`history: none`, stderr note) unless `--since` names a reachable ref. Any word-bounded `<feature>/<n>` token counts as a citation, including path fragments under `tests/`.
 

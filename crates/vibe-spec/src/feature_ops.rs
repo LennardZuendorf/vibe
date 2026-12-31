@@ -316,6 +316,7 @@ impl SpecApi {
             )?
             .value();
             let drift = crate::drift::data(
+                &crate::api::Execution::new(&self.runtime),
                 context,
                 &crate::DriftRequest {
                     selector: selector.clone(),
@@ -352,6 +353,7 @@ impl SpecApi {
                 crate::ValidationScope::SpecOnly
             };
             let drift = crate::drift::data(
+                &crate::api::Execution::new(&self.runtime),
                 context,
                 &crate::DriftRequest {
                     selector: selector.clone(),

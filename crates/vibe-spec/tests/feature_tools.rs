@@ -1539,7 +1539,7 @@ fn check(p: &Path, feature: &str) -> Result<Value, SpecError> {
 }
 
 #[test]
-fn check_reports_drift_for_a_feature_missing_from_the_sequence() {
+fn check_does_not_ask_for_a_feature_sequence_row() {
     let p = project("ft-check-drift");
     common::write(&p, "docs/spec/plan.md", "# Plan\n\nNo rows yet.\n");
     let data = check(&p, "beta").unwrap();
@@ -1547,23 +1547,8 @@ fn check_reports_drift_for_a_feature_missing_from_the_sequence() {
     assert_eq!(data["feature"], "beta");
     assert_eq!(data["store"], "repo");
     let drift = &data["strategy"]["drift"];
-    assert!(drift["errors"].as_u64().unwrap() >= 1, "{drift}");
-    assert!(
-        drift["features"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|f| f["name"] == "beta"),
-        "{drift}"
-    );
-    // Control: a root plan row for the feature clears the error.
-    common::write(
-        &p,
-        "docs/spec/plan.md",
-        "# Plan\n\n| beta | scope | IN PROGRESS |\n",
-    );
-    let clean = check(&p, "beta").unwrap();
-    assert_eq!(clean["strategy"]["drift"]["errors"], 0, "{clean}");
+    assert_eq!(drift["errors"], 0, "{drift}");
+    assert_eq!(drift["features"], serde_json::json!([]), "{drift}");
 }
 
 #[test]

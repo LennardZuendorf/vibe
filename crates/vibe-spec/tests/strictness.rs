@@ -419,21 +419,6 @@ fn trigger(id: &str) -> Option<Trigger> {
             common::git(&p, "2026-03-01T12:00:00Z", &["commit", "-q", "-m", "edit"]);
             plain(p, "was not bumped by its last commit")
         }
-        "SF28" => {
-            write(
-                &p,
-                ".spec/features/billing/product.md",
-                &FEATURE_PRODUCT
-                    .replace("feature: auth", "feature: billing")
-                    .replace("sessions", "invoices"),
-            );
-            write(
-                &p,
-                ".spec/features/billing/tech.md",
-                &FEATURE_TECH.replace("feature: auth", "feature: billing"),
-            );
-            plain(p, "no row in plan.md names 'billing'")
-        }
         "SF30" => {
             let p = common::layered_tree("mx-sf30-l");
             write(&p, "docs/spec/notes.txt", "x\n");
@@ -490,8 +475,9 @@ fn trigger(id: &str) -> Option<Trigger> {
     }
 }
 
-/// Registered checks without a trigger. F17 leaves none, so this stays empty.
-const PENDING: &[&str] = &[];
+/// Registered checks without a trigger. SF28 is retired: its id stays so a
+/// config that names it still loads, and it never fires.
+const PENDING: &[&str] = &["SF28"];
 
 fn registered() -> Vec<String> {
     let p = base("mx-ids");
@@ -611,11 +597,10 @@ fn warn_error_off_matrix() {
         "matrix must cover every non-pending check"
     );
     assert_eq!(
-        covered.len(),
         registered().len(),
-        "every registered check is tested warn/error/off"
+        29,
+        "the registry holds 29 checks, SF28 retired"
     );
-    assert_eq!(covered.len(), 29, "the registry holds 29 checks");
 }
 
 #[test]

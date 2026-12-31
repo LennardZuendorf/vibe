@@ -1,16 +1,12 @@
 //! F17 adherence checks over the tree (P3b-R11): SF26 frontmatter values,
-//! SF27 children and backlinks, SF28 feature folders in the plan, SF29
-//! freshness through git.
-use std::collections::BTreeSet;
+//! SF27 children and backlinks, SF29 freshness through git. SF28 is retired;
+//! its id stays registered so a config that names it still loads.
 use std::path::{Path, PathBuf};
 
 use crate::frontmatter::{self, Frontmatter, Value};
 use crate::git;
 use crate::report::Report;
-use crate::text::{
-    Fences, is_date, join_raw, lines, lossy, md_files, name_of, sub_dirs, trim_space,
-    trim_start_space,
-};
+use crate::text::{is_date, join_raw, md_files, name_of, sub_dirs};
 use crate::validate::Ctx;
 
 /// Flat-layout `type`s outside features.
@@ -87,7 +83,7 @@ pub fn flat_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// SF26 on `files`, SF27 (flat only), SF28.
+/// SF26 on `files`, SF27 (flat only), SF29.
 pub fn run(
     cx: &crate::api::Execution<'_>,
     r: &mut Report,
@@ -106,7 +102,6 @@ pub fn run(
     if !layered {
         children(r, ctx);
     }
-    feature_rows(r, ctx);
     freshness(cx, r, ctx, files);
 }
 
@@ -222,61 +217,6 @@ fn children(r: &mut Report, ctx: &Ctx) {
                     format!("{child}: parent is '{p}', but {name} lists it as a child").as_bytes(),
                 );
             }
-        }
-    }
-}
-
-/// Every table cell of `text`: `` ` `` and `*` dropped, `[text](…)` → `text`, trimmed.
-fn row_cells(text: &[u8]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let mut fences = Fences::new();
-    for line in lines(text) {
-        if fences.skip(line) {
-            continue;
-        }
-        let t = trim_start_space(line);
-        if !t.starts_with(b"|") {
-            continue;
-        }
-        for cell in t.split(|&c| c == b'|') {
-            let kept: Vec<u8> = cell
-                .iter()
-                .copied()
-                .filter(|&c| c != b'`' && c != b'*')
-                .collect();
-            let mut s = trim_space(&kept).to_vec();
-            if s.first() == Some(&b'[')
-                && let Some(end) = s.iter().position(|&c| c == b']')
-            {
-                s = s.get(1..end).unwrap_or_default().to_vec();
-            }
-            out.insert(lossy(trim_space(&s)));
-        }
-    }
-    out
-}
-
-/// SF28: each feature folder is named by a cell of a root plan table row (P3b-R20).
-fn feature_rows(r: &mut Report, ctx: &Ctx) {
-    let features = feature_dirs(ctx.dir, ctx.managed);
-    if features.is_empty() {
-        return;
-    }
-    r.at(&format!("{}/plan.md", ctx.display));
-    let plan = std::fs::read(ctx.dir.join("plan.md")).ok();
-    let cells = plan.as_deref().map(row_cells).unwrap_or_default();
-    for fdir in features {
-        let f = name_of(&fdir);
-        if plan.is_none() {
-            r.warn(
-                "SF28",
-                format!("features/{f}/: no root plan.md lists it").as_bytes(),
-            );
-        } else if !cells.contains(&f) {
-            r.warn(
-                "SF28",
-                format!("features/{f}/: no row in plan.md names '{f}'").as_bytes(),
-            );
         }
     }
 }

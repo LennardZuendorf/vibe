@@ -192,27 +192,17 @@ fn a_flat_root_stays_flat() {
 
 #[test]
 fn layered_runs_the_shared_adherence_checks() {
-    // SF26 runs on layered notes (type vocabulary), SF28 on features.
+    // SF26 runs on layered notes (type vocabulary).
     let p = layered_tree("ly-adherence");
     write(
         &p,
         "docs/spec/flows/checkout.md",
         "---\ntype: bogus\nupdated: 2026-01-15\n---\n\nCart.\n",
     );
-    write(
-        &p,
-        "docs/spec/features/billing/product.md",
-        "---\ntype: feature-product\nupdated: 2026-01-15\n---\n\n# P\n",
-    );
     let got = findings(&p);
     assert!(
         got.iter()
             .any(|(c, m)| c == "SF26" && m.contains("flows/checkout.md: type 'bogus'")),
-        "{got:#?}"
-    );
-    assert!(
-        got.iter()
-            .any(|(c, m)| c == "SF28" && m.contains("features/billing/")),
         "{got:#?}"
     );
 }

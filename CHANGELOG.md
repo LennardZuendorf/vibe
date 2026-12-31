@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `vibe spec tidy` reports what is stale and changes nothing: files per folder, tiny notes, duplicate
+  notes and requirement titles, superseded decisions and dead `code:` and `applies:` entries.
+- `vibe spec check-drift` warns when a `code:` or `applies:` entry matches no tracked file, and says
+  when it could not check.
 - `vibe spec for <path>...` and the MCP tool `spec_for` list the spec notes that cover some paths:
   contexts and their capabilities, then the narrowest `code:` and `applies:` entries, `product.md`,
   `tech.md` and the decisions and concepts they link. A path no context owns is named. `spec_for`
@@ -39,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** a feature no longer needs a row in the root plan. `vibe spec check-drift` drops its
+  plan-row errors (its JSON `features` list is now always empty) and `validate` no longer reports
+  SF28; a config that names `SF28` still loads.
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.

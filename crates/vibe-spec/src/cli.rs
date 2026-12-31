@@ -116,6 +116,13 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Report what is stale: counts, tiny and duplicate notes, superseded
+    /// decisions and dead paths. It changes nothing.
+    Tidy {
+        /// Print Spec JSON v1.
+        #[arg(long)]
+        json: bool,
+    },
     /// Report pending merge blocks in feature tech docs.
     #[command(disable_help_flag = true)]
     ScanMerges {
@@ -1313,6 +1320,7 @@ fn execute(
         | Command::Strategy { .. }
         | Command::Feature { .. }
         | Command::For { .. }
+        | Command::Tidy { .. }
         | Command::Project { .. }
         | Command::Branch { .. }
         | Command::Context { .. } => (exit::OK, Vec::new()),
@@ -1425,7 +1433,10 @@ fn managed_legacy(
         (code, format!("{}\n", response.data).into_bytes())
     };
     match command {
-        Command::Strategy { .. } | Command::Feature { .. } | Command::For { .. } => {
+        Command::Strategy { .. }
+        | Command::Feature { .. }
+        | Command::For { .. }
+        | Command::Tidy { .. } => {
             let call = op.ok_or_else(|| {
                 SpecError::new(
                     "invalid_request",
@@ -1631,7 +1642,10 @@ fn repo_legacy(
     Some(match command {
         Command::Root { .. } => return None,
         Command::Plan { feature, json } => read(&|| query::plan(cx, &found, feature, *json)),
-        Command::Strategy { .. } | Command::Feature { .. } | Command::For { .. } => {
+        Command::Strategy { .. }
+        | Command::Feature { .. }
+        | Command::For { .. }
+        | Command::Tidy { .. } => {
             return Some(Ok(op_cli(cx, &api, op?)));
         }
         Command::LessonsFor { .. } => read(&|| lessons::run(cx, &found, &raw)),
@@ -1733,7 +1747,10 @@ struct OpCall {
 fn is_op_command(command: &Command) -> bool {
     matches!(
         command,
-        Command::Strategy { .. } | Command::Feature { .. } | Command::For { .. }
+        Command::Strategy { .. }
+            | Command::Feature { .. }
+            | Command::For { .. }
+            | Command::Tidy { .. }
     )
 }
 
@@ -1891,6 +1908,10 @@ fn op_call(
             }),
             json: *json,
         })),
+        Command::Tidy { json } => Ok(Some(OpCall {
+            request: SpecRequest::Tidy(selector.clone()),
+            json: *json,
+        })),
         _ => Ok(None),
     }
 }
@@ -1957,6 +1978,9 @@ fn op_render(
     };
     if matches!(call.request, SpecRequest::For(_)) {
         return (code, crate::lookup::text(data).into_bytes());
+    }
+    if matches!(call.request, SpecRequest::Tidy(_)) {
+        return (code, crate::tidy::text(data).into_bytes());
     }
     let mut out = String::new();
     let (strategy_op, feature_op) = match &call.request {

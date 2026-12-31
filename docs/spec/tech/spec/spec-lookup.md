@@ -2,6 +2,7 @@
 type: tech
 applies:
   - "crates/vibe-spec/src/lookup.rs"
+  - "crates/vibe-spec/src/tidy.rs"
   - "crates/vibe-core/src/scope.rs"
 updated: 2026-12-31
 ---
@@ -34,3 +35,17 @@ A path need not exist. A relative one starts at the current directory inside the
 A path that no context covers is reported as `no context owns this path`, also when a broader note matches it or the tree has no `contexts/`.
 
 A text line is `<note path> — <title> (<matched>)`. The note path is relative to the project root, or absolute for a store outside it. The title is the first `# ` heading, else the folder of a `README.md`, else the file name. The JSON answer is [Spec JSON v1](../contracts/contracts-spec-json.md) `for`.
+
+## Dead entries and tidy
+
+An entry is dead when it covers no `git ls-files` path, so an untracked file does not count and a submodule is one path. `check-drift` and `tidy` use one function for it. Notes under `archive/`, `quick/`, `templates/` and `features/` are not checked: a feature may name code that is not built yet.
+
+`vibe spec tidy [--json]` reports what is stale and writes nothing. It has no MCP tool and exits 0 whenever it could read the tree.
+
+- Files per folder, `.` for the root; `archive/` is left out.
+- Tiny notes: kind notes with at most 5 non-blank body lines, headings and frontmatter not counted.
+- Duplicates: one `### Requirement:` title in two places, or two kind notes with the same body. Feature docs are left out, because they restate the requirements they change.
+- Superseded: a decision whose `# ` heading or bold opening says `superseded`.
+- Dead `code:` and `applies:` entries. Without Git it adds a `dead_paths_skipped` diagnostic.
+
+It compares text only. Judging what two notes mean is not its job. The JSON answer is [Spec JSON v1](../contracts/contracts-spec-json.md) `tidy`.

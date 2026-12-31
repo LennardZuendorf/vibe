@@ -135,24 +135,24 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
 - Consumes: `vibe_core::scope::covers`, `Frontmatter::paths`.
 - Produces: `SpecRequest::Tidy(ContextSelector)`; CLI `vibe spec tidy [--json]`, no MCP tool. JSON: `{"v":1,"root","folders":[{"folder","files"}],"tiny":[..],"duplicates":[{"what","files":[..]}],"superseded":[..],"dead":[{"note","key","entry"}]}`, all required. One function that lists dead entries, used by both drift and tidy.
 
-- [ ] **Step 1: Write the failing drift tests**
+- [x] **Step 1: Write the failing drift tests**
   - A layered root with `features/demo/` and no plan row: `check-drift` exits 0 and prints no row message; `validate --strict` has no SF28; JSON `features` is `[]`.
   - A root that still sets `"SF28":"error"` in `.vibe/spec.json` loads without error.
   - `dead_entries_warn_and_never_fail`: `code: src/gone` → warning naming the note and entry, exit 0, also with `--pre-merge`; an entry matching one tracked file, and a `**` glob that matches, are silent; an untracked file does not count.
   - `without_git_the_check_says_skipped`: a tree with a `code:` entry gives no dead warnings and one diagnostic; a tree with no `code:` or `applies:` entry gives no diagnostic (the `tests/behaviour` transcripts run without Git and must not gain a line).
   - In `tests/feature_tools.rs` (lines 1542-1571) rewrite `check_reports_drift_for_a_feature_missing_from_the_sequence`: with no plan row, `drift.errors` is 0 and `drift.features` is `[]`.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test drift` — FAIL.
-- [ ] **Step 3: Implement.** Delete rules (a) and (d), `row_status` and SF28's `feature_rows`; keep the `SF28` id registered. In `content.rs` (about line 395) the I1 cross-feature warning ends `use a whole-feature gate, not a unit edge`, with no root plan or Feature Sequence. Read tracked files with `git ls-files -z` from the project root.
-- [ ] **Step 4: Update the old tests and transcripts.** In `tests/behaviour/spec.txt` change only the plan-row lines and the 8 I1 lines with that warning (801-804, 1031-1032, 3983-3984); list each changed case in the commit message. Diff the remaining failures against the branch base.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test drift` — FAIL.
+- [x] **Step 3: Implement.** Delete rules (a) and (d), `row_status` and SF28's `feature_rows`; keep the `SF28` id registered. In `content.rs` (about line 395) the I1 cross-feature warning ends `use a whole-feature gate, not a unit edge`, with no root plan or Feature Sequence. Read tracked files with `git ls-files -z` from the project root.
+- [x] **Step 4: Update the old tests and transcripts.** In `tests/behaviour/spec.txt` change only the plan-row lines and the 8 I1 lines with that warning (801-804, 1031-1032, 3983-3984); list each changed case in the commit message. Diff the remaining failures against the branch base.
 
   Run: `cargo test -p vibe-spec --no-fail-fast` — PASS
-- [ ] **Step 5: Write the tidy tests**: a fixture with a 2-line note, two notes holding `### Requirement: Refunds`, a decision titled `superseded by D9` and a dead entry gives each in its own list and exactly the folder counts; a clean tree gives empty lists; the tree's bytes are unchanged after the run; exit 0 in every case.
-- [ ] **Step 6: Run** `cargo test -p vibe-spec --test tidy` — FAIL: unknown subcommand. Implement `tidy.rs` with the thresholds in the design § Dead entries and tidy. Rerun — PASS.
-- [ ] **Step 7: Add the contract** (`tidy` def, `REQUIRED` entry, fixtures) and the docs.
+- [x] **Step 5: Write the tidy tests**: a fixture with a 2-line note, two notes holding `### Requirement: Refunds`, a decision titled `superseded by D9` and a dead entry gives each in its own list and exactly the folder counts; a clean tree gives empty lists; the tree's bytes are unchanged after the run; exit 0 in every case.
+- [x] **Step 6: Run** `cargo test -p vibe-spec --test tidy` — FAIL: unknown subcommand. Implement `tidy.rs` with the thresholds in the design § Dead entries and tidy. Rerun — PASS.
+- [x] **Step 7: Add the contract** (`tidy` def, `REQUIRED` entry, fixtures) and the docs.
 
   Run: `cargo test -p vibe-spec -p vibe --no-fail-fast && cargo run -q -p vibe-spec -- validate --strict`
   Expected: PASS
-- [ ] **Step 8: Commit** `feat(spec)!: report dead paths, drop plan rows`
+- [x] **Step 8: Commit** `feat(spec)!: report dead paths, drop plan rows`
 
 ---
 

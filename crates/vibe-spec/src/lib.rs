@@ -59,6 +59,7 @@ mod storage;
 mod superpowers;
 mod tasks;
 mod text;
+mod tidy;
 mod trace;
 mod transaction;
 pub mod transcript;
