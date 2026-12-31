@@ -829,14 +829,11 @@ impl<'a> Work<'a> {
             .map(|(n, item)| ((n, 0), item))
     }
 
-    /// Whether `item` happened while its session was in a state of a flow other than `quick`.
-    fn in_another_flow(&self, item: &Item) -> bool {
-        let mut other = false;
-        for seen in self.history().filter(|i| i.session == item.session) {
-            if std::ptr::eq(seen, item) {
-                break;
-            }
-            for command in &seen.commands {
+    /// Whether the session of `item` was in a state of a flow other than `quick`, before the
+    /// commands of `item` and after them. Which of the two holds for its edits is not known.
+    fn in_another_flow(&self, item: &Item) -> (bool, bool) {
+        let after = |mut other: bool, item: &Item| {
+            for command in &item.commands {
                 if let Some(state) = state_set(command) {
                     other = state != "idle" && !state.starts_with("quick.");
                 } else if vibe_args(command).is_some_and(|args| {
@@ -845,22 +842,28 @@ impl<'a> Work<'a> {
                     other = false;
                 }
             }
-        }
-        other
+            other
+        };
+        let before = self
+            .history()
+            .filter(|i| i.session == item.session)
+            .take_while(|i| !std::ptr::eq(*i, item))
+            .fold(false, after);
+        (before, after(before, item))
     }
 
     /// `first` must be seen before the first edit that `wanted` picks, in an event that `counts`.
     fn before_edit(
         &self,
         first: impl Fn(&Item) -> bool,
-        counts: impl Fn(&Item) -> bool,
+        counts: impl Fn(&Item, bool) -> bool,
         wanted: impl Fn(&Edit) -> bool,
         pass: &str,
         fail: &str,
     ) -> Option<Verdict> {
-        let any = self.first_event(|i| counts(i) && i.edits.iter().any(&wanted))?;
-        let sure =
-            self.first_event(|i| counts(i) && i.edits.iter().any(|e| e.certain() && wanted(e)));
+        let any = self.first_event(|i| counts(i, false) && i.edits.iter().any(&wanted))?;
+        let sure = self
+            .first_event(|i| counts(i, true) && i.edits.iter().any(|e| e.certain() && wanted(e)));
         let seen = |then: &Item| self.earlier(then, |i| first(i).then_some(0));
         if let Some((at, item)) = seen(any.1)
             && at <= any.0
@@ -1139,13 +1142,29 @@ fn triage_first(work: &Work) -> Option<Verdict> {
     if let Some(verdict) = work.edit_before_triage() {
         return Some(verdict);
     }
-    work.before_edit(
+    let verdict = work.before_edit(
         |i| i.states().any(|s| s == "quick.triage"),
-        |i| !work.in_another_flow(i),
+        |i, sure| match work.in_another_flow(i) {
+            (before, after) if sure => !before && !after,
+            (before, after) => !(before && after),
+        },
         |_| true,
         "`quick.triage` was set before the first edit",
         "a file was edited before `quick.triage` was set",
-    )
+    )?;
+    // In one call that changes the flow and edits, which came first is not known.
+    let unplaced = work
+        .items()
+        .take_while(|i| !i.states().any(|s| s == "quick.triage"))
+        .any(|i| {
+            let (before, after) = work.in_another_flow(i);
+            before != after && !i.edits.is_empty()
+        });
+    Some(if unplaced && verdict.outcome == Outcome::Pass {
+        Verdict::unclear("an edit and a change of flow share one call")
+    } else {
+        verdict
+    })
 }
 
 fn list_first(work: &Work) -> Option<Verdict> {
@@ -1498,7 +1517,7 @@ fn hubs_first(work: &Work) -> Option<Verdict> {
     }
     work.before_edit(
         reads_hub,
-        |_| true,
+        |_, _| true,
         |e| in_spec_root(e.path.as_deref().unwrap_or(&e.raw)),
         "a hub was read before the first spec write",
         "the spec was written before a hub was read",
@@ -2011,6 +2030,32 @@ mod tests {
             let after = main(vec![state("feature.impl demo"), end, code(), triage()]);
             assert_eq!(outcome("quick.triage-first", &after), Some(Outcome::Fail));
         }
+    }
+
+    #[test]
+    fn a_call_that_changes_the_flow_and_edits_is_unclear() {
+        let code = || edit("/work/demo/a.rs");
+        let triage = || state("quick.triage");
+        let both = |state: &str| {
+            sh(&format!(
+                "vibe flow state set {state} && rm /work/demo/a.rs"
+            ))
+        };
+        let entering = main(vec![both("feature.impl demo"), triage(), code()]);
+        assert_eq!(
+            outcome("quick.triage-first", &entering),
+            Some(Outcome::Unclear)
+        );
+        let leaving = main(vec![
+            state("feature.impl demo"),
+            both("idle"),
+            triage(),
+            code(),
+        ]);
+        assert_eq!(
+            outcome("quick.triage-first", &leaving),
+            Some(Outcome::Unclear)
+        );
     }
 
     #[test]
