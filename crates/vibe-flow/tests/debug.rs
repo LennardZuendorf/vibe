@@ -878,25 +878,99 @@ fn a_timeout_fails_and_leaves_no_child() {
     assert!(out.contains("1 failed, 0 passed, 1 timed out"), "{out}");
     let pid = fs::read_to_string(root.join("local/pid")).unwrap();
     // The group is killed; init may take a moment to reap the child.
-    let alive = || {
-        let state = fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
-        match state {
-            Ok(stat) => !stat.contains(") Z "),
-            Err(_) if Path::new("/proc/self").exists() => false,
-            Err(_) => std::process::Command::new("kill")
-                .args(["-0", pid.trim()])
-                .status()
-                .unwrap()
-                .success(),
-        }
-    };
+    assert!(ends(&pid), "the child {pid} is still alive");
+}
+
+/// Whether the process `pid` is running; a zombie is not.
+fn alive(pid: &str) -> bool {
+    let state = fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+    match state {
+        Ok(stat) => !stat.contains(") Z "),
+        Err(_) if Path::new("/proc/self").exists() => false,
+        Err(_) => signal("-0", pid.trim()),
+    }
+}
+
+/// Whether the process `pid` is gone within two seconds.
+fn ends(pid: &str) -> bool {
     for _ in 0..100 {
-        if !alive() {
-            return;
+        if !alive(pid) {
+            return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    panic!("the child {pid} is still alive");
+    false
+}
+
+fn signal(name: &str, to: &str) -> bool {
+    std::process::Command::new("kill")
+        .args([name, "--", to])
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// What `file` holds, once a whole line is in it.
+fn awaited(file: &Path) -> String {
+    for _ in 0..500 {
+        match fs::read_to_string(file) {
+            Ok(text) if text.ends_with('\n') => return text.trim().to_string(),
+            _ => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+    panic!("{} never appeared", file.display());
+}
+
+/// Leaves a grandchild whose parent is gone, so only its group leads to it.
+const ORPHAN: &str = "(sleep 60 >/dev/null 2>&1 & echo $! >local/orphan)\n";
+
+#[test]
+fn an_interrupted_run_leaves_no_reproducer() {
+    use std::os::unix::process::CommandExt;
+    // Ctrl-C signals vibe's whole group; a plain kill signals vibe alone.
+    for (name, how, group) in [
+        ("debug-int-group", "-INT", true),
+        ("debug-term-pid", "-TERM", false),
+        ("debug-kill-pid", "-KILL", false),
+    ] {
+        let root = started(name);
+        let script = format!("{ORPHAN}echo $$ >local/root\nsleep 60\n");
+        put(&root, "local/run.sh", &script);
+        let mut vibe = std::process::Command::new(env!("CARGO_BIN_EXE_vibe-flow"))
+            .arg("--root")
+            .arg(&*root)
+            .args(["debug", "run", "--", "sh", "local/run.sh"])
+            .current_dir(&*root)
+            .stdout(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("vibe-flow");
+        let reproducer = awaited(&root.join("local/root"));
+        let orphan = awaited(&root.join("local/orphan"));
+        let sign = if group { "-" } else { "" };
+        assert!(signal(how, &format!("{sign}{}", vibe.id())), "{how}");
+        let status = vibe.wait().unwrap();
+        assert!(!status.success(), "{how}: {status}");
+        let left: Vec<&String> = [&reproducer, &orphan]
+            .into_iter()
+            .filter(|pid| !ends(pid))
+            .collect();
+        for pid in &left {
+            signal("-KILL", pid);
+        }
+        assert!(left.is_empty(), "{how}: still alive: {left:?}");
+    }
+}
+
+#[test]
+fn a_run_that_ends_kills_nothing() {
+    let root = started("debug-left-running");
+    let out = ok(sh(&root, &[], ORPHAN));
+    assert!(out.contains("0 failed, 1 passed"), "{out}");
+    let orphan = awaited(&root.join("local/orphan"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(alive(&orphan), "the background process {orphan} was killed");
+    signal("-KILL", &orphan);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! on anyone's word. A batch is one `run` call; `runs.json` holds them all.
 
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -197,6 +197,54 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Its arguments come from stdin: the reproducer's group, then a line once the
+/// run has ended. `dash` takes `--` only after `-s KILL`.
+#[cfg(unix)]
+const GUARD: &str = "trap '' HUP INT QUIT TERM; echo; read -r group || exit 0; \
+                     read -r ended || kill -s KILL -- \"-$group\"";
+
+/// Kills the reproducer's group when vibe ends before the run does. The
+/// reproducer has a group of its own, so an interrupt does not reach it. This
+/// shell stays in vibe's group, ignores the interrupt and sees its pipe close.
+#[cfg(unix)]
+struct Guard(Child);
+
+#[cfg(unix)]
+impl Guard {
+    fn start() -> Result<Guard, String> {
+        let failed = |e: std::io::Error| format!("cannot guard the run with /bin/sh: {e}");
+        let mut guard = Guard(
+            Command::new("/bin/sh")
+                .args(["-c", GUARD])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(failed)?,
+        );
+        // Its line says that it ignores the signals by now.
+        if let Some(ready) = guard.0.stdout.as_mut() {
+            ready.read_exact(&mut [0]).map_err(failed)?;
+        }
+        Ok(guard)
+    }
+
+    /// Writes one line; a guard that is gone has no use for it.
+    fn tell(&mut self, line: &str) {
+        if let Some(pipe) = self.0.stdin.as_mut() {
+            let _ = writeln!(pipe, "{line}");
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Guard {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ = self.0.wait();
+    }
+}
+
 /// The exit status of `child`; `None` when it ran past `limit` and was killed.
 fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String> {
     let began = Instant::now();
@@ -249,22 +297,31 @@ fn once(
         .stderr(second);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut start, 0);
+    #[cfg(unix)]
+    let mut guard = Guard::start()?;
     let (exit, outcome, timeout) = match start.spawn() {
         Err(e) => {
             write(&log, format!("cannot start: {e}\n").as_bytes())?;
             (None, "none", false)
         }
-        Ok(mut child) => match wait(&mut child, limit)? {
-            None => (None, "failed", true),
-            Some(status) => {
-                let outcome = match status.code() {
-                    Some(0) => "passed",
-                    Some(125..=127) => "none",
-                    _ => "failed",
-                };
-                (status.code(), outcome, false)
+        Ok(mut child) => {
+            #[cfg(unix)]
+            guard.tell(&child.id().to_string());
+            let status = wait(&mut child, limit)?;
+            #[cfg(unix)]
+            guard.tell("ended");
+            match status {
+                None => (None, "failed", true),
+                Some(status) => {
+                    let outcome = match status.code() {
+                        Some(0) => "passed",
+                        Some(125..=127) => "none",
+                        _ => "failed",
+                    };
+                    (status.code(), outcome, false)
+                }
             }
-        },
+        }
     };
     // The start holds the log open.
     drop(start);
