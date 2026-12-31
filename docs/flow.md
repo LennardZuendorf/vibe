@@ -197,6 +197,45 @@ The command never commits, pushes, merges or opens a pull request. Leaving `feat
 `state set idle` shows as `unfinished` in `vibe flow status`; the line says that nothing is open if you wrapped
 up by hand.
 
+## Who does the work
+
+In `quick`, the main agent conducts: it holds the request and the verdicts, dispatches and accepts. The
+`builder` agent builds test-first, for `quick` and for `task`. The `debugger` agent finds a cause that
+reading cannot show. The main agent edits by itself only a docs-only change or one obvious line. On a host
+without subagents it says so and does the step inline. The `AGENTS.md` template names no model: it names
+the roles light, worker and strong, and your repository's instructions choose the model.
+
+## Debug sessions and probes
+
+The `debug` skill works inside `quick.triage`, or from `quick.fix` when a fix does not hold. It changes
+nothing for good. It hands the proven cause to `quick`, which fixes it. The verbs are in the
+[CLI reference](cli.md#debug--vibe-debug).
+
+The session lives in `.vibe/run/debug/` where the repository has adopted vibe and Git ignores that path,
+else in vibe's state directory. A probe sits between a `vibe-debug:begin <id> <probe>` and a
+`vibe-debug:end <id> <probe>` comment line. It only adds lines, so removing the block restores the file.
+
+| Move | While a probe is found |
+|---|---|
+| `vibe flow simplify done`, `vibe flow compound`, `vibe debug end` | refused |
+| `state set quick.verify`, `state set feature.verify` | refused |
+| `state set idle` | warns and goes on |
+
+A proof run (`vibe debug run --as proof`) repeats the failing command. It needs 3 clean runs if every one
+of at least 3 runs failed before, else `max(20, 3 / fail rate)`.
+
+Limits of the probe guard. A clean result does not prove that nothing is left, so read the diff too.
+
+- It searches with `git grep -I`, which skips files that Git treats as binary, also by a `-diff`
+  attribute. It does not search ignored files. It does read each file that was named to `vibe debug probe`.
+- It does not search untracked files inside submodules or nested repositories.
+- `vibe debug clean --check` lists changed files of the top checkout only: not of workspace members, and no
+  ignored files.
+- A probe without marker lines is not found. Without Git only the probed files are searched.
+- A program that you run by hand writes events only with `VIBE_DEBUG_EVENTS=<session dir>/events.ndjson`.
+- An attempt recorded with `--manual` is always a `fails` batch.
+- Only a timeout kills the command's process group. A server that outlives a normal exit keeps running.
+
 ## Projects from before the cursor moved
 
 Rust `state set` writes `.vibe/run/flow/state.json`. Every reader

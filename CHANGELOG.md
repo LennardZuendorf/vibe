@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A ninth skill, `debug`, finds a cause that reading cannot show and proves it with runs. It changes
+  nothing for good; `quick` fixes. In Claude Code, start it with `/vibe:debug <symptom>`.
+- `vibe debug` with `start`, `note`, `probe`, `run`, `report`, `clean` and `end`: one session per
+  checkout, marked probes, and runs that vibe counts itself.
+- While a probe is found, `vibe flow simplify done`, `vibe flow compound`, `vibe debug end` and the moves
+  to `quick.verify` and `feature.verify` are refused; `state set idle` warns.
+  [Limits of the search](docs/flow.md#debug-sessions-and-probes).
+- Two agents, `builder` and `debugger`.
 - `vibe reflect` checks how a piece of work followed its workflow, from the Claude Code session
   transcripts. It saves a private report of `pass`, `fail` and `unclear` results with line
   references and no session text, and never blocks. `--current` checks the running session,
@@ -25,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/vibe:task` takes one feature from a brief to a pull request that is ready to merge. Asking to
   plan a feature now routes there. One question may approve both feature gates.
 - Builders tick their own plan steps.
+- `quick` now conducts: the `builder` does the fix, and the main agent edits only a docs-only change or one
+  obvious line. The `builder` replaces the `task-builder` agent.
+- The shipped `AGENTS.md` template names no model. It names the roles light, worker and strong, and still
+  asks to set the model on every dispatch.
 - `eval/run` needs a token and, outside CI, `--unsafe-local`. It records the `vibe reflect` check
   outcomes of each run, refuses a baseline from another Claude Code version or setup, and with
   `--public` prints and writes only scores, outcomes, versions, cost and fixed codes.
