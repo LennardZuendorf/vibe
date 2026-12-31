@@ -7,4 +7,20 @@ updated: {{today}}
 
 What the product is for and who uses it.
 
-_Not written yet. Replace this line with the first facts._
+## Problem
+
+## Domain
+
+## Users
+
+## Success measures
+
+## Constraints
+
+## Assumptions
+
+## Non-goals
+
+## Principles
+
+## Requirements

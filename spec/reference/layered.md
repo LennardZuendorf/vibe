@@ -8,7 +8,7 @@ prints `"layout": "layered"` for it; `vibe-spec init` creates one.
 ```
 <root>/
   README.md  AGENTS.md          # entry and scoped guide
-  product.md tech.md design.md plan.md   # the four hubs: type: hub, ≤80 lines, links only
+  product.md tech.md design.md plan.md   # the four hubs: type: hub, ≤150 lines, links only
   lessons.md                    # tagged lessons, no line budget
   areas/ flows/ concepts/ platform/ tech/ decisions/ questions/   # kind folders: typed notes
   parts/<part>/                 # a part hub plus its own kind folders
@@ -19,7 +19,7 @@ prints `"layout": "layered"` for it; `vibe-spec init` creates one.
 ## Rules
 
 1. A hub holds no detail. It says what the area is in one or two lines and links notes.
-2. A note sits in the kind folder that matches its `type:`, is at most 60 lines, and
+2. A note sits in the kind folder that matches its `type:`, is at most 200 lines, and
    has `updated:`. Over budget: split it into a folder with its own `README.md` hub.
 3. Note types by folder: `areas/` area, `flows/` flow, `concepts/` concept,
    `platform/` platform, `tech/` tech, `decisions/` decision, `questions/` question.

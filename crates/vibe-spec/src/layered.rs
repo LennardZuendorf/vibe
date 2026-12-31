@@ -1,7 +1,8 @@
 //! The layered layout (D44, P3b-R10, R11): detection, the tree walk, and
 //! the layered-only checks — SF22 links across notes, SF30 allowlist, SF31
 //! budgets, SF32 names, SF33 typed notes, SF34 reachability; notes also get
-//! the SF10/SF25 grammar checks.
+//! the SF10/SF25 grammar checks. Besides the one-type kind folders, the root
+//! `contexts/<context>/` holds a context (`README.md`) and its capabilities.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
 
@@ -41,8 +42,10 @@ const FEATURE_DOCS: [&str; 5] = [
     "research.md",
 ];
 
-/// Kind folder → the note `type` it holds.
-pub const KINDS: [(&str, &str); 7] = [
+/// Kind folder → the note `type` it holds. `contexts/` holds two: its
+/// `<context>/README.md` is the context, the other notes are capabilities.
+pub const KINDS: [(&str, &str); 8] = [
+    ("contexts", "context"),
     ("areas", "area"),
     ("flows", "flow"),
     ("concepts", "concept"),
@@ -96,6 +99,16 @@ fn in_kind(kind: Option<&'static str>, rest: &[&str]) -> Place {
     }
 }
 
+/// `contexts/` is one folder per context, at the root only.
+fn in_contexts(rest: &[&str]) -> Place {
+    match rest {
+        ["README.md" | "AGENTS.md"] | [_, "AGENTS.md"] => Place::Readme,
+        [_, "README.md"] => Place::Note("context"),
+        [_, name] if name.ends_with(".md") => Place::Note("capability"),
+        _ => Place::Other,
+    }
+}
+
 /// Classifies a root-relative path given as components.
 pub fn place(parts: &[&str]) -> Place {
     match parts {
@@ -107,7 +120,9 @@ pub fn place(parts: &[&str]) -> Place {
         ["quick", slug] if slug.ends_with(".md") => Place::Exempt,
         ["parts", _, "AGENTS.md"] => Place::Readme,
         ["parts", _, name] if name.ends_with(".md") => Place::PartHub,
+        ["parts", _, "contexts", ..] => Place::Other,
         ["parts", _, kind, rest @ ..] if !rest.is_empty() => in_kind(kind_type(kind), rest),
+        ["contexts", rest @ ..] => in_contexts(rest),
         [kind, rest @ ..] if !rest.is_empty() => in_kind(kind_type(kind), rest),
         _ => Place::Other,
     }
@@ -167,13 +182,13 @@ fn kebab(s: &str) -> bool {
         })
 }
 
-/// SF31: hubs ≤80 lines, notes ≤60 (`lines` counts a last line without `\n`).
+/// SF31: hubs ≤150 lines, notes ≤200 (`lines` counts a last line without `\n`).
 fn budget(r: &mut Report, rel: &str, place: Place, text: &[u8]) {
     let hub_typed = frontmatter::parse(text).is_some_and(|f| f.scalar("type") == Some("hub"));
     let (limit, what) = match place {
-        Place::Hub | Place::Readme | Place::PartHub => (80, "hub"),
-        Place::Note(_) if hub_typed => (80, "hub"),
-        Place::Note(_) => (60, "note"),
+        Place::Hub | Place::Readme | Place::PartHub => (150, "hub"),
+        Place::Note(_) if hub_typed => (150, "hub"),
+        Place::Note(_) => (200, "note"),
         _ => return,
     };
     let n = text.iter().filter(|&&b| b == b'\n').count();
@@ -208,7 +223,8 @@ fn names(
             return;
         }
     }
-    if matches!(place, Place::Note(_)) {
+    // A context's README.md is a note, but every context has one.
+    if matches!(place, Place::Note(_)) && parts.last() != Some(&"README.md") {
         let stem = parts
             .last()
             .and_then(|p| p.strip_suffix(".md"))
@@ -441,10 +457,28 @@ fn links(r: &mut Report, ctx: &Ctx, rels: &BTreeSet<String>, rel: &str, text: &[
     }
 }
 
+/// SF33 for `code:`: `what` needs one, and every entry is well formed.
+/// Whether the path exists is not checked: code may not be built yet.
+fn code_paths(r: &mut Report, rel: &str, what: &str, fm: &frontmatter::Frontmatter) {
+    let code = fm.paths("code");
+    if code.is_empty() {
+        r.warn(
+            "SF33",
+            format!("{rel}: {what} needs 'code:' (a path or a list of paths)").as_bytes(),
+        );
+    }
+    for c in code {
+        if c.contains(['\\', ':', '\0']) || c.split('/').any(|p| p == "..") {
+            r.warn("SF33", format!("{rel}: invalid code path '{c}'").as_bytes());
+        }
+    }
+}
+
 /// SF33: notes carry the type of their folder (or `hub`), `updated:`, and
-/// `code:` (areas, existing paths from the project) or `applies:` (tech);
-/// root and part hubs declare `type: hub`.
-fn typed(r: &mut Report, ctx: &Ctx, rel: &str, place: Place, text: &[u8]) {
+/// `code:` (contexts and areas) or `applies:` (tech); a capability has no
+/// `code:` of its own and sits beside its context's README.md; root and part
+/// hubs declare `type: hub`.
+fn typed(r: &mut Report, rels: &BTreeSet<String>, rel: &str, place: Place, text: &[u8]) {
     match place {
         Place::Note(want) => {
             let Some(fm) = frontmatter::parse(text) else {
@@ -480,35 +514,26 @@ fn typed(r: &mut Report, ctx: &Ctx, rel: &str, place: Place, text: &[u8]) {
                 r.warn("SF33", format!("{rel}: missing 'updated:'").as_bytes());
             }
             match want {
-                "area" => {
-                    let code = fm.list("code");
-                    if code.is_empty() {
+                "context" => code_paths(r, rel, "a context", &fm),
+                "area" => code_paths(r, rel, "an area", &fm),
+                "capability" => {
+                    if fm.get("code").is_some() {
                         r.warn(
                             "SF33",
-                            format!("{rel}: an area needs 'code:' (a path or a list of paths)")
+                            format!("{rel}: a capability inherits 'code:' from its context")
                                 .as_bytes(),
                         );
                     }
-                    for c in code {
-                        if ctx.project.is_none()
-                            && (c.contains(['\\', ':', '\0']) || c.split('/').any(|p| p == ".."))
-                        {
-                            r.warn("SF33", format!("{rel}: invalid code path '{c}'").as_bytes());
-                            continue;
-                        }
-                        let Some(project) = ctx.project else {
-                            continue;
-                        };
-                        let p = lexical(&join_raw(project, c.trim_start_matches('/').as_bytes()));
-                        if crate::registry::confined(project, &p).is_err() || !p.exists() {
-                            r.warn(
-                                "SF33",
-                                format!("{rel}: code path '{c}' does not exist").as_bytes(),
-                            );
-                        }
+                    let readme = format!("{}/README.md", dir_of(rel).join("/"));
+                    if !rels.contains(&readme) {
+                        r.warn(
+                            "SF33",
+                            format!("{rel}: a capability needs a sibling README.md (its context)")
+                                .as_bytes(),
+                        );
                     }
                 }
-                "tech" if fm.list("applies").is_empty() => {
+                "tech" if fm.paths("applies").is_empty() => {
                     r.warn(
                         "SF33",
                         format!("{rel}: a tech note needs 'applies:' (a glob)").as_bytes(),
@@ -643,7 +668,7 @@ pub fn run(r: &mut Report, ctx: &Ctx) {
         budget(r, &rel, place, &text);
         names(r, &rel, &refs, place, &mut stems);
         links(r, ctx, &rels, &rel, &text);
-        typed(r, ctx, &rel, place, &text);
+        typed(r, &rels, &rel, place, &text);
         texts.insert(rel.clone(), text.clone());
         let grammar = match place {
             Place::Note(_) | Place::PartHub => true,

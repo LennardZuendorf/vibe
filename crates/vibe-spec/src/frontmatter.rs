@@ -43,6 +43,20 @@ impl Frontmatter {
             _ => Vec::new(),
         }
     }
+
+    /// The paths under `key`: list items, or a scalar split on `,`. Trimmed,
+    /// empties dropped.
+    pub fn paths(&self, key: &str) -> Vec<String> {
+        let items = match self.get(key) {
+            Some(Value::Scalar(s)) => s.split(',').map(str::to_string).collect(),
+            _ => self.list(key),
+        };
+        items
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    }
 }
 
 fn unquote(s: &[u8]) -> String {
@@ -211,5 +225,14 @@ mod tests {
         let fm = parse(b"---\nchildren: # kids\n- a.md\nupdated:  # c\n---\n").unwrap();
         assert_eq!(fm.list("children"), vec!["a.md"]);
         assert_eq!(fm.scalar("updated"), None);
+    }
+
+    #[test]
+    fn paths_splits_a_comma_scalar() {
+        let fm = parse(b"---\ncode: a/, b,\nlist: [c, d]\nempty:\n---\n").unwrap();
+        assert_eq!(fm.paths("code"), ["a/", "b"]);
+        assert_eq!(fm.paths("list"), ["c", "d"]);
+        assert_eq!(fm.paths("empty"), Vec::<String>::new());
+        assert_eq!(fm.paths("none"), Vec::<String>::new());
     }
 }

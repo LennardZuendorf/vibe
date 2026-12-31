@@ -4,18 +4,22 @@ applies:
   - "crates/vibe-spec/**"
   - "docs/spec/**"
   - "docs/superpowers/**"
-updated: 2026-11-16
+updated: 2026-12-31
 ---
 
 # Adherence checks
 
 All warn-first, one SF-number each: layout allowlist (root hubs + `README.md`/`AGENTS.md`/`lessons.md`,
-kind folders `areas|flows|concepts|platform|tech|decisions|questions`,
-`parts/<part>/` with the same kinds, `features/<name>/{product,tech,design,plan,research}.md`,
+kind folders `contexts|areas|flows|concepts|platform|tech|decisions|questions`
+(`contexts/<context>/*.md`, root only, no loose or deeper file),
+`parts/<part>/` with the same kinds except `contexts`, `features/<name>/{product,tech,design,plan,research}.md`,
 `archive/<name>/**`, `quick/<slug>.md`, `templates/**`, and
 `docs/superpowers/{specs,plans}/*.md` — anything else fails); budgets
-(hub ≤80, note ≤60); link resolution; unique names; typed frontmatter
-with `code:` existence on areas and `applies:` on tech; every kind note
+(hub ≤150, note ≤200; a context README is a note); link resolution; unique
+names; typed frontmatter with `code:` on contexts and areas (form only, a path
+need not exist) and `applies:` on tech; a capability declares no `code:` and
+sits beside its context's `README.md`; `code:` and `applies:` take a list or
+one comma-separated line; every kind note
 reachable from a hub; required feature files present; frontmatter
 `type/scope/children/updated` complete and enum-valid; every `children:`
 path exists and every branch doc backlinks its parent; feature folder
@@ -30,7 +34,7 @@ Shipped (F17): SF24 requirement population, SF25 scenario WHEN/THEN,
 SF26 frontmatter values, SF27 children and backlinks, SF28 feature
 folder → plan row, SF29 freshness against git, and on layered roots
 (a root hub declares `type: hub`) SF30 allowlist, SF31 budgets, SF32
-names, SF33 typed notes (`code:`, `applies:`), SF34 hub reachability;
+names, SF33 typed notes (`context`, `capability`, `code:`, `applies:`), SF34 hub reachability;
 in both layouts SF35/SF36 check `docs/superpowers/` names and each
 plan's `**Spec:**` path. `trace` reads units from fallback feature plans
 only; superpowers plans carry no unit ids.

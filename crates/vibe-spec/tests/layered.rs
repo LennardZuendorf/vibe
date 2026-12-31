@@ -70,14 +70,14 @@ fn layout_rules_fail_when_broken() {
         (
             "ly-note-budget",
             "SF31",
-            "flows/checkout.md: 68 lines, over the 60-line note budget",
-            |p| append(p, "docs/spec/flows/checkout.md", &"x\n".repeat(62)),
+            "flows/checkout.md: 208 lines, over the 200-line note budget",
+            |p| append(p, "docs/spec/flows/checkout.md", &"x\n".repeat(202)),
         ),
         (
             "ly-hub-budget",
             "SF31",
-            "over the 80-line hub budget",
-            |p| append(p, "docs/spec/tech.md", &"x\n".repeat(80)),
+            "over the 150-line hub budget",
+            |p| append(p, "docs/spec/tech.md", &"x\n".repeat(150)),
         ),
         (
             "ly-kebab",
@@ -141,23 +141,23 @@ fn layered_edge_inputs() {
     )
     .unwrap();
     write(&p, "docs/spec/areas/.DS_Store", "binary");
-    // 60 newlines plus an unterminated tail: `wc -l` says 60, so no SF31.
+    // 200 newlines plus an unterminated tail: `wc -l` says 200, so no SF31.
     let body = |n: usize| {
         format!(
             "---\ntype: concept\nupdated: 2026-01-15\n---\n{}last line, no newline",
             "x\n".repeat(n)
         )
     };
-    std::fs::write(p.join("docs/spec/concepts/invoice.md"), body(56)).unwrap();
+    std::fs::write(p.join("docs/spec/concepts/invoice.md"), body(196)).unwrap();
     assert!(
         !findings(&p).iter().any(|(c, _)| c == "SF31"),
-        "60 newlines is within budget"
+        "200 newlines is within budget"
     );
-    std::fs::write(p.join("docs/spec/concepts/invoice.md"), body(57)).unwrap();
+    std::fs::write(p.join("docs/spec/concepts/invoice.md"), body(197)).unwrap();
     let got = findings(&p);
     assert!(
         got.iter()
-            .any(|(c, m)| c == "SF31" && m.starts_with("concepts/invoice.md: 61 lines")),
+            .any(|(c, m)| c == "SF31" && m.starts_with("concepts/invoice.md: 201 lines")),
         "{got:#?}"
     );
     assert!(
@@ -391,12 +391,12 @@ fn typed_notes_and_reachability_fail_when_broken() {
         (
             "ly-code",
             "SF33",
-            "areas/billing/invoices.md: code path 'src/gone.rs' does not exist",
+            "areas/billing/invoices.md: invalid code path '../gone.rs'",
             |p| {
                 write(
                     p,
                     "docs/spec/areas/billing/invoices.md",
-                    "---\ntype: area\ncode: [src/billing.rs, src/gone.rs]\nupdated: 2026-01-15\n---\n\nMonthly.\n",
+                    "---\ntype: area\ncode: [src/billing.rs, ../gone.rs]\nupdated: 2026-01-15\n---\n\nMonthly.\n",
                 )
             },
         ),
@@ -909,4 +909,153 @@ fn spec_context_8_tension_note_under_a_part_is_not_exempt() {
         "{:?}",
         of(&p, &["SF34"])
     );
+}
+
+fn context_fixture(name: &str) -> vibe_core::testscratch::Scratch {
+    let p = layered_tree(name);
+    write(
+        &p,
+        "docs/spec/contexts/billing/README.md",
+        "---\ntype: context\ncode: src/billing, src/invoice\nupdated: 2026-01-15\n---\n\n# Billing\n\n[Refunds](refunds.md)\n",
+    );
+    write(
+        &p,
+        "docs/spec/contexts/billing/refunds.md",
+        "---\ntype: capability\nupdated: 2026-01-15\n---\n\n### Requirement: Refund\nThe system SHALL refund a paid bill.\n\n#### Scenario: ok\n- WHEN a refund is asked\n- THEN the money returns\n",
+    );
+    append(
+        &p,
+        "docs/spec/product.md",
+        "- [Billing context](contexts/billing/README.md)\n",
+    );
+    p
+}
+
+#[test]
+fn a_context_fixture_passes_strict() {
+    let p = context_fixture("ly-context");
+    assert_eq!(findings(&p), Vec::<(String, String)>::new());
+    let out = spec(&p, &["validate", "--strict"], &[]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+}
+
+#[test]
+fn contexts_layout_findings() {
+    let header =
+        |t: &str, extra: &str| format!("---\ntype: {t}\n{extra}updated: 2026-01-15\n---\n\nx\n");
+    for rel in [
+        "contexts/loose.md",
+        "contexts/a/b/c.md",
+        "parts/web/contexts/a/README.md",
+    ] {
+        let p = context_fixture("ly-context-other");
+        write(&p, &format!("docs/spec/{rel}"), &header("capability", ""));
+        let got = findings(&p);
+        assert!(
+            got.iter()
+                .any(|(c, m)| c == "SF30" && m.starts_with(&format!("{rel}: "))),
+            "{rel}: {got:#?}"
+        );
+    }
+
+    let p = context_fixture("ly-context-nocode");
+    write(
+        &p,
+        "docs/spec/contexts/billing/README.md",
+        &header("context", ""),
+    );
+    let got = of(&p, &["SF33"]);
+    assert!(
+        got.iter()
+            .any(|m| m.contains("contexts/billing/README.md: a context needs 'code:'")),
+        "{got:#?}"
+    );
+
+    let p = context_fixture("ly-context-cap-code");
+    write(
+        &p,
+        "docs/spec/contexts/billing/refunds.md",
+        &header("capability", "code: src/x\n"),
+    );
+    let got = of(&p, &["SF33"]);
+    assert!(
+        got.iter()
+            .any(|m| m.contains("refunds.md: a capability inherits 'code:'")),
+        "{got:#?}"
+    );
+
+    let p = context_fixture("ly-context-orphan-cap");
+    write(
+        &p,
+        "docs/spec/contexts/ship/parcels.md",
+        &header("capability", ""),
+    );
+    let got = of(&p, &["SF33"]);
+    assert!(
+        got.iter().any(|m| m
+            .contains("contexts/ship/parcels.md: a capability needs a sibling README.md")),
+        "{got:#?}"
+    );
+
+    let p = context_fixture("ly-context-two");
+    write(
+        &p,
+        "docs/spec/contexts/ship/README.md",
+        &header("context", "code: src/ship\n"),
+    );
+    append(&p, "docs/spec/product.md", "- [Ship](contexts/ship/)\n");
+    assert_eq!(of(&p, &["SF32", "SF33", "SF34"]), Vec::<String>::new());
+}
+
+#[test]
+fn line_budgets_are_150_for_hubs_and_200_for_notes() {
+    // A file of exactly `n` lines.
+    let sized = |head: &str, n: usize| {
+        let mut text = head.to_string();
+        let used = text.lines().count();
+        text.push_str(&"x\n".repeat(n - used));
+        text
+    };
+    let hub = "---\ntype: hub\nupdated: 2026-01-15\n---\n";
+    let note = "---\ntype: flow\nupdated: 2026-01-15\n---\n";
+    let ctx = "---\ntype: context\ncode: src/billing\nupdated: 2026-01-15\n---\n";
+    for (rel, head, limit, what) in [
+        ("design.md", hub, 150, "hub"),
+        ("flows/checkout.md", note, 200, "note"),
+        ("contexts/billing/README.md", ctx, 200, "note"),
+    ] {
+        let p = context_fixture("ly-budgets");
+        write(&p, &format!("docs/spec/{rel}"), &sized(head, limit));
+        assert_eq!(of(&p, &["SF31"]), Vec::<String>::new(), "{rel}");
+        write(&p, &format!("docs/spec/{rel}"), &sized(head, limit + 1));
+        let want = format!(
+            "SF31 {rel}: {} lines, over the {limit}-line {what} budget",
+            limit + 1
+        );
+        let got = of(&p, &["SF31"]);
+        assert!(
+            got.len() == 1 && got[0].starts_with(&want),
+            "{want}: {got:#?}"
+        );
+    }
+}
+
+#[test]
+fn an_area_with_unbuilt_code_passes_strict() {
+    let p = layered_tree("ly-unbuilt");
+    let area =
+        |code: &str| format!("---\ntype: area\ncode: {code}\nupdated: 2026-01-15\n---\n\nx\n");
+    let rel = "docs/spec/areas/billing/invoices.md";
+    write(&p, rel, &area("src/not-yet"));
+    assert_eq!(of(&p, &["SF33"]), Vec::<String>::new());
+    let out = spec(&p, &["validate", "--strict"], &[]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+    for bad in ["../x", "a\\b", "c:x"] {
+        write(&p, rel, &area(bad));
+        let got = of(&p, &["SF33"]);
+        assert!(
+            got.iter().any(|m| m.contains("invalid code path")),
+            "{bad}: {got:#?}"
+        );
+    }
 }

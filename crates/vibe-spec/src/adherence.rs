@@ -16,8 +16,17 @@ use crate::validate::Ctx;
 /// Flat-layout `type`s outside features.
 pub const FLAT_TYPES: [&str; 4] = ["entrypoint", "product-topic", "tech-topic", "plan-topic"];
 /// Layered-layout `type`s (D44).
-pub const LAYERED_TYPES: [&str; 8] = [
-    "hub", "area", "flow", "concept", "platform", "tech", "decision", "question",
+pub const LAYERED_TYPES: [&str; 10] = [
+    "hub",
+    "context",
+    "capability",
+    "area",
+    "flow",
+    "concept",
+    "platform",
+    "tech",
+    "decision",
+    "question",
 ];
 /// Fallback feature `type`s (both layouts).
 pub const FEATURE_TYPES: [&str; 5] = [

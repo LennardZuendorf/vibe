@@ -61,7 +61,7 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
 **Interfaces:**
 - Produces: `Frontmatter::paths(&self, key: &str) -> Vec<String>` (list items; a scalar split on `,`, trimmed, empties dropped). `Place::Note("context")` for a context README, `Place::Note("capability")` for its siblings.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `a_context_fixture_passes_strict`: add `contexts/billing/README.md` (`type: context`, `code: src/billing, src/invoice`) and `contexts/billing/refunds.md` (`type: capability`, one requirement with a scenario), linked from `product.md`; `validate --strict` exits 0 and reports no finding for them.
   - `contexts_layout_findings`: `contexts/loose.md` → SF30; `contexts/a/b/c.md` → SF30; context without `code:` → SF33; capability with `code:` → SF33 `a capability inherits 'code:'`; capability without a sibling README → SF33; two contexts each with a README → no SF32.
   - Budgets: hub of 151 lines and note of 201 lines → SF31 with `150-line hub budget` / `200-line note budget`; 150 and 200 pass; a context README of 200 passes.
@@ -69,16 +69,16 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
   - `paths_splits_a_comma_scalar`: `a/, b,` → `["a/", "b"]`.
   - `shape_changes_go_to_contexts`: in a layered tree with `contexts/`, or with neither folder, the promote checklist names `<root>/contexts/`, also when `areas/` exists beside `contexts/`; with `areas/` only it still names `<root>/areas/`; a flat root still names `tech.md`. Assert it for the CLI text and for the typed answer of a feature without `tech.md`.
   - `init_seeds_headings`: the four hubs contain the design's `## ` headings, and `validate --strict` passes on the fresh root.
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
   Run: `cargo test -p vibe-spec --test layered --test init --test promote`
   Expected: the new tests fail (SF30 for `contexts/`, old limits).
-- [ ] **Step 3: Implement.** Add `("contexts", "context")` to `KINDS`, with `place` handling `contexts/` before the generic kind arms and excluded under `parts/`. `names` must not record `README` as a note stem. Replace `fm.list("code"|"applies")` with `fm.paths` and drop the `exists()` half of the area check. Both promote sites use one rule: `areas/` only when the tree has `areas/` and no `contexts/`.
-- [ ] **Step 4: Move the old expectations** (the 80/60 budget cases in `layered.rs` and `strictness.rs`, the SF33 missing-path cases) to the new numbers and behaviour, and update the two docs and the limits.
+- [x] **Step 3: Implement.** Add `("contexts", "context")` to `KINDS`, with `place` handling `contexts/` before the generic kind arms and excluded under `parts/`. `names` must not record `README` as a note stem. Replace `fm.list("code"|"applies")` with `fm.paths` and drop the `exists()` half of the area check. Both promote sites use one rule: `areas/` only when the tree has `areas/` and no `contexts/`.
+- [x] **Step 4: Move the old expectations** (the 80/60 budget cases in `layered.rs` and `strictness.rs`, the SF33 missing-path cases) to the new numbers and behaviour, and update the two docs and the limits.
 
   Run: `cargo test -p vibe-spec --no-fail-fast`
   Expected: PASS
-- [ ] **Step 5: Commit** `feat(spec): accept bounded contexts`
+- [x] **Step 5: Commit** `feat(spec): accept bounded contexts`
 
 ---
 

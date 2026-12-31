@@ -446,10 +446,10 @@ fn trigger(id: &str) -> Option<Trigger> {
                 "docs/spec/flows/checkout.md",
                 &format!(
                     "---\ntype: flow\nupdated: 2026-01-15\n---\n{}",
-                    "x\n".repeat(70)
+                    "x\n".repeat(210)
                 ),
             );
-            plain(p, "over the 60-line note budget")
+            plain(p, "over the 200-line note budget")
         }
         "SF32" => {
             let p = common::layered_tree("mx-sf32-l");

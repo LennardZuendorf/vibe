@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `vibe spec validate` accepts bounded contexts: `contexts/<context>/README.md` (`type: context`,
+  with `code:`) and capability notes beside it (`type: capability`). `code:` and `applies:` also
+  take one comma-separated line. `vibe spec init` seeds the hubs with their section headings, and
+  the promote checklist sends shape changes to `contexts/` (to `areas/` when a tree has only that).
+  Line limits rise to 150 for hubs and 200 for notes, and a `code:` path no longer has to exist.
 - **A release cut can no longer drop the changelog's `## [Unreleased]` heading.** v0.7.0 and v0.9.0
   both shipped without it, each leaving a `[Unreleased]:` compare ref against a tag four releases
   old, so the next PR that needed an entry had nowhere to write one until somebody read the file.

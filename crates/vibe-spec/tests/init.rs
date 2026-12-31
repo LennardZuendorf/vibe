@@ -298,3 +298,38 @@ fn the_router_fragment_points_to_the_readme_install_section() {
     assert!(agents.contains("README Install section"), "{agents}");
     assert!(!agents.contains("cargo build"), "{agents}");
 }
+
+#[test]
+fn init_seeds_headings() {
+    let p = repo("init-headings");
+    assert_eq!(spec(&p, &["init"], &[]).code, 0);
+    let cases: [(&str, &[&str]); 4] = [
+        (
+            "product.md",
+            &[
+                "Problem",
+                "Domain",
+                "Users",
+                "Success measures",
+                "Constraints",
+                "Assumptions",
+                "Non-goals",
+                "Principles",
+                "Requirements",
+            ],
+        ),
+        (
+            "tech.md",
+            &["Boundaries", "Deployables", "Context map", "Contracts"],
+        ),
+        ("plan.md", &["Direction"]),
+        ("design.md", &["Interface", "Wording"]),
+    ];
+    for (hub, want) in cases {
+        let text = fs::read_to_string(p.join("docs/spec").join(hub)).unwrap();
+        let got: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("## ")).collect();
+        assert_eq!(got, want, "{hub}");
+    }
+    let strict = spec(&p, &["validate", "--strict"], &[]);
+    assert_eq!(strict.code, 0, "{}\n{}", strict.text(), strict.stderr);
+}
