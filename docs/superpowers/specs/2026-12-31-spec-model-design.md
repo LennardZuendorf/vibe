@@ -26,23 +26,40 @@ Non-goals: task lists, feature status, history, copies of what the code shows, a
 | | Idea | For | Against |
 |---|---|---|---|
 | A | Keep sorting by note type, add templates and subagents | No migration | One topic stays spread over several notes |
-| **B (recommended)** | Same layout, but one `areas/` note per capability holds its requirements, rules and code paths | Uses what the validator already checks. Nothing breaks | Some existing notes need moving |
-| C | New `topics/` folder, or a new `business.md` root file | Cleaner names | Breaks the layout check and write guards for every existing repository |
+| **B (recommended)** | One note per capability holds its requirements, rules and code paths, grouped by DDD bounded context in a new `contexts/` folder | Matches domain-driven design. Existing specs stay valid | The validator, write rules and lookup must learn `contexts/` |
+| C | Keep `areas/` for the capability notes | Uses what the validator already checks | Its words do not match domain-driven design |
+
+A new folder affects only repositories that use it: they need the new binary.
 
 ## The model
+
+### Words (domain-driven design)
+
+| Term | In the spec | Lives |
+|---|---|---|
+| Domain and subdomains (core, supporting, generic) | The business problem, and where to invest | `product.md` |
+| Bounded context | A boundary with its own language: purpose, terms, invariants, code paths | `contexts/<context>/README.md` |
+| Capability | Its requirements | `contexts/<context>/<capability>.md` |
+| Ubiquitous language | Terms are defined per context. There is no global glossary | The context's README |
+| Context map | How contexts relate: upstream/downstream, anti-corruption layer, shared kernel | `tech.md` |
+| Published language (events, APIs) | Contracts between contexts | `tech/` |
+| Concept | How or why something works across contexts. No requirements | `concepts/` |
+| Feature | One change. It lists the requirements it adds, changes or removes | `docs/superpowers/`, deleted at wrap-up |
+
+A small repository is one context and needs no folder: its terms and requirements sit in `product.md`. `contexts/` replaces `parts/` and `areas/` in new specs. Both stay valid in existing ones.
 
 ### Four questions, four homes
 
 | Question | Home | Holds | Must not hold |
 |---|---|---|---|
-| **Why** (business) | `product.md` | Problem, users, alternatives, what makes it distinct, success measures, constraints, assumptions, non-goals, glossary, principles | Features, tech, dates |
-| **What** (requirements) | `areas/<capability>.md`; product-wide ones in `product.md` under `## Requirements` | Requirements with IDs and scenarios, the area's rules, `code:` paths, checks | Design, tasks, change history |
+| **Why** (business) | `product.md` | Problem, domain and subdomains, users, alternatives, what makes it distinct, success measures, constraints, assumptions, non-goals, principles | Features, tech, dates |
+| **What** (requirements) | `contexts/<context>/<capability>.md`; product-wide ones in `product.md` under `## Requirements` | Requirements with IDs and scenarios, the area's rules, `code:` paths, checks | Design, tasks, change history |
 | **How** (architecture) | `tech.md`, `tech/`, `decisions/` | System boundary, parts and their code paths, invariants, commands that are not obvious, decisions with reasons | Directory dumps, API field lists, tutorials |
 | **Where to** (roadmap) | `plan.md` | Outcomes in Now / Next / Later, each with an exit criterion | Tasks, percent done, estimates, shipped history |
 
 `design.md` stays for user-interface and tone rules. It is optional. `questions/` holds open points that strategy settles. `lessons.md` is unchanged here.
 
-**What earns a `tech/` note or a decision.** A `tech/` note describes a contract or format that several areas share, or that another program reads. Anything true for one area only moves into that area's note. A note that restates code goes. A decision stays while it forbids something; one that another decision replaced, or that only records past work, is retired to the index.
+**What earns a `tech/` note or a decision.** A `tech/` note describes a contract or format that several contexts share, or that another program reads. Anything true for one context only moves into that context. A note that restates code goes. A decision stays while it forbids something; one that another decision replaced, or that only records past work, is retired to the index.
 
 ### Statements an agent can trust
 
@@ -76,26 +93,26 @@ A line goes in only if both are true: an agent would act differently without it,
 | Repository | Files |
 |---|---|
 | Tiny | The hubs and `lessons.md`. All requirements sit in `product.md`. Decisions are short entries in `tech.md` |
-| Growing | A capability with its own code paths gets an `areas/` note. A decision with a real rejected option gets a `decisions/` note |
-| Large or monorepo | `parts/<part>/` as today, each with its own areas. Why and roadmap stay at the root. Note names and IDs carry the part (`web-auth`, `WEB-AUTH-3`), because names must be unique. The most specific `code:` path wins |
+| Growing | A boundary with its own language gets a context; each capability in it gets a note. A decision with a real rejected option gets a `decisions/` note |
+| Large or monorepo | One folder per context. Why and roadmap stay at the root. Note names and IDs carry the context (`web-auth`, `WEB-AUTH-3`), because names must be unique. The most specific `code:` path wins |
 
 The same section headings apply at every size, so growing is moving a section, not rewriting it. Empty sections are left out.
 
-`platform/`, `flows/` and `concepts/` stay valid. `concepts/` holds explanations that span areas. The guides stop recommending the other two for new specs.
+`platform/`, `flows/` and `concepts/` stay valid. `concepts/` holds explanations that span contexts. The guides stop recommending the other two for new specs.
 
 ## How agents use it
 
 | Moment | What is read | What is written |
 |---|---|---|
 | Strategy | All hubs, the decisions index, open questions. In order: outcomes against success measures, assumptions, open questions | Why, outcomes, requirements, decisions, on approval (D56) |
-| Planning a feature | `product.md`, the areas whose `code:` matches, `tech.md`, cited decisions | A `Context` section (`Serves:`, `Constrained-by:`) and **requirement changes**: each added, changed or removed requirement, in full |
+| Planning a feature | `product.md`, the contexts and capabilities whose `code:` matches, `tech.md`, cited decisions | A `Context` section (`Serves:`, `Constrained-by:`) and **requirement changes**: each added, changed or removed requirement, in full |
 | Building | The area notes for the files touched, their checks | Nothing |
 | Review | The cited requirements and rules | Findings |
 | Wrap-up | The design's requirement and shape changes | Exactly those changes, once their checks pass. Nothing else |
 
 **Plan approval covers the requirement changes.** That is how requirements stay true without a separate strategy session for every feature. A change that contradicts a principle or a decision still goes to strategy.
 
-Finding the right note: a generated block in `AGENTS.md` lists the hubs and the parts, or the areas when there are no parts. `vibe spec for <path>` returns the matching notes. A scout uses it. Nothing relies on the agent choosing to open a skill.
+Finding the right note: a generated block in `AGENTS.md` lists the hubs and the contexts. `vibe spec for <path>` returns the matching notes. A scout uses it. Nothing relies on the agent choosing to open a skill.
 
 ## What the skill gets
 
@@ -119,7 +136,7 @@ No file or folder is renamed or removed.
 - Raise the limits: hubs 80 to 150 lines, notes 60 to 200. A tree using them needs the new binary; older ones apply 80 and 60.
 - New checks never fail a run, also under `--strict`: duplicate IDs, an `active` requirement without a check. They look only at blocks that have a `Status` line.
 - Staleness (a `code:` file changed after the note's `updated:`) goes into `check-drift` as a report, not into `validate`. In this repository it would flag 7 of 8 area notes today.
-- A write rule for `areas/`: they are unguarded today.
+- The `contexts/` folder in the validator, and a write rule for it and for `areas/`, which are unguarded today.
 - `vibe spec for <path>`, and the generated map.
 
 ## Rule changes
@@ -134,7 +151,7 @@ No file or folder is renamed or removed.
 | # | Holds | Shows |
 |---|---|---|
 | 0 | Strategy amends D44 and D56 | Your yes to the two rule changes |
-| 1 | Guides and templates, limits, `vibe spec for`, and one thin slice of this repository: `product.md`, `plan.md` and the installer lifecycle as a requirements note | See the test below |
+| 1 | Guides and templates, limits, `vibe spec for`, and one thin slice of this repository: `product.md`, `plan.md` and the installer as one context with its lifecycle requirements | See the test below |
 | 2 | Scout, writer, reviewer | The reviewer finds planted errors |
 | 3 | Checks, staleness report, write rule, map | |
 | 4 | Gardener, then the rest of this repository's spec | Fewer files, no lost rule |
