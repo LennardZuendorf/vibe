@@ -21,8 +21,9 @@ Status: draft, not approved. Replaces the earlier compound-knowledge drafts.
 3. Lessons add few files, and `vibe spec validate` enforces the limit.
 4. All workflows share one wrap-up: reflect, then compound.
 5. vibe pushes matching lessons into agents and subagents.
+6. A repo without vibe spec gets lessons too. They go to the vibe store, not into the repo.
 
-Non-goals: any change to other spec documents (decisions, `tech/`, `concepts/`, `parts/`, note limits); a database or embeddings; a memory store outside the repo.
+Non-goals: any change to other spec documents (decisions, `tech/`, `concepts/`, `parts/`, note limits); a database or embeddings; a lessons library shared across repositories (issue #46).
 Anti-goals: one file per lesson; cleanup that drops a lesson without the user seeing it.
 
 ## Approaches
@@ -43,7 +44,17 @@ Anti-goals: one file per lesson; cleanup that drops a lesson without the user se
 
 ### 2. Lessons
 
-Lessons stay in the spec root, so they are reviewed and committed like today. `lessons.md` keeps the lessons that apply everywhere. `lessons/<topic>.md` holds the rest.
+**Where they live.**
+
+| The repo | Lessons go to |
+|---|---|
+| has a spec root in the checkout | that root, reviewed and committed like today |
+| is a global-first spec project | its spec root in the vibe store |
+| does not use vibe spec | `<store>/memory/<repo-key>/`, and nothing is written into the repo |
+
+`<store>` is the root `vibe config` uses (`$VIBE_STORE`, else `~/.config/vibe`). `<repo-key>` follows D61: the git remote, else the git directory. My call: outside Git, the folder path. All three places use the same format, matcher, `tidy` and injection. The store is local: it is not committed or synced, and a cloud container loses it when it ends. My call: no `--store` flag to keep lessons private in a repo that uses vibe spec.
+
+In every place, `lessons.md` keeps the lessons that apply everywhere. `lessons/<topic>.md` holds the rest.
 
 ```markdown
 ---
@@ -71,6 +82,7 @@ updated: 2026-12-31
 
 ### 3. Cleanup
 
+- In the vibe store there is no dirty-tree guard. `move|merge|retire` keep the previous file next to it.
 - `vibe memory tidy` reports, read-only: duplicates, globs that match nothing, lessons with no match field, rules that are too long, near-empty topic files.
 - The agent proposes merges, moves and retirements from the report. The user approves the list once.
 - The agent applies the approved list with `vibe memory move|merge|retire <id>`. These refuse on a dirty tree, so Git can undo them.
@@ -79,7 +91,10 @@ updated: 2026-12-31
 
 ### 4. Paths: one base for lessons and spec
 
-The same rules serve spec notes and lessons. The spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`) takes the same rules. Neither plan is approved.
+The same rules serve spec notes and lessons. The spec-model plan (`docs/superpowers/specs/2026-12-31-spec-model-design.md`, branch `claude/spec-refactor`) takes the same rules. That plan was approved on 2026-12-31. This one is not. Order: its rule change and `spec-engine` session first, then stage 1 here.
+
+- Lesson files are exempt from its note limit of 200 lines.
+- Its removal of `spec/strategy.md` moves format guidance to the `spec` guides. The `## Lessons` part goes to `memory`.
 
 | Key | Meaning | Used on |
 |---|---|---|
@@ -97,6 +112,8 @@ The same rules serve spec notes and lessons. The spec-model plan (`docs/superpow
 
 `vibe memory for [<path>...] [--state] [--agent] [--topic] [--task <feature> <n>] [--json]`. Paths match as in section 4. Order: `must` before `hint`, closest path entry, newest, id. At most 5 lessons, 1,500 characters; a `must` is never cut.
 
+**Recording.** `vibe memory learn "<text>"` and the MCP tool `memory_learn` record a lesson. Outside a flow they save it at once, to the place in section 2. Inside a flow they add a candidate for the wrap-up. The MCP tool `memory_for` is the lookup.
+
 ### 6. Injection
 
 This extends the channels and blocks that `vibe.json` already configures; there is no second system. A lessons block adds a match (`paths` with the section 4 syntax, `states`, `agents`) and `mode` (`show`, or `stop-once` for `must`). Channels add the events `subagent`, `read`, `edit` and `review`, with their own budgets; the hook templates gain the subagent hook. `vibe inject list|preview` shows what would fire. A second block lists the spec notes for the path, from `vibe spec for`, as paths and titles. My call: this work ships those two blocks. Claude Code first; other hosts get the events they support. Once per agent, no network, fails open, 50 ms p95.
@@ -110,15 +127,15 @@ Every arc (feature, strategy, quick, task) ends the same way:
 3. Each gets `vibe memory keep <id> --topic <t>`, `merge <id> <lesson>` or `drop <id>`. The matcher shows the closest existing lessons.
 4. `vibe flow compound` writes all kept ones and refuses while a candidate is undecided.
 
-My calls: compound also accepts `strategy.spec`, which it refuses today. Docs-only quick work runs the wrap-up only when a candidate exists. With a global spec store, compound keeps printing the manual steps.
+My calls: compound also accepts `strategy.spec`, which it refuses today. Docs-only quick work runs the wrap-up only when a candidate exists. With a global spec store, compound writes the lessons into that store.
 
-D61 puts a guest repo's lessons in the user's own store, which is planned and not part of this work; until then a guest gets no wrap-up. Candidates live in one checkout, so the wrap-up runs before the workspace is removed.
+A repo without vibe spec gets the same wrap-up. Its candidates live in the state dir, so nothing lands in the repo (D61).
 
 ## Stages
 
 Each is its own plan and ships alone.
 
-1. Skill, format, matcher, `tidy`, validation and the migration of the 71 entries.
+1. Skill, format, matcher, the three places, `learn` and `for` (CLI and MCP), `tidy`, validation and the migration of the 71 entries.
 2. Injection.
 3. Shared wrap-up, with a `recall` eval (at least 4 of 5 and better than a plain agent). Paid evals need maintainer approval.
 
@@ -129,7 +146,8 @@ Each is its own plan and ships alone.
 - D52: its vocabulary calls the whole spec "Memory"; the note needs the new skill's place.
 - D58: hooks may add lessons.
 - D60: showing a lesson is not a skill load.
-- Write policy: `tidy --write` may change lessons outside a flow, after approval.
+- D55: the agent tool set gains `memory_for` and `memory_learn`.
+- Write policy: `move|merge|retire` may change lessons outside a flow, after approval.
 
 ## Left to the builder
 
