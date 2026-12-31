@@ -87,6 +87,8 @@ fn hit(hits: &mut Hits, file: &Path, line: usize, text: &str) {
 /// every file read, is an error.
 fn grep(root: &Path, scope: &[&str], hits: &mut Hits) -> Result<(), String> {
     let output = candidate::git_command(root)
+        // The warnings matched below are Git's English ones.
+        .env("LC_ALL", "C")
         .args(["-c", "grep.fullName=false", "grep", "-I", "-n", "-z", "-E"])
         .args(["--no-color", "--no-column"])
         .args(scope)

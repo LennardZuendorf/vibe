@@ -152,6 +152,56 @@ fn a_git_failure_is_never_read_as_clean() {
     assert!(err.contains("probes could not be searched"), "{err}");
 }
 
+/// The `git` here warns about a folder it cannot open after each search, in
+/// German unless it runs in the C locale.
+#[test]
+fn a_search_warning_in_the_users_language_is_never_read_as_clean() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = repo("debug-translated");
+    fixing(&root);
+    let bin = data_root("debug-translated-git");
+    put(
+        &bin,
+        "git",
+        r#"#!/bin/sh
+PATH="$REAL_PATH"
+git "$@"
+code=$?
+case " $* " in
+*" grep "*)
+    if [ "$LC_ALL" = C ]; then
+        echo "warning: could not open directory 'sealed/': Permission denied" >&2
+    else
+        echo "Warnung: Verzeichnis 'sealed/' konnte nicht geöffnet werden" >&2
+    fi
+    ;;
+esac
+exit $code
+"#,
+    );
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let real = std::env::var_os("PATH").unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&real)),
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_vibe-flow"))
+        .arg("--root")
+        .arg(&*root)
+        .args(["state", "set", "quick.verify"])
+        .current_dir(&*root)
+        .env("PATH", path)
+        .env("REAL_PATH", real)
+        .env_remove("LC_ALL")
+        .env("LANG", "de_DE.UTF-8")
+        .env("LANGUAGE", "de")
+        .output()
+        .expect("vibe-flow");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("probes could not be searched"), "{err}");
+}
+
 #[test]
 fn without_git_the_guard_says_it_scanned_nothing() {
     let root = data_root("debug-no-git");
