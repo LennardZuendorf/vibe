@@ -34,6 +34,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Save and read lessons, also in a repository without a spec.
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommand,
+    },
     /// Serve local spec tools over MCP stdio.
     Mcp {
         #[arg(long, required = true)]
@@ -440,6 +445,26 @@ pub fn run_cli(
     }
 }
 
+#[derive(Subcommand)]
+enum MemoryCommand {
+    /// Save a lesson.
+    Learn {
+        /// The rule, at most 300 characters. Its first line is the title.
+        text: String,
+        /// Save to `lessons/<topic>.md` instead of `lessons.md`.
+        #[arg(long)]
+        topic: Option<String>,
+        /// The description of a new topic file.
+        #[arg(long, requires = "topic")]
+        description: Option<String>,
+        /// Paths the rule governs, comma-separated.
+        #[arg(long, value_delimiter = ',')]
+        applies: Vec<String>,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+}
+
 #[derive(Clone, clap::Args)]
 struct ManagementSelector {
     #[arg(long)]
@@ -554,6 +579,32 @@ enum ReconcileCommand {
         #[command(flatten)]
         selector: ManagementSelector,
     },
+}
+
+fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, crate::SpecError> {
+    use crate::memory::{Note, home, learn};
+    match command {
+        MemoryCommand::Learn {
+            text,
+            topic,
+            description,
+            applies,
+            selector,
+        } => {
+            let home = home(runtime, &selector.context())?;
+            let saved = learn(
+                &home,
+                &Note {
+                    text: text.clone(),
+                    topic: topic.clone(),
+                    description: description.clone(),
+                    applies: applies.clone(),
+                },
+            )?;
+            let path = home.dir.join(&saved.file);
+            Ok(format!("saved {} in {}\n", saved.id, path.display()).into_bytes())
+        }
+    }
 }
 
 fn is_management(command: &Command) -> bool {
@@ -1025,7 +1076,7 @@ fn execute(
         );
         return cx.finish(exit::FINDINGS, Vec::new());
     }
-    if is_management(&cli.command)
+    if (is_management(&cli.command) || matches!(cli.command, Command::Memory { .. }))
         && (cli.project.is_some() || cli.checkout.is_some() || cli.branch.is_some())
     {
         diag!(
@@ -1033,6 +1084,15 @@ fn execute(
             "invalid_request: management context selectors must follow the command; for example: document write PATH --project ID"
         );
         return cx.finish(exit::FINDINGS, Vec::new());
+    }
+    if let Command::Memory { command } = &cli.command {
+        return match memory(command, &domain_runtime) {
+            Ok(stdout) => cx.finish(exit::OK, stdout),
+            Err(error) => {
+                diag!(&cx, "{error}");
+                cx.finish(op_exit(&error), Vec::new())
+            }
+        };
     }
     if let Some(result) = management(&cli.command, &domain_runtime, input) {
         return match result {
@@ -1316,6 +1376,7 @@ fn execute(
             },
         ),
         Command::Mcp { .. }
+        | Command::Memory { .. }
         | Command::Hook { .. }
         | Command::Strategy { .. }
         | Command::Feature { .. }
@@ -1760,7 +1821,7 @@ fn is_op_command(command: &Command) -> bool {
 fn op_exit(error: &crate::SpecError) -> u8 {
     match error.code.as_str() {
         "no_spec_root" | "spec_root_unavailable" => exit::NO_ROOT,
-        "invalid_feature" | "invalid_lookup_path" => exit::USAGE,
+        "invalid_feature" | "invalid_lookup_path" | "invalid_lesson" => exit::USAGE,
         _ => exit::FINDINGS,
     }
 }

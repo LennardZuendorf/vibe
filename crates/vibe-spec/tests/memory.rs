@@ -5,7 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{git, project, spec, write};
-use vibe_spec::memory::{Home, Level, PlaceKind, home, parse};
+use vibe_spec::memory::{Home, Level, PlaceKind, home, parse, read_dir};
 use vibe_spec::{ContextSelector, Runtime};
 
 const DATE: &str = "2026-01-01T00:00:00Z";
@@ -162,4 +162,194 @@ fn commented_and_fenced_headings_are_not_lessons() {
     let all = parse("lessons.md", text.as_bytes());
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(all[0].title, "Yes");
+}
+
+fn memory(f: &Fixture, cwd: &Path, args: &[&str]) -> common::Out {
+    let mut argv = vec!["memory"];
+    argv.extend_from_slice(args);
+    spec(cwd, &argv, &[("VIBE_STORE", f.store.to_str().unwrap())])
+}
+
+fn ids(dir: &Path) -> Vec<String> {
+    read_dir(dir).into_iter().map(|e| e.id).collect()
+}
+
+fn status(f: &Fixture) -> String {
+    common::git_out(&f.code, &["status", "--porcelain", "--untracked-files=all"])
+}
+
+/// A repository with a committed spec root.
+fn spec_fixture(name: &str) -> Fixture {
+    let f = fixture(name);
+    write(&f.code, "docs/spec/product.md", "# P\n");
+    git(&f.code, DATE, &["add", "-A"]);
+    git(&f.code, DATE, &["commit", "-qm", "spec"]);
+    f
+}
+
+#[test]
+fn learn_appends_an_entry_that_for_returns() {
+    let f = spec_fixture("memory-learn");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "# Lessons\n\n### Older\n**Rule:** Keep me.\n",
+    );
+    git(&f.code, DATE, &["add", "-A"]);
+    git(&f.code, DATE, &["commit", "-qm", "lesson"]);
+    let text = "Quote every path that a script passes to git, because a space splits it in two";
+    let out = memory(
+        &f,
+        &f.code,
+        &["learn", text, "--applies", "scripts/**, a.sh"],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let entries = read_dir(&f.code.join("docs/spec"));
+    assert_eq!(entries.len(), 2);
+    let new = &entries[1];
+    assert_eq!(
+        new.title,
+        "Quote every path that a script passes to git, because a"
+    );
+    assert_eq!(new.rule.as_deref(), Some(text));
+    assert_eq!(new.applies, ["scripts/**", "a.sh"]);
+    assert_eq!(new.date.as_ref().map(String::len), Some(10));
+    assert!(out.text().contains(&new.id), "{}", out.text());
+    assert!(!common::git_out(&f.code, &["diff", "--numstat"]).is_empty());
+    let kept = std::fs::read_to_string(f.code.join("docs/spec/lessons.md")).unwrap();
+    assert!(
+        kept.starts_with("# Lessons\n\n### Older\n**Rule:** Keep me.\n\n### "),
+        "{kept}"
+    );
+}
+
+#[test]
+fn a_learned_lesson_changes_only_the_lessons_file() {
+    let f = spec_fixture("memory-only");
+    let out = memory(&f, &f.code, &["learn", "Run the checks first"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(status(&f), "?? docs/spec/lessons.md");
+}
+
+#[test]
+fn a_guest_repo_stays_clean() {
+    let f = fixture("memory-learn-guest");
+    let out = memory(&f, &f.code, &["learn", "Run the checks first"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(status(&f), "");
+    assert!(!f.code.join(".vibe").exists());
+    let dir = home_of(&f.code, &f.store).dir;
+    assert!(dir.starts_with(&f.store));
+    assert_eq!(ids(&dir), ["run-the-checks-first"]);
+}
+
+#[test]
+fn a_new_topic_file_gets_frontmatter() {
+    let f = spec_fixture("memory-topic");
+    let out = memory(
+        &f,
+        &f.code,
+        &[
+            "learn",
+            "Quote paths",
+            "--topic",
+            "shell",
+            "--description",
+            "Shell work.",
+        ],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let file = f.code.join("docs/spec/lessons/shell.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.starts_with("---\ntype: lessons\ndescription: Shell work.\nupdated: "),
+        "{text}"
+    );
+    std::fs::write(&file, text.replace("updated: 2", "updated: 1")).unwrap();
+    let out = memory(&f, &f.code, &["learn", "Use arrays", "--topic", "shell"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\nupdated: 2"), "{text}");
+    assert_eq!(text.matches("type: lessons").count(), 1);
+    assert_eq!(
+        ids(&f.code.join("docs/spec")),
+        ["quote-paths", "use-arrays"]
+    );
+    let out = spec(&f.code, &["validate"], &[]);
+    assert!(!out.text().contains("lessons/"), "{}", out.text());
+}
+
+#[test]
+fn a_bad_topic_is_refused() {
+    let f = spec_fixture("memory-bad-topic");
+    for topic in ["../x", "a/b", "A", "-a", ""] {
+        let out = memory(&f, &f.code, &["learn", "Text", &format!("--topic={topic}")]);
+        assert_eq!(out.code, 2, "{topic:?}: {}", out.stderr);
+    }
+    assert_eq!(status(&f), "");
+    for n in 0..8 {
+        write(&f.code, &format!("docs/spec/lessons/t{n}.md"), "");
+    }
+    let out = memory(&f, &f.code, &["learn", "Text", "--topic", "ninth"]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    assert!(!f.code.join("docs/spec/lessons/ninth.md").exists());
+    let out = memory(&f, &f.code, &["learn", "Text", "--topic", "t7"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+}
+
+#[test]
+fn text_over_300_characters_is_refused() {
+    let f = fixture("memory-long");
+    for text in [
+        "x".repeat(301),
+        "  \n ".into(),
+        "hides <!-- the rest".into(),
+    ] {
+        let out = memory(&f, &f.code, &["learn", &text]);
+        assert_eq!(out.code, 2, "{}", out.stderr);
+    }
+    assert!(!f.store.exists());
+    let out = memory(&f, &f.code, &["learn", &"é".repeat(300)]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+}
+
+#[test]
+fn a_duplicate_id_is_refused() {
+    let f = fixture("memory-dup");
+    assert_eq!(memory(&f, &f.code, &["learn", "Same thing"]).code, 0);
+    let out = memory(&f, &f.code, &["learn", "Same thing!", "--topic", "other"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stderr.contains("same-thing"), "{}", out.stderr);
+    assert_eq!(ids(&home_of(&f.code, &f.store).dir), ["same-thing"]);
+}
+
+#[test]
+fn inside_a_flow_learn_still_saves() {
+    let f = spec_fixture("memory-flow");
+    write(
+        &f.code,
+        ".vibe/run/flow/state.json",
+        "{\"flow\":\"feature\",\"phase\":\"impl\",\"feature\":\"x\"}",
+    );
+    let out = memory(&f, &f.code, &["learn", "Saved anyway"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(ids(&f.code.join("docs/spec")), ["saved-anyway"]);
+}
+
+#[test]
+fn a_global_first_project_saves_to_the_store_spec_root() {
+    let f = fixture("memory-learn-global");
+    let out = spec(
+        &f.code,
+        &["project", "init", "--mode", "global-first"],
+        &[("VIBE_STORE", f.store.to_str().unwrap())],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    for text in ["Kept in the store", "And a second"] {
+        let out = memory(&f, &f.code, &["learn", text]);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+    }
+    let h = home_of(&f.code, &f.store);
+    assert_eq!(ids(&h.dir), ["kept-in-the-store", "and-a-second"]);
+    assert_eq!(status(&f), "");
 }

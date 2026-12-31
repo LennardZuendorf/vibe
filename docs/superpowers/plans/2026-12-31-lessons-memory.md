@@ -95,11 +95,11 @@ Stage 1 only. Injection (stage 2), the shared wrap-up and the recall eval (stage
 
 In a spec place, write through `crate::transaction::apply` (logical paths `spec/lessons.md`, `spec/lessons/<t>.md`, expected revision = the resolved `revision_token`), never a bare rename. A guest folder is not a spec context: write a temporary file there and rename. `--applies` is stored as one comma line, so nothing here needs the spec engine.
 
-- [ ] **Step 1: Write the failing tests:** `learn_appends_an_entry_that_for_returns`; `a_guest_repo_stays_clean` (`git status --porcelain` empty, file under `VIBE_STORE`); `a_new_topic_file_gets_frontmatter`; `a_bad_topic_is_refused` (`../x`, `a/b`, a ninth topic; exit 2, no file; Review Focus 3); `text_over_300_characters_is_refused`; `a_duplicate_id_is_refused`; `inside_a_flow_learn_still_saves`; `a_global_first_project_saves_to_the_store_spec_root`. `a_guest_repo_stays_clean` also asserts no `.vibe/` appears in the repository.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test memory && cargo test -p vibe --test cli_surface` — they fail.
-- [ ] **Step 3: Implement.** Topic names match `[a-z0-9][a-z0-9-]*`.
-- [ ] **Step 4: Run** the same commands, plus `cargo test -p vibe --test docs_truth` — pass.
-- [ ] **Step 5: Commit** `feat(cli): add vibe memory learn`.
+- [x] **Step 1: Write the failing tests:** `learn_appends_an_entry_that_for_returns`; `a_guest_repo_stays_clean` (`git status --porcelain` empty, file under `VIBE_STORE`); `a_new_topic_file_gets_frontmatter`; `a_bad_topic_is_refused` (`../x`, `a/b`, a ninth topic; exit 2, no file; Review Focus 3); `text_over_300_characters_is_refused`; `a_duplicate_id_is_refused`; `inside_a_flow_learn_still_saves`; `a_global_first_project_saves_to_the_store_spec_root`. `a_guest_repo_stays_clean` also asserts no `.vibe/` appears in the repository.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test memory && cargo test -p vibe --test cli_surface` — they fail.
+- [x] **Step 3: Implement.** Topic names match `[a-z0-9][a-z0-9-]*`.
+- [x] **Step 4: Run** the same commands, plus `cargo test -p vibe --test docs_truth` — pass.
+- [x] **Step 5: Commit** `feat(cli): add vibe memory learn`.
 
 ### Task 4: `vibe memory for`, without paths
 

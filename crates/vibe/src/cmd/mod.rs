@@ -5,6 +5,7 @@ pub mod doctor;
 pub mod flow;
 pub mod hook;
 pub mod install;
+pub mod memory;
 pub mod reflect;
 pub mod review;
 pub mod spec;

@@ -24,6 +24,8 @@ pub struct Home {
     pub place: PlaceKind,
     /// `None` in a guest repository.
     pub context: Option<SpecContext>,
+    runtime: Runtime,
+    selector: ContextSelector,
 }
 
 /// Resolves the place. It creates no directory.
@@ -41,6 +43,8 @@ pub fn home(runtime: &Runtime, selector: &ContextSelector) -> Result<Home, SpecE
                     StorageMode::GlobalFirst => PlaceKind::StoreSpec,
                 },
                 context: Some(context),
+                runtime: runtime.clone(),
+                selector: selector.clone(),
             });
         }
         Ok(context) => {
@@ -92,6 +96,8 @@ fn guest(runtime: &Runtime, selector: &ContextSelector) -> Result<Option<Home>, 
         project_root,
         place: PlaceKind::Guest,
         context: None,
+        runtime: runtime.clone(),
+        selector: selector.clone(),
     }))
 }
 
@@ -272,4 +278,181 @@ pub fn read_dir(dir: &Path) -> Vec<Entry> {
         .filter_map(|(file, path)| Some(parse(&file, &std::fs::read(path).ok()?)))
         .flatten()
         .collect()
+}
+
+const MAX_RULE: usize = 300;
+const MAX_TITLE: usize = 60;
+const MAX_TOPICS: usize = 8;
+
+/// A lesson to save.
+#[derive(Clone, Debug, Default)]
+pub struct Note {
+    pub text: String,
+    /// The topic file; `None` is `lessons.md`.
+    pub topic: Option<String>,
+    /// Used when the topic file is new; the topic's name without it.
+    pub description: Option<String>,
+    pub applies: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub id: String,
+    /// `lessons.md` or `lessons/<topic>.md`, under [`Home::dir`].
+    pub file: String,
+}
+
+fn invalid(message: impl Into<String>) -> SpecError {
+    SpecError::new("invalid_lesson", message)
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The first line, cut at a word within the title limit.
+fn title_of(text: &str) -> String {
+    let line = one_line(text.trim().lines().next().unwrap_or_default());
+    let Some((end, next)) = line.char_indices().nth(MAX_TITLE) else {
+        return line;
+    };
+    let head = line.get(..end).unwrap_or_default();
+    match head.rsplit_once(' ') {
+        Some((words, _)) if next != ' ' => words.to_owned(),
+        _ => head.trim_end().to_owned(),
+    }
+}
+
+fn topic_file(topic: Option<&str>) -> Result<String, SpecError> {
+    let Some(topic) = topic else {
+        return Ok("lessons.md".into());
+    };
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    if !topic.starts_with(plain) || !topic.chars().all(|c| plain(c) || c == '-') {
+        return Err(invalid(format!(
+            "topic {topic:?} must match [a-z0-9][a-z0-9-]*"
+        )));
+    }
+    Ok(format!("lessons/{topic}.md"))
+}
+
+/// The frontmatter's `updated:` line set to `today`; other text is kept.
+fn touched(text: String, today: &str) -> String {
+    let Some(end) = text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---"))
+    else {
+        return text;
+    };
+    let (front, body) = text.split_at(4 + end);
+    let front: Vec<String> = front
+        .split('\n')
+        .map(|line| {
+            if line.starts_with("updated:") {
+                format!("updated: {today}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    front.join("\n") + body
+}
+
+/// Appends one lesson. Nothing is written when it is refused.
+pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
+    let rule = one_line(&note.text);
+    if rule.is_empty() {
+        return Err(invalid("the lesson has no text"));
+    }
+    if rule.chars().count() > MAX_RULE {
+        return Err(invalid(format!(
+            "the rule is over {MAX_RULE} characters; say it shorter"
+        )));
+    }
+    let title = title_of(&note.text);
+    let applies = one_line(&note.applies.join(", "));
+    if [&rule, &title, &applies]
+        .iter()
+        .any(|v| in_comment(v, false))
+    {
+        return Err(invalid("an open `<!--` would hide the lessons below it"));
+    }
+    let id = slug(&title);
+    if id.is_empty() {
+        return Err(invalid("the first line needs a letter or a digit"));
+    }
+    let file = topic_file(note.topic.as_deref())?;
+    let path = home.dir.join(&file);
+    let new = !path.is_file();
+    if new && note.topic.is_some() && topic_files(&home.dir).len() >= MAX_TOPICS {
+        return Err(invalid(format!(
+            "there are {MAX_TOPICS} topic files already; use one of them"
+        )));
+    }
+    if let Some(old) = read_dir(&home.dir).into_iter().find(|e| e.id == id) {
+        return Err(SpecError::new(
+            "duplicate_lesson",
+            format!("lesson {id} is in {} already", old.file),
+        ));
+    }
+    let today = crate::text::today_utc();
+    let mut text = if new {
+        match note.topic.as_deref() {
+            Some(topic) => format!(
+                "---\ntype: lessons\ndescription: {}\nupdated: {today}\n---\n",
+                one_line(note.description.as_deref().unwrap_or(topic))
+            ),
+            None => "# Lessons\n".into(),
+        }
+    } else {
+        let old = std::fs::read_to_string(&path).map_err(|e| unwritable(&path, &e))?;
+        match note.topic {
+            Some(_) => touched(old, &today),
+            None => old,
+        }
+    };
+    if !text.is_empty() {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push('\n');
+    }
+    text.push_str(&format!("### {title}\n**Rule:** {rule}\n"));
+    if !applies.is_empty() {
+        text.push_str(&format!("**Applies:** {applies}\n"));
+    }
+    text.push_str(&format!("**Date:** {today}\n"));
+    write(home, &file, text.into_bytes())?;
+    Ok(Saved { id, file })
+}
+
+fn unwritable(path: &Path, error: &std::io::Error) -> SpecError {
+    SpecError::new("io_error", format!("{}: {error}", path.display()))
+}
+
+/// A spec place is written as any spec document is; a guest folder has no
+/// context, so a temporary file is renamed over the old one.
+fn write(home: &Home, file: &str, content: Vec<u8>) -> Result<(), SpecError> {
+    if let Some(context) = &home.context {
+        crate::transaction::apply(
+            &crate::SpecApi::new(home.runtime.clone())?,
+            &home.selector,
+            &context.revision_token,
+            vec![crate::documents::Change {
+                path: format!("spec/{file}"),
+                content: Some(content),
+            }],
+        )?;
+        return Ok(());
+    }
+    let path = home.dir.join(file);
+    let dir = path.parent().unwrap_or(&home.dir);
+    let temp = dir.join(format!(".lesson.{}.tmp", std::process::id()));
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&temp, content))
+        .and_then(|()| std::fs::rename(&temp, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            unwritable(&path, &e)
+        })
 }
