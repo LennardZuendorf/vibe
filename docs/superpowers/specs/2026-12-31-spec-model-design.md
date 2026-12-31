@@ -113,6 +113,20 @@ It follows what the `task` rework settled: the workflow owns the path and the ma
 - **References:** one guide each for product, contexts, tech, direction and decisions, with a template and a good and a bad example. One tiny example tree. A review checklist.
 - **Subagents:** `spec-promoter` and `spec-health` stay. New: `spec-scout` (finds what applies) and `spec-reviewer` (checks a spec change against the guide and the code).
 
+## CLI, MCP and wiring
+
+**CLI.** One new command, `vibe spec for <path>`: every note whose `code:` or `applies:` matches, the context README first; no match says so. The validator accepts `contexts/`. `init` seeds the new headings.
+
+**MCP.** Still `spec_plan` and `spec_tick`. `spec_plan` also shows each plan task's notes. No MCP lookup: the builder has a shell.
+
+**`vibe:task`.** Explore runs the lookup. The design's `## Context` links the notes. Each plan task has a `Notes:` line. `task-builder` reads those notes and runs the lookup on its files. Wrap-up corrects changed facts.
+
+**`vibe:vibe`.** Requirement and direction changes route to `strategy`, document mechanics to `spec`. It says to look notes up before changing code. "Milestones" leaves its table.
+
+**`vibe:quick`** and the `quick.*` orders read the lookup and may update a requirement the request changes.
+
+**Default `AGENTS.md`** (`flow/reference/templates/AGENTS.md`, installed by `vibe install`). "read what covers your area" becomes "run `vibe spec for <path>` on what you edit and read what it returns. No match means unknown, not unrestricted." It ships with the command and must stay within the block's 200-word test.
+
 ## What it costs
 
 Both skills change in the same steps.
