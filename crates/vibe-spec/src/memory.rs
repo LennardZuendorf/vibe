@@ -2,7 +2,111 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use crate::api::Execution;
 use crate::text::{Fences, lossy, md_files, name_of, trim_space};
+use crate::{ContextSelector, Runtime, SpecContext, SpecError, StorageMode};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceKind {
+    /// The spec root in the checkout.
+    Checkout,
+    /// A global-first project's spec root in the store.
+    StoreSpec,
+    /// A repository without a vibe spec: a folder in the store.
+    Guest,
+}
+
+/// Where the lessons of the selected code live.
+#[derive(Clone, Debug)]
+pub struct Home {
+    pub dir: PathBuf,
+    pub project_root: PathBuf,
+    pub place: PlaceKind,
+    /// `None` in a guest repository.
+    pub context: Option<SpecContext>,
+}
+
+/// Resolves the place. It creates no directory.
+pub fn home(runtime: &Runtime, selector: &ContextSelector) -> Result<Home, SpecError> {
+    let error = match crate::context::resolve(runtime, selector) {
+        Ok(context) if context.spec_root.is_dir() => {
+            return Ok(Home {
+                dir: context.spec_root.clone(),
+                project_root: context
+                    .checkout
+                    .clone()
+                    .unwrap_or_else(|| runtime.cwd.clone()),
+                place: match context.mode {
+                    StorageMode::RepoFirst => PlaceKind::Checkout,
+                    StorageMode::GlobalFirst => PlaceKind::StoreSpec,
+                },
+                context: Some(context),
+            });
+        }
+        Ok(context) => {
+            return Err(SpecError::new(
+                "spec_root_unavailable",
+                format!("{} is not a directory", context.spec_root.display()),
+            ));
+        }
+        Err(error) => error,
+    };
+    guest(runtime, selector)?.ok_or(error)
+}
+
+/// The store folder, when no project is registered here and there is no spec
+/// root at all. A spec root that is named but broken is not this case.
+fn guest(runtime: &Runtime, selector: &ContextSelector) -> Result<Option<Home>, SpecError> {
+    if selector.project.is_some()
+        || selector.branch.is_some()
+        || crate::context::registered_identity(runtime, selector)?.is_some()
+    {
+        return Ok(None);
+    }
+    let location = selector
+        .checkout
+        .as_ref()
+        .map_or_else(|| runtime.cwd.clone(), |p| runtime.cwd.join(p));
+    let env_root = Execution::new(runtime).var_os("VIBE_SPEC_ROOT");
+    if !matches!(
+        crate::root::discover(&location, None, env_root.as_deref()),
+        Err(crate::RootMiss::NotFound)
+    ) {
+        return Ok(None);
+    }
+    let location = std::fs::canonicalize(&location)
+        .map_err(|e| SpecError::new("checkout_unavailable", e.to_string()))?;
+    let clean = crate::git::context_runtime(runtime);
+    let cx = Execution::new(&clean);
+    let project_root = crate::context::checkout_top(&cx, &location)?.unwrap_or(location);
+    let key = crate::registry::origin_alias(&cx, &project_root).unwrap_or_else(|| {
+        crate::context::common_dir(&cx, &project_root)
+            .unwrap_or_else(|| project_root.clone())
+            .to_string_lossy()
+            .into_owned()
+    });
+    Ok(Some(Home {
+        dir: crate::registry::store_root(runtime)?
+            .join("memory")
+            .join(folder_name(&key)),
+        project_root,
+        place: PlaceKind::Guest,
+        context: None,
+    }))
+}
+
+/// The key as one folder name.
+fn folder_name(key: &str) -> String {
+    let name = key.replace('%', "%25").replace('/', "%2F");
+    if cfg!(windows) {
+        // A drive or verbatim path holds characters Windows bars from names.
+        name.replace('\\', "%5C")
+            .replace(':', "%3A")
+            .replace('?', "%3F")
+    } else {
+        name
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Level {

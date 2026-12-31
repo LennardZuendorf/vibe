@@ -77,11 +77,11 @@ Stage 1 only. Injection (stage 2), the shared wrap-up and the recall eval (stage
 - Consumes: `context::resolve` (pass the `ContextSelector`; not `root::discover`, which only walks the checkout and would take a global-first project for a guest), `registry::{store_root, canonical_remote, origin_alias}`, `context::common_dir`.
 - Produces: `pub struct Home { dir: PathBuf, project_root: PathBuf, place: PlaceKind }`, `pub enum PlaceKind { Checkout, StoreSpec, Guest }`, `pub fn home(runtime: &Runtime, selector: &ContextSelector) -> Result<Home, SpecError>`; `Home` also keeps the resolved `Option<SpecContext>`. A resolved spec root that is a directory gives `Checkout` (repo-first) or `StoreSpec` (global-first). Guest only when no project is registered and there is no spec root; every other resolve error is returned (a global-first project on an unknown branch is not a guest). Guest `dir` = `<store>/memory/<key>`, `key` = canonical remote, else git common directory, else folder path, with `%` written `%25` and `/` written `%2F`.
 
-- [ ] **Step 1: Write the failing tests:** `a_repo_with_a_spec_uses_its_spec_root`; `a_global_first_project_uses_the_store_spec_root` (registered project, nothing in the checkout); `a_guest_repo_uses_the_store_by_remote` (ssh and https forms of one remote give one folder); `a_worktree_shares_the_guest_folder` (no remote; Review Focus 4); `outside_git_the_folder_path_is_the_key`. Each sets `VIBE_STORE` to a temporary folder.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test memory` — fails to compile on `home`.
-- [ ] **Step 3: Implement `home`** as above. It creates no directory.
-- [ ] **Step 4: Run** the same command — pass.
-- [ ] **Step 5: Commit** `feat(spec): resolve where lessons live`.
+- [x] **Step 1: Write the failing tests:** `a_repo_with_a_spec_uses_its_spec_root`; `a_global_first_project_uses_the_store_spec_root` (registered project, nothing in the checkout); `a_guest_repo_uses_the_store_by_remote` (ssh and https forms of one remote give one folder); `a_worktree_shares_the_guest_folder` (no remote; Review Focus 4); `outside_git_the_folder_path_is_the_key`. Each sets `VIBE_STORE` to a temporary folder.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test memory` — fails to compile on `home`.
+- [x] **Step 3: Implement `home`** as above. It creates no directory.
+- [x] **Step 4: Run** the same command — pass.
+- [x] **Step 5: Commit** `feat(spec): resolve where lessons live`.
 
 ### Task 3: `vibe memory learn`
 
