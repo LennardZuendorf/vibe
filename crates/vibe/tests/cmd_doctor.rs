@@ -1489,6 +1489,22 @@ mod old_folders {
         }
     }
 
+    #[test]
+    fn the_printed_move_never_points_at_something_that_exists() {
+        let old = old("doctor-old-taken", "w");
+        old.record(V2);
+        // `git worktree move` would put the repository inside an existing folder.
+        let taken = format!("{}-login-fix", old.main.display());
+        fs::create_dir(&taken).unwrap();
+        fs::write(format!("{taken}-2"), "a file\n").unwrap();
+        let text = old.doctor(&[]).text();
+        let free = quoted(Path::new(&format!("{taken}-3")));
+        assert!(
+            text.contains(&format!("{} {free}\n", quoted(&old.root.join("api")))),
+            "{text}"
+        );
+    }
+
     /// The text without its terminal codes.
     fn strip_ansi(text: &str) -> String {
         let mut parts = text.split('\x1b');

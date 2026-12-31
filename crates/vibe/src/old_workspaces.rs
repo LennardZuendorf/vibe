@@ -39,6 +39,22 @@ fn read(file: &Path) -> Result<Option<Vec<Value>>, String> {
     }
 }
 
+/// `<main>-<id>`, numbered until nothing is there: `git worktree move` puts the repository inside
+/// a folder that exists.
+fn free_target(main: &Path, id: &str) -> PathBuf {
+    let mut first = main.as_os_str().to_os_string();
+    first.push(format!("-{id}"));
+    let mut to = PathBuf::from(&first);
+    let mut n = 1;
+    while to.symlink_metadata().is_ok() {
+        n += 1;
+        let mut next = first.clone();
+        next.push(format!("-{n}"));
+        to = PathBuf::from(next);
+    }
+    to
+}
+
 fn folder_lines(entry: &Value) -> Vec<String> {
     let (Some(id), Some(root)) = (
         entry.get("id").and_then(Value::as_str),
@@ -57,13 +73,11 @@ fn folder_lines(entry: &Value) -> Vec<String> {
         .filter_map(|repo| {
             let path = path_at(repo, "path").filter(|p| p.is_dir())?;
             let main = path_at(repo, "main_checkout")?;
-            let mut to = main.clone().into_os_string();
-            to.push(format!("-{id}"));
             Some(format!(
                 "    git -C {} worktree move {} {}",
                 quoted(&main),
                 quoted(&path),
-                quoted(Path::new(&to))
+                quoted(&free_target(&main, id))
             ))
         })
         .collect();
