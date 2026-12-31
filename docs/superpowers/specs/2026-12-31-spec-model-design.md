@@ -1,6 +1,6 @@
 # One refactor of `spec` and `strategy`
 
-Status: draft, not approved. "My call" marks what the user has not decided. Lessons and injection stay in the [2026-12-28 draft](2026-12-28-compound-knowledge-design.md).
+Status: approved in the planning session on 2026-12-31. The question was "Do you approve this plan, including the four rule changes (D44, D56, D36 and D62), and should I start session 1 as a separate session that brings you the rule text before merging?" The answer was "yes". "My call" marks choices that answer covers. The exact rule text still needs the user's yes. Lessons and injection stay in the [2026-12-28 draft](2026-12-28-compound-knowledge-design.md).
 
 ## Goal
 
