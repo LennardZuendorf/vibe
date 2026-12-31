@@ -19,6 +19,7 @@ Each is a recommendation taken where the model design did not choose.
 - A context needs `code:` (SF33). A capability that declares `code:` gets an SF33 warning: it inherits, and two sources of ownership would drift. A capability without a sibling README gets SF33.
 - SF33 no longer checks that a `code:` path exists, for areas too. It still refuses a malformed path (`..`, `\`, `:`). Existence is `check-drift`'s job.
 - `code:` and `applies:` split a scalar on commas. Lists stay as they are.
+- The promote checklist sends shape changes to `contexts/`, or to `areas/` when the tree has `areas/` and no `contexts/`.
 - `init` seeds these headings, each empty under the hub's intro line: product `Problem`, `Domain`, `Users`, `Success measures`, `Constraints`, `Assumptions`, `Non-goals`, `Principles`, `Requirements`; tech `Boundaries`, `Deployables`, `Context map`, `Contracts`; plan `Direction`; design `Interface`, `Wording`. Existing files are never touched.
 
 ### Lookup
@@ -44,7 +45,7 @@ A hook sees a path and a state, never whether an edit changes a requirement. So 
 
 ### Plan-row rule
 
-- Recommended: retire all of it, in every layout: `check-drift` rules (a) and (d) and validate's SF28. They are one rule, and D56 carries it as a contradiction.
+- Recommended: retire all of it, in every layout: `check-drift` rules (a) and (d) and validate's SF28. They are one rule, and the S0 text of D56 drops its carried clause because this feature retires the check.
 - The `check-drift` JSON keeps `features`, now always empty, so readers do not break. The id `SF28` stays accepted in `.vibe/spec.json` and never fires.
 - Rejected: keep it for flat legacy roots. That keeps the frozen transcripts but leaves two behaviours; the changed transcript lines are pinned one by one instead.
 

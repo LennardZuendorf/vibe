@@ -52,9 +52,9 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
 **Notes:** `docs/spec/decisions/d44-layered-spec-layout.md`, `docs/spec/tech/spec/spec-adherence.md`
 
 **Files:**
-- Modify: `crates/vibe-spec/src/layered.rs` (`KINDS`, `place`, `budget`, `names`, `typed`, module comment), `crates/vibe-spec/src/adherence.rs` (`LAYERED_TYPES`), `crates/vibe-spec/src/frontmatter.rs`, `crates/vibe-spec/src/templates/init/{product,tech,plan,design,AGENTS}.md`
+- Modify: `crates/vibe-spec/src/layered.rs` (`KINDS`, `place`, `budget`, `names`, `typed`, module comment), `crates/vibe-spec/src/adherence.rs` (`LAYERED_TYPES`), `crates/vibe-spec/src/frontmatter.rs`, `crates/vibe-spec/src/promote.rs` (`checklist` near line 306 and the hard-coded `spec/areas/` near line 885), `crates/vibe-spec/src/templates/init/{product,tech,plan,design,AGENTS}.md`
 - Modify: `docs/spec/tech/spec/spec-adherence.md`; the line limits in `spec/SKILL.md` and `spec/reference/layered.md` (numbers only)
-- Test: `crates/vibe-spec/tests/{layered,strictness,init}.rs`, `crates/vibe-spec/tests/common/mod.rs`
+- Test: `crates/vibe-spec/tests/{layered,strictness,init,promote}.rs`, `crates/vibe-spec/tests/common/mod.rs`
 
 **Interfaces:**
 - Produces: `Frontmatter::paths(&self, key: &str) -> Vec<String>` (list items; a scalar split on `,`, trimmed, empties dropped). `Place::Note("context")` for a context README, `Place::Note("capability")` for its siblings.
@@ -65,12 +65,13 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
   - Budgets: hub of 151 lines and note of 201 lines → SF31 with `150-line hub budget` / `200-line note budget`; 150 and 200 pass; a context README of 200 passes.
   - `an_area_with_unbuilt_code_passes_strict`: `code: src/not-yet` gives no SF33; `code: ../x` still does.
   - `paths_splits_a_comma_scalar`: `a/, b,` → `["a/", "b"]`.
+  - `shape_changes_go_to_contexts`: in a layered tree with `contexts/`, or with neither folder, the promote checklist names `<root>/contexts/`, also when `areas/` exists beside `contexts/`; with `areas/` only it still names `<root>/areas/`; a flat root still names `tech.md`. Assert it for the CLI text and for the typed answer of a feature without `tech.md`.
   - `init_seeds_headings`: the four hubs contain the design's `## ` headings, and `validate --strict` passes on the fresh root.
 - [ ] **Step 2: Run them and see them fail**
 
-  Run: `cargo test -p vibe-spec --test layered --test init`
+  Run: `cargo test -p vibe-spec --test layered --test init --test promote`
   Expected: the new tests fail (SF30 for `contexts/`, old limits).
-- [ ] **Step 3: Implement.** Add `("contexts", "context")` to `KINDS`, with `place` handling `contexts/` before the generic kind arms and excluded under `parts/`. `names` must not record `README` as a note stem. Replace `fm.list("code"|"applies")` with `fm.paths` and drop the `exists()` half of the area check.
+- [ ] **Step 3: Implement.** Add `("contexts", "context")` to `KINDS`, with `place` handling `contexts/` before the generic kind arms and excluded under `parts/`. `names` must not record `README` as a note stem. Replace `fm.list("code"|"applies")` with `fm.paths` and drop the `exists()` half of the area check. Both promote sites use one rule: `areas/` only when the tree has `areas/` and no `contexts/`.
 - [ ] **Step 4: Move the old expectations** (the 80/60 budget cases in `layered.rs` and `strictness.rs`, the SF33 missing-path cases) to the new numbers and behaviour, and update the two docs and the limits.
 
   Run: `cargo test -p vibe-spec --no-fail-fast`
