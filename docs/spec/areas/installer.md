@@ -53,8 +53,7 @@ Every host runs `vibe spec mcp --stdio --tools agent` ([per host](installer-mcp.
 
 Plugins come from a local marketplace under `<data>/plugins/<version>/`, rendered from
 payloads embedded in the binary (`build.rs` allowlist; no checkout needed). Hook
-commands are the absolute `vibe` path plus `hook <event> --host <id>`. Claude Code and OMP
-keep a copy, so `install` reinstalls their plugin when the payload changed, also at the same version.
+commands are the absolute `vibe` path plus `hook <event> --host <id>`. A changed payload reinstalls the Claude Code and OMP plugin, also at the same version.
 `--local` also ensures the global store, then inits the repo: `AGENTS.md` block, its
 import in `CLAUDE.md`, flow cursor, `.gitignore` lines; `vibe spec init` is a printed Note. `vibe-spec` and
 `vibe-flow` links are created beside the binary.
