@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
+  section, or `null`.
 - `vibe spec tidy` reports what is stale and changes nothing: files per folder, tiny notes, duplicate
   notes and requirement titles, superseded decisions and dead `code:` and `applies:` entries.
 - `vibe spec check-drift` warns when a `code:` or `applies:` entry matches no tracked file, and says

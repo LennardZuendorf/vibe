@@ -47,7 +47,7 @@ pub(super) fn about(name: &str) -> About {
         "spec_plan" => About {
             title: Some("Show a plan"),
             ..read(
-                "Use this to see what to do next in a planned feature, or to resume one. Without `feature` it lists every feature that has a plan, with done and total steps. With `feature` it returns the plan's tasks, the number and text of every step, whether each step is done, and `next`, the first open step. It also returns the full paths of the plan and design files, so you can open them. It changes no plan. For a one-off fix without a plan you do not need this tool.",
+                "Use this to see what to do next in a planned feature, or to resume one. Without `feature` it lists every feature that has a plan, with done and total steps. With `feature` it returns the plan's tasks, the number and text of every step, whether each step is done, and `next`, the first open step. A task's `notes` names the spec notes its plan says to read. It also returns the full paths of the plan and design files, so you can open them. It changes no plan. For a one-off fix without a plan you do not need this tool.",
             )
         },
         "spec_for" => About {

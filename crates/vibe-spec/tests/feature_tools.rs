@@ -2348,6 +2348,7 @@ fn the_plan_shows_the_next_open_step() {
                 "id": "Task 1",
                 "title": "First",
                 "status": "in-progress",
+                "notes": null,
                 "steps": [
                     {"step": 1, "text": "one", "done": true},
                     {"step": 2, "text": "two", "done": false},
@@ -2435,8 +2436,8 @@ fn a_table_plan_says_so() {
     assert_eq!(
         data["tasks"],
         serde_json::json!([
-            {"id":"beta/1","title":null,"status":"done","steps":[]},
-            {"id":"beta/2","title":null,"status":"todo","steps":[]},
+            {"id":"beta/1","title":null,"status":"done","notes":null,"steps":[]},
+            {"id":"beta/2","title":null,"status":"todo","notes":null,"steps":[]},
         ])
     );
     assert_eq!(
@@ -2756,4 +2757,40 @@ fn a_step_text_start_is_counted_in_characters() {
         tick_step(&p, 1, "Ärger überal", true).unwrap()["changed"],
         true
     );
+}
+
+const NOTES_PLAN: &str = "# Alpha\n\n### Task 1: First\n\n**Notes:** a.md, b.md\n\n**Notes:** late.md\n\n- [ ] one\n\n### Task 2: Second\n\nNotes: c.md\r\n\n- [ ] two\n\n### Task 3: Third\n\n```\nNotes: fenced.md\n```\n\n- [ ] three\n\n### Task 4: Fourth\n\n**Notes:**\n\n- [ ] four\n";
+
+#[test]
+fn plan_shows_each_tasks_notes() {
+    let p = project("ft-plan-notes");
+    common::write(&p, PLAN, NOTES_PLAN);
+    let data = plan_steps(&p, Some("alpha")).unwrap();
+    let notes: Vec<&Value> = data["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["notes"])
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            &serde_json::json!("a.md, b.md"),
+            &serde_json::json!("c.md"),
+            &Value::Null,
+            &Value::Null,
+        ]
+    );
+    task(&p, "alpha", "Task 1", Some(1), true).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(p.join(PLAN)).unwrap(),
+        NOTES_PLAN.replace("- [ ] one", "- [x] one")
+    );
+    common::write(
+        &p,
+        "docs/spec/features/beta/plan.md",
+        "| Unit | Status |\n|---|---|\n| beta/1 | todo |\n",
+    );
+    let table = plan_steps(&p, Some("beta")).unwrap();
+    assert_eq!(table["tasks"][0].get("notes"), Some(&Value::Null));
 }

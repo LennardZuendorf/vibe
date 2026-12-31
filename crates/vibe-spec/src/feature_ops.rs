@@ -1143,7 +1143,9 @@ fn plan_view(
             let total = rows.iter().map(|r| r.total).sum::<usize>();
             let tasks: Vec<Value> = rows
                 .into_iter()
-                .map(|r| json!({"id": r.id, "title": r.title, "status": r.status, "steps": []}))
+                .map(|r| {
+                    json!({"id": r.id, "title": r.title, "status": r.status, "notes": null, "steps": []})
+                })
                 .collect();
             (tasks, done, total, Some(TABLE_NOTE))
         }
@@ -1172,6 +1174,7 @@ fn task_value(task: &TaskSteps) -> Value {
         "id": task.info.id,
         "title": task.info.title,
         "status": task.info.status,
+        "notes": task.info.notes,
         "steps": task
             .steps
             .iter()

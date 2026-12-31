@@ -807,9 +807,10 @@ fn plan_steps() -> Value {
             ("id", s()),
             ("title", nullable(s())),
             ("status", s()),
+            ("notes", nullable(s())),
             ("steps", array(step)),
         ],
-        &["id", "title", "status", "steps"],
+        &["id", "title", "status", "notes", "steps"],
     );
     let next = next_box();
     let detail = object(

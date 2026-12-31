@@ -167,11 +167,11 @@ Expected: `S0-present`. Otherwise stop the build, change nothing and report that
 **Interfaces:**
 - Produces: `TaskInfo.notes: Option<String>`; each `spec_plan` task has `"notes": string | null`, required in the output schema.
 
-- [ ] **Step 1: Write the failing test** `plan_shows_each_tasks_notes`: task 1 with `**Notes:** a.md, b.md` → `"a.md, b.md"`; task 2 with `Notes: c.md` → `"c.md"`; task 3 whose only `Notes:` is inside a code fence → `null`; a table plan → `null`. The reply validates against the schema.
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test feature_tools plan_shows` — FAIL: no `notes` key.
-- [ ] **Step 3: Implement** in `sections`, using the existing fence tracking; first line wins, empty is `None`. Mention `notes` in the `spec_plan` description.
-- [ ] **Step 4: Run** `cargo test -p vibe-spec --no-fail-fast` — PASS. Ticking a step in the Notes fixture changes one byte only.
-- [ ] **Step 5: Commit** `feat(spec): show plan notes in spec_plan`
+- [x] **Step 1: Write the failing test** `plan_shows_each_tasks_notes`: task 1 with `**Notes:** a.md, b.md` → `"a.md, b.md"`; task 2 with `Notes: c.md` → `"c.md"`; task 3 whose only `Notes:` is inside a code fence → `null`; a table plan → `null`. The reply validates against the schema.
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test feature_tools plan_shows` — FAIL: no `notes` key.
+- [x] **Step 3: Implement** in `sections`, using the existing fence tracking; first line wins, empty is `None`. Mention `notes` in the `spec_plan` description.
+- [x] **Step 4: Run** `cargo test -p vibe-spec --no-fail-fast` — PASS. Ticking a step in the Notes fixture changes one byte only.
+- [x] **Step 5: Commit** `feat(spec): show plan notes in spec_plan`
 
 ---
 

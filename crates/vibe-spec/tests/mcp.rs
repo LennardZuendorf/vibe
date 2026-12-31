@@ -3349,3 +3349,19 @@ fn spec_for_answers_within_its_schema() {
     );
     c.close();
 }
+
+#[test]
+fn spec_plan_notes_pass_the_output_schema() {
+    let (_s, code, store) = feature_repo();
+    std::fs::write(
+        code.join("docs").join(ALPHA_PATH),
+        "# Alpha plan\n\n### Task 1: First\n**Notes:** a.md\n- [ ] one\n\n### Task 2: Second\n- [ ] two\n",
+    )
+    .unwrap();
+    let mut c = Client::agent(&code, &store, false);
+    let reply = c.call("spec_plan", json!({"feature":"alpha"}));
+    let tasks = &data(&reply)["tasks"];
+    assert_eq!(tasks[0]["notes"], "a.md");
+    assert_eq!(tasks[1].get("notes"), Some(&Value::Null));
+    c.close();
+}
