@@ -1,6 +1,6 @@
 # Strategy owns its states
 
-Status: draft, not approved, nothing built. It amends the [spec model design](2026-12-31-spec-model-design.md), which said "same two states and gate, no new commands". Both of those still hold.
+Status: nothing built. On 2026-12-31 the user chose approach A of the quick states design for both workflows, one pull request for `strategy` and `quick`, and said to go ahead with it. The repository spec move comes later, outside this stack. It amends the [spec model design](2026-12-31-spec-model-design.md), which said "same two states and gate, no new commands". Both of those still hold.
 
 ## Context
 
