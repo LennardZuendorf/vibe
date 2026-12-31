@@ -1,6 +1,6 @@
 # Spec refactor: less spec, better lessons
 
-Status: draft, not approved. "My call" marks a proposal.
+Status: draft, not approved, and being reworked. The user rejected its order on 2026-12-31: first refine what the `spec` skill demands of a spec and add references and subagents to orient on, then reduce the files in this repository. Do not plan from the stages, table B or table C below. "My call" marks a proposal.
 
 This file is the direction for five stages. Each stage gets its own feature name, design and plan. This file is removed after the last one: the wrap-up deletes every document that carries its feature's name, so no stage may be called `compound-knowledge`.
 
