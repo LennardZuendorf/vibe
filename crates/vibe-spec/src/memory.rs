@@ -269,15 +269,19 @@ pub(crate) fn topic_files(dir: &Path) -> Vec<PathBuf> {
     md_files(&dir.join("lessons"))
 }
 
-/// Every lesson under `dir`: `lessons.md`, then the topic files by name.
+/// `lessons.md`, then the topic files by name, as paths under `dir`. The
+/// first need not exist.
+pub(crate) fn lesson_names(dir: &Path) -> impl Iterator<Item = String> {
+    let topics = topic_files(dir)
+        .into_iter()
+        .map(|p| format!("lessons/{}", name_of(&p)));
+    std::iter::once("lessons.md".to_owned()).chain(topics)
+}
+
+/// Every lesson under `dir`, in [`lesson_names`] order.
 pub fn read_dir(dir: &Path) -> Vec<Entry> {
-    std::iter::once(("lessons.md".to_owned(), dir.join("lessons.md")))
-        .chain(
-            topic_files(dir)
-                .into_iter()
-                .map(|p| (format!("lessons/{}", name_of(&p)), p)),
-        )
-        .filter_map(|(file, path)| Some(parse(&file, &std::fs::read(path).ok()?)))
+    lesson_names(dir)
+        .filter_map(|file| Some(parse(&file, &std::fs::read(dir.join(&file)).ok()?)))
         .flatten()
         .collect()
 }
@@ -338,6 +342,28 @@ fn topic_file(topic: Option<&str>) -> Result<String, SpecError> {
     Ok(format!("lessons/{topic}.md"))
 }
 
+/// Refuses one more topic file than [`MAX_TOPICS`].
+fn room_for_topic(dir: &Path) -> Result<(), SpecError> {
+    if topic_files(dir).len() >= MAX_TOPICS {
+        return Err(invalid(format!(
+            "there are {MAX_TOPICS} topic files already; use one of them"
+        )));
+    }
+    Ok(())
+}
+
+/// What a lessons file holds before its first lesson.
+fn new_file(topic: Option<&str>, description: Option<&str>) -> String {
+    match topic {
+        Some(topic) => format!(
+            "---\ntype: lessons\ndescription: {}\nupdated: {}\n---\n",
+            one_line(description.unwrap_or(topic)),
+            crate::text::today_utc()
+        ),
+        None => "# Lessons\n".into(),
+    }
+}
+
 /// The frontmatter's `updated:` line set to `today`; other text is kept.
 fn touched(text: String, today: &str) -> String {
     let Some(end) = text
@@ -392,10 +418,8 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     let file = topic_file(note.topic.as_deref())?;
     let path = home.dir.join(&file);
     let new = !path.is_file();
-    if new && note.topic.is_some() && topic_files(&home.dir).len() >= MAX_TOPICS {
-        return Err(invalid(format!(
-            "there are {MAX_TOPICS} topic files already; use one of them"
-        )));
+    if new && note.topic.is_some() {
+        room_for_topic(&home.dir)?;
     }
     if let Some(old) = read_dir(&home.dir).into_iter().find(|e| e.id == id) {
         return Err(SpecError::new(
@@ -405,13 +429,7 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     }
     let today = crate::text::today_utc();
     let mut text = if new {
-        match note.topic.as_deref() {
-            Some(topic) => format!(
-                "---\ntype: lessons\ndescription: {}\nupdated: {today}\n---\n",
-                one_line(note.description.as_deref().unwrap_or(topic))
-            ),
-            None => "# Lessons\n".into(),
-        }
+        new_file(note.topic.as_deref(), note.description.as_deref())
     } else {
         let old = std::fs::read_to_string(&path).map_err(|e| unwritable(&path, &e))?;
         match note.topic {
@@ -637,6 +655,15 @@ fn file_applies(dir: &Path, file: &str) -> Vec<String> {
         .map_or_else(Vec::new, |fm| fm.paths("applies"))
 }
 
+/// The entry's own paths, else its topic's. Empty in `lessons.md`: everywhere.
+fn effective(dir: &Path, entry: &Entry) -> Vec<String> {
+    if entry.applies.is_empty() {
+        file_applies(dir, &entry.file)
+    } else {
+        entry.applies.clone()
+    }
+}
+
 /// Whether an entry applies to the paths, and how closely: `None` drops it,
 /// `Some(None)` is a lesson of `lessons.md` that applies everywhere.
 fn matched(dir: &Path, entry: &Entry, paths: &[String]) -> Option<Option<Rank>> {
@@ -735,12 +762,7 @@ impl Kind {
 
 /// The tracked files of the project; `None` outside Git.
 fn tracked(home: &Home) -> Option<Vec<String>> {
-    let clean = crate::git::context_runtime(&home.runtime);
-    let out = crate::git::git(
-        &Execution::new(&clean),
-        &home.project_root,
-        &["ls-files", "-z"],
-    )?;
+    let out = git_in(home, &home.project_root, &["ls-files", "-z"])?;
     Some(
         out.split(|&b| b == 0)
             .filter(|p| !p.is_empty())
@@ -831,10 +853,7 @@ pub fn tidy(home: &Home) -> Vec<Finding> {
                 format!("the rule has {chars} characters, over {MAX_RULE}"),
             ));
         }
-        if entry.file != "lessons.md"
-            && entry.applies.is_empty()
-            && file_applies(&home.dir, &entry.file).is_empty()
-        {
+        if entry.file != "lessons.md" && effective(&home.dir, entry).is_empty() {
             out.push(one(
                 Kind::NoMatch,
                 "no Applies on the entry or its topic, so no path finds it".into(),
@@ -872,13 +891,8 @@ struct Edit {
 /// The lessons files with their bytes, `lessons.md` first. A file that cannot
 /// be read is an error: a cleanup must see every lesson.
 fn load(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, SpecError> {
-    let names = std::iter::once("lessons.md".to_owned()).chain(
-        topic_files(dir)
-            .into_iter()
-            .map(|p| format!("lessons/{}", name_of(&p))),
-    );
     let mut out = Vec::new();
-    for name in names {
+    for name in lesson_names(dir) {
         if let Some(text) = read_if_any(&dir.join(&name))? {
             out.push((name, text));
         }
@@ -1156,10 +1170,9 @@ pub fn relocate(
             return Err(invalid(format!("lesson {id} is in {target} already")));
         }
         let old = read_if_any(&home.dir.join(&target))?;
-        if old.is_none() && target != "lessons.md" && topic_files(&home.dir).len() >= MAX_TOPICS {
-            return Err(invalid(format!(
-                "there are {MAX_TOPICS} topic files already; use one of them"
-            )));
+        let new_topic = Some(topic).filter(|_| target != "lessons.md");
+        if old.is_none() && new_topic.is_some() {
+            room_for_topic(&home.dir)?;
         }
         let block = source.get(entry.block.clone()).unwrap_or_default();
         let eol = if block.contains(&b'\n') {
@@ -1167,18 +1180,9 @@ pub fn relocate(
         } else {
             eol_of(source)
         };
-        let text = old.clone().unwrap_or_else(|| {
-            if target == "lessons.md" {
-                b"# Lessons\n".to_vec()
-            } else {
-                format!(
-                    "---\ntype: lessons\ndescription: {}\nupdated: {}\n---\n",
-                    one_line(description.unwrap_or(topic)),
-                    crate::text::today_utc()
-                )
-                .into_bytes()
-            }
-        });
+        let text = old
+            .clone()
+            .unwrap_or_else(|| new_file(new_topic, description).into_bytes());
         Ok(vec![
             Edit {
                 new: dated(&target, appended(text, block, eol)),
@@ -1206,15 +1210,6 @@ pub fn retire(home: &Home, id: &str) -> Result<(), SpecError> {
             file: entry.file,
         }])
     })
-}
-
-/// The entry's own paths, else its topic's. Empty in `lessons.md`: everywhere.
-fn effective(dir: &Path, entry: &Entry) -> Vec<String> {
-    if entry.applies.is_empty() {
-        file_applies(dir, &entry.file)
-    } else {
-        entry.applies.clone()
-    }
 }
 
 fn union(mut all: Vec<String>, more: &[String]) -> Vec<String> {

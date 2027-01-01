@@ -44,6 +44,16 @@ fn runtime(cwd: &Path, store: &Path) -> Runtime {
     }
 }
 
+/// Registers `code` as a global-first project in the fixture's store.
+fn global_first(f: &Fixture) {
+    let out = spec(
+        &f.code,
+        &["project", "init", "--mode", "global-first"],
+        &[("VIBE_STORE", f.store.to_str().unwrap())],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+}
+
 fn home_of(cwd: &Path, store: &Path) -> Home {
     home(&runtime(cwd, store), &ContextSelector::default()).unwrap()
 }
@@ -61,12 +71,7 @@ fn a_repo_with_a_spec_uses_its_spec_root() {
 #[test]
 fn a_global_first_project_uses_the_store_spec_root() {
     let f = fixture("memory-global");
-    let out = spec(
-        &f.code,
-        &["project", "init", "--mode", "global-first"],
-        &[("VIBE_STORE", f.store.to_str().unwrap())],
-    );
-    assert_eq!(out.code, 0, "{}", out.stderr);
+    global_first(&f);
     let h = home_of(&f.code, &f.store);
     assert_eq!(h.place, PlaceKind::StoreSpec);
     assert!(h.dir.starts_with(&f.store), "{}", h.dir.display());
@@ -182,8 +187,7 @@ fn status(f: &Fixture) -> String {
 fn spec_fixture(name: &str) -> Fixture {
     let f = fixture(name);
     write(&f.code, "docs/spec/product.md", "# P\n");
-    git(&f.code, DATE, &["add", "-A"]);
-    git(&f.code, DATE, &["commit", "-qm", "spec"]);
+    commit(&f);
     f
 }
 
@@ -195,8 +199,7 @@ fn learn_appends_an_entry_that_for_returns() {
         "docs/spec/lessons.md",
         "# Lessons\n\n### Older\n**Rule:** Keep me.\n",
     );
-    git(&f.code, DATE, &["add", "-A"]);
-    git(&f.code, DATE, &["commit", "-qm", "lesson"]);
+    commit(&f);
     let text = "Quote every path that a script passes to git, because a space splits it in two";
     let out = memory(
         &f,
@@ -337,12 +340,7 @@ fn inside_a_flow_learn_still_saves() {
 #[test]
 fn a_global_first_project_saves_to_the_store_spec_root() {
     let f = fixture("memory-learn-global");
-    let out = spec(
-        &f.code,
-        &["project", "init", "--mode", "global-first"],
-        &[("VIBE_STORE", f.store.to_str().unwrap())],
-    );
-    assert_eq!(out.code, 0, "{}", out.stderr);
+    global_first(&f);
     for text in ["Kept in the store", "And a second"] {
         let out = memory(&f, &f.code, &["learn", text]);
         assert_eq!(out.code, 0, "{}", out.stderr);
@@ -928,12 +926,7 @@ fn a_failed_write_loses_no_entry() {
 #[test]
 fn a_global_first_project_stays_usable_after_cleanup() {
     let f = fixture("memory-clean-global");
-    let out = spec(
-        &f.code,
-        &["project", "init", "--mode", "global-first"],
-        &[("VIBE_STORE", f.store.to_str().unwrap())],
-    );
-    assert_eq!(out.code, 0, "{}", out.stderr);
+    global_first(&f);
     for text in ["One", "Two", "Three"] {
         run_ok(&f, &["learn", text]);
     }
