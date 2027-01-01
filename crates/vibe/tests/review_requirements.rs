@@ -431,3 +431,195 @@ fn deterministic_blockers_do_not_mark_a_failed_host_attempt_complete() {
     assert_eq!(receipt["complete"], false, "{receipt}");
     assert_eq!(receipt["verdict"], "human_needed", "{receipt}");
 }
+
+#[test]
+fn task5_agent_reflow_is_proposed_separately_and_applied_once() {
+    let fx = spec_review_fixture("spec-repair-reflow");
+    let target = "docs/spec/tech/repair-motion.md";
+    let header =
+        "---\ntype: tech\napplies: [src/invoicer]\nupdated: 2027-01-01\n---\n\n# Repair motion\n\n";
+    let before =
+        format!("{header}Two short sentences stay on one line. Keep each word.\n\nEnd of note.\n");
+    let after =
+        format!("{header}Two short sentences stay on one line.\nKeep each word.\n\nEnd of note.\n");
+    put(&fx.repo, target, &before);
+    put(&fx.repo, "src/invoicer/store.py", "# Another staged edit\n");
+    git(&fx.repo, &["add", "--", target, "src/invoicer/store.py"]);
+    put(
+        &fx.repo,
+        "src/invoicer/store.py",
+        "# Another unstaged edit\n",
+    );
+    let index = fs::read(fx.repo.join(".git/index")).unwrap();
+    let mode = {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(fx.repo.join(target), fs::Permissions::from_mode(0o640)).unwrap();
+        0o640
+    };
+    let mock = |replacement: &str| {
+        let reply = |value: serde_json::Value| {
+            serde_json::json!({
+                "type":"result", "subtype":"success", "result": value.to_string()
+            })
+        };
+        let reviewer = reply(serde_json::json!({"authorization":"not_needed","findings":[
+            {"severity":"should_fix","category":"maintainability","summary":"Wrap the opening paragraph.",
+             "evidence":[{"file":target,"line":9}]}
+        ]}));
+        let verifier = reply(serde_json::json!({"verdict":"confirmed"}));
+        let repair = reply(
+            serde_json::json!({"replacement":replacement,"reason":"Wrap the cited paragraph at the sentence boundary."}),
+        );
+        fx.home.write_exec(
+            "bin/claude",
+            &format!(
+                r#"#!/bin/sh
+set -eu
+prompt=$(cat)
+case "$prompt" in
+  *"Propose a presentation-only repair"*) cat <<'END'
+{repair}
+END
+  ;;
+  *"Finding under verification"*) cat <<'END'
+{verifier}
+END
+  ;;
+  *) cat <<'END'
+{reviewer}
+END
+  ;;
+esac
+"#
+            ),
+        );
+    };
+    mock(&after);
+    let (_code, review) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(review["complete"], true, "{review}");
+    let review_id = review["run_id"].as_str().unwrap();
+    let preview = |out: &str| {
+        fx.home.vibe_in(
+            &fx.repo,
+            &[
+                "spec",
+                "fix",
+                "--agent",
+                "--base",
+                "main",
+                "--review",
+                review_id,
+                "--host",
+                "claude",
+                "--proposal-out",
+                out,
+                "--json",
+                "--",
+                target,
+            ],
+            &[],
+        )
+    };
+
+    let format = fx.home.vibe_in(
+        &fx.repo,
+        &["spec", "format", "--dry-run", "--json", "--", target],
+        &[],
+    );
+    assert_eq!(format.code, 0, "{}", format.stderr);
+    assert!(format.text().contains("unchanged"), "{}", format.text());
+    mock(&after.replace("Keep each word.", "Lose a word."));
+    let no = preview("../bad-plan.json");
+    assert_eq!(no.code, 1, "{}", no.text());
+    assert!(!fx.home.path("bad-plan.json").exists());
+    mock(&after);
+    let out = preview("../repair.json");
+    assert_eq!(out.code, 0, "{} {}", out.text(), out.stderr);
+    let plan: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(plan["status"], "proposed");
+    assert!(
+        plan["proposal"]["diff"]
+            .as_str()
+            .unwrap()
+            .contains("+Keep each word.")
+    );
+    assert_eq!(fs::read_to_string(fx.repo.join(target)).unwrap(), before);
+    assert_eq!(fs::read(fx.repo.join(".git/index")).unwrap(), index);
+    let id = plan["id"].as_str().unwrap();
+    let apply = |file: &str, approve: &str| {
+        fx.home.vibe_in(
+            &fx.repo,
+            &[
+                "spec",
+                "fix",
+                "--apply-plan",
+                file,
+                "--approve",
+                approve,
+                "--json",
+            ],
+            &[],
+        )
+    };
+    assert_eq!(apply("../repair.json", "wrong").code, 1);
+    let bytes = fs::read(fx.home.path("repair.json")).unwrap();
+    let mut edited = bytes.clone();
+    edited.push(b'\n');
+    fs::write(fx.home.path("edited.json"), edited).unwrap();
+    assert_eq!(apply("../edited.json", id).code, 1);
+    // A changed working candidate, even outside the target, is stale.
+    put(&fx.repo, "src/invoicer/store.py", "# A different edit\n");
+    assert_eq!(apply("../repair.json", id).code, 1);
+    put(
+        &fx.repo,
+        "src/invoicer/store.py",
+        "# Another unstaged edit\n",
+    );
+    let (left, right) = std::thread::scope(|scope| {
+        let left = scope.spawn(|| apply("../repair.json", id));
+        let right = scope.spawn(|| apply("../repair.json", id));
+        (left.join().unwrap(), right.join().unwrap())
+    });
+    let applied = |out: &common::Out| {
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()["status"] == "applied"
+    };
+    assert_ne!(
+        applied(&left),
+        applied(&right),
+        "{} / {}",
+        left.text(),
+        right.text()
+    );
+    let out = if applied(&left) { left } else { right };
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["status"], "applied", "{} {}", report, out.stderr);
+    assert_eq!(report["review_required"], true);
+    assert!(report["validation"]["findings"].is_array(), "{report}");
+    assert_eq!(fs::read_to_string(fx.repo.join(target)).unwrap(), after);
+    assert_eq!(
+        fs::read_to_string(fx.repo.join("src/invoicer/store.py")).unwrap(),
+        "# Another unstaged edit\n"
+    );
+    assert_eq!(fs::read(fx.repo.join(".git/index")).unwrap(), index);
+    use std::os::unix::fs::PermissionsExt as _;
+    assert_eq!(
+        fs::metadata(fx.repo.join(target))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        mode
+    );
+    // Restore the old bytes on the same inode to reproduce the original
+    // candidate. The single-use record still refuses the proposal.
+    put(&fx.repo, target, &before);
+    let repeated = apply("../repair.json", id);
+    assert_eq!(repeated.code, 1);
+    assert!(
+        repeated.text().contains("already used"),
+        "{}",
+        repeated.text()
+    );
+    assert_eq!(fs::read_to_string(fx.repo.join(target)).unwrap(), before);
+    assert!(!fx.repo.join(".vibe/run/flow/evidence").exists());
+}

@@ -27,6 +27,7 @@ mod drift;
 mod execution;
 mod feature_ops;
 mod format;
+pub use format::{AgentEdit, agent_repair_source, apply_agent_edit, preview_agent_edit};
 mod frontmatter;
 mod git;
 mod hook;

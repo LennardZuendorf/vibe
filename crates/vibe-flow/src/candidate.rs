@@ -88,6 +88,21 @@ pub fn snapshot(root: &Path) -> Result<String, String> {
 pub fn snapshot_tracked_untracked(root: &Path) -> Result<String, String> {
     snapshot_listing(root, NOT_IGNORED)
 }
+/// The Spec publisher holds this lock while rechecking its review receipt.
+/// Tracked instances of the name stay in scope like any other tracked file.
+pub(crate) fn spec_review_snapshot(root: &Path) -> Result<String, String> {
+    const LOCK: &[u8] = b".vibe/run/spec-documents.lock";
+    let mut names = entries(root, NOT_IGNORED)?;
+    if names.iter().any(|name| name == LOCK)
+        && !head_files(root)?.contains(LOCK)
+        && !listed(root, &["ls-files", "--cached", "-z"])?
+            .iter()
+            .any(|name| name == LOCK)
+    {
+        names.retain(|name| name != LOCK);
+    }
+    snapshot_of(root, &names)
+}
 /// The file of a review run that names the tree it saw, for the Stop gate.
 const TREE: &str = "tree.json";
 

@@ -578,11 +578,256 @@ fn replace(
     result
 }
 
+/// The complete replacement is accepted only after it matches the local repair proof.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentEdit {
+    pub before: String,
+    pub after: String,
+    pub identity: String,
+}
+
+fn agent_note(context: &SpecContext, path: &Path) -> Result<(Note, String), String> {
+    let relative = path
+        .strip_prefix(&context.spec_root)
+        .map_err(|_| "path is outside the spec root")?;
+    if context.mode != StorageMode::RepoFirst || !relative.starts_with("tech") {
+        return Err("agent repair is limited to repo-first technical notes".into());
+    }
+    let note = inspect(&context.spec_root, path)?;
+    if note.bytes.len() > 16 * 1024 || protected_content(&note.bytes) {
+        return Err("protected or oversized technical note".into());
+    }
+    let before = String::from_utf8(note.bytes.clone()).map_err(|e| e.to_string())?;
+    if before
+        .lines()
+        .any(|line| line.trim_start().starts_with("### Requirement:"))
+        || !crate::frontmatter::parse(&note.bytes).is_some_and(|f| f.scalar("type") == Some("tech"))
+    {
+        return Err("agent repair requires a typed technical note without requirements".into());
+    }
+    Ok((note, before))
+}
+
+fn plain_words(paragraph: &str, eol: &str) -> Option<String> {
+    let lines: Vec<_> = paragraph.split(eol).collect();
+    lines
+        .iter()
+        .all(|line| {
+            line.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && line.split(' ').all(|word| {
+                    !word.is_empty()
+                        && word
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b",.!?':".contains(&b))
+                })
+        })
+        .then(|| lines.join(" "))
+}
+
+/// Only one blank-delimited plain prose paragraph can be reflowed. Its
+/// words and punctuation stay identical and it must intersect cited evidence.
+fn paragraph_reflow(before: &str, after: &str, evidence: &[usize]) -> Result<(), String> {
+    let (_, eol) = native(before.as_bytes())?;
+    let (_, new_eol) = native(after.as_bytes())?;
+    let body = frontmatter_end(before, eol)?;
+    let reject = || "replacement is outside the presentation-only repair pilot".to_owned();
+    if eol != new_eol
+        || !after.starts_with(&before[..body])
+        || before[body..].contains(['`', '<', '~'])
+    {
+        return Err(reject());
+    }
+    let delimiter = format!("{eol}{eol}");
+    let old: Vec<_> = before[body..].split(&delimiter).collect();
+    let new: Vec<_> = after[body..].split(&delimiter).collect();
+    if old.len() != new.len() {
+        return Err(reject());
+    }
+    let mut changed = old
+        .iter()
+        .zip(new)
+        .enumerate()
+        .filter(|(_, (a, b))| **a != *b);
+    let Some((index, (a, b))) = changed.next() else {
+        return Err(reject());
+    };
+    // Guard both paragraph boundaries, including the final one: no change to
+    // terminators, list or heading structure is within this proof.
+    if index == 0
+        || index + 1 == old.len()
+        || changed.next().is_some()
+        || plain_words(a, eol).is_none()
+        || plain_words(a, eol) != plain_words(b, eol)
+    {
+        return Err(reject());
+    }
+    let start = 1
+        + before[..body].matches(eol).count()
+        + old[..index]
+            .iter()
+            .map(|p| p.matches(eol).count() + 2)
+            .sum::<usize>();
+    let end = start + a.matches(eol).count();
+    if !evidence.iter().any(|line| (start..=end).contains(line)) {
+        return Err("reflow does not intersect the confirmed evidence".into());
+    }
+    Ok(())
+}
+
+fn agent_edit(
+    context: &SpecContext,
+    path: &Path,
+    after: &str,
+    evidence: &[usize],
+) -> Result<(Note, AgentEdit), String> {
+    let (note, before) = agent_note(context, path)?;
+    if after.len() > 16 * 1024 || after == before {
+        return Err("expected a bounded presentation change".into());
+    }
+    if note
+        .limit
+        .is_some_and(|limit| after.lines().count() > limit)
+    {
+        return Err("repair would exceed the document line budget".into());
+    }
+    paragraph_reflow(&before, after, evidence)?;
+    #[cfg(unix)]
+    let identity = {
+        use std::os::unix::fs::MetadataExt as _;
+        format!(
+            "{}:{}:{}",
+            note.identity.dev(),
+            note.identity.ino(),
+            note.identity.mode()
+        )
+    };
+    #[cfg(not(unix))]
+    let identity = format!(
+        "{:?}:{}",
+        note.identity.created(),
+        note.identity.permissions().readonly()
+    );
+    Ok((
+        note,
+        AgentEdit {
+            before,
+            after: after.to_owned(),
+            identity,
+        },
+    ))
+}
+
+/// Read the exact preimage after checking that the note is eligible.
+pub fn agent_repair_source(runtime: &Runtime, path: &Path) -> Result<String, SpecError> {
+    let context = crate::context::resolve_locked(runtime, &ContextSelector::default())?;
+    agent_note(&context, path)
+        .map(|(_, source)| source)
+        .map_err(error)
+}
+
+/// Prove the replacement is a safe reflow of the cited paragraph.
+pub fn preview_agent_edit(
+    runtime: &Runtime,
+    path: &Path,
+    after: &str,
+    evidence: &[usize],
+) -> Result<AgentEdit, SpecError> {
+    let context = crate::context::resolve_locked(runtime, &ContextSelector::default())?;
+    agent_edit(&context, path, after, evidence)
+        .map(|(_, edit)| edit)
+        .map_err(error)
+}
+
+/// Recompute the allowlist and publish under the existing checkout writer lock.
+/// The adapter verifies and consumes the private approval while holding that lock.
+pub fn apply_agent_edit(
+    runtime: &Runtime,
+    path: &Path,
+    expected: &AgentEdit,
+    evidence: &[usize],
+    approve: impl FnOnce() -> Result<(), String>,
+    policy: &SpecWritePolicy,
+) -> Result<Value, SpecError> {
+    let selector = ContextSelector::default();
+    let initial = crate::context::resolve_locked(runtime, &selector)?;
+    let api = SpecApi::new(runtime.clone())?;
+    let mut validation = Value::Null;
+    crate::transaction::quality_write(&api, &selector, &initial, |current| {
+        let (note, actual) = agent_edit(current, path, &expected.after, evidence).map_err(error)?;
+        if &actual != expected {
+            return Err(error("the approved bytes or file identity changed"));
+        }
+        let root = current.require_code()?;
+        let relative = path
+            .strip_prefix(root)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or_else(|| error("path is outside the checkout or is not UTF-8"))?;
+        let check = || {
+            if let Some(reason) = policy(root, &relative.replace('\\', "/"))? {
+                return Err(format!("agent repair cannot apply on a warning: {reason}"));
+            }
+            Ok(())
+        };
+        check().map_err(error)?;
+        approve().map_err(error)?;
+        let plan = Planned {
+            row: 0,
+            note,
+            after: actual.after.into_bytes(),
+        };
+        replace(&plan, || {
+            let fresh = crate::context::resolve_for_routing(runtime, &selector)
+                .map_err(|e| e.to_string())?;
+            crate::transaction::same_selection(current, &fresh).map_err(|e| e.to_string())?;
+            if current.code_head != fresh.code_head {
+                return Err("selected code or spec changed".into());
+            }
+            check()?;
+            let (bytes, identity) = read_regular(&fresh.spec_root, path)?;
+            if !same_identity(&plan.note.identity, &identity) || bytes != plan.note.bytes {
+                return Err("file bytes, mode or identity changed since approval".into());
+            }
+            Ok(None)
+        })
+        .map_err(error)?;
+        validation = match crate::validate::context_result(
+            runtime,
+            current,
+            crate::ValidationScope::WithCode,
+            false,
+        ) {
+            Ok(validated) => validated.value(),
+            Err(why) => json!({"incomplete": true, "reason": why.to_string()}),
+        };
+        Ok(())
+    })?;
+    Ok(validation)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn task5_plain_reflow_preserves_words_and_uses_the_cited_paragraph() {
+        let start = "---\ntype: tech\n---\n\n# Topic\n\n";
+        let before = format!("{start}One sentence. Another sentence.\n\nLast paragraph.\n");
+        let reflow = format!("{start}One sentence.\nAnother sentence.\n\nLast paragraph.\n");
+        assert!(paragraph_reflow(&before, &reflow, &[7]).is_ok());
+        assert!(paragraph_reflow(&before, &reflow, &[9]).is_err());
+        for after in [
+            reflow.replace("Another", "Different"),
+            reflow.replace("Another sentence.", "- Another sentence."),
+            reflow.replace("One sentence.\n", "One sentence.  \n"),
+            reflow.replace("Last paragraph.", "Changed paragraph."),
+        ] {
+            assert!(paragraph_reflow(&before, &after, &[7]).is_err(), "{after}");
+        }
+    }
 
     #[test]
     fn task_3_a_later_concurrent_edit_keeps_earlier_writes_and_its_own_bytes() {

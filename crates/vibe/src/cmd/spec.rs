@@ -28,6 +28,17 @@ pub fn run(invocation: Invocation<'_>) -> u8 {
     if argv.get(1).is_some_and(|word| word == "review") {
         return review::run(&argv[1..]);
     }
+    if argv.get(1).is_some_and(|word| word == "fix") {
+        let options: Vec<_> = argv[2..].iter().take_while(|word| *word != "--").collect();
+        let agent = options.iter().any(|word| *word == "--agent");
+        if agent
+            || options.iter().any(|word| {
+                *word == "--apply-plan" || word.to_string_lossy().starts_with("--apply-plan=")
+            })
+        {
+            return repair::run(&argv[1..], agent);
+        }
+    }
     vibe_spec::run_process_with_policy(argv, Some(&check_policy))
 }
 
@@ -57,3 +68,6 @@ fn check_policy(root: &std::path::Path, relative: &str) -> Result<Option<String>
 
 #[path = "spec_review.rs"]
 mod review;
+
+#[path = "spec_repair.rs"]
+mod repair;

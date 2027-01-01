@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "id": "spec-fix-1111111111111111111111111111111111111111",
+  "proposal": {
+    "binding": {
+      "profile": "spec-review-v1",
+      "root": "/checkout",
+      "scope": "docs/spec",
+      "base_ref": "main",
+      "base": "2222222222222222222222222222222222222222",
+      "branch_point": "3333333333333333333333333333333333333333",
+      "candidate": "git-object:4444444444444444444444444444444444444444"
+    },
+    "review": "spec-55555555555555555555555555555555",
+    "target": "docs/spec/tech/path-handling.md",
+    "edit": {
+      "before": "---\ntype: tech\n---\n\n# Path handling\n\nResolve the path locally. Preserve the separator.\n\nPaths remain relative.\n",
+      "after": "---\ntype: tech\n---\n\n# Path handling\n\nResolve the path locally.\nPreserve the separator.\n\nPaths remain relative.\n",
+      "identity": "7:8:33184"
+    },
+    "findings": [
+      {
+        "id": "finding-1",
+        "verdict": "confirmed",
+        "evidence": [
+          {
+            "file": "docs/spec/tech/path-handling.md",
+            "line": 7
+          }
+        ]
+      }
+    ],
+    "reason": "Wrap the cited paragraph at the sentence boundary.",
+    "diff": "diff --git a/before.md b/after.md\n--- a/before.md\n+++ b/after.md\n@@ -7 +7,2 @@\n-Resolve the path locally. Preserve the separator.\n+Resolve the path locally.\n+Preserve the separator.\n"
+  }
+}

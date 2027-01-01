@@ -243,3 +243,41 @@ fn spec_quality_task_3_refuses_a_selected_symlink_and_outside_file() {
     assert!(out.text().contains("symlink"));
     assert_eq!(std::fs::read(outside).unwrap(), b"# Outside");
 }
+
+#[test]
+fn task5_agent_fix_requires_a_current_completed_spec_review() {
+    let home = Home::new("agent-fix-missing-review");
+    home.write("docs/spec/tech/guide.md", "# Guide");
+    let out = home.vibe(
+        &[
+            "spec",
+            "fix",
+            "--agent",
+            "--base",
+            "main",
+            "--review",
+            "missing",
+            "--proposal-out",
+            "../plan.json",
+            "--json",
+            "--",
+            "docs/spec/tech/guide.md",
+        ],
+        &[],
+    );
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["status"], "refused");
+    assert_eq!(
+        std::fs::read(home.path("docs/spec/tech/guide.md")).unwrap(),
+        b"# Guide"
+    );
+}
+
+#[test]
+fn task5_apply_demands_an_explicit_approval() {
+    let home = Home::new("agent-fix-no-approval");
+    let out = home.vibe(&["spec", "fix", "--apply-plan", "plan.json"], &[]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    assert!(out.stderr.contains("--approve"), "{}", out.stderr);
+}

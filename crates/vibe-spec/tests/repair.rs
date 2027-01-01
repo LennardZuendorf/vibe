@@ -51,3 +51,27 @@ fn task_3_fix_does_not_choose_between_identical_moved_targets() {
     assert_eq!(out.code, 1, "{}", out.text());
     assert!(out.text().contains("ambiguous"));
 }
+
+#[test]
+fn task5_agent_proposal_schema_describes_private_proof() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../contracts/spec-repair-proposal.schema.json"
+    ))
+    .unwrap();
+    let proposal = &schema["properties"]["proposal"];
+    for field in [
+        "binding", "review", "target", "edit", "findings", "reason", "diff",
+    ] {
+        assert!(
+            proposal["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry == field)
+        );
+    }
+    assert_eq!(
+        proposal["properties"]["edit"]["additionalProperties"],
+        false
+    );
+}

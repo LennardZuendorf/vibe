@@ -16,6 +16,7 @@ vibe-core = { workspace = true }
 vibe-flow = { workspace = true }
 vibe-spec = { workspace = true }
 clap = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 ratatui-core = { workspace = true }
 ratatui-crossterm = { workspace = true }
