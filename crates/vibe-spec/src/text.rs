@@ -114,6 +114,10 @@ impl Fences {
         Fences(None)
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// Feeds one line; true when it is a fence delimiter or inside a fence.
     pub fn skip(&mut self, line: &[u8]) -> bool {
         if let Some((ch, len)) = self.0 {

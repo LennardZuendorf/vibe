@@ -98,3 +98,148 @@ fn spec_quality_task_1_legacy_commands_match_the_multicall_alias() {
         }
     }
 }
+
+#[test]
+fn spec_quality_task_3_preview_formats_only_explicit_paths() {
+    let home = Home::new("spec-quality-format");
+    let path = "docs/spec/product.md";
+    let original = "---\r\ntype: hub\r\n---\r\n# Product\r\nBody";
+    home.write(path, original);
+    let preview = home.vibe(&["spec", "format", "--dry-run", "--json", "--", path], &[]);
+    assert_eq!(preview.code, 0, "{}", preview.stderr);
+    let report: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(report["paths"][0]["status"], "changed");
+    assert_eq!(std::fs::read_to_string(home.path(path)).unwrap(), original);
+    let blocked = home.vibe(&["spec", "format", "--", path], &[]);
+    assert_eq!(blocked.code, 1, "{}", blocked.stderr);
+    assert_eq!(std::fs::read_to_string(home.path(path)).unwrap(), original);
+}
+
+#[test]
+fn spec_quality_task_3_formats_without_changing_the_index_or_mode() {
+    use std::{fs, process::Command};
+    let home = Home::new("spec-quality-format-write");
+    let a = "docs/spec/tech/a.md";
+    let b = "docs/spec/tech/b.md";
+    let front = "---\r\ntype: tech\r\nunknown: {x: 2} # keep\r\n---\r\n";
+    let prose = "# Title\r\n- item  \r\n  continuation\r\n\r\n| A | B |\r\n| - | - |\r\n\r\n```\r\n# code  \r\n```\r\n\r\nEnd";
+    let before = format!("{front} \t\r\n\r\n{prose}");
+    let after = format!("{front}\r\n{prose}\r\n");
+    home.write(a, "# Staged\n");
+    for args in [&["init", "-q"][..], &["add", "--", a]] {
+        assert!(
+            Command::new("git")
+                .current_dir(&home.dir)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    home.write(a, &before);
+    home.write(b, "# Unrelated dirty\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(home.path(a), fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let index = fs::read(home.path(".git/index")).unwrap();
+    let out = home.vibe(
+        &["spec", "format", "--", a, "docs/spec/tech/missing.md"],
+        &[],
+    );
+    assert_eq!(out.code, 1, "{}{}", out.stderr, out.text());
+    assert_eq!(fs::read_to_string(home.path(a)).unwrap(), before);
+    let out = home.vibe(&["spec", "format", "--", a], &[]);
+    assert_eq!(out.code, 0, "{}{}", out.stderr, out.text());
+    assert_eq!(fs::read_to_string(home.path(a)).unwrap(), after);
+    assert_eq!(
+        fs::read_to_string(home.path(b)).unwrap(),
+        "# Unrelated dirty\n"
+    );
+    assert_eq!(fs::read(home.path(".git/index")).unwrap(), index);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(home.path(a)).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
+    let out = home.vibe(&["spec", "format", "--", a], &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().starts_with("unchanged"));
+}
+
+#[test]
+fn spec_quality_task_3_fix_applies_only_the_destination_then_validates() {
+    use common::git::{commit_all, git, init_repo};
+    use std::fs;
+    let home = Home::new("spec-quality-fix-write");
+    init_repo(&home.dir);
+    let setup = home.vibe(&["spec", "init"], &[]);
+    assert_eq!(setup.code, 0, "{}", setup.stderr);
+    let root = "docs/spec/tech.md";
+    let guide = "docs/spec/tech/guide.md";
+    let old = "docs/spec/tech/old.md";
+    let new = "docs/spec/tech/new.md";
+    let front = "---\ntype: tech\napplies: src/app.rs\nupdated: 2027-01-01\n---\n\n";
+    let hub = fs::read_to_string(home.path(root)).unwrap();
+    home.write(root, &format!("{hub}\n[Guide](tech/guide.md)\n"));
+    home.write(
+        guide,
+        &format!("{front}# Guide\n\nKeep [the `exact` label](old.md#the-anchor \"title\") here.\n"),
+    );
+    home.write(old, &format!("{front}# The anchor\n"));
+    commit_all(&home.dir, "base");
+    git(&home.dir, &["mv", old, new]);
+    let index = fs::read(home.path(".git/index")).unwrap();
+    let applied = home.vibe(&["spec", "fix", "--json", "--", guide], &[]);
+    assert_eq!(applied.code, 0, "{}{}", applied.stderr, applied.text());
+    let report: serde_json::Value = serde_json::from_slice(&applied.stdout).unwrap();
+    assert_eq!(report["paths"][0]["status"], "changed", "{report}");
+    assert_eq!(report["validation"]["errors"], 0, "{report}");
+    assert_eq!(
+        fs::read_to_string(home.path(guide)).unwrap(),
+        format!("{front}# Guide\n\nKeep [the `exact` label](new.md#the-anchor \"title\") here.\n")
+    );
+    assert_eq!(fs::read(home.path(".git/index")).unwrap(), index);
+}
+
+#[test]
+fn spec_quality_task_3_format_obeys_project_policy_as_root() {
+    let home = Home::new("spec-quality-format-policy");
+    let path = "docs/spec/tech/one.md";
+    home.write(path, "# Note");
+    home.write(
+        ".agents/flow/state-machine.json",
+        include_str!("../../../flow/state-machine.json"),
+    );
+    home.write(".agents/flow/content/policy.json", r#"{"version":1,"rules":[{"id":"actor","match":"docs/spec/tech/*","arms":[{"states":"*","actor":"root","verdict":"block","reason":"root holds this note"},{"states":"*","verdict":"allow","reason":""}]}]}"#);
+    let out = home.vibe(&["spec", "format", "--", path], &[]);
+    assert_eq!(out.code, 1, "{}{}", out.stderr, out.text());
+    assert!(
+        out.text().contains("root holds this note"),
+        "{}",
+        out.text()
+    );
+    assert_eq!(std::fs::read(home.path(path)).unwrap(), b"# Note");
+}
+
+#[cfg(unix)]
+#[test]
+fn spec_quality_task_3_refuses_a_selected_symlink_and_outside_file() {
+    let home = Home::new("spec-quality-format-escape");
+    home.write("docs/spec/product.md", "# Product\n");
+    home.write("outside.md", "# Outside");
+    let outside = home.path("outside.md");
+    let link = home.path("docs/spec/linked.md");
+    let out = home.vibe(&["spec", "format", "--", "outside.md"], &[]);
+    assert_eq!(out.code, 1, "{}", out.text());
+    assert!(out.text().contains("outside the spec root"));
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let out = home.vibe(&["spec", "format", "--", "docs/spec/linked.md"], &[]);
+    assert_eq!(out.code, 1, "{}", out.text());
+    assert!(out.text().contains("symlink"));
+    assert_eq!(std::fs::read(outside).unwrap(), b"# Outside");
+}

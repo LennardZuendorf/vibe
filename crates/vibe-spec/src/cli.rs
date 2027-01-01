@@ -34,6 +34,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Format explicit spec Markdown without reserializing it.
+    Format {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(last = true, required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+    },
+    /// Repair a single proven local-link rename.
+    Fix {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(last = true, required = true, value_name = "PATH")]
+        path: PathBuf,
+    },
     /// Save and read lessons, also in a repository without a spec.
     Memory {
         #[command(subcommand)]
@@ -443,7 +461,7 @@ pub fn run_cli(
     input: &mut dyn std::io::Read,
 ) -> crate::CommandOutput {
     match parse(argv) {
-        Ok(cli) => execute(cli, argv, runtime, input),
+        Ok(cli) => execute(cli, argv, runtime, input, None),
         Err(output) => output,
     }
 }
@@ -1141,6 +1159,14 @@ pub fn run_cli_from_process(
     argv: &[OsString],
     input: &mut dyn std::io::Read,
 ) -> crate::CommandOutput {
+    process_output(argv, input, None)
+}
+
+fn process_output(
+    argv: &[OsString],
+    input: &mut dyn std::io::Read,
+    policy: Option<&crate::SpecWritePolicy>,
+) -> crate::CommandOutput {
     let cli = match parse(argv) {
         Ok(cli) => cli,
         Err(output) => return output,
@@ -1158,7 +1184,7 @@ pub fn run_cli_from_process(
             };
         }
     };
-    execute(cli, argv, &runtime, input)
+    execute(cli, argv, &runtime, input, policy)
 }
 
 fn parse(argv: &[OsString]) -> Result<Cli, crate::CommandOutput> {
@@ -1182,6 +1208,7 @@ fn execute(
     argv: &[OsString],
     runtime: &crate::Runtime,
     input: &mut dyn std::io::Read,
+    policy: Option<&crate::SpecWritePolicy>,
 ) -> crate::CommandOutput {
     if matches!(cli.command, Command::Mcp { .. }) {
         return crate::CommandOutput {
@@ -1290,6 +1317,32 @@ fn execute(
         checkout: cli.checkout.clone(),
         branch: cli.branch.clone(),
     };
+    let edit = match &cli.command {
+        Command::Format {
+            dry_run,
+            json,
+            paths,
+        } => Some(crate::format::Edit {
+            fix: false,
+            dry_run: *dry_run,
+            json: *json,
+            paths,
+        }),
+        Command::Fix {
+            dry_run,
+            json,
+            path,
+        } => Some(crate::format::Edit {
+            fix: true,
+            dry_run: *dry_run,
+            json: *json,
+            paths: std::slice::from_ref(path),
+        }),
+        _ => None,
+    };
+    if let Some(edit) = edit {
+        return crate::format::run(&domain_runtime, &selector, edit, policy);
+    }
     if let Command::Validate {
         pre_merge: true,
         strict,
@@ -1494,6 +1547,7 @@ fn execute(
             },
         ),
         Command::Plan { feature, json } => query::plan(&cx, &found, &feature, json),
+        Command::Format { .. } | Command::Fix { .. } => unreachable!("quality handled above"),
         Command::CheckDrift {
             pre_merge,
             json,
@@ -2359,6 +2413,11 @@ fn op_render(
 /// Streaming binary boundary shared by the central and compatibility executables.
 /// Parsing precedes cwd capture; buffered library APIs never claim process stdio.
 pub fn run_process(argv: &[OsString]) -> u8 {
+    run_process_with_policy(argv, None)
+}
+
+/// Use the unified CLI's policy adapter for authoring.
+pub fn run_process_with_policy(argv: &[OsString], policy: Option<&crate::SpecWritePolicy>) -> u8 {
     use std::io::Write;
     let out = match parse(argv) {
         Err(out) => out,
@@ -2396,7 +2455,7 @@ pub fn run_process(argv: &[OsString]) -> u8 {
                 }
             };
         }
-        Ok(_) => run_cli_from_process(argv, &mut std::io::stdin()),
+        Ok(_) => process_output(argv, &mut std::io::stdin(), policy),
     };
     let _ = std::io::stdout().lock().write_all(&out.stdout);
     let _ = std::io::stderr().lock().write_all(&out.stderr);

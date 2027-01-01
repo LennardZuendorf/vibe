@@ -324,7 +324,10 @@ pub(crate) fn resolve_controlled(
     context.refresh = summary;
     Ok(context)
 }
-fn same_selection(initial: &SpecContext, current: &SpecContext) -> Result<(), SpecError> {
+pub(crate) fn same_selection(
+    initial: &SpecContext,
+    current: &SpecContext,
+) -> Result<(), SpecError> {
     if initial.project_id != current.project_id
         || initial.mode != current.mode
         || initial.checkout != current.checkout
@@ -840,6 +843,19 @@ pub(crate) fn read_legacy_preview<T>(
     let result = action(&context)?;
     let current = context.ensure_matches(resolve_selection(api, selector, Some(roots), true)?)?;
     Ok((current, result))
+}
+
+/// Serialize repo-first quality writes without invoking recovery or refresh.
+pub(crate) fn quality_write(
+    api: &SpecApi,
+    selector: &ContextSelector,
+    initial: &SpecContext,
+    action: impl FnOnce(&SpecContext) -> Result<(), SpecError>,
+) -> Result<(), SpecError> {
+    let locked = Locked::acquire(api, initial)?;
+    let current = initial.ensure_current(&api.runtime, selector)?;
+    locked.admit_storage(api, &current)?;
+    action(&current)
 }
 
 pub(crate) fn preview_locked<T>(

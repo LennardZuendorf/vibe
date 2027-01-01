@@ -25,5 +25,29 @@ pub fn run(invocation: Invocation<'_>) -> u8 {
         }
         Invocation::Alias(argv) => argv,
     };
-    vibe_spec::run_process(argv)
+    vibe_spec::run_process_with_policy(argv, Some(&check_policy))
+}
+
+fn check_policy(root: &std::path::Path, relative: &str) -> Result<Option<String>, String> {
+    use vibe_flow::{
+        paths::{FlowPaths, Process},
+        policy::{Actor, Verdict, decide_as, load_policy_paths},
+    };
+    let paths = FlowPaths::resolve(Some(root), None, root, &Process)
+        .with_embedded(crate::payload::flow_embedding());
+    let cursor = vibe_flow::cursor::read_cursor(&paths)
+        .map_err(|why| format!("cannot read Flow cursor: {why}"))?;
+    let loaded = load_policy_paths(&paths);
+    if !loaded.errors.is_empty() || loaded.policy.rules.is_empty() {
+        return Err(format!(
+            "no usable Flow policy: {}",
+            loaded.errors.join("; ")
+        ));
+    }
+    let decision = decide_as(&loaded.policy, relative, &cursor.state, Some(Actor::Root));
+    match decision.verdict {
+        Verdict::Allow => Ok(None),
+        Verdict::Warn => Ok(Some(decision.reason)),
+        Verdict::Block => Err(decision.reason),
+    }
 }
