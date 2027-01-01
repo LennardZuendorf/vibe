@@ -139,8 +139,8 @@ fn shipped_frontmatter_is_valid_yaml() {
         }
     }
 
-    // Four trees (claude, codex, droid, omp) with nine skills each, five agents, two commands.
-    assert_eq!((skills, agents, commands), (36, 5, 2));
+    // Four trees (claude, codex, droid, omp) with nine skills each, seven agents, two commands.
+    assert_eq!((skills, agents, commands), (36, 7, 2));
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
@@ -242,8 +242,17 @@ fn skill_requirements_match_the_tooling_manifest() {
 
 #[test]
 fn spec_agents_declare_name_tools_and_model() {
-    for name in ["spec-health", "spec-promoter"] {
+    for name in [
+        "spec-consolidator",
+        "spec-promoter",
+        "spec-scout",
+        "spec-validator",
+    ] {
         let (fields, _) = source(&format!("spec/agents/{name}.md"));
+        assert!(
+            ["haiku", "sonnet"].contains(&field(&fields, "model")),
+            "{name}: model"
+        );
         assert_eq!(field(&fields, "name"), name);
         for key in ["description", "tools", "model"] {
             assert!(!field(&fields, key).is_empty(), "{name}: no `{key}`");
@@ -251,6 +260,15 @@ fn spec_agents_declare_name_tools_and_model() {
         let link = repo().join(format!(".claude/agents/{name}.md"));
         assert!(link.is_file(), "{name}: not wired into .claude/agents");
     }
+}
+
+#[test]
+fn the_consolidator_never_drops_rules() {
+    let text = fs::read_to_string(repo().join("spec/agents/spec-consolidator.md")).unwrap();
+    assert!(
+        text.lines()
+            .any(|l| l.contains("Never drop a requirement or a decision."))
+    );
 }
 
 #[test]

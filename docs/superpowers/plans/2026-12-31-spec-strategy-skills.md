@@ -164,16 +164,16 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
 - Consumes: `vibe spec for`, `vibe spec tidy --json`, `review-checklist.md`.
 - Produces: agents `spec-scout` (haiku), `spec-validator` (sonnet), `spec-consolidator` (sonnet); tools as in the design table.
 
-- [ ] **Step 1: Change the tests first.** `frontmatter.rs`: the spec agent list is the four names, with model in `haiku|sonnet`; the materialised agent count goes from 4 to 6. `setup.rs`: the OpenCode list has the four agent files and the plugin; scout and validator have `write: false` and `edit: false`, consolidator `write: true`; fix the index-based uses. `payload.rs`: ship `spec-validator.md` in place of `spec-health.md`. `hookengine.rs`: `vibe:spec-validator` is not a delegate. `frontmatter.rs` also gets `the_consolidator_never_drops_rules`: its body holds the line `Never drop a requirement or a decision.` (a rule of shipped agent text, free to run).
-- [ ] **Step 2: Run** `cargo test -p vibe -p vibe-spec --no-fail-fast` — FAIL: agent files missing.
-- [ ] **Step 3: Write the three agents**, each at most 40 lines, in the shape of `spec-promoter` (missing binary, `STATUS:` first line, no subagents, no waiting):
+- [x] **Step 1: Change the tests first.** `frontmatter.rs`: the spec agent list is the four names, with model in `haiku|sonnet`; the materialised agent count goes from 4 to 6. `setup.rs`: the OpenCode list has the four agent files and the plugin; scout and validator have `write: false` and `edit: false`, consolidator `write: true`; fix the index-based uses. `payload.rs`: ship `spec-validator.md` in place of `spec-health.md`. `hookengine.rs`: `vibe:spec-validator` is not a delegate. `frontmatter.rs` also gets `the_consolidator_never_drops_rules`: its body holds the line `Never drop a requirement or a decision.` (a rule of shipped agent text, free to run).
+- [x] **Step 2: Run** `cargo test -p vibe -p vibe-spec --no-fail-fast` — FAIL: agent files missing.
+- [x] **Step 3: Write the three agents**, each at most 40 lines, in the shape of `spec-promoter` (missing binary, `STATUS:` first line, no subagents, no waiting):
   - scout: `vibe spec for <paths>`, read the listed notes, report each applying requirement and decision with its path, and "no context owns this path" as printed.
   - validator: `vibe spec validate --strict --json`, `vibe spec check-drift --json`, then the checklist on the named change; last line `health: <n> error, <n> warning`. Never writes.
   - consolidator: without "apply:" it runs `vibe spec tidy --json`, reads the named notes and returns numbered proposals. With "apply: <numbers>" it does only those, holds the line `Never drop a requirement or a decision.` and lists their titles before and after, repoints links, refuses a file with uncommitted or untracked content, reports a blocked write, and runs `validate --strict`.
   In `spec-promoter.md` replace the last sentence of order 2 with `Shape changes go to the descriptions in tech.md, tech/ and contexts/. Never write principles, requirements or decisions (D56).`, and order 3 with `Never run --done. The main thread closes the feature.` (commands keep their backticks).
-- [ ] **Step 4: Register and remove.** Links, `setup.rs`, the skill's roles section (when to dispatch each; consolidator: show proposals, get a yes, dispatch with the numbers), README, AGENTS, capture script, fixtures and spec notes. The changelog says to delete an old `.opencode/agents/spec-health.md`.
-- [ ] **Step 5: Add the planted fixture**: a requirement without a scenario, a removed decision, a status line, a term defined twice, a dead `code:` entry. `run.sh` uses `set -euo pipefail`, takes no default action without `--yes-spend`, and says about $0.20 per run and case (D63). It has two optional cases: `validator` (finds the planted errors) and `consolidator` (a duplicated requirement and a stale note, "apply: all"; passes when every requirement title and decision file is still there, checked by code). Do not run it.
-- [ ] **Step 6: Check**
+- [x] **Step 4: Register and remove.** Links, `setup.rs`, the skill's roles section (when to dispatch each; consolidator: show proposals, get a yes, dispatch with the numbers), README, AGENTS, capture script, fixtures and spec notes. The changelog says to delete an old `.opencode/agents/spec-health.md`.
+- [x] **Step 5: Add the planted fixture**: a requirement without a scenario, a removed decision, a status line, a term defined twice, a dead `code:` entry. `run.sh` uses `set -euo pipefail`, takes no default action without `--yes-spend`, and says about $0.20 per run and case (D63). It has two optional cases: `validator` (finds the planted errors) and `consolidator` (a duplicated requirement and a stale note, "apply: all"; passes when every requirement title and decision file is still there, checked by code). Do not run it.
+- [x] **Step 6: Check**
 
   Run: `cargo test -p vibe -p vibe-spec -p vibe-flow --no-fail-fast && vibe spec validate --strict && task check`
   Expected: PASS
@@ -181,4 +181,4 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
   Expected: hits only inside the renamed capture, and in `docs/spec/decisions/d36-*` if S0's text keeps the name
   Run: `grep -n "milestone\|DONE\." spec/agents/spec-promoter.md`
   Expected: no output
-- [ ] **Step 7: Commit** `feat(spec)!: add scout, validator, consolidator`
+- [x] **Step 7: Commit** `feat(spec)!: add scout, validator, consolidator`

@@ -15,7 +15,9 @@ const HOOK: &str = include_str!("templates/pre-commit.sh");
 const PLUGIN: &str = include_str!("templates/opencode-plugin.js");
 const FRAGMENT: &str = include_str!("templates/agents-fragment.md");
 const PROMOTER: &str = include_str!("../../../spec/agents/spec-promoter.md");
-const HEALTH: &str = include_str!("../../../spec/agents/spec-health.md");
+const VALIDATOR: &str = include_str!("../../../spec/agents/spec-validator.md");
+const SCOUT: &str = include_str!("../../../spec/agents/spec-scout.md");
+const CONSOLIDATOR: &str = include_str!("../../../spec/agents/spec-consolidator.md");
 
 const HOOK_MARKER: &str = "# vibe-spec pre-commit v1";
 const MD_MARKER: &str = "<!-- vibe-spec:opencode v1 -->";
@@ -94,7 +96,12 @@ pub fn run(
         }));
     }
     if opts.opencode {
-        for (name, src) in [("spec-promoter", PROMOTER), ("spec-health", HEALTH)] {
+        for (name, src) in [
+            ("spec-promoter", PROMOTER),
+            ("spec-validator", VALIDATOR),
+            ("spec-scout", SCOUT),
+            ("spec-consolidator", CONSOLIDATOR),
+        ] {
             let path = project.join(".opencode/agents").join(format!("{name}.md"));
             add(opencode_agent(src)
                 .map_err(|e| format!("{name}: {e}"))

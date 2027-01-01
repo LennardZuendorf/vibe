@@ -61,7 +61,7 @@ fn parses_every_captured_payload() {
     }
     assert_eq!(n, 8);
 
-    let p = hook::parse(&fs::read(fixture("agent-spec-health.json")).unwrap()).unwrap();
+    let p = hook::parse(&fs::read(fixture("agent-subagent.json")).unwrap()).unwrap();
     assert_eq!(p.event, "PreToolUse");
     assert!(p.agent_id.is_some());
     assert_eq!(p.tool.as_deref(), Some("Bash"));

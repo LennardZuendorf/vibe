@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Three spec agents: `spec-scout` finds the notes that apply, `spec-validator` checks the tree and a
+  spec change, and `spec-consolidator` proposes numbered merges and applies only the approved ones,
+  never dropping a requirement or a decision. **Breaking:** `spec-health` is gone, replaced by
+  `spec-validator`; delete an old `.opencode/agents/spec-health.md`.
 - The `strategy` skill is the one home of how the spec changes: align, approve ("Approve this
   direction and write it to the spec?"), write. For a wording fix in a root spec document the
   request is the approval. `spec/strategy.md` is gone, and `strategy.spec` may also write

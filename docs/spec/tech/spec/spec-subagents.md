@@ -5,7 +5,7 @@ applies:
   - "tasks/agents/**"
   - ".claude/agents/**"
   - ".opencode/agents/**"
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Subagents
@@ -18,8 +18,10 @@ symlinks into `spec/agents/`. OpenCode files come from `vibe-spec setup
 
 | Agent | Model | Tools | Writes |
 |---|---|---|---|
-| spec-promoter | sonnet | Read, Write, Edit, Bash | only under `vibe-spec root`; runs `vibe-spec promote <feature> --dry-run`, then the real `promote` and `--done` only after an explicit yes |
-| spec-health | haiku | Read, Bash | nothing: `Read-only: never write files.` |
+| spec-promoter | sonnet | Read, Write, Edit, Bash | only under `vibe-spec root`; runs `vibe-spec promote <feature> --dry-run`, then the real `promote` only after an explicit yes; never `--done` |
+| spec-scout | haiku | Read, Grep, Glob, Bash | nothing: runs `vibe spec for`, reads the notes, reports what applies |
+| spec-validator | sonnet | Read, Grep, Glob, Bash | nothing: `validate --strict`, `check-drift` and the review checklist on a spec change |
+| spec-consolidator | sonnet | Read, Write, Edit, Grep, Glob, Bash | only under `vibe spec root`: proposes from `vibe spec tidy`, applies only approved numbers, never drops a requirement or a decision |
 
 The `task` agents ship from `tasks/agents/` into the Claude plugin and beside the
 `task` skill (Claude, Codex, Droid, OMP); a host without named agents gives the
@@ -36,5 +38,5 @@ interviews and plans run through `superpowers:brainstorming` and
 
 Each agent file is at most 40 lines. A spec agent has frontmatter `name/description/tools/model`,
 a fallback rule (`vibe-spec` missing: reply "vibe-spec binary missing" and
-stop), and for the promoter the line `Write only under the directory printed
-by \`vibe-spec root\`.`
+stop), and each writing agent names the spec root as its only write path. None
+is a flow delegate.

@@ -79,7 +79,7 @@ A wrapped-up feature has no folder: route to its live surface, never restore it.
 | `research <feature>` | Fallback only: open `<root>/features/<feature>/research.md` |
 | `promote <feature>` | Run § Wrap-up |
 | `diff <feature>` · `lessons-for <tag>` · `validate` | Run `vibe spec scan-merges <feature>` · `vibe spec lessons-for <tag>` · `vibe spec validate` |
-| `health` | Run the spec-health agent (`vibe spec validate` + `vibe spec check-drift`) |
+| `health` | Run the spec-validator agent (§ Roles and dispatch) |
 | `product` · `tech` · `design` · `plan` · `lessons` | Load that root doc and follow its links |
 | `setup` | Run [reference/setup.md](reference/setup.md) |
 | `strategy` · `feature [<feature>]` · _(none)_ | Route by the table above |
@@ -171,9 +171,11 @@ Do not write a blocked file: put the lesson in your report, and take a hub chang
 ## Roles and dispatch
 
 - spec-promoter ([agents/spec-promoter.md](agents/spec-promoter.md), model sonnet): preview and apply, step 1 of the fallback steps.
-- spec-health ([agents/spec-health.md](agents/spec-health.md), model haiku): `/spec health`.
+- spec-scout ([agents/spec-scout.md](agents/spec-scout.md), model haiku): what applies to some paths, when the spec is too large to read here.
+- spec-validator ([agents/spec-validator.md](agents/spec-validator.md), model sonnet): `/spec health`, or a change to requirements or decisions. Give it the change and the path of [reference/review-checklist.md](reference/review-checklist.md).
+- spec-consolidator ([agents/spec-consolidator.md](agents/spec-consolidator.md), model sonnet): duplicate, tiny or stale notes. Show its proposals, get a yes, dispatch again with "apply: <numbers>" and those proposals' text.
 
-Dispatch it with the feature name; show the dry run; after a yes, dispatch again
+Dispatch the promoter with the feature name; show the dry run; after a yes, dispatch again
 with "apply: yes". `DONE` or `DONE_WITH_CONCERNS` →
 use the report; `NEEDS_CONTEXT` → supply it, re-dispatch once; `BLOCKED` or a second
 `NEEDS_CONTEXT` → do the step yourself. You run `--done` (fallback step 4).
