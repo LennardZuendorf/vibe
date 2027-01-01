@@ -102,6 +102,7 @@ impl Session {
             request: None,
             approval: None,
             check_run: Some(id),
+            strategy: None,
         };
         let doc = spec::execute(&opts, &Process, &self.vars, &|_| {
             Err("repair may only read an existing review".into())
@@ -251,6 +252,7 @@ fn propose(args: Propose) -> Result<Value, String> {
         request: None,
         approval: None,
         check_run: None,
+        strategy: None,
     };
     let answer = spec::suggest_repair(&opts, &Process, &session.vars, &reviewed, &target, &before)?;
     let Suggestion {

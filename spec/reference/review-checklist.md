@@ -22,3 +22,10 @@ the original request stating the new behavior. A Strategy rule change needs the 
 shown to the user, the affected rules and the user's exact reply. A missing, conflicting
 or inconclusive decision goes to a human. Report deterministic findings once through
 the deterministic check result.
+
+Read deterministic results for each distinct working and staged candidate. Spec Review
+reports branch-point plan and design artifacts that retain their exact path, Git mode
+and bytes as inherited. The absolute pre-merge check still reports them as errors.
+
+A Strategy review needs affirmative authorization even for wording-only edits. A generic
+receipt cannot satisfy Strategy.

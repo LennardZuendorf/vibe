@@ -39,10 +39,11 @@ format.
 3. **Write and check.** The agent records the agreement, formats eligible files with
    `vibe spec format -- <path>` and runs `vibe spec validate --strict`. It reports what
    is agreed but still unbuilt and names any tension that needs a decision.
-4. **Review.** After all writes, run `vibe spec review --base <ref>`. This independent check
+4. **Review.** After all writes, run `vibe spec review --strategy --base <ref>`. This independent check
    is required for every Strategy change, including wording fixes. Before handing over or
    marking a requested PR ready, run
-   `vibe spec review --base <ref> --check-run <id> --json` to verify the passing run is still current. Rerun after any write or base move.
+   `vibe spec review --strategy --base <ref> --check-run <id> --json` to verify that the passing,
+   affirmatively authorized run is still current. Rerun after any write or base move.
    If the host cannot isolate the review, use an approved supported host or report the
    workflow blocked. Resolve human decisions and obtain a fresh passing review.
 

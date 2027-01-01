@@ -47,12 +47,15 @@ vibe memory retire <id>                    # remove a lesson
 `validate` and `check-drift` keep their established scopes, outputs and exit codes.
 Validation and mechanical Fix run without a model.
 
-For Strategy, use `vibe spec review --base <ref> --approval-file <path>` to attach the
+For Strategy, use `vibe spec review --strategy --base <ref> --approval-file <path>` to attach the
 proposal shown, the affected rules and the user's exact approval. Use
-`vibe spec review --base <ref> --request-file <path>` for the original wording-only request.
+`vibe spec review --strategy --base <ref> --request-file <path>` for the original wording-only request.
 Supply these files from outside the checkout only when the operator or trusted workflow
 can attest to the original words. To check a private review result without starting a
-reviewer, use `vibe spec review --base <ref> --check-run <id> --json`.
+reviewer, use `vibe spec review --strategy --base <ref> --check-run <id> --json`.
+A Strategy receipt requires affirmative authorization. Spec Review reports exact unchanged
+inherited plan and design artifacts separately and checks distinct staged and working snapshots.
+The absolute `validate --strict --pre-merge` check still treats artifacts as errors.
 
 Agent Fix has a distinct proposal and apply sequence:
 

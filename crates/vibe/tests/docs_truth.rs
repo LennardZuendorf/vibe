@@ -333,7 +333,12 @@ fn strategy_requires_current_independent_spec_review_after_writes() {
         .split_once("<!-- /vibe:orders -->")
         .unwrap()
         .0;
-    for required in ["vibe spec review", "--check-run", "blocked", "passed"] {
+    for required in [
+        "vibe spec review --strategy",
+        "--check-run",
+        "blocked",
+        "passed",
+    ] {
         assert!(
             orders.contains(required),
             "Strategy writer orders lack {required}"

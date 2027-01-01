@@ -1,7 +1,7 @@
 //! Unified adapter for the Spec Review profile. Spec supplies its read-only checks
 //! and coverage results. Flow supplies its isolated reviewer and verifier.
 use clap::Parser;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use vibe_flow::{paths::Process, review::spec};
@@ -27,6 +27,9 @@ struct Args {
     /// Read a current private receipt without starting a reviewer.
     #[arg(long)]
     check_run: Option<String>,
+    /// Require affirmative Strategy authorization on the review or receipt.
+    #[arg(long)]
+    strategy: bool,
     #[arg(long)]
     json: bool,
 }
@@ -125,6 +128,74 @@ fn coverage(runtime: &Runtime, scope: &Path, changed: &[String]) -> Result<Strin
     Ok(rendered)
 }
 
+fn validate(runtime: &Runtime, scope: &Path) -> Result<Value, String> {
+    let checked = output(
+        runtime,
+        scope,
+        &["validate", "--strict", "--pre-merge", "--json"],
+        &[],
+    );
+    serde_json::from_slice(&checked.stdout).map_err(|_| {
+        format!(
+            "deterministic validation did not produce evidence: {}",
+            String::from_utf8_lossy(&checked.stderr)
+        )
+    })
+}
+
+fn artifact_path(finding: &Value) -> Option<PathBuf> {
+    if finding["id"] != "artifact" || finding["severity"] != "error" {
+        return None;
+    }
+    let path = Path::new(finding["file"].as_str()?);
+    let rel = path.strip_prefix("superpowers").ok()?;
+    let mut components = rel.components();
+    let Component::Normal(kind) = components.next()? else {
+        return None;
+    };
+    if (kind == "plans" || kind == "specs")
+        && components.all(|c| matches!(c, Component::Normal(_)))
+        && rel.extension().is_some_and(|ext| ext == "md")
+    {
+        Some(Path::new("docs/superpowers").join(rel))
+    } else {
+        None
+    }
+}
+
+fn review_outcome(
+    candidate: &Value,
+    baseline: &Value,
+    baseline_root: &Path,
+    candidate_root: &Path,
+) -> (&'static str, Vec<Value>) {
+    if candidate["outcome"] == "passed" {
+        return ("passed", Vec::new());
+    }
+    if candidate["outcome"] != "failed" {
+        return ("incomplete", Vec::new());
+    }
+    let inherited: Vec<_> = candidate["drift"]["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|finding| {
+            matches!(baseline["outcome"].as_str(), Some("passed" | "failed"))
+                && baseline["drift"]["findings"]
+                    .as_array()
+                    .is_some_and(|old| old.contains(finding))
+                && artifact_path(finding).is_some_and(|path| {
+                    spec::unchanged_artifact(baseline_root, candidate_root, &path)
+                })
+        })
+        .map(|finding| finding["file"].clone())
+        .collect();
+    let only_inherited = candidate["validate"]["errors"].as_u64() == Some(0)
+        && candidate["drift"]["errors"].as_u64() == Some(inherited.len() as u64)
+        && !inherited.is_empty();
+    (if only_inherited { "passed" } else { "failed" }, inherited)
+}
+
 fn observe(runtime: &Runtime, inputs: &spec::Inputs<'_>) -> Result<spec::Observed, String> {
     let scratch_runtime = |root: &Path| {
         let mut isolated = Runtime {
@@ -148,37 +219,67 @@ fn observe(runtime: &Runtime, inputs: &spec::Inputs<'_>) -> Result<spec::Observe
         )?,
         None => "No spec root at the branch point.".into(),
     };
+    let baseline_check = match inputs.baseline_scope {
+        Some(scope) => validate(&scratch_runtime(inputs.baseline), Path::new(scope))?,
+        None => Value::Null,
+    };
     let candidate = scratch_runtime(inputs.candidate);
     let mut candidate_coverage = coverage(&candidate, inputs.scope, inputs.changed)?;
+    let mut deterministic = validate(&candidate, inputs.scope)?;
+    let working_absolute = deterministic["outcome"].clone();
+    let (working, inherited) = review_outcome(
+        &deterministic,
+        &baseline_check,
+        inputs.baseline,
+        inputs.working_checkout,
+    );
+    deterministic["working"] = json!({"absolute_outcome": working_absolute,
+        "review_outcome": working, "inherited_artifacts": inherited});
+    let mut staged = "passed";
     if let Some(indexed) = inputs.indexed {
         let indexed = scratch_runtime(indexed);
-        let scope = if indexed.cwd.join(inputs.scope).is_dir() {
-            Some(inputs.scope)
-        } else {
-            inputs
-                .baseline_scope
-                .map(Path::new)
-                .filter(|scope| indexed.cwd.join(scope).is_dir())
+        let scope = match vibe_spec::discover_root(&indexed.cwd, None, None) {
+            Ok(found) => {
+                let physical = found.dir.canonicalize().map_err(|e| e.to_string())?;
+                let relative = physical
+                    .strip_prefix(&indexed.cwd)
+                    .map_err(|_| "the staged spec root is outside the snapshot")?;
+                if relative.as_os_str().is_empty() {
+                    return Err("the staged spec root must be below the snapshot".into());
+                }
+                Some(relative.to_owned())
+            }
+            Err(vibe_spec::RootMiss::NotFound) => None,
+            Err(error) => {
+                return Err(format!(
+                    "cannot resolve the staged spec scope: {}",
+                    error.message()
+                ));
+            }
         };
         candidate_coverage.push_str("\n--- Git index spec coverage ---\n");
         if let Some(scope) = scope {
-            candidate_coverage.push_str(&coverage(&indexed, scope, inputs.changed)?);
+            candidate_coverage.push_str(&coverage(&indexed, &scope, inputs.changed)?);
+            let mut checked = validate(&indexed, &scope)?;
+            let (outcome, inherited) =
+                review_outcome(&checked, &baseline_check, inputs.baseline, &indexed.cwd);
+            staged = outcome;
+            checked["review_outcome"] = json!(staged);
+            checked["inherited_artifacts"] = json!(inherited);
+            deterministic["staged"] = checked;
         } else {
             candidate_coverage.push_str("No spec root in the Git index.\n");
+            deterministic["staged"] =
+                json!({"outcome": "incomplete", "reason": "No spec root in the Git index"});
+            staged = "incomplete";
         }
     }
-    let checked = output(
-        &candidate,
-        inputs.scope,
-        &["validate", "--strict", "--pre-merge", "--json"],
-        &[],
-    );
-    let deterministic = serde_json::from_slice(&checked.stdout).map_err(|_| {
-        format!(
-            "deterministic validation did not produce evidence: {}",
-            String::from_utf8_lossy(&checked.stderr)
-        )
-    })?;
+    deterministic["profile"] = json!("spec-review-deterministic");
+    deterministic["outcome"] = json!(match (working, staged) {
+        ("incomplete", _) | (_, "incomplete") => "incomplete",
+        ("failed", _) | (_, "failed") => "failed",
+        _ => "passed",
+    });
     Ok(spec::Observed {
         baseline_coverage,
         candidate_coverage,
@@ -216,6 +317,7 @@ pub(super) fn run(argv: &[OsString]) -> u8 {
             request: request.as_deref(),
             approval: approval.as_deref(),
             check_run: args.check_run.as_deref(),
+            strategy: Some(args.strategy),
         };
         spec::execute(&opts, &Process, &vars, &|inputs| observe(&runtime, inputs))
     })();
@@ -246,6 +348,18 @@ pub(super) fn run(argv: &[OsString]) -> u8 {
                 }
                 for finding in doc["findings"].as_array().into_iter().flatten() {
                     println!("{}: {}", finding["severity"], finding["summary"]);
+                }
+                for view in ["working", "staged"] {
+                    for finding in doc["deterministic"][view]["inherited_artifacts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                    {
+                        println!(
+                            "Inherited {view} artifact: {}",
+                            finding.as_str().unwrap_or_default()
+                        );
+                    }
                 }
                 if doc["deterministic"]["outcome"] == "failed" {
                     println!(

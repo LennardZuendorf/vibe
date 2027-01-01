@@ -285,7 +285,7 @@ fn walk(
 
 /// Replace each symlink under `root` that does not stay inside it with a plain
 /// file naming its target. Returns the replaced paths, relative and sorted.
-fn neutralise_links(root: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn neutralise_links(root: &Path) -> Result<Vec<String>, String> {
     let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
     let mut links = Vec::new();
     walk(&root, &root, &mut links, &|_, kind| kind.is_symlink())?;
@@ -421,18 +421,37 @@ impl Scratch {
         revision: &str,
         private: &Private,
     ) -> Result<Self, String> {
-        let path = private.path().join("branch-point");
-        let target = path.to_str().ok_or("branch-point path is not UTF-8")?;
-        git(root, &["worktree", "add", "--detach", target, revision])?;
-        let scratch = Self {
+        let scratch = Self::at_revision(root, revision, private, "branch-point", false)?;
+        finish_copy(scratch.path(), &[])?;
+        Ok(scratch)
+    }
+
+    pub(crate) fn empty_at_head(root: &Path, private: &Private) -> Result<Self, String> {
+        Self::at_revision(root, "HEAD", private, "index-view", true)
+    }
+
+    fn at_revision(
+        root: &Path,
+        revision: &str,
+        private: &Private,
+        name: &str,
+        no_checkout: bool,
+    ) -> Result<Self, String> {
+        let path = private.path().join(name);
+        let target = path.to_str().ok_or("review snapshot path is not UTF-8")?;
+        let mut args = vec!["worktree", "add", "--detach"];
+        if no_checkout {
+            args.push("--no-checkout");
+        }
+        args.extend([target, revision]);
+        git(root, &args)?;
+        Ok(Self {
             root: root.to_owned(),
             path,
             run_dir: private.path().to_owned(),
             ignored: Vec::new(),
             commit: None,
-        };
-        finish_copy(scratch.path(), &[])?;
-        Ok(scratch)
+        })
     }
 
     pub fn path(&self) -> &Path {

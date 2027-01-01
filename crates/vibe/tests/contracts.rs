@@ -280,6 +280,21 @@ fn check_goldens(
 }
 
 #[test]
+fn the_repair_proposal_fixture_uses_the_additive_shape() {
+    let files = load();
+    let schema = &files["spec-repair-proposal.schema.json"];
+    let mut proposal = files["fixtures/spec-repair-proposal/paragraph-reflow.json"].clone();
+    assert!(validate(schema, schema, &proposal).is_empty());
+    proposal["proposal"]["future"] = json!(true);
+    assert!(validate(schema, schema, &proposal).is_empty());
+    let mut bad = proposal.clone();
+    bad["proposal"]["review"] = json!("spec-abc");
+    assert!(!validate(schema, schema, &bad).is_empty());
+    proposal["proposal"]["findings"] = json!(vec![json!({}); 9]);
+    assert!(!validate(schema, schema, &proposal).is_empty());
+}
+
+#[test]
 fn the_contracts_hold() {
     let files = load();
     assert_eq!(check(&files), Vec::<String>::new());

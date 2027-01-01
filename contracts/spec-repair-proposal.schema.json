@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Private Spec repair proposal",
+  "x-vibe-compat": "additive-within-major; readers-ignore-unknown-fields",
+  "description": "Portable proposal shape. Apply requires exact operator approval and an immutable private copy of the complete proposal bytes.",
   "type": "object",
-  "additionalProperties": false,
   "required": ["v", "id", "proposal"],
   "properties": {
     "v": { "const": 1 },
     "id": { "type": "string", "pattern": "^spec-fix-([a-f0-9]{40}|[a-f0-9]{64})$" },
     "proposal": {
       "type": "object",
-      "additionalProperties": false,
       "required": ["binding", "review", "target", "edit", "findings", "reason", "diff"],
       "properties": {
         "binding": {
@@ -21,7 +21,6 @@
         "target": { "type": "string", "minLength": 1 },
         "edit": {
           "type": "object",
-          "additionalProperties": false,
           "required": ["before", "after", "identity"],
           "properties": {
             "before": { "type": "string" },

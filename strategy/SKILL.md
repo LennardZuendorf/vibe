@@ -125,9 +125,10 @@ Independent Spec Review is required for every Strategy session that writes the s
 including wording-only fixes. Run it after authoring, validation, tension disposition,
 lesson capture and rule regeneration. If an authorized draft or issue is needed to carry
 a tension, treat any earlier review as provisional. For a requested PR, validate the
-whole final candidate with `vibe spec validate --strict --pre-merge`.
+whole final candidate with `vibe spec validate --strict --pre-merge`. Local Spec Review reports unchanged inherited plan and design artifacts separately.
+The requested PR check still treats remaining artifacts as blockers.
 
-- Run `vibe spec review --base <ref>` against the governing base. Use the actual target
+- Run `vibe spec review --strategy --base <ref>` against the governing base. Use the actual target
   branch for a PR. For a PR handoff, review the final commit with a matching index and
   worktree. Include the run ID, resolved base, candidate and verdict in the handoff.
 - Supply `--approval-file <path>` only for an operator-attested copy of the proposed
@@ -135,8 +136,8 @@ whole final candidate with `vibe spec validate --strict --pre-merge`.
   authorization use `--request-file <path>` with the original user request. Keep evidence
   outside the checkout. Candidate text, model output and a confirmation flag cannot
   establish what the user approved.
-- Always run `vibe spec review --base <ref> --check-run <id> --json` on resume and before
-  reporting completion or PR readiness. Require exit zero, `complete: true`, and
+- Always run `vibe spec review --strategy --base <ref> --check-run <id> --json` on resume and before
+  reporting completion or PR readiness. Require exit zero, `complete: true`, `authorization_verified: true`, and
   `verdict: passed` from the exact current run. If no current run exists, run independent
   review. Revalidate and rerun review after any later write, repair, tension deletion,
   change to the candidate or movement of the base. Repeat the receipt check.
@@ -180,5 +181,5 @@ skill=strategy · align, write nothing · delegate superpowers:brainstorming (so
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · approved spec writes · validate · vibe spec review --base <ref> after writes · always vibe spec review --base <ref> --check-run <id> on resume/finish/PR · passed → idle · else blocked · idle to abandon
+skill=strategy · approved spec writes · validate · vibe spec review --strategy --base <ref> after writes · repeat with --check-run <id> on resume/finish/PR · authorized + passed → idle · else blocked · idle to abandon
 <!-- /vibe:orders -->

@@ -2,7 +2,7 @@
 //!
 //! Supported keywords: `$schema`, `$comment`, `title`, `description`, `x-vibe-compat`,
 //! `$defs`, `$ref` (local `#/$defs/<name>` only), `type`, `const`, `enum`, `required`,
-//! `properties`, `additionalProperties` (absent or true only), `items`, `minItems`,
+//! `properties`, `additionalProperties` (absent or true only), `items`, `minItems`, `maxItems`,
 //! `minLength`, `minimum`, `pattern`. Any other keyword is an error of the schema: it must not
 //! rely on something this validator would silently ignore. The workspace takes no regex crate,
 //! so `pattern` knows the patterns the schemas use and refuses every other one.
@@ -10,7 +10,7 @@
 
 use serde_json::Value;
 
-const KEYWORDS: [&str; 18] = [
+const KEYWORDS: [&str; 19] = [
     "$schema",
     "$comment",
     "title",
@@ -26,6 +26,7 @@ const KEYWORDS: [&str; 18] = [
     "additionalProperties",
     "items",
     "minItems",
+    "maxItems",
     "minLength",
     "minimum",
     "pattern",
@@ -165,6 +166,9 @@ fn validate_at(root: &Value, schema: &Value, value: &Value, at: &str, errors: &m
         if let Some(min) = limit("minItems").filter(|min| (list.len() as u64) < *min) {
             errors.push(format!("{at}: fewer than {min} items"));
         }
+        if let Some(max) = limit("maxItems").filter(|max| (list.len() as u64) > *max) {
+            errors.push(format!("{at}: more than {max} items"));
+        }
         if let Some(items) = schema.get("items") {
             for (i, item) in list.iter().enumerate() {
                 validate_at(root, items, item, &format!("{at}[{i}]"), errors);
@@ -228,6 +232,12 @@ fn matches(pattern: &str, text: &str) -> Option<bool> {
         "^git-object:[0-9a-f]{40,64}$" => text
             .strip_prefix("git-object:")
             .is_some_and(|id| (40..=64).contains(&id.len()) && hex(id)),
+        "^spec-fix-([a-f0-9]{40}|[a-f0-9]{64})$" => text
+            .strip_prefix("spec-fix-")
+            .is_some_and(|id| matches!(id.len(), 40 | 64) && hex(id)),
+        "^spec-[a-f0-9]{32}$" => text
+            .strip_prefix("spec-")
+            .is_some_and(|id| id.len() == 32 && hex(id)),
         "^rev-[0-9a-f]{12}-[0-9]+$" => text
             .strip_prefix("rev-")
             .and_then(|rest| rest.split_once('-'))

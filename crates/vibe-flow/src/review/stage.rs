@@ -1058,7 +1058,8 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
 pub(crate) fn spec_review(
     sh: &Shared,
     has_attestation: bool,
-) -> Result<(Vec<Raised>, Vec<String>), String> {
+    strategy: bool,
+) -> Result<(Vec<Raised>, Vec<String>, bool), String> {
     let review = Review {
         stage: StageId::S2,
         idxs: vec![0],
@@ -1069,7 +1070,8 @@ pub(crate) fn spec_review(
         prefix: None,
     };
     let mut parsed = review_once(sh, &review)?.parsed;
-    if parsed.authorization_verified && !has_attestation {
+    let verified = parsed.authorization_verified && has_attestation;
+    if (strategy || parsed.authorization_verified) && !verified && parsed.human_checks.is_empty() {
         parsed
             .human_checks
             .push("Supply operator-attested user authorization for the spec change.".into());
@@ -1086,7 +1088,7 @@ pub(crate) fn spec_review(
             reraised: false,
         })
         .collect();
-    Ok((findings, parsed.human_checks))
+    Ok((findings, parsed.human_checks, verified))
 }
 
 pub fn s2(sh: &Shared) -> StageResult {

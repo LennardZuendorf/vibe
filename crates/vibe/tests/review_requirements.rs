@@ -623,3 +623,161 @@ esac
     assert_eq!(fs::read_to_string(fx.repo.join(target)).unwrap(), before);
     assert!(!fx.repo.join(".vibe/run/flow/evidence").exists());
 }
+
+fn authorization_host(fx: &Fx, authorization: &str) {
+    fx.home.write_exec(
+        "bin/claude",
+        &format!(
+            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{}'\n",
+            serde_json::json!({"type":"result","subtype":"success",
+            "result": serde_json::json!({"authorization":authorization,"findings":[]}).to_string()})
+        ),
+    );
+}
+
+#[test]
+fn unchanged_inherited_artifacts_are_reported_but_new_or_changed_ones_block() {
+    let fx = spec_review_fixture("spec-review-inherited-artifacts");
+    let artifact = "docs/superpowers/specs/2027-01-01-inherited-design.md";
+    put(&fx.repo, artifact, "# Existing plan\n");
+    git(&fx.repo, &["add", "--", artifact]);
+    git(&fx.repo, &["commit", "-qm", "inherit a plan"]);
+    git(&fx.repo, &["branch", "-f", "main", "HEAD"]);
+    authorization_host(&fx, "not_needed");
+    let (code, inherited) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(code, 0, "{inherited}");
+    assert!(
+        inherited["deterministic"]
+            .to_string()
+            .contains("superpowers/specs/2027-01-01-inherited-design.md")
+    );
+    let absolute = fx.home.vibe_in(
+        &fx.repo,
+        &["spec", "validate", "--strict", "--pre-merge", "--json"],
+        &[],
+    );
+    assert_eq!(absolute.code, 1, "{}", absolute.stderr);
+    put(&fx.repo, artifact, "# Changed plan\n");
+    assert_eq!(spec_review(&fx, &["--host", "claude"]).0, 1);
+    put(&fx.repo, artifact, "# Existing plan\n");
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(fx.repo.join(artifact), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(spec_review(&fx, &["--host", "claude"]).0, 1);
+    fs::set_permissions(fx.repo.join(artifact), fs::Permissions::from_mode(0o644)).unwrap();
+    put(
+        &fx.repo,
+        "docs/superpowers/plans/2027-01-01-new.md",
+        "# New plan\n",
+    );
+    assert_eq!(spec_review(&fx, &["--host", "claude"]).0, 1);
+}
+
+#[test]
+fn staged_spec_is_validated_when_working_bytes_are_restored() {
+    let fx = spec_review_fixture("spec-review-staged-validation");
+    let note = "docs/spec/contexts/billing/voiding.md";
+    let original = fs::read_to_string(fx.repo.join(note)).unwrap();
+    authorization_host(&fx, "not_needed");
+    put(
+        &fx.repo,
+        note,
+        &original.replace("# Voiding", "# Invoice voiding"),
+    );
+    git(&fx.repo, &["add", "--", note]);
+    put(&fx.repo, note, &original);
+    let (code, valid) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(code, 0, "{valid}");
+    put(
+        &fx.repo,
+        note,
+        &original.replace("type: capability", "type: decision"),
+    );
+    git(&fx.repo, &["add", "--", note]);
+    put(&fx.repo, note, &original);
+    let index = fs::read(fx.repo.join(".git/index")).unwrap();
+    let (code, invalid) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(code, 1, "{invalid}");
+    assert_eq!(
+        invalid["deterministic"]["working"]["absolute_outcome"],
+        "passed"
+    );
+    assert_eq!(invalid["deterministic"]["staged"]["outcome"], "failed");
+    assert!(
+        invalid["deterministic"].to_string().contains("voiding.md"),
+        "{invalid}"
+    );
+    assert_eq!(fs::read(fx.repo.join(".git/index")).unwrap(), index);
+    assert_eq!(fs::read_to_string(fx.repo.join(note)).unwrap(), original);
+}
+
+#[test]
+fn strategy_requires_affirmative_attestation_and_its_own_receipt() {
+    let fx = spec_review_fixture("spec-review-strategy-attestation");
+    let note = "docs/spec/tech.md";
+    let original = fs::read_to_string(fx.repo.join(note)).unwrap();
+    put(
+        &fx.repo,
+        note,
+        &original.replace("technical constraints", "technical limits"),
+    );
+    authorization_host(&fx, "not_needed");
+    let (_, generic) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(generic["verdict"], "passed", "{generic}");
+    let generic_id = generic["run_id"].as_str().unwrap();
+    let (code, blocked) = spec_review(&fx, &["--strategy", "--check-run", generic_id]);
+    assert_eq!(code, 3, "{blocked}");
+    let mut legacy = generic.clone();
+    legacy["binding"]
+        .as_object_mut()
+        .unwrap()
+        .remove("strategy");
+    fs::write(
+        fx.home
+            .path(&format!(".local/state/vibe/spec-reviews/{generic_id}.json")),
+        legacy.to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        spec_review(&fx, &["--strategy", "--check-run", generic_id]).0,
+        3
+    );
+
+    let (code, blocked) = spec_review(&fx, &["--strategy", "--host", "claude"]);
+    assert_eq!(code, 3, "{blocked}");
+    let request = fx.home.path("wording-request.md");
+    fs::write(
+        &request,
+        "Please change ‘technical constraints’ to ‘technical limits’.\n",
+    )
+    .unwrap();
+    let args = [
+        "--strategy",
+        "--host",
+        "claude",
+        "--request-file",
+        "../wording-request.md",
+    ];
+    let (code, inconclusive) = spec_review(&fx, &args);
+    assert_eq!(code, 3, "{inconclusive}");
+    authorization_host(&fx, "verified");
+    let (code, authorized) = spec_review(&fx, &args);
+    assert_eq!(code, 0, "{authorized}");
+    let id = authorized["run_id"].as_str().unwrap();
+    assert_eq!(spec_review(&fx, &["--strategy", "--check-run", id]).0, 0);
+    let approval = fx.home.path("wording-approval.md");
+    fs::write(approval, "Proposal shown: use the term technical limits. Affected rule: tech terminology. User reply: Yes, write that wording.\n").unwrap();
+    let (code, approved) = spec_review(
+        &fx,
+        &[
+            "--strategy",
+            "--host",
+            "claude",
+            "--approval-file",
+            "../wording-approval.md",
+        ],
+    );
+    assert_eq!(code, 0, "{approved}");
+    assert_eq!(approved["authorization_verified"], true);
+    assert!(approved["binding"]["approval_digest"].is_string());
+    assert_ne!(approved["run_id"], id);
+}
