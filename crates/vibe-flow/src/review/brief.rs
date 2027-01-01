@@ -52,7 +52,7 @@ pub(crate) fn shown_path(name: &str) -> String {
     out
 }
 
-fn path_list(names: &[String]) -> String {
+pub(crate) fn path_list(names: &[String]) -> String {
     let lines: Vec<String> = names
         .iter()
         .map(|n| format!("- {}", shown_path(n)))
@@ -929,10 +929,8 @@ pub fn covering_notes(answer: Result<&serde_json::Value, &str>) -> String {
     let answer = match answer {
         Ok(answer) => answer,
         Err(why) => {
-            out.push_str(&format!(
-                "The note lookup did not answer: {}\n",
-                shown_path(why)
-            ));
+            out.push_str("The note lookup did not answer:\n");
+            out.push_str(&fence_verbatim("note lookup error", &shown_path(why)));
             return out;
         }
     };
@@ -1109,11 +1107,16 @@ fn change_sections(
     for f in &instructions.used {
         out.push_str(&fence(&format!("instructions {}", f.path), &f.text));
     }
-    for s in &instructions.skipped {
-        out.push_str(&format!(
-            "Not used or cut: {} ({})\n",
-            shown_path(&s.path),
-            shown_path(&s.reason)
+    if !instructions.skipped.is_empty() {
+        let lines: Vec<String> = instructions
+            .skipped
+            .iter()
+            .map(|s| format!("{} ({})", shown_path(&s.path), shown_path(&s.reason)))
+            .collect();
+        out.push_str("Not used or cut:\n");
+        out.push_str(&fence_verbatim(
+            "instruction files not used or cut",
+            &lines.join("\n"),
         ));
     }
 
