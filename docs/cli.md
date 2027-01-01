@@ -22,6 +22,17 @@ vibe spec mcp --stdio --tools agent        # only the plan, lookup and lesson to
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.
 
+A lesson is a rule learned from a mistake. `lessons.md` holds the ones that apply everywhere, and `lessons/<topic>.md` holds the rest (at most 8 files). A repository that does not use vibe spec keeps its lessons in the vibe store, and nothing is written into it.
+
+```bash
+vibe memory for src/billing/refund.rs      # the lessons that apply to a path
+vibe memory learn "<rule>" --applies src/billing/   # save one; --topic picks a file
+vibe memory tidy                           # stale lessons; changes nothing
+vibe memory move <id> <topic>              # move into a topic file
+vibe memory merge <id> <into>              # fold one lesson into another
+vibe memory retire <id>                    # remove a lesson
+```
+
 ### Flow — `vibe flow`
 
 The flow is a 13-state machine. Every state names the skill it hands to, the delegates it may call, the files it may write and the states it may move to. Most edges advance automatically; `strategy.brainstorm → strategy.spec`, `feature.plan → feature.impl` and `feature.verify → feature.compound` are gated and need an explicit confirm token.
