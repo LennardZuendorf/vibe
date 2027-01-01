@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `quick` and `vibe` skills look up the notes that cover a file before code changes. A direct
+  request that states new behaviour may update that requirement; every other requirement change goes
+  through `strategy`.
 - The `task` skill carries spec note paths from exploration into the design, into each plan task as
   `**Notes:**` and into every dispatch; the `builder` reads them and looks up its own files.
 - The eval case `needed-requirement` fails when a change misses a requirement that only the spec

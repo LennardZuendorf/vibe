@@ -30,8 +30,9 @@ holds your orders.
    in any permission mode, including for a one-line fix or a typo.
 2. Classify the work with the table below and announce the route in one line.
 3. Load that capability skill and follow it. This skill does not restate its rules.
-4. If the work needs two skills, load both: `spec` before `flow`, `flow` before `review`.
-5. No spec root is a supported state, not an error: say "spec-less", keep the work repo-local,
+4. With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists.
+5. If the work needs two skills, load both: `spec` before `flow`, `flow` before `review`.
+6. No spec root is a supported state, not an error: say "spec-less", keep the work repo-local,
    and offer `vibe spec init` once.
 
 ## Infra and workflows
@@ -57,8 +58,8 @@ Take the first row that matches. When the work also needs a later row, load that
 |---|---|---|
 | About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
-| Change direction, principles, requirements, decisions or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
-| Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`feature.md`) |
+| Change direction, principles, requirements, decisions or other spec rules, or settle a tension note. A request that states new behaviour is `quick`, which may update that requirement. | `strategy` | the strategy track and the two `strategy.*` states |
+| Write or edit a PRD, design, plan or other spec document, or check the spec | `spec` | what a spec holds, lookup and validation |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 | Find why a defect happens when the cause cannot be read from the code, or `/vibe:debug` | `debug` | the diagnosis: reproduce, probe, count the runs, accept a cause; `quick` then fixes |
@@ -76,14 +77,14 @@ review a change outside a flow. `task` runs a flow from a brief to a pull reques
 **If two rows seem to fit, ask:**
 
 - `quick` or `task`? Did they ask for the change, or for a feature to be planned first or taken to a pull request? The change is `quick`, whatever its size. A feature to plan first or to deliver as a pull request is `task`.
-- `strategy` or `spec`? Does it change a rule, or a document that follows the rules? A rule is `strategy`.
+- `strategy` or `spec`? Does it change a requirement or direction, or how a document is written? A requirement or direction is `strategy`.
 - `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering is `flow`; the rest is `task`.
 
 ## The tools
 
 vibe has one CLI and one small MCP server over the same files.
 
-- **Plans:** use the MCP tools `spec_plan` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
+- **Plans:** use the MCP tools `spec_plan`, `spec_for` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
 - **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, and `vibe config`.
 - **In a worktree,** pass its path as `checkout` in every MCP call.
 - **Tick** a plan step as soon as you saw its check pass. Builders tick their own steps.

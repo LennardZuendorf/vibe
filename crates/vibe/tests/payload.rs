@@ -417,11 +417,11 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`task`",
         ),
         (
-            "Change direction, principles, requirements, decisions or other spec rules, or settle a tension note",
+            "Change direction, principles, requirements, decisions or other spec rules, or settle a tension note. A request that states new behaviour is `quick`, which may update that requirement.",
             "`strategy`",
         ),
         (
-            "Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/`",
+            "Write or edit a PRD, design, plan or other spec document, or check the spec",
             "`spec`",
         ),
         (

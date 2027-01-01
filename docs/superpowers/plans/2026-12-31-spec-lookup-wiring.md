@@ -161,23 +161,23 @@ quick.fix: skill=vibe · delegate builder (worker, note paths) + superpowers:tes
 - Modify: `quick/SKILL.md`, `vibe/SKILL.md`, `vibe/reference/tools.md`, `crates/vibe/tests/payload.rs` (the Strategy and Spec row pins in `task_to_pr_installed_router_keeps_standalone_routes`), `CHANGELOG.md`
 - Test: `crates/vibe/src/repoinit.rs` tests (existing, unchanged), `crates/vibe/tests/payload.rs`
 
-- [ ] **Step 1: `quick/SKILL.md`**, `## The order`, outside the `vibe:request` block:
+- [x] **Step 1: `quick/SKILL.md`**, `## The order`, outside the `vibe:request` block:
   - Step 1 (Triage): after "an unknown tag lists the real ones." add "Run `vibe spec for <path>...` and read what it lists."
   - Step 2 (Fix): the builder's dispatch "the request, or the cause and its reproducer, and the check" also gets "and the note paths".
   - Step 2: replace "never edit root specs here, not even their wording: that is `strategy`." with the requirement rule, word for word, then "Edit no other root spec line: that is `strategy`. Code that disagrees with a requirement you were not asked to change: report it and change neither."
   - Leave the `debug` hand-off sentences, `## Who does the work` and the verify steps as they are.
-- [ ] **Step 2: `vibe/SKILL.md`**:
+- [x] **Step 2: `vibe/SKILL.md`**:
   - `## The Rule`, new item after 3: "With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists." Renumber the rest.
   - Strategy row, request cell: add "A request that states new behaviour is `quick`, which may update that requirement."
   - Spec row: "Write or edit a PRD, design, plan or other spec document, or check the spec", owning "what a spec holds, lookup and validation".
   - The `strategy` or `spec` question: "Does it change a requirement or direction, or how a document is written?"
   - `## The tools`: name `spec_for` beside `spec_plan` and `spec_tick`.
   - Leave the `debug` row and the `vibe:route` block as they are.
-- [ ] **Step 3: `tools.md`** (it already has the `spec_for` row): add the row `| Find stale spec content | | vibe spec tidy |` and say that `spec_plan` shows each task's `Notes:`.
-- [ ] **Step 4: Update the two pinned request cells** in `payload.rs` to the new Strategy and Spec rows.
+- [x] **Step 3: `tools.md`** (it already has the `spec_for` row): add the row `| Find stale spec content | | vibe spec tidy |` and say that `spec_plan` shows each task's `Notes:`.
+- [x] **Step 4: Update the two pinned request cells** in `payload.rs` to the new Strategy and Spec rows.
 
   Run: `cargo test -p vibe --no-fail-fast` — PASS, including `the_request_rule_has_one_source`.
-- [ ] **Step 5: Commit** `feat(skills): look up notes before changing code`
+- [x] **Step 5: Commit** `feat(skills): look up notes before changing code`
 
 ---
 
