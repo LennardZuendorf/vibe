@@ -113,8 +113,8 @@ The system SHALL refuse to void an invoice whose total is more than 50.00, and S
 - Modify: `flow/SKILL.md` (§ Delegation protocol and five orders blocks); `crates/vibe-flow/tests/fixtures/conductor/dispatch-{feature.design,feature.plan,feature.impl,quick.triage,quick.fix}.txt`; `CHANGELOG.md`
 - Test: `crates/vibe-flow/tests/{state_machine,cli}.rs` (existing, unchanged)
 
-- [ ] **Step 1: Add one sentence** to `## Delegation protocol`, after "Subagents receive no per-turn orders, so their prompt carries what they need.": "Put the notes the work needs into the prompt, as paths from `vibe spec for <files>`; the delegate reads them."
-- [ ] **Step 2: Replace the orders blocks**, each on one line. Model names and every `debug` and `builder` word stay as they are.
+- [x] **Step 1: Add one sentence** to `## Delegation protocol`, after "Subagents receive no per-turn orders, so their prompt carries what they need.": "Put the notes the work needs into the prompt, as paths from `vibe spec for <files>`; the delegate reads them."
+- [x] **Step 2: Replace the orders blocks**, each on one line. Model names and every `debug` and `builder` word stay as they are.
 
 ```text
 feature.design: skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · lessons, hubs, vibe spec for · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
@@ -125,9 +125,9 @@ quick.fix: skill=vibe · delegate builder (worker, note paths) + superpowers:tes
 ```
 
   The average is 273 bytes today and 275 after this, the limit. `feature.design` loses `accept: design exists` to pay for it. Add no other word.
-- [ ] **Step 3: Update the five goldens** to the new blocks (only the orders line differs; `<feature>` is `widget`).
-- [ ] **Step 4: Run** `cargo test -p vibe-flow --test state_machine --test cli` — PASS, including `injected_text_stays_within_its_budget` and `every_state_has_orders_that_follow_the_machine`.
-- [ ] **Step 5: Commit** `feat(flow): put note lookup into the orders`
+- [x] **Step 3: Update the five goldens** to the new blocks (only the orders line differs; `<feature>` is `widget`).
+- [x] **Step 4: Run** `cargo test -p vibe-flow --test state_machine --test cli` — PASS, including `injected_text_stays_within_its_budget` and `every_state_has_orders_that_follow_the_machine`.
+- [x] **Step 5: Commit** `feat(flow): put note lookup into the orders`
 
 ---
 

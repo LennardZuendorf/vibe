@@ -1,4 +1,4 @@
 orders:
-skill=vibe · root? read lessons.md by tag · defect of unknown cause → debug skill | else self-scope · stop only by the request rule (quick skill) · accept: cause or scope, and check named · done → vibe flow state set quick.fix
+skill=vibe · root? lessons.md by tag, vibe spec for · defect of unknown cause → debug skill | else self-scope · stop only by the request rule (quick skill) · accept: cause or scope, and check named · done → vibe flow state set quick.fix
 model: none
 write surface: marked probes, one reproducer
