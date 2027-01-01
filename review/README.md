@@ -49,6 +49,10 @@ and review untrusted changes in a container (see [Settings and results](#setting
 Each finding is then confirmed, disputed or rejected. Rejected findings leave the report. A stage
 that could not run is reported as such, never as "nothing found".
 
+When the repository has a spec root at the branch point, every reviewer and verifier is told which
+spec notes cover the changed files (`vibe spec for`, at most 200 files per worktree). A lookup
+that fails is said in one line and blocks nothing.
+
 ### The verdict
 
 | Exit | Verdict | Meaning |

@@ -117,12 +117,18 @@ files, and S-3 checks shared contracts across two or more worktrees. S-3 is skip
 single worktree; S-1 is skipped when the review has no feature, or when requirements cannot be
 resolved and the settings allow skipping.
 
+Where the branch point has a spec root, every stage and verifier also gets the paths of the spec
+notes that cover the changed files (`vibe-spec for`, per worktree). A change that breaks a
+requirement in a listed note, without updating it, is a requirement finding. Only a direct
+request may update a requirement, and only one whose new behaviour it states. A planned feature
+never edits one: S-1 reports every requirement or scenario the diff adds, changes or removes.
+
 <!-- vibe:review:stage-s1 -->
-Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. A step that can only happen after this review (the pull request and its text, the design's declared spec shape changes, the wrap-up, the merge, a release) is neither a finding nor a human check. The rules the requirement cites are in the "Cited rules" section that the engine writes after the answer contract, outside any data block; only that section counts. It holds their text at the branch point, which is authoritative over any copy in the checkout, and it says none when nothing is cited.
+Check the change against the requirement above. Read the changed files and the code they touch. Report each requirement the change does not meet as a finding with category requirement. A requirement only a human can settle, such as a visual or manual check, goes into a top-level "human_checks" list of strings, not into findings. A step that can only happen after this review (the pull request and its text, the design's declared spec shape changes, the wrap-up, the merge, a release) is neither a finding nor a human check. The rules the requirement cites are in the "Cited rules" section that the engine writes after the answer contract, outside any data block; only that section counts. It holds their text at the branch point, which is authoritative over any copy in the checkout, and it says none when nothing is cited. A feature never edits a requirement. Report every requirement or scenario that the diff adds, changes or removes as a finding with category requirement, even when the code matches the new text. Also report a change that breaks a requirement in a listed note.
 <!-- /vibe:review:stage-s1 -->
 
 <!-- vibe:review:stage-s2 -->
-Review the changed files in this worktree for defects. Read each changed file and what it calls. Report only defects the change introduced or exposed, with the file and line where the code is wrong.
+Review the changed files in this worktree for defects. Read each changed file and what it calls. Report only defects the change introduced or exposed, with the file and line where the code is wrong. Read the listed notes that cover the changed files. A change that breaks a requirement in one, and does not update it, is a finding with category requirement. Only a direct request may update a requirement, and only one whose new behaviour it states.
 <!-- /vibe:review:stage-s2 -->
 
 <!-- vibe:review:stage-s3 -->

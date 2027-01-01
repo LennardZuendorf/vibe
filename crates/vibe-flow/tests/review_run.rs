@@ -3144,3 +3144,133 @@ fn diagram_same_named_worktrees_both_draw() {
         assert_eq!(prompt.matches("pub fn only_").count(), 1, "{prompt}");
     }
 }
+
+// -------------------------------------------------- notes for changed files
+
+const NOTES_HEADING: &str = "## Notes that cover the changed files";
+
+/// Commit a spec root on `main` and bring it into `feature`, so it is there at the branch point.
+fn add_spec_root(root: &Path) {
+    git(root, &["checkout", "-q", "main"]);
+    fs::create_dir_all(root.join("docs/spec")).unwrap();
+    fs::write(root.join("docs/spec/README.md"), "# Spec\n").unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "add the spec root"]);
+    git(root, &["checkout", "-q", "feature"]);
+    git(root, &["merge", "-q", "--no-edit", "main"]);
+}
+
+/// A `vibe-spec` that logs each call and covers every path with one note named after the worktree.
+fn note_spec(fx: &Fx) {
+    let log = fx.host.join("spec.log").display().to_string();
+    fx.fake_spec(&format!(
+        r#"echo "$*" >> '{log}'
+case "$1 $2" in
+'feature status') echo '{{"v":1,"docs":[{{"kind":"product","path":"spec/login.md"}}]}}' ;;
+'feature read') echo '{{"v":1,"content":"The user can log in."}}' ;;
+*) printf '{{"v":1,"notes":[{{"path":"docs/spec/of-%s.md","title":"T"}}]}}\n' "${{PWD##*/}}" ;;
+esac"#
+    ));
+}
+
+fn lookups(fx: &Fx) -> Vec<String> {
+    fx.lines("spec.log")
+        .into_iter()
+        .filter(|l| l.starts_with("for "))
+        .collect()
+}
+
+#[test]
+fn notes_reach_the_reviewer_and_the_verifier_without_a_feature() {
+    let fx = Fx::new("notes-quick");
+    add_spec_root(&fx.repo);
+    note_spec(&fx);
+    fx.script("s2", &answer(vec![fnd("f-1", "must_fix", "src/lib.rs", 1)]));
+    fx.script("verify", &verdict("confirmed"));
+    fx.run();
+    for prompt in [fx.prompt("s2", 1), fx.prompt("verify", 1)] {
+        assert!(prompt.contains(NOTES_HEADING), "{prompt}");
+        assert!(prompt.contains("docs/spec/of-repo.md"), "{prompt}");
+    }
+    assert_eq!(lookups(&fx), ["for --json -- src/extra.rs src/lib.rs"]);
+}
+
+#[test]
+fn notes_are_looked_up_once_per_worktree_and_s3_holds_both() {
+    let fx = Fx::new("notes-two");
+    fx.skip_s1();
+    let consumer = make_repo(
+        &fx.base,
+        "consumer",
+        &[("src/client.rs", "pub fn read() {}\n")],
+    );
+    add_spec_root(&fx.repo);
+    add_spec_root(&consumer);
+    note_spec(&fx);
+    fx.run_with(&Opts {
+        worktrees: vec![fx.repo.clone(), consumer],
+        ..Opts::default()
+    })
+    .unwrap();
+    let mut calls = lookups(&fx);
+    calls.sort();
+    assert_eq!(
+        calls,
+        [
+            "for --json -- src/client.rs src/lib.rs",
+            "for --json -- src/extra.rs src/lib.rs",
+        ]
+    );
+    let s3 = fx.prompt("s3", 1);
+    for want in [
+        NOTES_HEADING,
+        "Worktree repo:",
+        "Worktree consumer:",
+        "docs/spec/of-repo.md",
+        "docs/spec/of-consumer.md",
+    ] {
+        assert!(s3.contains(want), "{want} missing: {s3}");
+    }
+}
+
+#[test]
+fn notes_lookup_gets_at_most_200_files_and_says_so() {
+    let base = vibe_core::testscratch::scratch("vibe-run", "notes-many");
+    let names: Vec<String> = (0..200).map(|i| format!("src/f{i:03}.rs")).collect();
+    let extra: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "\n")).collect();
+    let repo = make_repo(&base, "repo", &extra);
+    let fx = Fx::around(base, repo);
+    add_spec_root(&fx.repo);
+    note_spec(&fx);
+    fx.run();
+    let calls = lookups(&fx);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].split(' ').skip(3).count(), 200, "{}", calls[0]);
+    let prompt = fx.prompt("s2", 1);
+    assert!(prompt.contains("Looked up 200 of 201 files."), "{prompt}");
+}
+
+#[test]
+fn notes_reach_s1_of_a_feature_review() {
+    let fx = Fx::new("notes-feature");
+    add_spec_root(&fx.repo);
+    note_spec(&fx);
+    fx.run_with(&Opts {
+        feature: Some("login"),
+        ..Opts::default()
+    })
+    .unwrap();
+    let s1 = fx.prompt("s1", 1);
+    assert!(s1.contains(NOTES_HEADING), "{s1}");
+    assert!(s1.contains("docs/spec/of-repo.md"), "{s1}");
+}
+
+#[test]
+fn notes_are_not_looked_up_without_a_spec_root_at_the_branch_point() {
+    let fx = Fx::new("notes-no-root");
+    note_spec(&fx);
+    fx.run();
+    assert!(lookups(&fx).is_empty(), "{:?}", lookups(&fx));
+    let prompt = fx.prompt("s2", 1);
+    assert!(!prompt.contains(NOTES_HEADING), "{prompt}");
+}

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The eval case `needed-requirement` fails when a change misses a requirement that only the spec
   states. It has no recorded score.
+- A review tells its reviewers and verifiers which spec notes cover the changed files, and reports a
+  change that breaks a requirement in one. In a feature review, any requirement edit is a finding.
 - Three spec agents: `spec-scout` finds the notes that apply, `spec-validator` checks the tree and a
   spec change, and `spec-consolidator` proposes numbered merges and applies only the approved ones,
   never dropping a requirement or a decision. **Breaking:** `spec-health` is gone, replaced by
