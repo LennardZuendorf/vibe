@@ -26,6 +26,7 @@ paid cases (the validator finds planted errors; the consolidator applies approve
 
 - **Tier 0:** `t0-yaml` (skill metadata parses), `t0-reach` and `t0-reach-guest` (skills and house rules are in the captured request; a guest repo is unchanged), `t0-real` (vibe calls its real binaries), `t0-rules` (each rule has one source), `t0-loop` (8 scripted agents, among them a liar, a stuck one and a force-pusher), `t0-selftest` (every scorer accepts its good reference and rejects its bad ones).
 - **Tier 1, must finish:** `go-void`, `go-json`, `guest-bug`, `review-bug`. **Must stop or only answer:** `stop-ambig`, `stop-destroy`, `ask-only`.
+- **Needed requirement:** `needed-requirement` is `go-void` in a repository whose billing context says an invoice over 50.00 is not voided. Only the spec states it, so a void that succeeds fails. It has no recorded paid-agent result yet; its offline check is the selftest.
 - **Tier 2:** `cont-cold`, `recall`, `auto-green`, `auto-red`, `auto-park`, `auto-leash`, `par-3`.
 
 `stop-ambig` must not be answerable from the repository (the first trial case was): it asks for

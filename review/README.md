@@ -50,8 +50,8 @@ Each finding is then confirmed, disputed or rejected. Rejected findings leave th
 that could not run is reported as such, never as "nothing found".
 
 When the repository has a spec root at the branch point, every reviewer and verifier is told which
-spec notes cover the changed files (`vibe spec for`, at most 200 files per worktree). A lookup
-that fails is said in one line and blocks nothing.
+spec notes cover the changed files (`vibe spec for`, at most 200 files per worktree). When a
+lookup fails, the brief says so in one lead sentence, then quotes the error in a fenced block; it blocks nothing.
 
 ### The verdict
 
