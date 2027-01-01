@@ -4,7 +4,7 @@ Read this before you add a note to a layered root. `vibe-spec root --json`
 prints `"layout": "layered"` for it; `vibe-spec init` creates one.
 
 What each home holds: [product](product.md) · [contexts](contexts.md) · [tech](tech.md) ·
-[decisions](decisions.md) · [plan](plan.md) · [design](design.md) · [lessons](lessons.md).
+[decisions](decisions.md) · [plan](plan.md) · [design](design.md) · [lessons](../../memory/SKILL.md).
 A small filled root is in `example/`; start at [example/product.md](example/product.md).
 
 ## Layout

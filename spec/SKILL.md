@@ -100,7 +100,7 @@ Each home answers one question. Its guide says what it holds and shows an exampl
 | Which choice, and what was rejected | `decisions/` | [decisions](reference/decisions.md) |
 | Where to: long-term direction | `plan.md` | [plan](reference/plan.md) |
 | Look and tone (optional) | `design.md` | [design](reference/design.md) |
-| What went wrong once | `lessons.md`, `lessons/<topic>.md` | [lessons](reference/lessons.md) |
+| What went wrong once | `lessons.md`, `lessons/<topic>.md` | [memory](../memory/SKILL.md) |
 
 A **context** is where one model and its language hold, not a service or a code folder. A
 **capability** is what it lets someone do. A **requirement** is `### Requirement: <title>`, a SHALL

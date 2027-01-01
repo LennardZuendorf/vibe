@@ -64,33 +64,28 @@ fn assert_clean(p: &Path) {
 
 #[test]
 fn the_lesson_example_validates_and_is_found_by_its_tag() {
-    for (name, heading) in [
-        ("memory/SKILL.md", "## Format"),
-        ("spec/reference/lessons.md", "## Template"),
-    ] {
-        let p = root("lesson-example");
-        let example = fenced(&doc(name), heading, "```");
-        let filled: String = example
-            .lines()
-            .map(|l| match l.starts_with("**Tags:**") {
-                true => "**Tags:** roundtrip".to_string(),
-                false => fill(&l.replace("YYYY-MM-DD", "2026-10-24"), '<', '>', "filled"),
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let lessons = p.join("docs/spec/lessons.md");
-        let before = fs::read_to_string(&lessons).unwrap();
-        fs::write(&lessons, format!("{before}\n{filled}\n")).unwrap();
-        let report = spec(&p, &["validate"], &[]).text();
-        assert!(!report.contains("roundtrip"), "{report}");
-        assert!(!report.contains("lessons"), "{report}");
-        let found = spec(&p, &["lessons-for", "roundtrip"], &[]);
-        assert!(
-            found.text().contains("**Tags:** roundtrip"),
-            "{}",
-            found.text()
-        );
-    }
+    let p = root("lesson-example");
+    let example = fenced(&doc("memory/SKILL.md"), "## Format", "```");
+    let filled: String = example
+        .lines()
+        .map(|l| match l.starts_with("**Tags:**") {
+            true => "**Tags:** roundtrip".to_string(),
+            false => fill(&l.replace("YYYY-MM-DD", "2026-10-24"), '<', '>', "filled"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let lessons = p.join("docs/spec/lessons.md");
+    let before = fs::read_to_string(&lessons).unwrap();
+    fs::write(&lessons, format!("{before}\n{filled}\n")).unwrap();
+    let report = spec(&p, &["validate"], &[]).text();
+    assert!(!report.contains("roundtrip"), "{report}");
+    assert!(!report.contains("lessons"), "{report}");
+    let found = spec(&p, &["lessons-for", "roundtrip"], &[]);
+    assert!(
+        found.text().contains("**Tags:** roundtrip"),
+        "{}",
+        found.text()
+    );
 }
 
 #[test]

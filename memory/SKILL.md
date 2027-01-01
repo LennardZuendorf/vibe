@@ -48,6 +48,8 @@ has at most 300 characters. Be specific: "be more careful" is not a lesson.
 | `**Pinned-by:**` | the test or gate that enforces it; only when one does |
 | `**Tags:**` | words that `vibe spec lessons-for <tag>` matches whole; `vibe flow compound` needs the line |
 
+`vibe spec validate` warns (SF16) on an entry without a `Rule` line; a missing `Tags` line is fine.
+
 A topic file starts with frontmatter. Its `applies` holds for every entry without its own:
 
 ```markdown
@@ -58,6 +60,22 @@ applies: [crates/vibe-flow/src/candidate.rs, scripts/*.sh]
 updated: 2026-12-31
 ---
 ```
+
+## What makes a lesson
+
+A rule that a later session can apply, such as:
+
+```markdown
+### Refund tests passed against a stale fixture
+**Pattern:** the fixture had no second refund, so the limit was never exercised.
+**Rule:** a money limit has a test that crosses it in two steps.
+**Tags:** billing, testing
+**Date:** 2026-10-24
+```
+
+Not a lesson: `**Rule:** test things properly.` Nothing in it can be applied, and with no `applies`
+or tags no session finds it for the right work. Also keep out history beyond the pattern and rules
+that a decision already holds.
 
 ## Look up
 
@@ -85,7 +103,8 @@ Then run `vibe memory tidy`. When it has findings, print one line that says so. 
 
 1. Run `vibe memory tidy`. It reads only: duplicates, `applies` entries that match no file, topic
    lessons that no path finds, rules that are too long and near-empty topic files.
-2. Propose one list of moves, merges and retirements, with the reason for each.
+2. Propose one list of moves, merges and retirements, with the reason for each. Retire a lesson about
+   code that no longer exists.
 3. Get one approval of the whole list from the user. No lesson goes without the user seeing it.
 4. Apply one command at a time, and commit each in a checkout:
 
