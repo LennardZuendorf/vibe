@@ -4,7 +4,7 @@ Fallback feature flow. Run this only when the spec skill's Routing table sends y
 
 The fallback applies only when superpowers is not installed, your human partner says *self*, `.vibe/spec.json` sets `"featureLayer": "vibe"`, or OpenSpec interchange is required. The default feature layer is `superpowers:brainstorming` then `superpowers:writing-plans` (see [SKILL.md](SKILL.md) § Routing).
 
-Give each **named** unit of work `<root>/features/<feature>/` (`<root>` is the spec root; `vibe-spec root` prints it). These specs are **branch-scoped**. Create them in design. Read them in implementation. Wrap them up at the end: promote cross-cutting decisions, then remove the folder. The folder is gone **before the branch merges**. Never read `archive/` for active work — **CODE IS TRUTH**. Keep global, long-living rules in root files: [strategy.md](strategy.md).
+Give each **named** unit of work `<root>/features/<feature>/` (`<root>` is the spec root; `vibe-spec root` prints it). These specs are **branch-scoped**. Create them in design. Read them in implementation. Wrap them up at the end: promote cross-cutting decisions, then remove the folder. The folder is gone **before the branch merges**. Never read `archive/` for active work — **CODE IS TRUTH**. Keep global, long-living rules in root files: [strategy](../strategy/SKILL.md).
 
 Wrap-up: spec SKILL.md § Wrap-up.
 
@@ -166,7 +166,7 @@ Details: [reference/feature-docs.md](reference/feature-docs.md) § Feature tech.
 | Feature file list for this build | Global file layout diagram |
 | One feature's user-visible copy | Reusable design principles in root `product.md` |
 
-If everything you wrote applies to **every** future feature, that content belongs in [strategy.md](strategy.md) / root topic docs. Move it up. Never bury it in a feature folder. Layer rules: [SKILL.md](SKILL.md) § Layers.
+If everything you wrote applies to **every** future feature, that content belongs in [strategy](../strategy/SKILL.md) / root topic docs. Move it up. Never bury it in a feature folder. Layer rules: [SKILL.md](SKILL.md) § Layers.
 
 ## Archive and delete
 
@@ -181,4 +181,4 @@ Once validation passes, ask your human partner to delete the archive. The folder
 - Feature templates: [feature-product](reference/templates/feature-product.md), [feature-tech](reference/templates/feature-tech.md), [feature-plan](reference/templates/feature-plan.md), optional [feature-design](reference/templates/feature-design.md)
 - Writing guide: [feature docs](reference/feature-docs.md)
 
-Global layer handoff: [strategy.md](strategy.md).
+Global layer handoff: [strategy](../strategy/SKILL.md).

@@ -59,7 +59,7 @@
       "skill": "vibe",
       "delegates": ["spec"],
       "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md"],
-      "writes": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md"],
+      "writes": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/decisions/*", "docs/spec/tech/**"],
       "inject": null,
       "next": ["strategy.brainstorm", "idle"],
       "exit": "root specs updated and validated; open tension notes resolved or carried; if a durable lesson surfaced, record it before going idle"

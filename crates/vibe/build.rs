@@ -59,7 +59,6 @@ const SKILLS: &[Skill] = &[
             "SKILL.md",
             "README.md",
             "feature.md",
-            "strategy.md",
             "reference/",
             "agents/",
         ],

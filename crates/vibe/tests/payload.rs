@@ -417,7 +417,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`task`",
         ),
         (
-            "Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note",
+            "Change direction, principles, requirements, decisions or other spec rules, or settle a tension note",
             "`strategy`",
         ),
         (

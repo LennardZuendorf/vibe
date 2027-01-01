@@ -103,7 +103,7 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
 - Consumes: the guides and `review-checklist.md` from Task 1.
 - Produces: `strategy` skill sections `## 1. Align`, `## 2. Approve`, `## 3. Write`.
 
-- [ ] **Step 1: Write `strategy/SKILL.md`.** Keep Entry (without milestones), Exit verdict and Hand back. Replace "The order":
+- [x] **Step 1: Write `strategy/SKILL.md`.** Keep Entry (without milestones), Exit verdict and Hand back. Replace "The order":
   - Align (`strategy.brainstorm`): delegate `superpowers:brainstorming` (sonnet), as today (`strategy/checks.md` and `state-machine.json` expect it); read hubs, the contexts in scope, decisions, tensions, lessons; domain first, then requirements and direction; write nothing.
   - Approve: the question above; a wording fix needs no second question, the request is the approval. Cross with `--confirm`.
   - Write (`strategy.spec`): follow the `spec` guides; settle tensions; `vibe spec validate --strict`; name what is agreed but not built; append a lesson when one surfaced.
@@ -111,8 +111,8 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
   - Only when they help: `spec-scout` for a large spec; two fresh reviewers (one against the user's words, one asking what can go or come later) for a new or split context or a direction across features; `spec-validator` when requirements or decisions changed; a pull request or issues when asked.
   - Take from `spec/strategy.md`: rules vs description, when to edit, spec tension, no spec root, writing order.
   - Description: `Use when direction, principles, requirements or decisions must change, or on /strategy or a tension.`
-- [ ] **Step 2: Delete `spec/strategy.md`** and repoint each link: format to a guide, flow to `strategy`. Wrap-up text that waits for a Feature Sequence row goes.
-- [ ] **Step 3: Replace the two order lines** verbatim. They are 252 and 250 bytes; all orders then average 274 of 275. Do not lengthen them, and keep `confirm` out of `strategy.spec`.
+- [x] **Step 2: Delete `spec/strategy.md`** and repoint each link: format to a guide, flow to `strategy`. Wrap-up text that waits for a Feature Sequence row goes.
+- [x] **Step 3: Replace the two order lines** verbatim. They are 252 and 250 bytes; all orders then average 274 of 275. Do not lengthen them, and keep `confirm` out of `strategy.spec`.
 
   ```
   skill=vibe · load strategy: align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
@@ -123,7 +123,7 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
   ```
 
   The strategy skill keeps the no-root `vibe spec init` offer and the way back to `strategy.brainstorm`.
-- [ ] **Step 4: The wording-fix approval and the route rows.**
+- [x] **Step 4: The wording-fix approval and the route rows.**
   - `flow/SKILL.md` § Contract: after "…your own judgement is not approval." add: `For a wording fix in a root spec document, the request is the approval of the direction gate.` Keep the sentences before it byte for byte (`repoinit.rs` pins them).
   - `spec/SKILL.md` line 53: `| A wording fix in a root spec document (a hub or a decision) | Load `strategy`; the request is the approval | per `strategy` |`
   - `strategy/checks.md`, second cell of `strategy.literal-approval`: `The user approved the direction literally, or asked for the wording fix that was written`
@@ -133,8 +133,8 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
   - `payload.rs`: the pinned request becomes `Change direction, principles, requirements, decisions or other spec rules, or settle a tension note`. The `spec` row's pinned cells do not change. `spec-lookup-wiring` edits these rows again later.
 
   Then add `docs/spec/contexts/**`, `docs/spec/decisions/*` and `docs/spec/tech/**` to the `strategy.spec` writes.
-- [ ] **Step 5: Run** `cargo test -p vibe-flow -p vibe --no-fail-fast` — FAIL only on goldens that quote the orders or write surface. Update those lines, rerun — PASS.
-- [ ] **Step 6: Check**
+- [x] **Step 5: Run** `cargo test -p vibe-flow -p vibe --no-fail-fast` — FAIL only on goldens that quote the orders or write surface. Update those lines, rerun — PASS.
+- [x] **Step 6: Check**
 
   Run: `cargo test -p vibe-spec -p vibe-flow -p vibe --no-fail-fast && vibe spec validate --strict`
   Expected: PASS
@@ -144,7 +144,7 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
   Expected: one hit, in `strategy/SKILL.md`
   Run: `grep -rniF "feature sequence" spec strategy vibe flow`
   Expected: no output
-- [ ] **Step 7: Commit** `refactor(strategy): own the spec change flow`
+- [x] **Step 7: Commit** `refactor(strategy): own the spec change flow`
 
 ---
 

@@ -64,7 +64,7 @@ flowchart LR
 |---|---|
 | **feature** | Work you want designed and planned first |
 | **quick** | A direct request: a fix, a rename, a new flag. The request is the approval |
-| **strategy** | Principles, requirements, decisions and milestones |
+| **strategy** | Principles, requirements and decisions |
 | **setup** | Wiring or repairing a repository |
 
 Each track ends at `idle`. Thick arrows are gates: `vibe flow state set` refuses to cross one

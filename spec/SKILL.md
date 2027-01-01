@@ -50,9 +50,9 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 
 | Work | Do this | Writes |
 |---|---|---|
-| Strategy: product direction, architecture, decisions, the Feature Sequence, design language, topic docs | Load [strategy.md](strategy.md). Edit the root spec yourself (dialogue via `superpowers:brainstorming` allowed) | `<root>` root docs only |
+| Strategy: direction, principles, requirements, decisions, architecture, design language, contexts | Load `strategy` | per `strategy` |
 | Feature, new or structural | Load `task`; it loads `flow`, so that the cursor moves, and runs `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
-| A wording fix in a root spec document (a hub or a decision) | Load `strategy`; its gate needs the user's yes | per `strategy` |
+| A wording fix in a root spec document (a hub or a decision) | Load `strategy`; the request is the approval | per `strategy` |
 | A change asked for outright, outside those documents: bug, typo, flag, small feature | Load `quick` | per `quick` |
 | Implementing an approved plan | Follow the plan; the design doc is frozen. | code and tests |
 | Question (not design: "how should we build X" is a feature) | Answer from the spec and the code | nothing |

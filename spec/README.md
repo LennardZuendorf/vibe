@@ -70,7 +70,7 @@ reconciliation and MCP limits are in the
 | Path | What it is |
 |---|---|
 | [SKILL.md](SKILL.md) | The rules agents follow: routing, layers, wrap-up |
-| [strategy.md](strategy.md) | How to write the root layer |
+| [strategy](../strategy/SKILL.md) | How the root layer changes |
 | [feature.md](feature.md) | How to write a feature without superpowers |
 | [reference/](reference/) | Writing guides and templates |
 | [agents/](agents/) | `spec-promoter` and `spec-health` |

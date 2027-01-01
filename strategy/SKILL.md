@@ -1,7 +1,7 @@
 ---
 name: strategy
 description: >-
-  Use when direction, principles, requirements, decisions or milestones must change, or on /strategy or a tension.
+  Use when direction, principles, requirements or decisions must change, or on /strategy or a tension.
 user-invocable: true
 argument-hint: "[brainstorm|spec]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -10,22 +10,38 @@ metadata:
   version: "3.0"
 ---
 
-# strategy — the rules track
+# strategy — how the spec changes
 
-The entry arc for changing what the product is. `vibe` routes here. This skill owns the
-strategy track: the spec's rules — principles, requirements, decisions and milestones
-(D56). `flow` owns the cursor, the state machine, the gates and the per-turn orders; this
-skill owns what the two strategy states write.
+The entry arc for changing what the product is. `vibe` routes here. This skill is the one home
+of how the spec's rules change; [`spec`](../spec/SKILL.md) says what a spec holds. `flow` owns
+the cursor, the state machine, the gates and the per-turn orders.
+
+## Rules and description
+
+The spec is context, not a backlog (D56).
+
+| Kind | Holds | Written by |
+|---|---|---|
+| **Rules** | Principles, requirements, decisions | Strategy and setup |
+| **Description of the code** | Architecture, contracts, components | Strategy; `feature.compound` writes only the shape changes the approved design declared |
+
+A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy.
+
+A feature never edits a requirement, or any other rule. A requirement may be agreed before it is
+built: when you find no code for one, say so, then check Git history or ask. Do not call it a bug.
 
 ## Entry
 
 Enter when the work starts from nothing and changes the rules, not the code:
 
-- a new direction, product principle, requirement, decision or milestone;
+- a new direction, product principle, requirement or decision;
 - a wording fix in a root spec document (a hub or a decision);
 - a `questions/tension-<slug>.md` note that waits for a ruling;
-- a milestone that closed, or a periodic review distilling lessons into rules;
+- a periodic review that distils lessons into rules;
 - a spec root that exists but no longer states the direction.
+
+Change the description of the code here when merged code changed the shape and no feature
+declared it, or when `vibe spec check-drift` reports drift.
 
 Not for one feature, however large: planning or delivering it is `task`, and its design conforms
 to these rules. Not for a bounded repair outside the root spec documents: that is `quick`.
@@ -34,26 +50,60 @@ This track needs a spec root. `vibe spec root` prints it. A spec-less repo has n
 track: offer `vibe spec init` once, never create a root unasked, and route a bounded
 change to `quick`. If the direction narrows to one feature, hand it to `task`.
 
-## The order
+## 1. Align
 
-1. Read the four hubs (`product.md`, `tech.md`, `design.md`, `plan.md`), the decisions
-   index, every open `questions/tension-*.md`, and the lessons added since the last
-   strategy session. `vibe spec lessons-for <tag>` prints the lessons for one area.
-2. Run `vibe flow state set strategy.brainstorm`, then delegate
-   `superpowers:brainstorming` (sonnet) with the hubs and the tension notes as input.
-   This state writes nothing: scratch only.
-3. The `strategy.brainstorm>strategy.spec` gate is human. State the direction in one
-   paragraph and wait for explicit approval; cross the gate only with `--confirm`.
-4. Run `vibe flow state set strategy.spec --confirm`, then delegate `spec` (sonnet).
-   Write in this order: root entrypoints first (`product.md`, `tech.md`, `design.md`),
-   then a topic note in the layout that `spec` § Layers describes, only for a real
-   cross-cutting concern, then `plan.md` with milestones, completion evidence and the
-   current focus. Root docs stay high-level; detail belongs in typed notes.
-5. Settle each tension note: resolve it, or carry it with a named owner. Delete a note
-   once it is resolved. A feature never edits a rule, so an unsettled conflict stays a
-   note for the next session.
-6. Run `vibe spec validate --strict`, bump `updated:` on every file written, and append
-   a tagged lesson to `lessons.md` when a durable one surfaced.
+Run `vibe flow state set strategy.brainstorm`, then delegate
+`superpowers:brainstorming` (sonnet). This state writes nothing: scratch only.
+
+- Read the hubs (`product.md`, `tech.md`, `design.md`, `plan.md`), the contexts in scope, the
+  decisions, every open `questions/tension-*.md`, and the lessons added since the last strategy
+  session. `vibe spec lessons-for <tag>` prints the lessons for one area.
+- Settle the domain first: terms, contexts and their boundaries. Then the requirements and the
+  direction.
+- For a large spec, `spec-scout` finds what applies.
+
+A wording fix changes no meaning and skips this step's dialogue.
+
+## 2. Approve
+
+State the direction in one paragraph, then ask: "Approve this direction and write it to the spec?"
+Name each requirement or decision that changes or goes.
+
+A wording fix needs no second question: the request is the approval.
+
+The `strategy.brainstorm>strategy.spec` gate is human. Cross it only after that approval, with
+`vibe flow state set strategy.spec --confirm`.
+
+## 3. Write
+
+In `strategy.spec`, delegate `spec` (sonnet).
+
+1. Follow the guide of each home ([`spec` § Layers](../spec/SKILL.md#layers)). Write the hubs
+   first (`product.md`, `tech.md`, `design.md`), because they constrain the rest; then the typed
+   notes, only for a real concern, never an expected one; then `plan.md`.
+2. Settle each tension note: resolve it, or carry it with a named owner. Delete a resolved note.
+3. Bump `updated:` on every file written, and run `vibe spec validate --strict`.
+4. Name what is agreed but not built.
+5. Append a tagged lesson ([format](../spec/reference/lessons.md)) when a durable one surfaced.
+
+Which state may write which file is in the rendered `vibe:rules` block of `AGENTS.md`.
+
+Only when they help:
+
+- two fresh reviewers, for a new or split context or a direction across features: one checks
+  against the user's words, one asks what can go or come later;
+- `spec-validator` with the [checklist](../spec/reference/review-checklist.md), when
+  requirements or decisions changed;
+- a pull request or issues, when the user asks.
+
+## Spec tension
+
+When a feature's design conflicts with a rule, the feature conforms, or writes
+`<root>/questions/tension-<slug>.md` (`type: question`; no hub link needed): the rule, the
+conflict, the options. The note is branch-local. A wrong requirement found mid-feature goes the
+same way. Before a pull request, strategy resolves the note, or its text moves into the PR
+description or an issue; then delete it. `vibe spec check-drift --pre-merge` fails while one
+remains. A rule change must be at a feature's branch point for its review to see it.
 
 ## Exit verdict
 
