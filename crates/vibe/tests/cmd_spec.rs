@@ -121,7 +121,7 @@ fn spec_quality_task_3_formats_without_changing_the_index_or_mode() {
     let home = Home::new("spec-quality-format-write");
     let a = "docs/spec/tech/a.md";
     let b = "docs/spec/tech/b.md";
-    let front = "---\r\ntype: tech\r\nunknown: {x: 2} # keep\r\n---\r\n";
+    let front = "---\r\ntype: tech\r\nunknown: retained # keep\r\n---\r\n";
     let prose = "# Title\r\n- item  \r\n  continuation\r\n\r\n| A | B |\r\n| - | - |\r\n\r\n```\r\n# code  \r\n```\r\n\r\nEnd";
     let before = format!("{front} \t\r\n\r\n{prose}");
     let after = format!("{front}\r\n{prose}\r\n");

@@ -45,7 +45,8 @@ vibe memory retire <id>                    # remove a lesson
 
 `validate --pre-merge` rejects file filters, spec-only mode and hook output. Existing
 `validate` and `check-drift` keep their established scopes, outputs and exit codes.
-Validation and mechanical Fix run without a model.
+Validation and mechanical Fix run without a model. Format and Fix skip frontmatter outside
+the supported scalar and list grammar, including nested mappings and aliases.
 
 For Strategy, use `vibe spec review --strategy --base <ref> --approval-file <path>` to attach the
 proposal shown, the affected rules and the user's exact approval. Use

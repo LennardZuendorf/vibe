@@ -181,5 +181,5 @@ skill=strategy · align, write nothing · delegate superpowers:brainstorming (so
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · approved spec writes · validate · vibe spec review --strategy --base <ref> after writes · repeat with --check-run <id> on resume/finish/PR · authorized + passed → idle · else blocked · idle to abandon
+skill=strategy · delegate spec (sonnet) · validate · vibe spec review --strategy --base <ref> after writes · repeat with --check-run <id> on resume/finish/PR · authorized + passed → idle · else blocked · idle to abandon
 <!-- /vibe:orders -->

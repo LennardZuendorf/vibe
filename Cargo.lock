@@ -1226,7 +1226,6 @@ version = "0.10.0"
 dependencies = [
  "clap",
  "rmcp",
- "saphyr-parser",
  "serde",
  "serde_json",
  "tokio",

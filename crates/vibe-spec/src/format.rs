@@ -146,7 +146,6 @@ pub(crate) fn native(text: &[u8]) -> Result<(&str, &str), String> {
 }
 
 pub(crate) fn frontmatter_end(text: &str, eol: &str) -> Result<usize, String> {
-    use saphyr_parser::{Event, Parser};
     let mut lines = text.split_inclusive(eol);
     let Some(open) = lines.next().filter(|l| l.trim_end_matches(eol) == "---") else {
         if text.lines().next().is_some_and(|l| l.trim() == "---") {
@@ -157,64 +156,12 @@ pub(crate) fn frontmatter_end(text: &str, eol: &str) -> Result<usize, String> {
     let mut offset = open.len();
     for line in lines {
         if line.trim_end_matches(eol) == "---" {
-            let yaml = &text[open.len()..offset];
-            let events = Parser::new_from_str(yaml)
-                .map(|event| event.map(|(event, _)| event))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| "invalid frontmatter")?;
-            if !matches!(
-                events.as_slice(),
-                [
-                    Event::StreamStart,
-                    Event::DocumentStart(_),
-                    Event::MappingStart(..),
-                    ..,
-                    Event::MappingEnd,
-                    Event::DocumentEnd,
-                    Event::StreamEnd
-                ]
-            ) || events
-                .iter()
-                .filter(|e| matches!(e, Event::DocumentStart(_)))
-                .count()
-                != 1
-            {
-                return Err("frontmatter must be one YAML mapping".into());
-            }
-            check_frontmatter_keys(&events[3..events.len() - 3])?;
+            crate::frontmatter::check_edit_subset(&text.as_bytes()[open.len()..offset])?;
             return Ok(offset + line.len());
         }
         offset += line.len();
     }
     Err("unclosed frontmatter".into())
-}
-
-fn check_frontmatter_keys(events: &[saphyr_parser::Event]) -> Result<(), String> {
-    use saphyr_parser::Event;
-    let mut keys = BTreeSet::new();
-    let mut depth = 0usize;
-    let mut need_key = true;
-    for event in events {
-        if matches!(event, Event::MappingEnd | Event::SequenceEnd) {
-            depth -= 1;
-            continue;
-        }
-        if depth == 0 {
-            if need_key {
-                let Event::Scalar(key, ..) = event else {
-                    return Err("frontmatter key is not a scalar".into());
-                };
-                if !keys.insert(key) {
-                    return Err("duplicate frontmatter key".into());
-                }
-            }
-            need_key = !need_key;
-        }
-        if matches!(event, Event::MappingStart(..) | Event::SequenceStart(..)) {
-            depth += 1;
-        }
-    }
-    Ok(())
 }
 
 pub(crate) fn protected_content(bytes: &[u8]) -> bool {

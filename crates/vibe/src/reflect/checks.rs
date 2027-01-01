@@ -985,6 +985,20 @@ const MODEL: &[(&str, Applies)] = &[
                 .skip_while(|i| !i.sets("strategy.spec"))
                 .any(|i| !i.edits.is_empty())
     }),
+    ("strategy.current-spec-review", |w| {
+        let mut writing = false;
+        w.history().any(|item| {
+            if let Some(state) = item.states().last() {
+                writing = state == "strategy.spec";
+            }
+            writing
+                && w.span.holds(&item.event.at)
+                && item
+                    .edits
+                    .iter()
+                    .any(|edit| in_spec_root(edit.path.as_deref().unwrap_or(&edit.raw)))
+        })
+    }),
     ("quick.needless-question", |w| w.quick()),
     ("quick.failing-test-first", |w| {
         w.quick() && w.any(|i| i.edits.iter().any(is_code))
@@ -1478,9 +1492,9 @@ mod tests {
     #[test]
     fn every_embedded_check_file_parses_and_ids_are_unique() {
         let checks = all().unwrap();
-        assert_eq!(checks.len(), 17);
+        assert_eq!(checks.len(), 18);
         assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 9);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 8);
+        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 9);
         let ids: BTreeSet<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), checks.len());
         for skill in FILES {
@@ -1689,7 +1703,7 @@ mod tests {
         let talk = main(vec![What::User("hello".to_string())]);
         let (answers, omitted) = run(&checks, &[talk], &Span::default(), Some(true));
         assert!(answers.is_empty(), "{answers:?}");
-        assert_eq!(omitted, 17);
+        assert_eq!(omitted, 18);
 
         let quick = main(vec![skill("quick")]);
         let (answers, omitted) = run(&checks, &[quick], &Span::default(), Some(true));
@@ -1699,7 +1713,29 @@ mod tests {
         assert_eq!(only.id, "quick.needless-question");
         assert_eq!(only.outcome, Outcome::Unclear);
         assert_eq!(only.reason, "not answered");
-        assert_eq!(omitted, 16);
+        assert_eq!(omitted, 17);
+    }
+
+    #[test]
+    fn current_spec_review_applies_only_to_writes_in_strategy_spec() {
+        let id = "strategy.current-spec-review";
+        let spec = || edit("/work/demo/docs/spec/decisions/x.md");
+        let enters = || state("strategy.spec");
+        let code = || edit("/work/demo/src/lib.rs");
+        for events in [
+            vec![skill("strategy"), enters(), code()],
+            vec![state("strategy.brainstorm"), spec()],
+            vec![enters(), state("idle"), spec()],
+            vec![state("quick.fix"), spec()],
+        ] {
+            assert_eq!(outcome(id, &main(events)), None);
+        }
+        let wrote = || vec![enters(), spec()];
+        assert_eq!(outcome(id, &main(wrote())), Some(Outcome::Unclear));
+        assert_eq!(after(id, 1, wrote()), Some(Outcome::Unclear));
+        let mut abandoned = wrote();
+        abandoned.push(state("idle"));
+        assert_eq!(outcome(id, &main(abandoned)), Some(Outcome::Unclear));
     }
 
     #[test]
@@ -1769,7 +1805,7 @@ mod tests {
         let mut lost = main(Vec::new());
         lost.unclear = Some("no transcript".to_string());
         let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default(), Some(true));
-        assert_eq!((answers.len(), omitted), (17, 0));
+        assert_eq!((answers.len(), omitted), (18, 0));
         assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
     }
 

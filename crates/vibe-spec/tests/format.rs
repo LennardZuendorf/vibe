@@ -6,7 +6,7 @@ use common::{project, spec, write};
 fn task_3_standalone_previews_both_rules_without_writing() {
     let dir = project("quality-format");
     let path = "docs/spec/product.md";
-    let before = "---\ntype: hub\nunknown: {x: 2} # comment\n---\n\n\n# Product\n- one  \n  continued\n\n| A | B |\n| - | - |\n\n```\na  \n```\n\nEnd";
+    let before = "---\ntype: hub\nunknown: retained # comment\nchildren: [a.md, 'b,c.md']\ncode:\n  - src/a.rs\n  - src/b.rs\n---\n\n\n# Product\n- one  \n  continued\n\n| A | B |\n| - | - |\n\n```\na  \n```\n\nEnd";
     write(&dir, path, before);
     let out = spec(&dir, &["format", "--dry-run", "--json", "--", path], &[]);
     assert_eq!(out.code, 0, "{}{}", out.stderr, out.text());
@@ -33,6 +33,10 @@ fn task_3_format_refuses_ambiguous_documents() {
         "\u{feff}# Product",
         "---\nkey: [unterminated\n---\n# Product",
         "---\ntype: hub\ntype: tech\n---\n# Product",
+        "---\ntype: hub\nunknown: {x: 2}\n---\n# Product",
+        "---\ntype: hub\nkey: [one,,two]\n---\n# Product",
+        "---\ntype: hub\nkey: \"unterminated\n---\n# Product",
+        "---\ntype: hub\nkey: value: invalid\n---\n# Product",
         "---\r\ntype: hub\n---\r\n# Product",
         "# Product\n<!-- vibe-spec: literal-file -->\nText",
         "# Product\n<!-- generated file -->\nText",
