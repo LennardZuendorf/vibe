@@ -204,7 +204,7 @@ quick.fix: skill=vibe · delegate builder (worker, note paths) + superpowers:tes
 
 **Step 1 (skipped): paid run of all cases.** The user declined paid evals. Report that `needed-requirement` has no recorded score.
 
-- [ ] **Step 2: Whole-feature check**
+- [x] **Step 2: Whole-feature check**
 
   Run: `bash scripts/check.sh check && cargo run -q -p vibe-spec -- validate --strict` (the lint step needs `shellcheck`; if it cannot run, report it as not run)
   Expected: PASS
