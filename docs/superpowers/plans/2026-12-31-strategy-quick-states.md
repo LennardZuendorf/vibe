@@ -46,6 +46,12 @@ Where #322 touches the same files:
 
 ---
 
+## Risk: spare order bytes
+
+About 24 bytes are free on the current base. Joining #322 conflicts in the `flow`, `quick`, `vibe` and `task` skills, `vibe/reference/tools.md` and two goldens. Restoring ` · accept: design exists` in `feature.design` while resolving them would pass the ceiling and stop Task 1.
+
+Mitigation: resolve the order lines to the shortest wording that keeps both meanings (`vibe memory for` or `vibe spec for`, no restored clause), measure before any move, and stop and ask if the total is still above 3606. Do not raise the limit.
+
 ### Task 1: Confirm the base and measure
 
 **Notes:** `docs/spec/decisions/d68-flow-is-infrastructure.md`, `docs/spec/parts/flow/flows/workflow-surface.md`
