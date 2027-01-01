@@ -444,3 +444,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** A checkout, a spec root below the Git top level, a stored branch and the server's working directory can name different folders. For each path rule, pick one with one shared function, and test a case where they differ.
 
 **Tags:** spec, paths, testing
+
+### Run the lint job's own commands before a push
+
+**Rule:** A passing test suite and clippy do not cover formatting. Before a push, run `cargo fmt --all --check` or the repository's lint script, also when a builder reports green.
+
+**Tags:** ci, testing, process
