@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- This repository's lessons are split into eight topic files under `docs/spec/lessons/`; `lessons.md` keeps
+  the ones that apply everywhere.
+- A tenth skill, `memory`, owns the lessons: their format, lookup, capture and cleanup. The lesson
+  format moves there from `spec`, and the other skills use the `vibe memory` commands.
+- `validate` checks the lessons topic files: more than 8 in `lessons/` or a folder there is an error
+  (`SF37`, `SF38`), and a field nothing reads warns (`SF39`). Topic files fit the layered layout.
+- `vibe memory learn "<text>"` saves a lesson, also in a repository without a spec: it then goes to
+  `~/.config/vibe/memory/` and nothing is written into the repository.
+- `vibe memory for` lists the lessons that apply, `must` first, at most five. `--state`, `--agent` and
+  `--topic` narrow it; `--json` prints it for scripts. Paths, or `--task <feature> <n>` for the files a
+  plan task lists, keep the lessons whose `applies` covers them, the closest first.
+- `vibe memory tidy` reports duplicate lessons, `applies` entries that match no tracked file, topic
+  lessons no path finds, rules over 300 characters and near-empty topic files. It changes nothing.
+- MCP tools `memory_for` and `memory_learn` find and save lessons. Agents get five tools instead of three.
+- `vibe memory move <id> <topic>`, `merge <id> <into-id>` and `retire <id>` clean the lessons. In a
+  checkout they need a clean Git tree; in the store they keep each changed file as `<file>.bak`.
+  `move` keeps the paths a lesson had from its topic.
+- `memory learn` and `move` warn when no path finds the lesson. Saves in a repository without a spec
+  wait for each other, so that none is lost.
+- Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
+  reads them too.
 
 - The default `AGENTS.md` block names `vibe spec for <path>` for finding what covers an area.
 - The `quick` and `vibe` skills look up the notes that cover a file before code changes. A direct
@@ -77,6 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vibe-root`, with the file and the line. It never edits the file.
 
 ### Changed
+- `SF16` warns on a lesson without a `**Rule:**` line, in every lessons file. A missing `**Tags:**` line is fine.
+- The write policy, the shell-write warning and the active-rules digest cover `lessons/<topic>.md` as they
+  cover `lessons.md`.
 
 - A direct request that states the new behaviour may update that requirement: the write rule now warns
   on `product.md` in `quick.fix` instead of blocking, and warns on `contexts/` outside

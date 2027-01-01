@@ -34,6 +34,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Save and read lessons, also in a repository without a spec.
+    Memory {
+        #[command(subcommand)]
+        command: MemoryCommand,
+    },
     /// Serve local spec tools over MCP stdio.
     Mcp {
         #[arg(long, required = true)]
@@ -440,6 +445,82 @@ pub fn run_cli(
     }
 }
 
+#[derive(Subcommand)]
+enum MemoryCommand {
+    /// List the lessons that apply: `must` first, then the closest match.
+    For {
+        /// Files or folders, which need not exist yet.
+        paths: Vec<String>,
+        /// Add the files a plan task lists.
+        #[arg(long, num_args = 2, value_names = ["FEATURE", "N"])]
+        task: Option<Vec<String>>,
+        /// Keep lessons whose `When` or `Tags` holds this state.
+        #[arg(long)]
+        state: Option<String>,
+        /// Drop lessons written for other agents.
+        #[arg(long)]
+        agent: Option<String>,
+        /// Keep one topic file.
+        #[arg(long)]
+        topic: Option<String>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Report stale lessons. It changes nothing.
+    Tidy {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Move a lesson into a topic file; `lessons` is `lessons.md`.
+    Move {
+        id: String,
+        topic: String,
+        /// The description of a new topic file.
+        #[arg(long)]
+        description: Option<String>,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Remove a lesson into another, which gains its tags and paths.
+    Merge {
+        id: String,
+        into: String,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Remove a lesson.
+    Retire {
+        id: String,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+    /// Print the lesson files under `dir` that hold this title.
+    #[command(hide = true)]
+    Titled { dir: PathBuf, title: String },
+    /// Save a lesson.
+    Learn {
+        /// The rule, at most 300 characters. Its first line is the title.
+        text: String,
+        /// Save to `lessons/<topic>.md` instead of `lessons.md`.
+        #[arg(long)]
+        topic: Option<String>,
+        /// The description of a new topic file.
+        #[arg(long, requires = "topic")]
+        description: Option<String>,
+        /// Paths the rule governs, comma-separated.
+        #[arg(long, value_delimiter = ',')]
+        applies: Vec<String>,
+        #[command(flatten)]
+        selector: ManagementSelector,
+    },
+}
+
 #[derive(Clone, clap::Args)]
 struct ManagementSelector {
     #[arg(long)]
@@ -554,6 +635,155 @@ enum ReconcileCommand {
         #[command(flatten)]
         selector: ManagementSelector,
     },
+}
+
+/// The two values of `--task`.
+fn task_of(values: Option<&[String]>) -> Result<Option<(String, u32)>, crate::SpecError> {
+    let Some([feature, number]) = values else {
+        return Ok(None);
+    };
+    let number = number.parse().map_err(|_| {
+        crate::SpecError::new("invalid_lesson", format!("{number:?} is not a task number"))
+    })?;
+    Ok(Some((feature.clone(), number)))
+}
+
+fn memory(
+    cx: &crate::api::Execution<'_>,
+    command: &MemoryCommand,
+    runtime: &crate::Runtime,
+) -> Result<Vec<u8>, crate::SpecError> {
+    use crate::memory::{Note, Query, home, learn, lookup, merge, relocate, retire, tidy};
+    let warn = |warning: Option<&String>| {
+        if let Some(warning) = warning {
+            diag!(cx, "warning: {warning}");
+        }
+    };
+    match command {
+        MemoryCommand::For {
+            paths,
+            task,
+            state,
+            agent,
+            topic,
+            json,
+            selector,
+        } => {
+            let found = lookup(
+                &home(runtime, &selector.context())?,
+                &Query {
+                    paths: paths.clone(),
+                    task: task_of(task.as_deref())?,
+                    state: state.clone(),
+                    agent: agent.clone(),
+                    topic: topic.clone(),
+                    from_cwd: true,
+                },
+            )?;
+            if *json {
+                let value = crate::memory::found_value(&found);
+                return Ok(format!("{value}\n").into_bytes());
+            }
+            let text: String = found
+                .iter()
+                .map(|e| {
+                    let rule = e
+                        .rule
+                        .as_ref()
+                        .map_or_else(String::new, |r| format!(": {r}"));
+                    format!(
+                        "- [{}] {}{rule} ({}, {})\n",
+                        e.level.as_str(),
+                        e.title,
+                        e.id,
+                        e.file
+                    )
+                })
+                .collect();
+            Ok(text.into_bytes())
+        }
+        MemoryCommand::Tidy { json, selector } => {
+            let found = tidy(&home(runtime, &selector.context())?);
+            if *json {
+                let findings: Vec<_> = found
+                    .iter()
+                    .map(|f| {
+                        serde_json::json!({
+                            "kind": f.kind.as_str(),
+                            "ids": f.ids,
+                            "file": f.file,
+                            "detail": f.detail,
+                        })
+                    })
+                    .collect();
+                let value = serde_json::json!({"v": 1, "findings": findings});
+                return Ok(format!("{value}\n").into_bytes());
+            }
+            let text: String = found
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{}\t{}\t{}\t{}\n",
+                        f.kind.as_str(),
+                        f.file,
+                        f.ids.join(","),
+                        f.detail
+                    )
+                })
+                .collect();
+            Ok(text.into_bytes())
+        }
+        MemoryCommand::Move {
+            id,
+            topic,
+            description,
+            selector,
+        } => {
+            let home = home(runtime, &selector.context())?;
+            let moved = relocate(&home, id, topic, description.as_deref())?;
+            warn(moved.warning.as_ref());
+            let path = home.dir.join(moved.file);
+            Ok(format!("moved {id} to {}\n", path.display()).into_bytes())
+        }
+        MemoryCommand::Merge { id, into, selector } => {
+            merge(&home(runtime, &selector.context())?, id, into)?;
+            Ok(format!("merged {id} into {into}\n").into_bytes())
+        }
+        MemoryCommand::Retire { id, selector } => {
+            retire(&home(runtime, &selector.context())?, id)?;
+            Ok(format!("retired {id}\n").into_bytes())
+        }
+        MemoryCommand::Titled { dir, title } => {
+            let files = crate::memory::titled(dir, title);
+            Ok(files
+                .iter()
+                .map(|f| format!("{f}\n"))
+                .collect::<String>()
+                .into_bytes())
+        }
+        MemoryCommand::Learn {
+            text,
+            topic,
+            description,
+            applies,
+            selector,
+        } => {
+            let home = home(runtime, &selector.context())?;
+            let saved = learn(
+                &home,
+                &Note {
+                    text: text.clone(),
+                    topic: topic.clone(),
+                    description: description.clone(),
+                    applies: applies.clone(),
+                    from_cwd: true,
+                },
+            )?;
+            warn(saved.warning.as_ref());
+            let path = home.dir.join(&saved.file);
+            Ok(format!("saved {} in {}\n", saved.id, path.display()).into_bytes())
+        }
+    }
 }
 
 fn is_management(command: &Command) -> bool {
@@ -1025,7 +1255,7 @@ fn execute(
         );
         return cx.finish(exit::FINDINGS, Vec::new());
     }
-    if is_management(&cli.command)
+    if (is_management(&cli.command) || matches!(cli.command, Command::Memory { .. }))
         && (cli.project.is_some() || cli.checkout.is_some() || cli.branch.is_some())
     {
         diag!(
@@ -1033,6 +1263,15 @@ fn execute(
             "invalid_request: management context selectors must follow the command; for example: document write PATH --project ID"
         );
         return cx.finish(exit::FINDINGS, Vec::new());
+    }
+    if let Command::Memory { command } = &cli.command {
+        return match memory(&cx, command, &domain_runtime) {
+            Ok(stdout) => cx.finish(exit::OK, stdout),
+            Err(error) => {
+                diag!(&cx, "{error}");
+                cx.finish(op_exit(&error), Vec::new())
+            }
+        };
     }
     if let Some(result) = management(&cli.command, &domain_runtime, input) {
         return match result {
@@ -1316,6 +1555,7 @@ fn execute(
             },
         ),
         Command::Mcp { .. }
+        | Command::Memory { .. }
         | Command::Hook { .. }
         | Command::Strategy { .. }
         | Command::Feature { .. }
@@ -1548,7 +1788,7 @@ fn managed_legacy(
                 crate::lessons::render_managed(
                     cx,
                     &context.spec_root.display().to_string(),
-                    &crate::documents::bytes(context, "spec/lessons.md")?.unwrap_or_default(),
+                    &crate::lessons::of_documents(&crate::documents::collect(context)?),
                     &args,
                 )
             })?;
@@ -1760,7 +2000,7 @@ fn is_op_command(command: &Command) -> bool {
 fn op_exit(error: &crate::SpecError) -> u8 {
     match error.code.as_str() {
         "no_spec_root" | "spec_root_unavailable" => exit::NO_ROOT,
-        "invalid_feature" | "invalid_lookup_path" => exit::USAGE,
+        "invalid_feature" | "invalid_lookup_path" | "invalid_lesson" => exit::USAGE,
         _ => exit::FINDINGS,
     }
 }

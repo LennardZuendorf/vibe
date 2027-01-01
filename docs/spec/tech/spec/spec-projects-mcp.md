@@ -4,7 +4,7 @@ applies:
   - "crates/vibe-spec/**"
   - "crates/vibe/**"
   - "spec/**"
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Spec projects and MCP
@@ -44,7 +44,7 @@ merge only with unique clean unchanged evidence for both sides. Squash/rebase,
 intervening history and missing/ambiguous evidence need explicit reconcile.
 There is no code-merge blocker, daemon, fetch or automatic artifact cleanup.
 
-MCP is local stdio with immutable launch defaults and per-call selection. `vibe spec mcp --stdio` serves 31 typed tools, among them `spec_strategy`, `spec_feature`, `spec_plan`, `spec_for` and `spec_tick` ([feature tools](spec-feature-tools.md), [lookup](spec-lookup.md)). `--tools agent` serves only `spec_plan`, `spec_for` and `spec_tick`; a call to another tool is a protocol error that names the CLI command. `vibe install` registers that set ([per host](../../areas/installer-mcp.md)). The server names itself `vibe` with its version and sends instructions on when to call the tools.
+MCP is local stdio with immutable launch defaults and per-call selection. `vibe spec mcp --stdio` serves 33 typed tools, among them `spec_strategy`, `spec_feature`, `spec_plan`, `spec_for` and `spec_tick` ([feature tools](spec-feature-tools.md), [lookup](spec-lookup.md)). `--tools agent` serves only `spec_plan`, `spec_for`, `spec_tick`, `memory_for` and `memory_learn`; a call to another tool is a protocol error that names the CLI command. `vibe install` registers that set ([per host](../../areas/installer-mcp.md)). The server names itself `vibe` with its version and sends instructions on when to call the tools.
 
 - Each tool's description starts with its use, and its read-only, destructive and idempotent hints say what it does. A wrong argument is named (`details.field`, `details.problem`), a `checkout` that is relative or holds `..` is refused, and `no_spec_root` says to pass `checkout`, or, when one was passed, that its folder has no spec root and none is created unasked.
 - Without `scope`, `spec_validate` and `spec_drift` check with code, as the CLI does, and fall back to the spec alone when the code is unavailable.

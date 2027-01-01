@@ -90,8 +90,8 @@ pub fn run(
     if spec_json {
         return answer(cx, found, &tags);
     }
-    let file = match found {
-        Ok(root) => root.dir.join("lessons.md"),
+    let dir = match found {
+        Ok(root) => &root.dir,
         Err(Miss::NotFound) => {
             diag!(
                 cx,
@@ -104,12 +104,11 @@ pub fn run(
             return (miss.code(), Vec::new());
         }
     };
-    if !file.is_file() {
-        let show = found.as_ref().map(Root::display).unwrap_or_default();
+    let Some(text) = read(dir) else {
+        let show = shown(found);
         diag!(cx, "vibe-spec lessons-for: {show}/lessons.md not found");
         return (exit::OK, Vec::new());
-    }
-    let text = std::fs::read(&file).unwrap_or_default();
+    };
     if tags.is_empty() {
         diag!(
             cx,
@@ -169,6 +168,49 @@ fn name_tags(cx: &crate::api::Execution<'_>, show: &str, text: &[u8]) {
 
 fn all_tags(text: &[u8]) -> std::collections::BTreeSet<String> {
     blocks(text).iter().flat_map(|b| tags_of(b)).collect()
+}
+
+/// `lessons.md` followed by each topic file's lessons, as one text. A topic
+/// file gives nothing before its first heading, and no file runs into the next.
+pub(crate) fn joined_files(main: Vec<u8>, topics: impl IntoIterator<Item = Vec<u8>>) -> Vec<u8> {
+    let mut out = main;
+    for topic in topics {
+        for line in lines(&topic).into_iter().skip_while(|l| !is_heading(l)) {
+            if out.last().is_some_and(|&c| c != b'\n') {
+                out.push(b'\n');
+            }
+            out.extend_from_slice(line);
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// The lessons text under a spec root on disk; `None` without any lessons file.
+fn read(dir: &std::path::Path) -> Option<Vec<u8>> {
+    let main = dir.join("lessons.md");
+    let topics = crate::memory::topic_files(dir);
+    if !main.is_file() && topics.is_empty() {
+        return None;
+    }
+    Some(joined_files(
+        std::fs::read(main).unwrap_or_default(),
+        topics.iter().filter_map(|p| std::fs::read(p).ok()),
+    ))
+}
+
+/// The same, from documents keyed by logical path.
+pub(crate) fn of_documents(files: &crate::documents::Files) -> Vec<u8> {
+    joined_files(
+        files.get("spec/lessons.md").cloned().unwrap_or_default(),
+        files
+            .iter()
+            .filter(|(path, _)| {
+                path.strip_prefix("spec/lessons/")
+                    .is_some_and(|name| !name.contains('/'))
+            })
+            .map(|(_, text)| text.clone()),
+    )
 }
 
 /// `^###[[:space:]]`.
@@ -269,7 +311,7 @@ fn answer(
         diag!(cx, "vibe-spec: a lessons-for tag must not be empty");
         return (exit::USAGE, Vec::new());
     }
-    let text = std::fs::read(root.dir.join("lessons.md")).unwrap_or_default();
+    let text = read(&root.dir).unwrap_or_default();
     let lessons: Vec<Value> = blocks(&text)
         .iter()
         .filter(|b| matches(b, tags))

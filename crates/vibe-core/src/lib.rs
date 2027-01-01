@@ -12,6 +12,7 @@ pub mod lock;
 pub mod markers;
 pub mod scope;
 pub mod shell;
+pub mod slug;
 pub mod testpriv;
 pub mod testscratch;
 

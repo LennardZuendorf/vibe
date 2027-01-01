@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vibe_core::slug::slug;
 
 use crate::cmd::Outcome;
 use crate::cursor::{Cursor, read_cursor};
@@ -187,7 +188,7 @@ fn finish_quick(
             let path = spec_root
                 .as_ref()
                 .map_or_else(|| receipt.clone(), |root| root.join("lessons.md"));
-            target(path, lesson)
+            lesson_target(paths, spec_root.as_deref(), path, lesson)
         })
         .transpose()?;
     // The receipt speaks for the tree as it is, before the lesson and the rules.
@@ -298,7 +299,10 @@ fn finish_feature(
         });
     };
     let target = lesson
-        .map(|lesson| target(spec_root.join("lessons.md"), lesson))
+        .map(|lesson| {
+            let path = spec_root.join("lessons.md");
+            lesson_target(paths, Some(&spec_root), path, lesson)
+        })
         .transpose()?;
 
     let status = tool.status(&spec_root, feature)?;
@@ -782,6 +786,35 @@ fn body<'a>(text: &'a str, lines: &[(usize, &str)], at: usize) -> Vec<&'a str> {
     body
 }
 
+/// [`target`] at `path`, unless a topic file of `spec_root` holds the lesson already. Which
+/// files hold the title is `vibe-spec`'s to say, as it does for `memory learn`.
+fn lesson_target(
+    paths: &FlowPaths,
+    spec_root: Option<&Path>,
+    path: PathBuf,
+    lesson: &Lesson,
+) -> Result<Target, String> {
+    if let Some(root) = spec_root.filter(|root| root.join("lessons").is_dir()) {
+        let dir = root.display().to_string();
+        let args = ["memory", "titled", "--", &dir, &lesson.heading];
+        let found = Tool::new(paths).accept(&args, READ_DEADLINE)?;
+        for file in found.stdout.lines().filter(|file| *file != "lessons.md") {
+            let topic = target(root.join(file), lesson)?;
+            if topic.present {
+                return Ok(topic);
+            }
+        }
+    }
+    target(path, lesson)
+}
+
+/// As `vibe memory learn` counts them: one id is one lesson. A title without an id is
+/// compared as it is written.
+fn same_lesson(a: &str, b: &str) -> bool {
+    let id = slug(a);
+    a == b || (!id.is_empty() && id == slug(b))
+}
+
 fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {
     let show = path.display().to_string();
     let old = match std::fs::symlink_metadata(&path) {
@@ -801,7 +834,7 @@ fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {
     let new = body(&lesson.text, &prose(&lesson.text).0, 0);
     let same: Vec<usize> = lines
         .iter()
-        .filter(|(_, line)| title(line).as_ref() == Some(&lesson.heading))
+        .filter(|(_, line)| title(line).is_some_and(|other| same_lesson(&other, &lesson.heading)))
         .map(|(offset, _)| *offset)
         .collect();
     let present = same.iter().any(|at| body(text, &lines, *at) == new);

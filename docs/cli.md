@@ -17,10 +17,21 @@ vibe spec validate --strict                # fail on structure, links or drift
 vibe spec for src/billing/refund.rs        # the notes that cover a path
 vibe spec tidy                             # what is stale; changes nothing
 vibe spec mcp --stdio                      # serve the spec to any MCP client, every tool
-vibe spec mcp --stdio --tools agent        # only spec_plan, spec_for and spec_tick
+vibe spec mcp --stdio --tools agent        # only the plan, lookup and lesson tools
 ```
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.
+
+A lesson is a rule learned from a mistake. `lessons.md` holds the ones that apply everywhere, and `lessons/<topic>.md` holds the rest (at most 8 files). A repository that does not use vibe spec keeps its lessons in the vibe store, and nothing is written into it.
+
+```bash
+vibe memory for src/billing/refund.rs      # the lessons that apply to a path
+vibe memory learn "<rule>" --applies src/billing/   # save one; --topic picks a file
+vibe memory tidy                           # stale lessons; changes nothing
+vibe memory move <id> <topic>              # move into a topic file
+vibe memory merge <id> <into>              # fold one lesson into another
+vibe memory retire <id>                    # remove a lesson
+```
 
 ### Flow — `vibe flow`
 

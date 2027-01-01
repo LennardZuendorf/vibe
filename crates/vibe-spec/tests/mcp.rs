@@ -259,7 +259,7 @@ fn both_lifecycles_list_complete_tools_and_reject_bad_arguments() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 31);
+        assert_eq!(tools.len(), 33);
         for tool in tools {
             assert_eq!(tool["inputSchema"]["type"], "object");
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
@@ -2077,7 +2077,7 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 31);
+        assert_eq!(tools.len(), 33);
         let find = |name: &str| {
             tools
                 .iter()
@@ -2816,6 +2816,14 @@ fn parallel_feature_ticks_never_blame_the_registration() {
     }
 }
 
+const AGENT: [&str; 5] = [
+    "spec_plan",
+    "spec_for",
+    "spec_tick",
+    "memory_for",
+    "memory_learn",
+];
+
 fn listed_names(c: &mut Client) -> Vec<String> {
     c.rpc("tools/list", json!({}))["result"]["tools"]
         .as_array()
@@ -2826,11 +2834,11 @@ fn listed_names(c: &mut Client) -> Vec<String> {
 }
 
 #[test]
-fn the_agent_set_is_three_tools() {
+fn the_agent_set_is_five_tools() {
     let (_s, code, store) = fixture();
     for modern in [false, true] {
         let mut c = Client::agent(&code, &store, modern);
-        assert_eq!(listed_names(&mut c), ["spec_plan", "spec_for", "spec_tick"]);
+        assert_eq!(listed_names(&mut c), AGENT);
         c.close();
     }
 }
@@ -2849,9 +2857,9 @@ fn the_agent_set_is_small() {
             .flat_map(|t| [&t["name"], &t["description"], &t["inputSchema"]])
             .map(|v| serde_json::to_vec(v).unwrap().len())
             .sum();
-        assert!(all <= 8192, "tools/list reply is {all} bytes");
+        assert!(all <= 11264, "tools/list reply is {all} bytes");
         assert!(
-            read <= 4096,
+            read <= 6144,
             "names, descriptions and inputs are {read} bytes"
         );
         c.close();
@@ -2924,7 +2932,7 @@ fn without_the_flag_every_tool_is_served() {
     let (_s, code, store) = fixture();
     for flags in [&[][..], &["--tools", "all"][..]] {
         let mut c = Client::launch(&code, &store, false, &[], &[], flags);
-        assert_eq!(listed_names(&mut c).len(), 31);
+        assert_eq!(listed_names(&mut c).len(), 33);
         c.close();
     }
 }
@@ -2967,7 +2975,7 @@ fn a_hidden_tool_is_refused_and_never_runs() {
     assert_eq!(tree(&code), before);
     // Every hidden tool names the command that does its work.
     for name in listed_names(&mut all) {
-        if ["spec_plan", "spec_for", "spec_tick"].contains(&name.as_str()) {
+        if AGENT.contains(&name.as_str()) {
             continue;
         }
         let message = c.call(&name, json!({}))["error"]["message"].to_string();
@@ -2993,7 +3001,7 @@ fn an_unknown_tool_lists_the_real_ones() {
     assert_eq!(refused["error"]["code"], -32602, "{refused}");
     assert_eq!(
         refused["error"]["message"],
-        "No tool `spec_plans`. This server has: spec_plan, spec_for, spec_tick."
+        "No tool `spec_plans`. This server has: spec_plan, spec_for, spec_tick, memory_for, memory_learn."
     );
     c.close();
     let mut c = Client::new(&code, &store, false, &[]);
@@ -3046,7 +3054,7 @@ fn every_tool_has_its_own_description() {
         assert!(seen.insert(text), "shared description: {tool}");
         assert!(text.len() <= 700, "{} is {} long", tool["name"], text.len());
     }
-    assert_eq!(seen.len(), 31);
+    assert_eq!(seen.len(), 33);
     c.close();
 }
 
@@ -3055,6 +3063,7 @@ fn read_tools_say_so() {
     let read = [
         "spec_plan",
         "spec_for",
+        "memory_for",
         "spec_projects",
         "spec_project_show",
         "spec_context",
@@ -3072,6 +3081,7 @@ fn read_tools_say_so() {
     ];
     let add = [
         "spec_tick",
+        "memory_learn",
         "spec_project_init",
         "spec_project_attach",
         "spec_branch_init",
@@ -3114,6 +3124,8 @@ fn read_tools_say_so() {
             "spec_plan" => json!("Show a plan"),
             "spec_for" => json!("Find the notes for files"),
             "spec_tick" => json!("Tick a plan step"),
+            "memory_for" => json!("Find lessons"),
+            "memory_learn" => json!("Save a lesson"),
             _ => Value::Null,
         };
         assert_eq!(tool["title"], title, "{name}");
@@ -3367,6 +3379,68 @@ fn spec_plan_notes_pass_the_output_schema() {
 }
 
 #[test]
+fn memory_learn_then_memory_for_round_trips() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::agent(&code, &store, false);
+    let saved = c.call(
+        "memory_learn",
+        json!({"text":"Quote every path","topic":"shell","applies":["scripts"]}),
+    );
+    assert_eq!(
+        data(&saved),
+        &json!({"v":1,"id":"quote-every-path","file":"lessons/shell.md"})
+    );
+    assert!(code.join("docs/spec/lessons/shell.md").is_file(), "{saved}");
+    let found = c.call(
+        "memory_for",
+        json!({"paths":["scripts/a.sh"],"topic":"shell"}),
+    );
+    assert_eq!(
+        data(&found),
+        &json!({"v":1,"lessons":[{
+            "id":"quote-every-path",
+            "title":"Quote every path",
+            "rule":"Quote every path",
+            "level":"hint",
+            "file":"lessons/shell.md",
+        }]})
+    );
+    let none = c.call("memory_for", json!({"paths":["src/a.rs"]}));
+    assert_eq!(data(&none)["lessons"], json!([]));
+    let again = c.call("memory_learn", json!({"text":"Quote every path"}));
+    assert_eq!(failure(&again)["code"], "duplicate_lesson", "{again}");
+    for tool in ["memory_for", "memory_learn"] {
+        let refused = c.call(tool, json!({"text":"x","checkout":"/a","branch":"b"}));
+        assert_eq!(failure(&refused)["code"], "invalid_arguments", "{refused}");
+    }
+    c.close();
+}
+
+#[test]
+fn memory_tools_follow_the_checkout_argument() {
+    let (s, code, store) = feature_repo();
+    // A repository without a spec keeps its lessons in the store.
+    let other = s.join("other");
+    std::fs::create_dir(&other).unwrap();
+    git(&other, &["init", "-b", "main"]);
+    let second = s.join("second");
+    std::fs::create_dir_all(second.join("docs/spec")).unwrap();
+    git(&second, &["init", "-b", "main"]);
+    let mut c = Client::agent(&code, &store, false);
+    for (checkout, text) in [(&other, "Guest rule"), (&second, "Second rule")] {
+        data(&c.call("memory_learn", json!({"text":text,"checkout":checkout})));
+        let found = c.call("memory_for", json!({"checkout":checkout}));
+        assert_eq!(data(&found)["lessons"][0]["title"], text, "{found}");
+        assert_eq!(data(&found)["lessons"].as_array().unwrap().len(), 1);
+    }
+    assert!(second.join("docs/spec/lessons.md").is_file());
+    assert!(!other.join("docs").exists());
+    let own = c.call("memory_for", json!({}));
+    assert_eq!(data(&own)["lessons"], json!([]), "{own}");
+    c.close();
+}
+
+#[test]
 fn spec_for_reads_relative_paths_from_the_project_root() {
     let (_s, code, store) = fixture();
     let note = code.join("docs/spec/contexts/billing/README.md");
@@ -3394,5 +3468,30 @@ fn spec_for_reads_relative_paths_from_the_project_root() {
             "{v}"
         );
     }
+    c.close();
+}
+
+#[test]
+fn memory_for_reads_relative_paths_from_the_project_root() {
+    let (_s, code, store) = feature_repo();
+    let sub = code.join("crates/x");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut c = Client::agent(&sub, &store, false);
+    data(&c.call(
+        "memory_learn",
+        json!({"text":"Root rule","applies":["src/a.rs"]}),
+    ));
+    let found = c.call("memory_for", json!({"paths":["src/a.rs"]}));
+    assert_eq!(data(&found)["lessons"][0]["id"], "root-rule", "{found}");
+    c.close();
+}
+
+#[test]
+fn memory_learn_warns_when_no_path_finds_the_lesson() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::agent(&code, &store, false);
+    let saved = c.call("memory_learn", json!({"text":"Lost rule","topic":"shell"}));
+    let warning = data(&saved)["warning"].as_str().unwrap_or_default();
+    assert!(warning.contains("applies"), "{saved}");
     c.close();
 }

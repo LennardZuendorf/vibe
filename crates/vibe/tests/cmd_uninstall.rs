@@ -1324,6 +1324,7 @@ fn tooling_skill_reliability_5_mixed_toolkit_fresh_install_is_stable() {
             ("task", "task"),
             ("config", "config"),
             ("debug", "debug"),
+            ("memory", "memory"),
             ("unrelated", "unrelated"),
         ] {
             assert_eq!(fs::read_link(hub.join(name)).unwrap(), kit.join(source));

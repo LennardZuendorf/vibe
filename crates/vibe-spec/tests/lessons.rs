@@ -189,3 +189,32 @@ fn a_call_without_a_matching_tag_names_the_tags_on_stderr() {
     assert_eq!(empty.code, 0, "{}", empty.stderr);
     assert!(empty.stderr.is_empty(), "{}", empty.stderr);
 }
+
+#[test]
+fn a_tag_is_found_in_a_topic_file() {
+    let p = project("lessons-topic");
+    write(
+        &p,
+        ".spec/lessons.md",
+        "# Lessons\n\n### Plain\n**Rule:** A.\n**Tags:** bash",
+    );
+    write(
+        &p,
+        ".spec/lessons/rust.md",
+        "---\ntype: lessons\ndescription: Rust.\n---\n\n# Rust\n\n### Own it\n**Rule:** B.\n**Tags:** rust\n",
+    );
+    let out = spec(&p, &["lessons-for", "rust"], &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().contains("### Own it"), "{}", out.text());
+    assert!(!out.text().contains("type: lessons"), "{}", out.text());
+    // Neither file runs into the other.
+    let out = spec(&p, &["lessons-for", "bash"], &[]);
+    assert!(!out.text().contains("# Rust"), "{}", out.text());
+    let json = spec(&p, &["lessons-for", "--json", "rust"], &[]);
+    let v: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["lessons"][0]["title"], "Own it", "{}", json.text());
+    // Topic files alone are enough.
+    std::fs::remove_file(p.join(".spec/lessons.md")).unwrap();
+    let out = spec(&p, &["lessons-for", "rust"], &[]);
+    assert!(out.text().contains("### Own it"), "{}", out.stderr);
+}

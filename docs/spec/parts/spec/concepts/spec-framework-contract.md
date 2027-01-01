@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-22
+updated: 2027-01-01
 ---
 
 # Spec Framework Contract
@@ -13,6 +13,7 @@ This repository retains `docs/spec/`. Layered layout (D44):
 ```text
 docs/spec/
 ├── README.md · AGENTS.md · product.md · tech.md · design.md · plan.md · lessons.md
+├── lessons/<topic>.md                                              (at most 8, no folders)
 ├── areas/ flows/ concepts/ platform/ tech/ decisions/ questions/   (on demand)
 ├── contexts/<context>/                                             (root only, optional)
 ├── parts/<part>/                                                   (optional)

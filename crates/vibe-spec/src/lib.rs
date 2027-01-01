@@ -36,6 +36,7 @@ mod list_specs;
 mod literal;
 mod lookup;
 pub mod mcp;
+pub mod memory;
 mod migrate;
 mod openspec;
 mod pattern;

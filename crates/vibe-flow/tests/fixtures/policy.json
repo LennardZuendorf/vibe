@@ -11,7 +11,7 @@
     },
     {
       "id": "lessons",
-      "match": "@LEGACY@/lessons.md",
+      "match": ["@LEGACY@/lessons.md", "@LEGACY@/lessons/*"],
       "arms": [
         { "states": ["feature.compound", "setup.apply", "strategy@LEGACY@", "quick.verify"], "verdict": "allow", "reason": "" },
         { "states": "*", "verdict": "block", "reason": "@LEGACY@/lessons.md is writable only during feature.compound, setup.apply, strategy@LEGACY@, or quick.verify (current: {state})" }
@@ -19,7 +19,7 @@
     },
     {
       "id": "lessons-docs-spec",
-      "match": "docs/spec/lessons.md",
+      "match": ["docs/spec/lessons.md", "docs/spec/lessons/*"],
       "arms": [
         { "states": ["feature.compound", "setup.apply", "strategy@LEGACY@", "quick.verify"], "verdict": "allow", "reason": "" },
         { "states": "*", "verdict": "block", "reason": "docs/spec/lessons.md is writable only during feature.compound, setup.apply, strategy@LEGACY@, or quick.verify (current: {state})" }

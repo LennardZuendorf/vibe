@@ -442,14 +442,21 @@ fn pre_tool_owners(
     ])
 }
 
-/// The spec guard's shell warning about a repository's `lessons.md`, dropped: the flow guard
-/// warns about that file itself, and only in a state that may not write it. A global store's
+/// The spec guard's shell warning about a repository's `lessons.md` or topic file, dropped: the
+/// flow guard warns about those itself, and only in a state that may not write them. A global store's
 /// lessons are outside the flow guard's paths and keep their warning.
 fn without_lessons_warning(diag: &str) -> String {
     diag.split_inclusive('\n')
         .filter(|line| {
             !(line.contains("a shell write to")
-                && (line.contains("docs/spec/lessons.md") || line.contains(".spec/lessons.md")))
+                && [
+                    "docs/spec/lessons.md",
+                    "docs/spec/lessons/",
+                    ".spec/lessons.md",
+                    ".spec/lessons/",
+                ]
+                .iter()
+                .any(|path| line.contains(path)))
         })
         .collect()
 }

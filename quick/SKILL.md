@@ -36,9 +36,9 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
 
 ## The order
 
-1. Triage. Run `vibe flow state set quick.triage`. With a spec root, run
-   `vibe spec lessons-for <area>`; an unknown tag lists the real ones.
-   Run `vibe spec for <path>...` and read what it lists.
+1. Triage. Run `vibe flow state set quick.triage`. Run
+   `vibe memory for <path>...` for the files in scope. With a spec root, also run
+   `vibe spec for <path>...` and read what it lists.
    Name the scope and the check that proves it. For a defect, find the root cause, not the symptom.
    When the cause cannot be read from the code, load [debug](../debug/SKILL.md): it proves the cause
    with runs, and you continue at the fix step. If the user only asked why, answer with the cause and
@@ -76,7 +76,7 @@ Fallback only when vibe review says the host cannot enforce a capability, or no 
 5. Wrap up a change that went through `quick.verify`. Run `vibe flow compound --lesson <file>` if a durable lesson surfaced, else
    `vibe flow compound --no-lesson "<why>"`. The lesson is a `### ` block with `**Rule:**` and
    `**Tags:**` lines. It goes to `lessons.md` with a spec root, to the receipt without one. The
-   command returns to `idle`.
+   command returns to `idle`. Then run `vibe memory tidy`; when it has findings, say so in one line.
 
 ## When to break off
 

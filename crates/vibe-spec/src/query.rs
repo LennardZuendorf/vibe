@@ -73,7 +73,7 @@ pub(crate) fn dated(dir: &Path, feature: &str, suffix: &str) -> std::io::Result<
 }
 
 /// The newest [`dated`] file in `dir`.
-fn newest(dir: &Path, feature: &str, suffix: &str) -> Option<PathBuf> {
+pub(crate) fn newest(dir: &Path, feature: &str, suffix: &str) -> Option<PathBuf> {
     let hits = dated(dir, feature, suffix).ok()?;
     hits.into_iter().rfind(|p| p.is_file())
 }

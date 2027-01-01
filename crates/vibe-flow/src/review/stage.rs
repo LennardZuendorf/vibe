@@ -267,12 +267,10 @@ pub(crate) fn ask<T>(
                     )
                 },
             );
+            let reasons: Vec<String> = errors.iter().map(|e| format!("- {e}")).collect();
             current = format!(
-                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}\n{quoted}Answer again with exactly one corrected JSON document.{note}\n",
-                errors
-                    .iter()
-                    .map(|e| format!("- {e}\n"))
-                    .collect::<String>(),
+                "{prompt}\n\n## Your previous answer was invalid\nThe engine rejected it for these reasons:\n{}{quoted}Answer again with exactly one corrected JSON document.{note}\n",
+                brief::fence_verbatim("rejection reasons", &reasons.join("\n")),
             );
         }
     }
@@ -486,7 +484,7 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
             .parent()
             .ok_or("scratch has no parent directory")?
             .to_path_buf();
-        let mut layout = String::from("Worktrees under the working directory:\n");
+        let mut lines = Vec::new();
         for (s, i) in scratches.iter().zip(idxs) {
             let dir = s
                 .path()
@@ -494,8 +492,12 @@ pub(crate) fn workspace(sh: &Shared, idxs: &[usize], tag: &str) -> Result<Worksp
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let label = brief::shown_path(&sh.wts[*i].label);
-            layout.push_str(&format!("- {label}: ./{dir}\n"));
+            lines.push(format!("- {label}: ./{dir}"));
         }
+        let layout = format!(
+            "Worktrees under the working directory:\n{}",
+            brief::fence_verbatim("worktree layout", &lines.join("\n"))
+        );
         (parent, layout)
     };
     if sh.profile.needs_git_root {
@@ -549,14 +551,27 @@ fn lookup_notes(wt: &Worktree, vars: &[(String, String)]) -> String {
     if wt.changed.is_empty() || brief::spec_root_at(&wt.root, &wt.branch_point).is_none() {
         return String::new();
     }
-    let paths = wt.changed.iter().take(NOTE_LOOKUP_CAP);
+    // `vibe-spec for` reads a backslash as a separator, and one refused name fails the whole call.
+    let (odd, plain): (Vec<String>, Vec<String>) =
+        wt.changed.iter().cloned().partition(|p| p.contains('\\'));
     let args: Vec<&str> = ["for", "--json", "--"]
         .into_iter()
-        .chain(paths.map(String::as_str))
+        .chain(plain.iter().take(NOTE_LOOKUP_CAP).map(String::as_str))
         .collect();
-    let answer = ask_spec(&wt.root, &args, vars);
+    let answer = if plain.is_empty() {
+        Err("no changed file name can be looked up".into())
+    } else {
+        ask_spec(&wt.root, &args, vars)
+    };
     let mut out = brief::covering_notes(answer.as_ref().map_err(String::as_str));
-    if wt.changed.len() > NOTE_LOOKUP_CAP {
+    if !odd.is_empty() {
+        out.push_str("Not looked up, as their names hold a backslash:\n");
+        out.push_str(&brief::fence_verbatim(
+            "names not looked up",
+            &brief::path_list(&odd),
+        ));
+    }
+    if plain.len() > NOTE_LOOKUP_CAP {
         out.push_str(&format!(
             "Looked up {NOTE_LOOKUP_CAP} of {} files.\n",
             wt.changed.len()
@@ -572,7 +587,11 @@ pub(crate) fn notes_for(sh: &Shared, idxs: &[usize]) -> String {
         let wt = &sh.wts[*i];
         let notes = sh.notes[*i].get_or_init(|| lookup_notes(wt, sh.vars));
         if idxs.len() > 1 && !notes.is_empty() {
-            out.push_str(&format!("\nWorktree {}:", brief::shown_path(&wt.label)));
+            out.push_str("\nWorktree:\n");
+            out.push_str(&brief::fence_verbatim(
+                "worktree",
+                &brief::shown_path(&wt.label),
+            ));
         }
         out.push_str(notes);
     }

@@ -65,7 +65,7 @@ fn assert_clean(p: &Path) {
 #[test]
 fn the_lesson_example_validates_and_is_found_by_its_tag() {
     let p = root("lesson-example");
-    let example = fenced(&doc("spec/reference/lessons.md"), "## Template", "```");
+    let example = fenced(&doc("memory/SKILL.md"), "## Format", "```");
     let filled: String = example
         .lines()
         .map(|l| match l.starts_with("**Tags:**") {
@@ -78,7 +78,8 @@ fn the_lesson_example_validates_and_is_found_by_its_tag() {
     let before = fs::read_to_string(&lessons).unwrap();
     fs::write(&lessons, format!("{before}\n{filled}\n")).unwrap();
     let report = spec(&p, &["validate"], &[]).text();
-    assert!(!report.contains("SF16"), "{report}");
+    assert!(!report.contains("roundtrip"), "{report}");
+    assert!(!report.contains("lessons"), "{report}");
     let found = spec(&p, &["lessons-for", "roundtrip"], &[]);
     assert!(
         found.text().contains("**Tags:** roundtrip"),

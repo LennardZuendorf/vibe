@@ -53,7 +53,7 @@ at the top of the spec root. On a layered root, follow [layered.md](layered.md) 
 | `<root>/tech.md` | [tech.md](tech.md) |
 | `<root>/design.md` | [design.md](design.md) |
 | `<root>/plan.md` | [plan.md](plan.md) |
-| `<root>/lessons.md` | [lessons.md](lessons.md) |
+| `<root>/lessons.md` | [memory](../../memory/SKILL.md) |
 | `<root>/{product,tech}-<topic>.md` | [product.md](product.md), [tech.md](tech.md) |
 
 Take a guide's content rules, and keep the frontmatter the flat file already has: `type: hub`

@@ -2,7 +2,7 @@
 
 Answer each line yes or no for the spec change under review. A no is a finding; name the file.
 
-- [ ] Is every added line in the right home ([product](product.md), [contexts](contexts.md), [tech](tech.md), [decisions](decisions.md), [plan](plan.md), [design](design.md), [lessons](lessons.md))?
+- [ ] Is every added line in the right home ([product](product.md), [contexts](contexts.md), [tech](tech.md), [decisions](decisions.md), [plan](plan.md), [design](design.md), [lessons](../../memory/SKILL.md))?
 - [ ] Would an agent act differently without each added line?
 - [ ] Is each line something that cannot be read from the code?
 - [ ] Is the change free of history, status and backlog?
