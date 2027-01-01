@@ -156,8 +156,8 @@ You conduct; delegates build. A direct request is its own approval. You edit onl
 
 ## Orders (D12)
 
-Per-turn orders, one byte-stable block per skill-owning state; only `<feature>` interpolates.
-`vibe flow orders` resolves the current one.
+Per-turn orders, one byte-stable block per state that links `vibe`; only `<feature>` interpolates.
+The `strategy.*` and `quick.*` blocks are in those skills. `vibe flow orders` resolves the current one.
 
 <!-- vibe:orders:setup.detect -->
 skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md block, adapters · report missing/present · preflight plugins · write nothing · accept: report lists both · done → vibe flow state set setup.apply

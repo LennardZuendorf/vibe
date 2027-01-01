@@ -11,7 +11,7 @@ path to `flow/`. The code that reads it is `crates/vibe-flow`.
 
 | Path | Role |
 |---|---|
-| `SKILL.md` | Flow procedures, doctrine, and D12 per-turn orders |
+| `SKILL.md` | Flow procedures, doctrine, and the orders of the `feature.*` and `setup.*` states |
 | `state-machine.json` | **Data** — states, skills, legal `next`. Edit this, not prose |
 | `state.example.json` | Template for the runtime cursor |
 | `.vibe/run/flow/state.json` | Runtime cursor — write through `vibe flow state set` |

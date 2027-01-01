@@ -116,7 +116,7 @@ The steps lean on [superpowers](https://github.com/obra/superpowers) and, on Cla
 
 | Path | What it is |
 |---|---|
-| [SKILL.md](SKILL.md) | The procedures and orders agents follow |
+| [SKILL.md](SKILL.md) | The flow procedures, and the orders of the feature and setup states |
 | [state-machine.json](state-machine.json) | States, gates, delegates and legal moves, as data |
 | [content/policy.json](content/policy.json) | The write policy, as data |
 | [content/](content/) | Shipped text blocks and channel defaults |

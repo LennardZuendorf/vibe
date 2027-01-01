@@ -66,7 +66,7 @@ Know what exists before you read or create files.
 | `crates/vibe/payload/`, `crates/vibe/build.rs` | **Live** — the plugin payload the `vibe` binary embeds (Claude, Codex, Droid trees, OpenCode/OMP shims) plus the allowlisted `spec/` and `flow/` skill files |
 | `install.sh` | **Live** — POSIX bootstrapper only: fetches and verifies the `vibe` release tarball; then run `vibe install` |
 | **`flow.json`** | **Does not exist** — never expect, read, or create this file |
-| Per-turn inject / D12 orders-in-skills | **Live** — orders sourced from linked `vibe` skill via `vibe flow orders` |
+| Per-turn inject / D12 orders-in-skills | **Live** — orders sourced from the skill each state names, via `vibe flow orders` |
 
 When in doubt, read [docs/spec/plan.md](docs/spec/plan.md) for spec-vs-repo gaps.
 
@@ -98,8 +98,8 @@ This is the **end-state** the repo is building. Reference the root
 - **Machine:** `.agents/flow/state-machine.json` — static states, skills, legal `next`.
 - **Transitions:** only via `vibe flow state set <flow.phase> [feature]` (`vibe-flow state set` is the same command);
   never edit `state.json` by hand.
-- **Routing:** per-turn orders live in the `vibe` skill (D12, `## Orders` in `SKILL.md`); the machine
-  holds the `skill` link, not prose. `vibe flow orders` resolves the current state's orders.
+- **Routing:** per-turn orders live in `## Orders` of the `SKILL.md` each state names (D12, D68): `quick`,
+  `strategy`, else `flow`; the machine holds the `skill` link, not prose. `vibe flow orders` resolves the current state's orders.
 - **Adapters:** hooks read `.agents/flow`, not `.claude/state.json`.
 
 `.claude/` is a runtime adapter — not canonical.

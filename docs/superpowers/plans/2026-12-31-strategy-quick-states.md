@@ -560,7 +560,7 @@ user's explicit word. Set the model on every dispatch; the repository's instruct
 - Modify: `vibe/SKILL.md`, `flow/SKILL.md`, `flow/state-machine.json` (`$comment`), `flow/AGENTS.md`, `flow/README.md`, `AGENTS.md`, `CHANGELOG.md`
 - Test: `crates/vibe/tests/payload.rs` (`task_to_pr_installed_router_keeps_standalone_routes`)
 
-- [ ] **Step 1: Change the test.** Replace the first route pair with:
+- [x] **Step 1: Change the test.** Replace the first route pair with:
 
 ```rust
         (
@@ -573,8 +573,8 @@ user's explicit word. Set the model on every dispatch; the repository's instruct
         ),
 ```
 
-- [ ] **Step 2: Run** `cargo test -p vibe --test payload standalone_routes` — FAIL.
-- [ ] **Step 3: Edit `vibe/SKILL.md`.** Replace the first table row with:
+- [x] **Step 2: Run** `cargo test -p vibe --test payload standalone_routes` — FAIL.
+- [x] **Step 3: Edit `vibe/SKILL.md`.** Replace the first table row with:
 
 ```markdown
 | About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `quick`, `strategy`, else `flow` | that state's orders and moves |
@@ -582,15 +582,15 @@ user's explicit word. Set the model on every dispatch; the repository's instruct
 ```
 
   Under the table, replace "`flow` takes over once the cursor moves. `spec` and `flow` are not alternatives. `flow` sequences the work and hands its spec states to `spec`; `spec` decides what the rules are, `flow` decides when they are written. `review` is called by `flow`'s verify state" with "Each keeps its own states once the cursor moves; `flow` keeps the feature and setup states. `spec` says what a spec holds, and `strategy` decides when its rules change. `review` is called by the verify states". In "`flow` or `task`?", replace "Steering is `flow`; the rest is `task`." with "Steering takes the first row; the rest is `task`."
-- [ ] **Step 4: Fix the untrue text.**
+- [x] **Step 4: Fix the untrue text.**
   - `flow/SKILL.md` under `## Orders (D12)`: "Per-turn orders, one byte-stable block per state that links `vibe`; only `<feature>` interpolates. The `strategy.*` and `quick.*` blocks are in those skills. `vibe flow orders` resolves the current one."
   - `flow/state-machine.json` `$comment`: "the orders live in the linked vibe skill's SKILL.md `## Orders (D12)` section" becomes "the orders live in the `## Orders (D12)` section of the skill that the state names (`vibe` means the flow skill)".
   - `flow/AGENTS.md` row `SKILL.md`: "Flow procedures, doctrine, and the orders of the `feature.*` and `setup.*` states".
   - `flow/README.md` row `SKILL.md`: "The flow procedures, and the orders of the feature and setup states".
   - `AGENTS.md`: the "Per-turn inject / D12 orders-in-skills" row says "**Live** — orders sourced from the skill each state names, via `vibe flow orders`"; the **Routing** bullet says "per-turn orders live in the skill each state names (D12, D68): `quick`, `strategy`, else `flow`; the machine holds the `skill` link, not prose. `vibe flow orders` resolves the current state's orders." Edit nothing inside the managed markers.
   - `CHANGELOG.md`, under `## [Unreleased]` `### Changed`: "- The `quick` and `strategy` skills hold their own work orders and cursor moves; loading one is enough. `vibe flow doctor` warns when a state has no orders."
-- [ ] **Step 5: Run** `cargo test -p vibe-flow -p vibe` — PASS.
-- [ ] **Step 6: Commit** `docs(skills): send steering to the state's owner`
+- [x] **Step 5: Run** `cargo test -p vibe-flow -p vibe` — PASS.
+- [x] **Step 6: Commit** `docs(skills): send steering to the state's owner`
 
 ### Task 7: Whole check
 

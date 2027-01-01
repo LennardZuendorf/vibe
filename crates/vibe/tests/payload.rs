@@ -413,7 +413,11 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
         .collect();
     for (request, capability) in [
         (
-            "About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository",
+            "About the active flow: continue, approve, abort or where it stands",
+            "the owner of the state that `vibe flow status` prints: `quick`, `strategy`, else `flow`",
+        ),
+        (
+            "`/flow`, or set up or repair vibe in a repository",
             "`flow`",
         ),
         (

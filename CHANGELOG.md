@@ -98,6 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vibe-root`, with the file and the line. It never edits the file.
 
 ### Changed
+- The `quick` and `strategy` skills hold their own work orders and cursor moves; loading one is enough.
+  `vibe flow doctor` warns when a state has no orders.
 - `SF16` warns on a lesson without a `**Rule:**` line, in every lessons file. A missing `**Tags:**` line is fine.
 - The write policy, the shell-write warning and the active-rules digest cover `lessons/<topic>.md` as they
   cover `lessons.md`.
