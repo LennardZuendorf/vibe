@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-10-19
+updated: 2026-12-31
 ---
 
-- **D44 — Layered spec layout.** `docs/spec/` = root hubs (`product`, `tech`, `design`, `plan`; `lessons.md` kept) + kind folders created on demand (`areas/`, `flows/`, `concepts/`, `platform/`, `tech/`, `decisions/`, `questions/`, optional `parts/<part>/`). Lowercase-kebab unique names, relative markdown links, typed frontmatter (`code:` on areas, `applies:` on tech), hub ≤80 lines, note ≤60; over budget splits, never trims.
+- **D44 — Layered spec layout.** `docs/spec/` = root hubs (`product`, `tech`, `design`, `plan`; `lessons.md` kept) + kind folders created on demand (`contexts/`, `areas/`, `flows/`, `concepts/`, `platform/`, `tech/`, `decisions/`, `questions/`, optional `parts/<part>/`). Lowercase-kebab unique names (a context's `README.md` excepted), relative markdown links, typed frontmatter (`code:` on contexts and areas, `applies:` on tech), hub ≤150 lines, note ≤200; over budget splits, never trims. A hub may hold short content of its own under the fixed headings `vibe spec init` seeds; longer content moves to a note.

@@ -36,8 +36,8 @@ only if real runs show the need.
 
 Supersedes [D41](d41-worktree-lifecycle-v0-5.md) and the workspace parts of
 [D51](d51-the-task-is-the-work-unit.md) and [D54](d54-task-workspaces-and-the-full-vibe-cli.md).
-Amends [D53](d53-one-orchestrator-session-guided.md), [D59](d59-the-request-is-the-approval.md) and
-[D61](d61-a-guest-leaves-no-trace.md).
+Amends [D53](d53-one-orchestrator-session-guided.md), [D59](d59-the-request-is-the-approval.md),
+[D61](d61-a-guest-leaves-no-trace.md) and [D62](d62-autopilot-on-a-leash.md).
 
 **Status:** approved as direction on 2026-12-28, one approval and workflow over machine on
 2026-12-29, cut to three pull requests on 2026-12-30. Built in three

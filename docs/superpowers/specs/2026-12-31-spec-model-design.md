@@ -126,3 +126,16 @@ Order: S0, T1, then T2 and T3, then S4. T2 and T3 build in parallel and finish o
 - No session may be named `spec-model`: wrap-up would delete this file.
 
 Proposed contexts here (my call): Memory, Flow, Steering, Tasks.
+
+## Scope added on 2026-12-31
+
+Relayed from the planning session, not confirmed by the user in the building session. The user's words there: "I want refactored spec rules, skills, structure, references, cli & mcp and subagents (i.e. validator and consolidator) at the end". This section wins over the text above.
+
+| Area | Change | Session |
+|---|---|---|
+| Subagents | `spec-scout` (finds what applies, read-only), `spec-validator` (the planned `spec-reviewer`, also takes over `spec-health`, read-only), `spec-consolidator` (finds stale, duplicate and orphaned content, proposes merges, applies only what the user approved, keeps every requirement and decision) and `spec-promoter`. Removing `spec-health` moves all its callers | T2 |
+| CLI | Besides `vibe spec for`, a read-only `vibe spec tidy` report: files per folder, tiny notes, duplicate or superseded content, dead `code:` and `applies:` entries. The consolidator reads it. No command deletes | T1 |
+| MCP | `spec_for` joins `spec_plan` and `spec_tick` in the agent set (amends D55). Other tools are unchanged | T1 |
+| References | One guide per home with a template, a good and a bad example; a tiny example tree; a review checklist | T2 |
+
+Moving this repository's own spec stays outside the stack.

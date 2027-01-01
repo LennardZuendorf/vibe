@@ -8,7 +8,7 @@ Status: approved 2026-12-31. Plan: [quick-debug](../plans/2026-12-28-quick-debug
 
 - **Serves:** [D66](../../spec/decisions/d66-orchestrator-first.md) (orchestrator first), [D67](../../spec/decisions/d67-debug-is-diagnosis.md) (debug is diagnosis only), and requirements 5, 7 and 8 in [requirements](../../spec/concepts/requirements.md).
 - **Constrained by:** [D12](../../spec/decisions/d12-orders-in-the-skill.md) (orders live in the skill), [D19](../../spec/decisions/d19-rust-static-zero-runtime-deps.md) (no runtime dependency), [D27](../../spec/decisions/d27-the-writer-is-the-gate.md) (the writer moves the cursor), [D45](../../spec/decisions/d45-superpowers-first-feature-layer.md) (Superpowers first, with a fallback), [D53](../../spec/decisions/d53-one-orchestrator-session-guided.md) (one orchestrator session), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (the request is the approval), [D61](../../spec/decisions/d61-a-guest-leaves-no-trace.md) (a guest leaves no trace), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (proven by evals), [D65](../../spec/decisions/d65-task-runs-end-to-end.md) (a task runs end to end).
-- **Tension note:** [debug as a skill](../../spec/questions/tension-debug-skill.md). The maintainer answered every row. One answer is tentative.
+- **Tension note:** debug as a skill, moved to the body of pull request #318. The maintainer answered every row. One answer is tentative.
 
 ## Goals
 
