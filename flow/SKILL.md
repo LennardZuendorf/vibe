@@ -110,11 +110,11 @@ Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or r
 
 ## quick
 
-The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states and the request rule.
+The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states, their orders and moves, and the request rule. This skill keeps the cursor.
 
 ## verify
 
-Run the real checks, then review the change with `vibe flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe flow review start`, then `vibe flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+Run the real checks (`superpowers:verification-before-completion`), then review the change with `vibe flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe flow review start`, then `vibe flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point.
@@ -168,11 +168,11 @@ skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.brainstorm -->
-skill=vibe · load strategy: align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
+skill=vibe · align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=vibe · load strategy: write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
+skill=vibe · write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.design -->
@@ -193,16 +193,4 @@ skill=vibe · delegate verification-before-completion · vibe flow review --reco
 
 <!-- vibe:orders:feature.compound -->
 skill=vibe · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (opus) · accept: cursor idle
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:quick.triage -->
-skill=vibe · vibe memory for <path> · root? vibe spec for · unknown cause → debug skill | else self-scope · stop only by request rule (quick) · accept: cause or scope + check named · done → vibe flow state set quick.fix
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:quick.fix -->
-skill=vibe · delegate builder (worker, note paths) + superpowers:test-driven-development (bug: test first) · write code, tests, docs, help, callers · docs-only or one obvious line: yourself · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why>, reflect | gaps → vibe flow state set quick.fix
 <!-- /vibe:orders -->

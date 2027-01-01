@@ -358,6 +358,10 @@ mod tests {
             &root.join(".agents/skills/vibe/state-machine.json"),
         );
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
+        copy(
+            "quick/SKILL.md",
+            &root.join(".agents/skills/quick/SKILL.md"),
+        );
         let content = root.join(".agents/skills/vibe/content");
         fs::create_dir_all(&content).expect("content dir");
         fs::write(
@@ -431,7 +435,7 @@ mod tests {
         let (root, paths) = installed("arg");
         write_cursor(&root, "idle", "");
         let out = run(&paths, Some("quick.fix"));
-        assert!(out.stdout.starts_with("skill=vibe"), "{}", out.stdout);
+        assert!(out.stdout.starts_with("skill=quick"), "{}", out.stdout);
     }
 
     #[test]
@@ -459,10 +463,10 @@ mod tests {
         let (root, paths) = installed("unclosed");
         fs::write(
             root.join(".agents/skills/vibe/SKILL.md"),
-            "<!-- vibe:orders:quick.verify -->\nsecret tail\n",
+            "<!-- vibe:orders:feature.verify -->\nsecret tail\n",
         )
         .expect("skill");
-        write_cursor(&root, "quick.verify", "");
+        write_cursor(&root, "feature.verify", "");
         let out = run(&paths, None);
         assert!(!out.stdout.contains("secret tail"), "{}", out.stdout);
         assert_eq!(out.stdout, format!("{GENERIC_FALLBACK}\n"));

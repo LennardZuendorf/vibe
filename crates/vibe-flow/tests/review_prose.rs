@@ -39,10 +39,13 @@ fn the_fallback_is_one_sentence_and_narrow() {
         assert_eq!(text.lines().filter(|l| *l == FALLBACK).count(), 1, "{rel}");
         assert!(flat(&text).contains(HOST), "{rel}: `--host` is no fallback");
     }
-    let flow = read("flow/SKILL.md");
-    for state in ["feature.verify", "quick.verify"] {
+    for (rel, state) in [
+        ("flow/SKILL.md", "feature.verify"),
+        ("quick/SKILL.md", "quick.verify"),
+    ] {
         let open = format!("<!-- vibe:orders:{state} -->");
-        let orders = flow.lines().skip_while(|l| *l != open).nth(1).unwrap();
+        let text = read(rel);
+        let orders = text.lines().skip_while(|l| *l != open).nth(1).unwrap();
         assert!(
             orders.contains(
                 "vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus))"
@@ -51,7 +54,7 @@ fn the_fallback_is_one_sentence_and_narrow() {
         );
     }
     // The fallback reviewer is held to the rules as they were, not as the change left them.
-    assert!(flat(&flow).contains(
+    assert!(flat(&read("flow/SKILL.md")).contains(
         "Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point."
     ));
 }

@@ -617,6 +617,8 @@ mod conductor {
             skill.join("SKILL.md"),
         )
         .expect("copy SKILL.md");
+        support::seed_skill(&root, "quick");
+        support::seed_skill(&root, "strategy");
         root
     }
 

@@ -306,7 +306,7 @@ fn check_orders(paths: &crate::paths::FlowPaths) -> String {
 **Interfaces:**
 - Produces: `state_machine.rs` helpers `skill_text(machine, state)`, `orders(machine, state)`, `prose(skill)`; `support::seed_skill(root, name)`. Task 5 uses all of them.
 
-- [ ] **Step 1: Make the tests read the owning skill.** In `state_machine.rs`, replace `orders` and use the helpers everywhere a state's orders or delegates are read (delete the `let skill = read("flow/SKILL.md")` that only fed `orders`; the heading, table and doctrine checks still read `flow/SKILL.md`).
+- [x] **Step 1: Make the tests read the owning skill.** In `state_machine.rs`, replace `orders` and use the helpers everywhere a state's orders or delegates are read (delete the `let skill = read("flow/SKILL.md")` that only fed `orders`; the heading, table and doctrine checks still read `flow/SKILL.md`).
 
 ```rust
 /// The `SKILL.md` that a state's machine entry names; `vibe` and `null` mean the flow skill.
@@ -399,7 +399,7 @@ fn a_workflow_skill_is_complete_without_its_orders() {
 }
 ```
 
-- [ ] **Step 2: Update the other tests.**
+- [x] **Step 2: Update the other tests.**
   - `support/mod.rs`:
 
 ```rust
@@ -427,19 +427,19 @@ pub fn seed_skill(root: &Path, name: &str) {
   - `doctor.rs` `a_complete_old_install_reports_ok_lines_in_order`: copy `quick/SKILL.md` and `strategy/SKILL.md` to `.agents/skills/`.
   - `repoinit.rs` `the_request_rule_has_one_source`: the `block` closure takes the text; read the `quick.triage` block from `QUICK` and the doctrine from `FLOW`.
 
-- [ ] **Step 3: Run** `cargo test -p vibe-flow -p vibe` — FAIL: `quick` omits commands, the three goldens differ, the machine still names `vibe`.
-- [ ] **Step 4: Trim the strategy blocks** in `flow/SKILL.md` and in the two strategy goldens: delete `load strategy: ` (15 bytes each). `skill=strategy` names the skill after Task 5. The lines become:
+- [x] **Step 3: Run** `cargo test -p vibe-flow -p vibe` — FAIL: `quick` omits commands, the three goldens differ, the machine still names `vibe`.
+- [x] **Step 4: Trim the strategy blocks** in `flow/SKILL.md` and in the two strategy goldens: delete `load strategy: ` (15 bytes each). `skill=strategy` names the skill after Task 5. The lines become:
 
 ```text
 skill=vibe · align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
 skill=vibe · write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
 ```
 
-- [ ] **Step 5: Save the old blocks, then move them.** Save for Task 7: `sed -n '/^## Orders/,$p' flow/SKILL.md > "${TMPDIR:-/tmp}/orders-before.txt"`.
+- [x] **Step 5: Save the old blocks, then move them.** Save for Task 7: `sed -n '/^## Orders/,$p' flow/SKILL.md > "${TMPDIR:-/tmp}/orders-before.txt"`.
   - `flow/state-machine.json`: `"skill": "quick"` on `quick.triage`, `quick.fix`, `quick.verify`.
   - Cut the three `vibe:orders:quick.*` blocks from `flow/SKILL.md`, append them to `quick/SKILL.md` under `## Orders (D12)` with the line "Per-turn orders, one byte-stable block per state. `vibe flow orders` prints the current one.", and change only `skill=vibe` to `skill=quick`.
 
-- [ ] **Step 6: Edit `quick/SKILL.md`.**
+- [x] **Step 6: Edit `quick/SKILL.md`.**
   - Intro: replace "This skill owns the three `quick.*` states and the request rule; `flow` owns the cursor, the gates and the per-turn orders." with "This skill owns the three `quick.*` states, their orders and moves, and the request rule. `vibe flow` keeps the cursor."
   - `## Who does the work`: replace "the builder is a worker." with "the builder is a worker: the model the repository's instructions name, else the host's mid tier."
   - Step 1: after "load [debug](../debug/SKILL.md): it proves the cause with runs, and you continue at the fix step." add "Claude Code offers `vibe:debugger` for the runs."
@@ -462,12 +462,12 @@ continue from that step. `vibe flow state set idle` aborts from any state. Never
 `.vibe/run/flow/state.json`.
 ```
 
-- [ ] **Step 7: Edit `flow/SKILL.md`.**
+- [x] **Step 7: Edit `flow/SKILL.md`.**
   - `## quick`: "The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states, their orders and moves, and the request rule. This skill keeps the cursor."
   - `## verify`: "Run the real checks, then" becomes "Run the real checks (`superpowers:verification-before-completion`), then". `feature.verify` needs the prefixed name, which only the moved block had.
 
-- [ ] **Step 8: Run** `cargo test -p vibe-flow -p vibe` — PASS, the size test included. `cargo run -q -p vibe-flow -- orders quick.fix` prints `skill=quick · …`.
-- [ ] **Step 9: Commit** `feat(quick): hold the quick orders and moves`
+- [x] **Step 8: Run** `cargo test -p vibe-flow -p vibe` — PASS, the size test included. `cargo run -q -p vibe-flow -- orders quick.fix` prints `skill=quick · …`.
+- [x] **Step 9: Commit** `feat(quick): hold the quick orders and moves`
 
 ### Task 5: Move the strategy states to `strategy`
 
