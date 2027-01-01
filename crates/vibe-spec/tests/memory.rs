@@ -737,7 +737,7 @@ fn move_keeps_the_entry_bytes() {
     let dir = f.code.join("docs/spec");
     let topic = read(&dir.join("lessons/shell.md"));
     assert!(
-        topic.starts_with("---\ntype: lessons\ndescription: Shell work.\nupdated: "),
+        topic.starts_with("---\r\ntype: lessons\r\ndescription: Shell work.\r\nupdated: "),
         "{topic}"
     );
     assert!(topic.ends_with(&format!("{entry}\r\n")), "{topic:?}");
@@ -1171,4 +1171,109 @@ fn learn_refuses_applies_outside_the_project() {
         assert!(out.stderr.contains("outside the project"), "{}", out.stderr);
     }
     assert!(!f.code.join("docs/spec/lessons.md").exists());
+}
+
+/// A CRLF topic file with an old date and one lesson for each title.
+fn crlf_topic(f: &Fixture, topic: &str, titles: &[&str]) -> PathBuf {
+    let mut text = "---\ntype: lessons\ndescription: d\nupdated: 2000-01-01\n---\n".to_owned();
+    for title in titles {
+        text.push_str(&format!("\n### {title}\n**Rule:** {title} rule\n"));
+    }
+    let name = format!("docs/spec/lessons/{topic}.md");
+    write(&f.code, &name, &text.replace('\n', "\r\n"));
+    f.code.join(name)
+}
+
+/// Every line ends in CRLF and the old date is gone.
+fn assert_crlf_and_dated(path: &Path) {
+    let text = read(path);
+    let bare = text.replace("\r\n", "");
+    assert!(!bare.contains(['\r', '\n']), "{text:?}");
+    assert!(text.contains("\r\nupdated: 2"), "{text:?}");
+    assert!(!text.contains("2000-01-01"), "{text:?}");
+}
+
+#[test]
+fn learn_keeps_a_crlf_topic_file_crlf_and_dates_it() {
+    let f = spec_fixture("memory-crlf-learn");
+    let file = crlf_topic(&f, "shell", &["One"]);
+    run_ok(
+        &f,
+        &["learn", "Two", "--topic", "shell", "--applies", "a.sh"],
+    );
+    assert_crlf_and_dated(&file);
+    assert_eq!(ids(&f.code.join("docs/spec")), ["one", "two"]);
+}
+
+#[test]
+fn learn_keeps_a_crlf_lessons_md_crlf() {
+    let f = spec_fixture("memory-crlf-learn-root");
+    let old = "# L\r\n\r\n### One\r\n**Rule:** a\r\n";
+    write(&f.code, "docs/spec/lessons.md", old);
+    run_ok(&f, &["learn", "Two"]);
+    let text = read(&f.code.join("docs/spec/lessons.md"));
+    assert!(
+        text.starts_with(&format!("{old}\r\n### Two\r\n")),
+        "{text:?}"
+    );
+    assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
+}
+
+#[test]
+fn move_keeps_both_crlf_topic_files_crlf_and_dates_them() {
+    let f = spec_fixture("memory-crlf-move");
+    let from = crlf_topic(&f, "from", &["One", "Two"]);
+    let to = crlf_topic(&f, "to", &["Three"]);
+    commit(&f);
+    run_ok(&f, &["move", "one", "to"]);
+    assert_crlf_and_dated(&from);
+    assert_crlf_and_dated(&to);
+}
+
+#[test]
+fn move_into_a_crlf_file_converts_an_lf_entry() {
+    let f = spec_fixture("memory-crlf-move-lf");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Moved\n**Rule:** a\n**Colour:** red\n",
+    );
+    let to = crlf_topic(&f, "to", &["Three"]);
+    commit(&f);
+    run_ok(&f, &["move", "moved", "to"]);
+    assert_crlf_and_dated(&to);
+}
+
+#[test]
+fn move_of_a_crlf_entry_makes_a_crlf_topic_file() {
+    let f = spec_fixture("memory-crlf-move-new");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Moved\r\n**Rule:** a\r\n",
+    );
+    commit(&f);
+    run_ok(&f, &["move", "moved", "shell"]);
+    let text = read(&f.code.join("docs/spec/lessons/shell.md"));
+    assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
+}
+
+#[test]
+fn merge_keeps_both_crlf_topic_files_crlf_and_dates_them() {
+    let f = spec_fixture("memory-crlf-merge");
+    let gone = crlf_topic(&f, "gone", &["One", "Two"]);
+    let kept = crlf_topic(&f, "kept", &["Three"]);
+    commit(&f);
+    run_ok(&f, &["merge", "one", "three"]);
+    assert_crlf_and_dated(&gone);
+    assert_crlf_and_dated(&kept);
+}
+
+#[test]
+fn retire_keeps_a_crlf_topic_file_crlf_and_dates_it() {
+    let f = spec_fixture("memory-crlf-retire");
+    let file = crlf_topic(&f, "shell", &["One", "Two"]);
+    commit(&f);
+    run_ok(&f, &["retire", "one"]);
+    assert_crlf_and_dated(&file);
 }

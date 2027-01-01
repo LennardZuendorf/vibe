@@ -379,18 +379,22 @@ fn new_file(topic: Option<&str>, description: Option<&str>) -> String {
 
 /// The frontmatter's `updated:` line set to `today`; other text is kept.
 fn touched(text: String, today: &str) -> String {
-    let Some(end) = text
+    let Some(rest) = text
         .strip_prefix("---\n")
-        .and_then(|rest| rest.find("\n---"))
+        .or_else(|| text.strip_prefix("---\r\n"))
     else {
         return text;
     };
-    let (front, body) = text.split_at(4 + end);
+    let Some(end) = rest.find("\n---") else {
+        return text;
+    };
+    let (front, body) = text.split_at(text.len() - rest.len() + end);
     let front: Vec<String> = front
         .split('\n')
         .map(|line| {
             if line.starts_with("updated:") {
-                format!("updated: {today}")
+                let cr = if line.ends_with('\r') { "\r" } else { "" };
+                format!("updated: {today}{cr}")
             } else {
                 line.to_owned()
             }
@@ -501,20 +505,27 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
         }
     };
     let before = parse(&file, text.as_bytes()).len();
-    if !text.is_empty() {
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push('\n');
-    }
-    text.push_str(&format!("### {title}\n**Rule:** {rule}\n"));
+    let mut entry = format!("### {title}\n**Rule:** {rule}\n");
     if !applies.is_empty() {
-        text.push_str(&format!("**Applies:** {applies}\n"));
+        entry.push_str(&format!("**Applies:** {applies}\n"));
     }
     if let Some(topic) = topic {
-        text.push_str(&format!("**Tags:** {topic}\n"));
+        entry.push_str(&format!("**Tags:** {topic}\n"));
     }
-    text.push_str(&format!("**Date:** {today}\n"));
+    entry.push_str(&format!("**Date:** {today}\n"));
+    let eol = if eol_of(text.as_bytes()) == b"\r\n" {
+        entry = entry.replace('\n', "\r\n");
+        "\r\n"
+    } else {
+        "\n"
+    };
+    if !text.is_empty() {
+        if !text.ends_with('\n') {
+            text.push_str(eol);
+        }
+        text.push_str(eol);
+    }
+    text.push_str(&entry);
     let after = parse(&file, text.as_bytes());
     if after.len() != before + 1 || after.last().is_none_or(|e| e.id != id) {
         return Err(hidden(&file));
@@ -1037,6 +1048,18 @@ fn eol_of(text: &[u8]) -> &'static [u8] {
     }
 }
 
+/// `text` with every line ending as CRLF.
+fn to_crlf(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &byte in text {
+        if byte == b'\n' && !out.ends_with(b"\r") {
+            out.push(b'\r');
+        }
+        out.push(byte);
+    }
+    out
+}
+
 /// `block` after `text`, with one blank line between them.
 fn appended(mut text: Vec<u8>, block: &[u8], eol: &[u8]) -> Vec<u8> {
     let end = block
@@ -1262,22 +1285,31 @@ pub fn relocate(
             room_for_topic(&home.dir)?;
         }
         let block = source.get(entry.block.clone()).unwrap_or_default();
-        let eol = if block.contains(&b'\n') {
-            eol_of(block)
-        } else {
-            eol_of(source)
+        // A CRLF target decides; otherwise the entry keeps its own endings.
+        let eol = match &old {
+            Some(text) if eol_of(text) == b"\r\n" => b"\r\n",
+            _ if block.contains(&b'\n') => eol_of(block),
+            _ => eol_of(source),
         };
+        let crlf = |text: &[u8]| {
+            if eol == b"\r\n" {
+                to_crlf(text)
+            } else {
+                text.to_vec()
+            }
+        };
+        let block = crlf(block);
         let paths = effective(&home.dir, &entry);
         let there = file_applies(&home.dir, &target);
         let block = if entry.applies.is_empty() && !paths.is_empty() && paths != there {
-            with_field(block, "Applies", &paths.join(", "), eol)
+            with_field(&block, "Applies", &paths.join(", "), eol)
         } else {
-            block.to_vec()
+            block
         };
         warning = unfindable(&target, if paths.is_empty() { &there } else { &paths });
         let text = old
             .clone()
-            .unwrap_or_else(|| new_file(new_topic, description).into_bytes());
+            .unwrap_or_else(|| crlf(new_file(new_topic, description).as_bytes()));
         Ok(vec![
             Edit {
                 new: dated(&target, appended(text, &block, eol)),
