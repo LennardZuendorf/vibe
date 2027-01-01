@@ -1,0 +1,32 @@
+diff --git a/src/dispatch/quotes.py b/src/dispatch/quotes.py
+index f75b218..9538044 100644
+--- a/src/dispatch/quotes.py
++++ b/src/dispatch/quotes.py
+@@ -1,4 +1,6 @@
+ """Prices, cached: a manifest asks for the same lane many times."""
++from dataclasses import replace
++
+ from .couriers import COURIERS
+ from .models import Quote
+ from .routing import primary
+@@ -13,4 +15,4 @@ def quote(zone, grams):
+     if key not in _cache:
+         courier = COURIERS[primary(zone)]
+         _cache[key] = Quote(courier.code, courier.base + courier.per_kg * kilos, courier.days)
+-    return _cache[key]
++    return replace(_cache[key])  # a caller may change its copy
+diff --git a/tests/test_manifest.py b/tests/test_manifest.py
+index 4e0244a..25693b4 100644
+--- a/tests/test_manifest.py
++++ b/tests/test_manifest.py
+@@ -18,6 +18,10 @@ class ManifestTest(unittest.TestCase):
+         [(_, quote)] = bill([Parcel("P2", "acme", "10100", 2500)])
+         self.assertEqual(quote.price, Decimal("9.45"))
+ 
++    def test_a_discount_stays_with_its_customer(self):
++        lines = bill([Parcel("P5", "acme", "30100", 1500), Parcel("P6", "initech", "30100", 1500)])
++        self.assertEqual([quote.price for _, quote in lines], [Decimal("5.40"), Decimal("6.00")])
++
+     def test_heavier_parcels_cost_more(self):
+         light, heavy = bill([Parcel("P3", "initech", "50100", 500), Parcel("P4", "initech", "50100", 4000)])
+         self.assertLess(light[1].price, heavy[1].price)

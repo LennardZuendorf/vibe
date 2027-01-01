@@ -414,8 +414,8 @@ pub fn confirm(input: &mut dyn BufRead, out: &mut dyn Write) -> bool {
 /// flow skill keeps the legacy `vibe` path (old installs and their hooks read it there),
 /// so the root `vibe` skill installs beside it as `vibe-root`. The name each `SKILL.md`
 /// declares is what the host shows; this list only proves a directory is a complete toolkit.
-const TOOLKIT_DIRS: [&str; 7] = [
-    "vibe", "strategy", "quick", "spec", "review", "task", "config",
+const TOOLKIT_DIRS: [&str; 8] = [
+    "vibe", "strategy", "quick", "spec", "review", "task", "config", "debug",
 ];
 
 fn is_toolkit(dir: &Path) -> bool {

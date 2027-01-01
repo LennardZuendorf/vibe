@@ -327,6 +327,21 @@ fn prompt_text_never_cites_the_retired_commands() {
     }
 }
 
+#[test]
+fn quick_fix_gets_the_conduct_line() {
+    let root = flow_root("quick-conduct");
+    let dir = root.join(".agents/flow/content/blocks/flow");
+    fs::create_dir_all(&dir).unwrap();
+    fs::copy(
+        support::manifest().join("../../flow/content/blocks/flow/conduct.md"),
+        dir.join("conduct.md"),
+    )
+    .unwrap();
+    cursor(&root, "quick.fix", None);
+    let out = turn(&root);
+    assert!(out.contains("conduct: dispatch"), "{out}");
+}
+
 // -- the session on the ledger ------------------------------------------------
 
 const MOVE: &str = "{\"ts\":\"2026-01-01T00:00:00Z\",\"kind\":\"transition\",\"from\":\"idle\",\"to\":\"quick.fix\",\"feature\":null,\"session\":\"first\"}\n";

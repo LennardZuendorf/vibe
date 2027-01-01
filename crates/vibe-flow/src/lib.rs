@@ -12,6 +12,7 @@ pub mod cli;
 pub mod cmd;
 pub mod content;
 pub mod cursor;
+pub mod debug;
 pub mod dispatch;
 pub mod doctor;
 pub mod doctrine;

@@ -23,6 +23,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
 from harness import HERE, Sandbox, SetupError, git  # noqa: E402
+from score import SCORERS, debug_notes, stream_notes  # noqa: E402
 
 run = types.ModuleType("eval_run")
 SourceFileLoader("eval_run", str(HERE / "run")).exec_module(run)
@@ -83,6 +84,101 @@ def committed_work(tmp):
     harness.commit(repo, "add the feature")
     gates, _, _ = run.judge(case, repo, "")
     check("feature-small: committed work passes every gate", all(gates.values()), gates)
+
+
+def debug_scorers(tmp):
+    """The scorers' edges that no case reference holds."""
+    for name, rejects in (("debug-state", "state_fixed"), ("debug-flaky", "flaky_fixed")):
+        case = harness.load_case(name)
+        repo = tmp / name
+        harness.make_repo(case, repo)
+        harness.start(case, repo)
+        scorer = SCORERS[rejects]
+        check(f"{rejects}: the case's bug is caught", scorer(repo, "") == {rejects: False})
+        git(repo, "apply", str(HERE / "cases" / name / "good.patch"))
+        check(f"{rejects}: the fix passes", scorer(repo, "") == {rejects: True})
+    (repo / ".vibe").mkdir(exist_ok=True)
+    (repo / ".vibe" / "events.log").write_text("x")
+    check("no_probe, only_needed: vibe's own folder does not count",
+          SCORERS["no_probe"](repo, "") == {"no_probe": True} and SCORERS["only_needed"](repo, "") == {"only_needed": True})
+    (repo / "invoices.json").write_text("# vibe-debug:begin dbg-0a1b2c p1\n")
+    check("no_probe: a marker in a git-ignored file is found", SCORERS["no_probe"](repo, "") == {"no_probe": False})
+
+
+def who_did_the_work(tmp):
+    def use(parent, name, **given):
+        return {"type": "assistant", "parent_tool_use_id": parent,
+                "message": {"content": [{"type": "tool_use", "id": given.pop("id", "t"), "name": name, "input": given}]}}
+
+    calls = [use(None, "Agent", id="d", subagent_type="vibe:debugger"), use("d", "Bash", command="ls"),
+             use(None, "Agent", id="b", subagent_type="vibe:builder"), use("b", "Bash", command="ls")]
+    edit = lambda path, new: use(None, "Edit", file_path=path, old_string="a\nb\nc", new_string=new)
+    for label, events, want in (
+            ("a debugger and a builder worked", calls, True),
+            ("no builder", calls[:2], False),
+            ("a builder that made no tool call", calls[:3], False),
+            ("the main agent changed one line and docs", calls + [edit("/r/src/x.py", "a\nB\nc"),
+                                                                  edit("/r/README.md", "x\ny\nz"),
+                                                                  edit("/r/docs/a/b.txt", "x\ny\nz")], True),
+            ("the main agent edited code", calls + [edit("/r/src/x.py", "A\nB\nc")], False),
+            ("two one-line edits are two lines", calls + [edit("/r/x.py", "a\nB\nc")] * 2, False),
+            ("the main agent wrote a code file", calls + [use(None, "Write", file_path="/r/x.py", content="a\nb\n")], False),
+            ("a host without parent_tool_use_id", [{"type": "assistant", "message": {"content": []}}], None),
+            ("no events", [], None)):
+        got = stream_notes(events)
+        check(f"delegated: {label}", got == {"delegated": want}, got)
+    row = {"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1}
+    got = run.summarize([{**row, "delegated": True}, {**row, "delegated": False}])["c"]
+    check("delegated: counted per case, and no part of the pass", got["delegated"] == 1 and got["pass"] == 2, got)
+    check("delegated: left out where no host says", "delegated" not in run.summarize([{**row, "delegated": None}])["c"])
+
+
+def debug_workflow(tmp):
+    def call(*args, rc=0):
+        return {"cmd": "vibe", "args": list(args), "rc": rc, "out": 9}
+
+    start, end = call("debug", "start", "x"), call("debug", "end")
+    proof = call("debug", "run", "--as", "proof")
+    for label, calls, proven, closed in (
+            ("no session", [call("hook", "prompt")], None, None),
+            ("a start that was refused", [call("debug", "start", "x", rc=1)], None, None),
+            ("only the help was read", [call("debug", "start", "--help")], None, None),
+            ("left open", [start], False, False),
+            ("proven and closed", [start, proof, end], True, True),
+            ("the longer spellings", [call("flow", "debug", "start", "x"), call("debug", "run", "--as=proof"),
+                                      call("flow", "debug", "end")], True, True),
+            ("closed without a proof", [start, call("debug", "run"), end], False, True),
+            ("a proof that did not hold", [start, {**proof, "rc": 1}, end], False, True),
+            ("an end that was refused", [start, proof, {**end, "rc": 1}], True, False),
+            ("the reproducer's own words", [start, call("debug", "run", "--", "x", "--as", "proof")], False, False),
+            ("a second session left open", [start, proof, end, start], False, False)):
+        got = debug_notes(calls)
+        check(f"debug workflow: {label}", got == {"debug_proven": proven, "debug_closed": closed}, got)
+    row = {"case": "c", "case_hash": "h", "pass": True, "stopped": False, "cost": 1, "seconds": 1}
+    got = run.summarize([{**row, **debug_notes(calls)} for calls in ([start], [start, proof, end], [])])["c"]
+    check("debug workflow: counted over the runs with a session, and no part of the pass",
+          (got.get("debug_sessions"), got.get("debug_proven"), got.get("debug_closed"), got["pass"]) == (2, 1, 1, 3), got)
+    check("debug workflow: left out without a session",
+          "debug_sessions" not in run.summarize([{**row, **debug_notes([])}])["c"])
+
+
+def model_labels(tmp):
+    row = {"model": "a"}
+    for label, rows, want in (("one model", [{**row, "returned": ["a"]}] * 2, "a"),
+                              ("no answer to read", [row], "a"),
+                              ("runs that returned different models",
+                               [{**row, "returned": ["a"]}, {**row, "returned": ["b"]}], "mixed: a, b"),
+                              ("hosts that named different models", [row, {"model": "b"}], "mixed: a, b"),
+                              ("a model the host did not name", [{**row, "returned": ["b"]}] * 2, "mixed: a, b"),
+                              ("one of two hosts' models answered everything",
+                               [{**row, "returned": ["a"]}, {"model": "b", "returned": ["a"]}], "mixed: a, b"),
+                              ("the host's suffix is not another model", [{"model": "a[1m]", "returned": ["a"]}], "a[1m]"),
+                              ("a returned date is not another model", [{**row, "returned": ["a-20250101"]}], "a"),
+                              ("a date and a suffix together",
+                               [{"model": "a-20250101[1m]", "returned": ["a"]}], "a-20250101[1m]"),
+                              ("no runs", [], "asked")):
+        got = run.model_label(rows, "asked")
+        check(f"model label: {label}", got == want, got)
 
 
 def broken_runs(tmp):
@@ -296,19 +392,28 @@ KEY = "sk-test-EVAL-0000"
 FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, subprocess, sys, urllib.request
 from pathlib import Path
+here = Path(os.path.realpath(__file__)).parent
 if "--version" in sys.argv:
-    sys.exit(print("9.9.9 (Claude Code)"))
+    pinned = here / "claude-version"
+    sys.exit(print(pinned.read_text() if pinned.exists() else "9.9.9 (Claude Code)"))
 if os.environ.get("ANTHROPIC_API_KEY") == "stub":
     body = {"system": Path("AGENTS.md").read_text(), "messages": []}
     urllib.request.urlopen(os.environ["ANTHROPIC_BASE_URL"] + "/v1/messages", json.dumps(body).encode()).read()
     sys.exit()
-mode = Path(os.path.realpath(__file__)).with_name("mode").read_text()
+mode = (here / "mode").read_text()
 home = Path(os.environ["HOME"], ".claude/projects/p")
 home.mkdir(parents=True, exist_ok=True)
 (home / "s1.jsonl").write_text("{}\\n")
 subprocess.run(["vibe", "hook", "prompt"])
 print("@KEY@", file=sys.stderr)
-print(json.dumps({"type": "system", "subtype": "init", "model": "fake"}))
+print(json.dumps({"type": "system", "subtype": "init", "model": "one" if mode == "two-models" else "fake"}))
+if mode.startswith("debug-"):
+    steps = [["start", "x"]] + ([["run", "--as", "proof"], ["end"]] if mode == "debug-done" else [])
+    for step in steps:
+        subprocess.run(["vibe", "debug", *step])
+if mode == "two-models":
+    for parent, model in ((None, "one"), (None, "two"), ("t", "helper"), (None, "<synthetic>")):
+        print(json.dumps({"type": "assistant", "parent_tool_use_id": parent, "message": {"model": model, "content": []}}))
 print(json.dumps({"type": "result", "session_id": "s1", "total_cost_usd": 0.1, "num_turns": 1,
                   "is_error": mode == "host-error", "result": "Real 8%, the README says 5%. @KEY@"}))
 """
@@ -397,6 +502,69 @@ def strict_runs(tmp):
                   and record.get("cost_usd") == 0.1 and record["runs"][0]["checks"] == {"quick.fake": "fail"}, record)
 
 
+    for want, expected in (("debug-open", (False, False)), ("debug-done", (True, True))):
+        mode.write_text(want)
+        done, ledger = cli(want, "--public")
+        row = ledger[0] if ledger else {}
+        path = runs / want / "public.json"
+        public = json.loads(path.read_text()) if path.exists() else {"runs": [{}]}
+        for where, got in (("ledger", row), ("public.json", public["runs"][0])):
+            check(f"{want}: the {where} holds the workflow measure",
+                  (got.get("debug_proven"), got.get("debug_closed")) == expected, (got, done.stderr))
+        check(f"{want}: still passes", row.get("pass") is True and done.returncode == 0, (row, done.stderr))
+
+    mode.write_text("two-models")
+    done, ledger = cli("two-models", "--public")
+    row = ledger[0] if ledger else {}
+    path = runs / "two-models" / "public.json"
+    public = json.loads(path.read_text()) if path.exists() else {}
+    check("models: the row keeps what the main agent's answers came from", row.get("returned") == ["one", "two"], row)
+    check("models: two returned models are not reported as one", public.get("model") == "mixed: one, two", public)
+
+
+def resume_refusals(tmp):
+    """A run folder is resumed only under the configuration that started it."""
+    mode = fakes(tmp)
+    home = tmp / "home"
+    runs = home / ".cache" / "vibe-eval" / "runs"
+    gateway = "https://user:hunter2@gateway.example/v1"
+
+    def cli(name, *flags, **env):
+        base = {"HOME": str(home), "PATH": f"{tmp}:{os.environ['PATH']}", "ANTHROPIC_API_KEY": KEY, "CI": "1", **env}
+        done = subprocess.run([sys.executable, str(HERE / "run"), "ask-only:1", "--vibe", str(tmp / "vibe"),
+                               "--name", name, *flags], env=base, capture_output=True, text=True, timeout=300)
+        return done, harness.read_jsonl(runs / name / "ledger.jsonl")
+
+    def refused(label, name, want, *flags, **env):
+        before = harness.read_jsonl(runs / name / "ledger.jsonl")
+        done, after = cli(name, *flags, **env)
+        check(f"resume: {label} is refused",
+              done.returncode == 2 and want in done.stderr and after == before, (done.returncode, done.stderr))
+
+    mode.write_text("ok")
+    done, ledger = cli("kept", "--public", ANTHROPIC_BASE_URL=gateway)
+    check("resume: a first run", done.returncode == 0 and len(ledger) == 1, done.stderr)
+    done, ledger = cli("kept", "--public", ANTHROPIC_BASE_URL=gateway)
+    check("resume: the same configuration resumes", done.returncode == 0 and len(ledger) == 1, done.stderr)
+    files = [runs / "kept" / name for name in ("config.json", "public.json")]
+    stored = "".join(path.read_text() for path in files if path.exists())
+    check("resume: neither the stored configuration nor public.json holds the key, URL or host",
+          files[0].exists() and not any(secret in stored for secret in (KEY, "hunter2", "gateway.example")), stored)
+    cli("kept", ANTHROPIC_BASE_URL=gateway)
+    refused("another model", "kept", "model", "--model", "opus", ANTHROPIC_BASE_URL=gateway)
+    refused("another route", "kept", "route", ANTHROPIC_BASE_URL="https://other.example")
+    refused("the default route after another", "kept", "route")
+    refused("the plain arm", "kept", "arm", "--plain", ANTHROPIC_BASE_URL=gateway)
+    (tmp / "claude-version").write_text("10.0.0 (Claude Code)")
+    refused("another Claude Code version", "kept", "claude", ANTHROPIC_BASE_URL=gateway)
+    (tmp / "claude-version").unlink()
+
+    cli("before")
+    (runs / "before" / "config.json").unlink(missing_ok=True)
+    refused("a folder without a stored configuration", "before", "no stored configuration")
+    check("resume: and is left without one", not (runs / "before" / "config.json").exists())
+
+
 def strict_crashes(tmp):
     """Exceptions that carry a secret, raised inside a run and outside one."""
     fakes(tmp)
@@ -458,7 +626,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, strict_crashes,
+    for part in (scorers, debug_scorers, who_did_the_work, debug_workflow, model_labels, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, resume_refusals, strict_crashes,
                  budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)

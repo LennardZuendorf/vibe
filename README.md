@@ -102,7 +102,9 @@ Read the plan, then approve it:
 /flow feature.impl confirm
 ```
 
-Not everything needs a plan. Ask for a fix or a small change directly, and the request is the approval.
+Not everything needs a plan. Ask for a fix or a small change directly, and the request is the approval. Your
+agent then conducts: a `builder` agent writes the test and the code, and the main session checks the result. It
+edits by itself only a docs-only change or one obvious line.
 
 ## What you can do
 
@@ -132,6 +134,17 @@ vibe flow state set idle   # stop; always allowed
 Before verify, `vibe flow simplify` records a cleanup pass that ends with your tests. After your approval, `vibe flow compound` wraps the feature up in one command.
 
 Guide: [flow](flow/README.md)
+
+### Find a cause that reading cannot show
+
+For a defect whose cause you cannot read from the code, the `debug` skill sends a `debugger` agent. It
+reproduces the failure, adds marked probes, counts the runs and hands back a proven cause. It fixes
+nothing: `quick` does that. In Claude Code, start it with `/vibe:debug <symptom>`.
+
+`vibe debug` keeps the session and counts the runs, so the counts do not rest on the agent's word. No
+step into verify goes through while the search finds a probe.
+
+Guide: [debug sessions and probes](docs/flow.md#debug-sessions-and-probes)
 
 ### Get a second opinion on a change
 
