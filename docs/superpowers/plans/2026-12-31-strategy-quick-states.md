@@ -478,7 +478,7 @@ continue from that step. `vibe flow state set idle` aborts from any state. Never
 
 **Interfaces:** Consumes the helpers of Task 4.
 
-- [ ] **Step 1: Write the failing tests.** In `a_workflow_skill_is_complete_without_its_orders`, make the array `[(&str, &[&str]); 2]` and add:
+- [x] **Step 1: Write the failing tests.** In `a_workflow_skill_is_complete_without_its_orders`, make the array `[(&str, &[&str]); 2]` and add:
 
 ```rust
         (
@@ -521,9 +521,9 @@ fn a_strategy_walk_prints_the_strategy_skills_orders() {
 
   Change `skill=vibe` to `skill=strategy` in the two strategy goldens.
 
-- [ ] **Step 2: Run** `cargo test -p vibe-flow` — FAIL on the walk, the goldens and `strategy` omitting commands.
-- [ ] **Step 3: Move.** `"skill": "strategy"` on both `strategy.*` states. Cut both blocks from `flow/SKILL.md`, append them to `strategy/SKILL.md` under the same `## Orders (D12)` heading and line as in `quick`, and change only `skill=vibe` to `skill=strategy`.
-- [ ] **Step 4: Edit `strategy/SKILL.md`.**
+- [x] **Step 2: Run** `cargo test -p vibe-flow` — FAIL on the walk, the goldens and `strategy` omitting commands.
+- [x] **Step 3: Move.** `"skill": "strategy"` on both `strategy.*` states. Cut both blocks from `flow/SKILL.md`, append them to `strategy/SKILL.md` under the same `## Orders (D12)` heading and line as in `quick`, and change only `skill=vibe` to `skill=strategy`.
+- [x] **Step 4: Edit `strategy/SKILL.md`.**
   - Intro: replace "`flow` owns the cursor, the state machine, the gates and the per-turn orders." with "This skill holds the orders and moves of `strategy.brainstorm` and `strategy.spec`. `vibe flow` keeps the cursor, the gate and the write rules."
   - Before `## 1. Align` add:
 
@@ -548,9 +548,9 @@ user's explicit word. Set the model on every dispatch; the repository's instruct
   - `## 3. Write`, step 5: append "Refresh the rules digest with `vibe flow render active-rules --write`."
   - `## Exit verdict`: after "Report the verdict, then `vibe flow state set idle`." add "Then run `vibe reflect`, give its open questions to one small subagent, and store its answers with `vibe reflect answer <report> --file <answers.json>`."
   - Delete `## Hand back to the machine` and its paragraph.
-- [ ] **Step 5: Edit `flow/SKILL.md`.** `## strategy`: replace "This skill keeps the cursor and the orders." with "It holds their orders and moves. This skill keeps the cursor."
-- [ ] **Step 6: Run** `cargo test -p vibe-flow -p vibe` — PASS. `cargo run -q -p vibe-flow -- orders strategy.spec` prints `skill=strategy · write · …`.
-- [ ] **Step 7: Commit** `feat(strategy): hold the strategy orders and moves`
+- [x] **Step 5: Edit `flow/SKILL.md`.** `## strategy`: replace "This skill keeps the cursor and the orders." with "It holds their orders and moves. This skill keeps the cursor."
+- [x] **Step 6: Run** `cargo test -p vibe-flow -p vibe` — PASS. `cargo run -q -p vibe-flow -- orders strategy.spec` prints `skill=strategy · write · …`.
+- [x] **Step 7: Commit** `feat(strategy): hold the strategy orders and moves`
 
 ### Task 6: Steering reaches the owner, and the text is true
 

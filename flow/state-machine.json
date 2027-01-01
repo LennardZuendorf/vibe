@@ -47,7 +47,7 @@
     },
 
     "strategy.brainstorm": {
-      "skill": "vibe",
+      "skill": "strategy",
       "delegates": ["superpowers:brainstorming"],
       "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
       "writes": [],
@@ -56,7 +56,7 @@
       "exit": "direction is clear enough to write into root specs"
     },
     "strategy.spec": {
-      "skill": "vibe",
+      "skill": "strategy",
       "delegates": ["spec"],
       "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
       "writes": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],

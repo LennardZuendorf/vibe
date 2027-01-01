@@ -86,7 +86,7 @@ A Claude Code on the web session starts in a fresh container, so the environment
 
 ## strategy
 
-The entry arc from nothing is the `strategy` skill: it owns the rules track and the two `strategy.*` states, and needs a spec root. Load it to start that direction. This skill keeps the cursor and the orders.
+The entry arc from nothing is the `strategy` skill: it owns the rules track and the two `strategy.*` states, and needs a spec root. Load it to start that direction. It holds their orders and moves. This skill keeps the cursor.
 
 ## feature
 
@@ -165,14 +165,6 @@ skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md bloc
 
 <!-- vibe:orders:setup.apply -->
 skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe flow state set idle
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:strategy.brainstorm -->
-skill=vibe · align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:strategy.spec -->
-skill=vibe · write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.design -->

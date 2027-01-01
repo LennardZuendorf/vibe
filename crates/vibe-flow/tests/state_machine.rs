@@ -196,25 +196,43 @@ fn every_state_has_orders_that_follow_the_machine() {
 #[test]
 fn a_workflow_skill_is_complete_without_its_orders() {
     let m = machine();
-    let workflows: [(&str, &[&str]); 1] = [(
-        "quick",
-        &[
-            "vibe flow state set quick.triage",
-            "vibe flow state set quick.fix",
-            "vibe flow state set quick.verify",
-            "vibe flow state set idle",
-            "vibe spec for",
-            "vibe memory for",
-            "vibe memory tidy",
-            "vibe flow simplify",
-            "vibe flow review --record",
-            "vibe flow compound --lesson <file>",
-            "--no-lesson",
-            "vibe reflect answer",
-            "vibe flow status",
-            "vibe flow orders",
-        ],
-    )];
+    let workflows: [(&str, &[&str]); 2] = [
+        (
+            "quick",
+            &[
+                "vibe flow state set quick.triage",
+                "vibe flow state set quick.fix",
+                "vibe flow state set quick.verify",
+                "vibe flow state set idle",
+                "vibe spec for",
+                "vibe memory for",
+                "vibe memory tidy",
+                "vibe flow simplify",
+                "vibe flow review --record",
+                "vibe flow compound --lesson <file>",
+                "--no-lesson",
+                "vibe reflect answer",
+                "vibe flow status",
+                "vibe flow orders",
+            ],
+        ),
+        (
+            "strategy",
+            &[
+                "vibe flow state set strategy.brainstorm",
+                "vibe flow state set strategy.spec --confirm",
+                "vibe flow state set idle",
+                "vibe spec validate --strict",
+                "vibe flow render active-rules --write",
+                "vibe memory learn",
+                "vibe memory tidy",
+                "vibe reflect answer",
+                "vibe flow status",
+                "vibe flow orders",
+                "Approval is the user's own words",
+            ],
+        ),
+    ];
     for (name, commands) in workflows {
         let text = prose(name);
         for command in commands {
