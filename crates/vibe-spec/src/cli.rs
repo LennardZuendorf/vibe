@@ -153,6 +153,12 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Independently review an exact Spec candidate (requires the unified vibe CLI).
+    #[command(disable_help_flag = true)]
+    Review {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<OsString>,
+    },
     /// Validate the spec tree (structure, links, frontmatter, strictness).
     Validate {
         /// Check the whole selected candidate with Validate and Check-drift.
@@ -1294,6 +1300,13 @@ fn execute(
         );
         return cx.finish(exit::FINDINGS, Vec::new());
     }
+    if matches!(cli.command, Command::Review { .. }) {
+        diag!(
+            &cx,
+            "Spec Review requires the unified CLI: vibe spec review --help"
+        );
+        return cx.finish(exit::USAGE, Vec::new());
+    }
     if let Command::Memory { command } = &cli.command {
         return match memory(&cx, command, &domain_runtime) {
             Ok(stdout) => cx.finish(exit::OK, stdout),
@@ -1547,7 +1560,9 @@ fn execute(
             },
         ),
         Command::Plan { feature, json } => query::plan(&cx, &found, &feature, json),
-        Command::Format { .. } | Command::Fix { .. } => unreachable!("quality handled above"),
+        Command::Format { .. } | Command::Fix { .. } | Command::Review { .. } => {
+            unreachable!("quality handled above")
+        }
         Command::CheckDrift {
             pre_merge,
             json,

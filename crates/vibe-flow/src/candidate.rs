@@ -23,6 +23,7 @@ pub(crate) fn git_command(root: &Path) -> Command {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null());
     command
 }

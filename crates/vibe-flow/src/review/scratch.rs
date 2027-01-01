@@ -416,6 +416,25 @@ impl Scratch {
         create_at(primary, root, run_id, role, env, &|_| false, reserved)
     }
 
+    pub(crate) fn branch_point(
+        root: &Path,
+        revision: &str,
+        private: &Private,
+    ) -> Result<Self, String> {
+        let path = private.path().join("branch-point");
+        let target = path.to_str().ok_or("branch-point path is not UTF-8")?;
+        git(root, &["worktree", "add", "--detach", target, revision])?;
+        let scratch = Self {
+            root: root.to_owned(),
+            path,
+            run_dir: private.path().to_owned(),
+            ignored: Vec::new(),
+            commit: None,
+        };
+        finish_copy(scratch.path(), &[])?;
+        Ok(scratch)
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

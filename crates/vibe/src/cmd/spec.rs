@@ -25,6 +25,9 @@ pub fn run(invocation: Invocation<'_>) -> u8 {
         }
         Invocation::Alias(argv) => argv,
     };
+    if argv.get(1).is_some_and(|word| word == "review") {
+        return review::run(&argv[1..]);
+    }
     vibe_spec::run_process_with_policy(argv, Some(&check_policy))
 }
 
@@ -51,3 +54,6 @@ fn check_policy(root: &std::path::Path, relative: &str) -> Result<Option<String>
         Verdict::Block => Err(decision.reason),
     }
 }
+
+#[path = "spec_review.rs"]
+mod review;

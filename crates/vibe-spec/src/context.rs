@@ -387,7 +387,7 @@ pub(crate) fn resolve_branch_storage_locked(
     Ok(context)
 }
 /// Identify managed ownership without requiring a spec root or stored code branch.
-pub(crate) fn registered_identity(
+pub fn registered_identity(
     runtime: &Runtime,
     selector: &ContextSelector,
 ) -> Result<Option<StorageMode>, SpecError> {

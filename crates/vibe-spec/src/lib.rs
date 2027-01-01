@@ -100,7 +100,8 @@ pub fn run_codex_guard(
 }
 
 pub use context::{
-    BranchId, ContextSelector, ProjectId, RecordId, SpecContext, StorageMode, resolve,
+    BranchId, ContextSelector, ProjectId, RecordId, SpecContext, StorageMode, registered_identity,
+    resolve,
 };
 pub use documents::{DocumentContent, DocumentList, DocumentMetadata, DocumentRead};
 

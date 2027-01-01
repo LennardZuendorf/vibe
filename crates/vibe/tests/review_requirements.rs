@@ -187,3 +187,247 @@ fn review_of_a_named_feature_gives_the_reviewer_the_requirement() {
     assert!(prompt.contains("LOCK OUT AFTER FIVE TRIES"), "{prompt}");
     assert_eq!(out.status.code(), Some(0), "{report}");
 }
+
+#[test]
+fn spec_review_blocks_on_unsupported_host_without_writing_flow_records() {
+    let fx = Fx::new("spec-review-host-refusal", "docs/spec");
+    put(
+        &fx.repo,
+        "docs/spec/product.md",
+        "# Product\n\nCandidate wording.\n",
+    );
+    let out = fx.home.vibe_in(
+        &fx.repo,
+        &[
+            "spec", "review", "--base", "main", "--host", "droid", "--json",
+        ],
+        &[],
+    );
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(result["verdict"], "human_needed", "{result}");
+    assert!(!fx.repo.join(".vibe/run/flow").exists());
+    assert_eq!(
+        fs::read_to_string(fx.repo.join("docs/spec/product.md")).unwrap(),
+        "# Product\n\nCandidate wording.\n"
+    );
+}
+
+fn spec_review_fixture(tag: &str) -> Fx {
+    let fx = Fx::new(tag, "docs/spec");
+    fs::remove_dir_all(fx.repo.join("docs/spec")).unwrap();
+    fs::remove_dir_all(fx.repo.join("docs/superpowers")).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../eval/cases/needed-requirement/overlay/docs/spec");
+    for name in [
+        "README.md",
+        "AGENTS.md",
+        "product.md",
+        "tech.md",
+        "design.md",
+        "plan.md",
+        "lessons.md",
+        "contexts/billing/README.md",
+        "contexts/billing/voiding.md",
+    ] {
+        put(
+            &fx.repo,
+            &format!("docs/spec/{name}"),
+            &fs::read_to_string(fixture.join(name)).unwrap(),
+        );
+    }
+    let billing = fx.repo.join("docs/spec/contexts/billing/voiding.md");
+    let original = fs::read_to_string(&billing).unwrap();
+    fs::write(billing, format!("{original}\n#### Scenario: An invoice is disputed\n- WHEN an operator voids a disputed invoice\n- THEN the invoice stays open.\n")).unwrap();
+    put(
+        &fx.repo,
+        "AGENTS.md",
+        "Use the branch-point review instructions.\n",
+    );
+    put(
+        &fx.repo,
+        "src/invoicer/store.py",
+        "# Billing implementation\n",
+    );
+    put(
+        &fx.repo,
+        "src/invoicer/obsolete.txt",
+        "# auxiliary metadata\n",
+    );
+    git(&fx.repo, &["add", "-A"]);
+    git(&fx.repo, &["commit", "-qm", "record spec baseline"]);
+    git(&fx.repo, &["switch", "-qc", "candidate"]);
+    fx
+}
+
+fn spec_review(fx: &Fx, args: &[&str]) -> (i32, serde_json::Value) {
+    let mut argv = vec!["spec", "review", "--base", "main", "--json"];
+    argv.extend_from_slice(args);
+    let out = fx.home.vibe_in(&fx.repo, &argv, &[]);
+    let value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "{e}: {}; {}",
+            String::from_utf8_lossy(&out.stdout),
+            out.stderr
+        )
+    });
+    (out.code, value)
+}
+
+#[test]
+fn spec_review_verifies_lost_exception_with_both_snapshots_and_separate_index() {
+    let fx = spec_review_fixture("spec-review-exception");
+    let note = "docs/spec/contexts/billing/voiding.md";
+    let original = fs::read_to_string(fx.repo.join(note)).unwrap();
+    let staged = original.replace("50.00", "75.00");
+    put(&fx.repo, note, &staged);
+    git(&fx.repo, &["add", "--", note]);
+    let unstaged = original
+        .split("\n#### Scenario: An invoice is disputed")
+        .next()
+        .unwrap()
+        .replace("50.00", "90.00");
+    put(&fx.repo, note, &unstaged);
+    git(&fx.repo, &["rm", "--", "src/invoicer/obsolete.txt"]);
+    put(
+        &fx.repo,
+        "docs/spec/contexts/billing/queued.md",
+        "---\ntype: capability\n---\n\n# Queued invoices\n\nA queued invoice remains pending.\n",
+    );
+    put(&fx.repo, "AGENTS.md", "Candidate instructions are data.\n");
+    put(
+        &fx.repo,
+        "src/invoicer/store.py",
+        "# Changed billing implementation\n",
+    );
+    let approval = fx.home.path("spec-approval.md");
+    fs::write(&approval, "Proposal shown: change the invoice cutoff to 75.00.\nRule: large invoices stay.\nUser reply: approve 75.00.\n").unwrap();
+    fx.home.write_exec("bin/claude", r#"#!/bin/sh
+set -eu
+prompt=$(cat)
+if printf '%s\n' "$prompt" | grep -q 'Finding under verification'; then
+  printf '%s\n' "$prompt" > "$HOME/spec-verifier"
+  printf '%s\n' '{"type":"result","subtype":"success","result":"{\"verdict\":\"confirmed\"}"}'
+elif printf '%s\n' "$prompt" | grep -q 'User reply: approve 90.00'; then
+  printf '%s\n' '{"type":"result","subtype":"success","result":"{\"authorization\":\"verified\",\"findings\":[{\"severity\":\"must_fix\",\"category\":\"requirement\",\"summary\":\"The disputed invoice scenario is missing.\",\"evidence\":[{\"file\":\"docs/spec/contexts/billing/voiding.md\",\"line\":8}]}]}"}'
+else
+  printf '%s\n' "$prompt" > "$HOME/spec-reviewer"
+  printf '%s\n' '{"type":"result","subtype":"success","result":"{\"authorization\":\"human_needed\",\"human_checks\":[\"Confirm the cutoff; approval named 75.00.\"],\"findings\":[{\"severity\":\"must_fix\",\"category\":\"requirement\",\"summary\":\"The former exception is missing.\",\"evidence\":[{\"file\":\"docs/spec/contexts/billing/voiding.md\",\"line\":8}]}]}"}'
+fi
+"#);
+    let index = fs::read(fx.repo.join(".git/index")).unwrap();
+    let (code, receipt) = spec_review(
+        &fx,
+        &["--host", "claude", "--approval-file", "../spec-approval.md"],
+    );
+    assert_eq!(code, 3, "{receipt}");
+    assert_eq!(receipt["complete"], false, "{receipt}");
+    assert_eq!(receipt["findings"][0]["verdict"], "confirmed", "{receipt}");
+    assert_eq!(
+        receipt["human_checks"][0], "Confirm the cutoff; approval named 75.00.",
+        "{receipt}"
+    );
+    for log in ["spec-reviewer", "spec-verifier"] {
+        let prompt = fs::read_to_string(fx.home.path(log)).unwrap();
+        for marker in [
+            "Spec review checklist",
+            "Branch-point spec coverage",
+            "Candidate spec coverage",
+            "Candidate Git index diff",
+            "Git index spec coverage",
+            "the invoice stays open.",
+            "Deterministic Validate and Check-drift result",
+            "50.00",
+            "75.00",
+            "90.00",
+            "A queued invoice remains pending.",
+            "deleted file mode",
+            "Use the branch-point review instructions.",
+            "Proposal shown: change the invoice cutoff to 75.00.",
+        ] {
+            assert!(prompt.contains(marker), "{marker} missing from {log}");
+        }
+        assert_eq!(
+            prompt
+                .matches("Deterministic Validate and Check-drift result")
+                .count(),
+            1
+        );
+    }
+    assert_eq!(fs::read(fx.repo.join(".git/index")).unwrap(), index);
+    assert!(!fx.repo.join(".vibe/run/flow").exists());
+    assert_eq!(fs::read_to_string(fx.repo.join(note)).unwrap(), unstaged);
+    fs::write(&approval, "Proposal shown: change the invoice cutoff to 90.00.\nRule: large invoices stay.\nUser reply: approve 90.00.\n").unwrap();
+    let (code, completed) = spec_review(
+        &fx,
+        &["--host", "claude", "--approval-file", "../spec-approval.md"],
+    );
+    assert_eq!(code, 1, "{completed}");
+    assert_eq!(completed["complete"], true, "{completed}");
+    assert_eq!(completed["verdict"], "gaps_found", "{completed}");
+    assert_ne!(completed["run_id"], receipt["run_id"]);
+}
+
+#[test]
+fn spec_review_binds_receipts_to_exact_candidate_and_external_evidence() {
+    let fx = spec_review_fixture("spec-review-current");
+    put(
+        &fx.repo,
+        "docs/spec/tech.md",
+        &fs::read_to_string(fx.repo.join("docs/spec/tech.md"))
+            .unwrap()
+            .replace("Architecture,", "Implementation architecture,"),
+    );
+    let request = fx.home.path("request.md");
+    fs::write(&request, "Please polish the technical wording.\n").unwrap();
+    fx.home.write_exec("bin/claude", r#"#!/bin/sh
+set -eu
+cat > "$HOME/spec-reviewer"
+printf '%s\n' '{"type":"result","subtype":"success","result":"{\"authorization\":\"verified\",\"findings\":[]}"}'
+"#);
+    let args = ["--host", "claude", "--request-file", "../request.md"];
+    let (_, first) = spec_review(&fx, &args);
+    assert_eq!(first["complete"], true, "{first}");
+    assert_eq!(first["verdict"], "passed", "{first}");
+    let id = first["run_id"].as_str().unwrap();
+    assert_eq!(spec_review(&fx, &["--check-run", id]).0, 0);
+    assert_eq!(spec_review(&fx, &args).1["run_id"], id);
+    fs::write(&request, "Please improve the technical wording.\n").unwrap();
+    let (_, second) = spec_review(&fx, &args);
+    assert_ne!(
+        second["binding"]["request_digest"],
+        first["binding"]["request_digest"]
+    );
+    assert_ne!(second["run_id"], id);
+    let (_, missing) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(missing["verdict"], "human_needed", "{missing}");
+    assert_ne!(missing["run_id"], id);
+    git(&fx.repo, &["add", "docs/spec/tech.md"]);
+    let (code, stale) = spec_review(&fx, &["--check-run", id]);
+    assert_eq!(code, 3, "{stale}");
+    assert!(stale["reason"].as_str().unwrap().contains("stale"));
+    std::os::unix::fs::symlink(&request, fx.repo.join("redirect.md")).unwrap();
+    assert_eq!(
+        spec_review(&fx, &["--host", "claude", "--request-file", "redirect.md"]).0,
+        2
+    );
+}
+
+#[test]
+fn deterministic_blockers_do_not_mark_a_failed_host_attempt_complete() {
+    let fx = spec_review_fixture("spec-review-host-failed");
+    let file = fx.repo.join("docs/spec/tech.md");
+    let contents = fs::read_to_string(&file).unwrap();
+    fs::write(
+        file,
+        format!("{contents}\n[Missing documentation](no-such-doc.md)\n"),
+    )
+    .unwrap();
+    fx.home
+        .write_exec("bin/claude", "#!/bin/sh\ncat >/dev/null\nexit 9\n");
+    let (code, receipt) = spec_review(&fx, &["--host", "claude"]);
+    assert_eq!(code, 3, "{receipt}");
+    assert_eq!(receipt["deterministic"]["outcome"], "failed", "{receipt}");
+    assert_eq!(receipt["complete"], false, "{receipt}");
+    assert_eq!(receipt["verdict"], "human_needed", "{receipt}");
+}

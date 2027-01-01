@@ -142,7 +142,11 @@ fn load_settings(venv: &VibeEnv, root: &Path, base: &str) -> Result<Loaded, RunE
     })
 }
 
-fn prepare(roots: &[PathBuf], base: &str, loaded: &Loaded) -> Result<Vec<Worktree>, RunError> {
+pub(crate) fn prepare(
+    roots: &[PathBuf],
+    base: &str,
+    loaded: &Loaded,
+) -> Result<Vec<Worktree>, RunError> {
     let labels = stage::labels(roots);
     let mut out = Vec::new();
     for (i, root) in roots.iter().enumerate() {
@@ -184,7 +188,7 @@ fn prepare(roots: &[PathBuf], base: &str, loaded: &Loaded) -> Result<Vec<Worktre
 /// Why the run store cannot be trusted: a path under it that Git tracks came,
 /// or may have come, with the change. The run store lies at the project root,
 /// which need not be a reviewed worktree.
-fn forged_store(
+pub(crate) fn forged_store(
     project: &Path,
     roots: &[PathBuf],
     base: &str,
@@ -440,6 +444,7 @@ pub fn execute_with_profile(
             not_copied: &not_copied,
             cited_rules: Default::default(),
             notes: wts.iter().map(|_| Default::default()).collect(),
+            spec_brief: None,
         };
         let mut stages: Vec<Stage> = Vec::new();
         let mut raised: Vec<Raised> = Vec::new();
