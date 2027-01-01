@@ -3,7 +3,7 @@ name: vibe
 description: >-
   Use when starting any work in a vibe repository: a fix, feature, review, plan, resume or setup. Load it first.
 user-invocable: true
-argument-hint: "[spec|flow|strategy|quick|review|task|config|debug]"
+argument-hint: "[spec|flow|strategy|quick|review|task|config|debug|memory]"
 compatibility: "Required: vibe. Optional: bash, jq."
 metadata:
   author: lennarddib
@@ -14,8 +14,9 @@ metadata:
 
 ## What this is
 
-vibe is a workflow harness for coding agents. One cursor decides where the work is, and eight
-capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config` and `debug`.
+vibe is a workflow harness for coding agents. One cursor decides where the work is, and nine
+capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`, `debug`
+and `memory`.
 This skill is the entry point. It owns the cursor, states the precedence, and points at the one
 capability skill the request needs. Load that skill after this one, never instead of it.
 
@@ -59,6 +60,7 @@ Take the first row that matches. When the work also needs a later row, load that
 | About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
 | Change direction, principles, requirements, decisions or other spec rules, or settle a tension note. A request that states new behaviour is `quick`, which may update that requirement. | `strategy` | the strategy track and the two `strategy.*` states |
+| "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
 | Write or edit a PRD, design, plan or other spec document, or check the spec | `spec` | what a spec holds, lookup and validation |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
@@ -85,7 +87,7 @@ review a change outside a flow. `task` runs a flow from a brief to a pull reques
 vibe has one CLI and one small MCP server over the same files.
 
 - **Plans:** use the MCP tools `spec_plan`, `spec_for` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
-- **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, and `vibe config`.
+- **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for checks, `vibe memory` for lessons, and `vibe config`.
 - **In a worktree,** pass its path as `checkout` in every MCP call.
 - **Tick** a plan step as soon as you saw its check pass. Builders tick their own steps.
 

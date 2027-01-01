@@ -4,12 +4,13 @@ applies:
   - "crates/vibe-spec/**"
   - "docs/spec/**"
   - "docs/superpowers/**"
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Adherence checks
 
 All warn-first, one SF-number each: layout allowlist (root hubs + `README.md`/`AGENTS.md`/`lessons.md`,
+`lessons/<topic>.md` (at most 8 files, no folders),
 kind folders `contexts|areas|flows|concepts|platform|tech|decisions|questions`
 (`contexts/<context>/*.md`, root only, no loose or deeper file),
 `parts/<part>/` with the same kinds except `contexts`, `features/<name>/{product,tech,design,plan,research}.md`,

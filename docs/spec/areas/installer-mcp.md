@@ -3,7 +3,7 @@ type: area
 code:
   - "crates/vibe/src/payload.rs"
   - "crates/vibe/src/adapters/hermes.rs"
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # The MCP server per host
@@ -12,7 +12,7 @@ Part of [Installer](installer.md). The server itself: [Projects and MCP](../tech
 
 ## Registration
 
-The server is called `vibe` and serves `spec_plan`, `spec_for` and `spec_tick`. No plugin host gets a user config file edited for it.
+The server is called `vibe` and serves `spec_plan`, `spec_for`, `spec_tick`, `memory_for` and `memory_learn`. No plugin host gets a user config file edited for it.
 
 - OpenCode: the shim adds it when neither your config nor the store has a `vibe`, also when the store file is missing or broken.
 - Hermes: added only with vibe's hooks, and when the store has no server `vibe`. When `mcp_servers` cannot take it (for example `mcp_servers: {}`) and the store has no other server for Hermes, install skips it with a note and still writes hooks and skills. With another Hermes server in the store, the Hermes install is refused as a whole.

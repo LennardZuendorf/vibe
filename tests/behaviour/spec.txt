@@ -2821,11 +2821,10 @@ exit 1
 >
 >\x1b[33m  WARN:  SF13: stale link in .spec/product.md → features/ghost/ (not found)\x1b[0m
 >\x1b[33m  WARN:  SF13: stale link in .spec/product.md → archive/old/ (not found)\x1b[0m
->\x1b[33m  WARN:  SF16: lesson 'Escape \t in titles' in lessons.md has no **Tags:** line\x1b[0m
->\x1b[33m  WARN:  SF16: lesson 'Last' in lessons.md has no **Tags:** line\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Tagged' in lessons.md has no **Rule:** line\x1b[0m
 >========================
 >Errors:   6
->Warnings: 13
+>Warnings: 12
 $ ["check-drift"]
 exit 0
 >check-drift: OK — 0 errors, 0 warning(s).
@@ -3752,6 +3751,7 @@ exit 1
 |# Lessons
 |
 |### One
+|**Rule:** x
 |**Tags:** a
 @file .spec/product-ux.md
 |---
@@ -4386,8 +4386,8 @@ exit 1
 >\x1b[33m  WARN:  SF13: stale link in .spec/product.md → features/ghost/ (not found)\x1b[0m
 >\x1b[33m  WARN:  SF13: stale link in .spec/product.md → archive/old/ (not found)\x1b[0m
 >\x1b[33m  WARN:  SF15: .spec/plan.md is 306 lines (>300); consider splitting into a branch doc (product-{topic}.md, tech-{topic}.md)\x1b[0m
->\x1b[33m  WARN:  SF16: lesson 'Escape \t in titles' in lessons.md has no **Tags:** line\x1b[0m
->\x1b[33m  WARN:  SF16: lesson 'Last' in lessons.md has no **Tags:** line\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Tagged' in lessons.md has no **Rule:** line\x1b[0m
+>\x1b[33m  WARN:  SF16: lesson 'Last' in lessons.md has no **Rule:** line\x1b[0m
 >========================
 >Errors:   4
 >Warnings: 6
@@ -4398,6 +4398,7 @@ exit 1
 |# Lessons
 |
 |### One
+|**Rule:** x
 |**Tags:** a
 @file .spec/product-ux.md
 |---

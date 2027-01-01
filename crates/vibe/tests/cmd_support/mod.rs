@@ -130,6 +130,7 @@ pub fn toolkit(home: &Home) -> PathBuf {
         ("task", "task"),
         ("config", "config"),
         ("debug", "debug"),
+        ("memory", "memory"),
     ] {
         home.write(
             &format!("kit/{dir}/SKILL.md"),

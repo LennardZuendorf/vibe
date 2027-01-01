@@ -57,7 +57,7 @@ Run `vibe flow state set strategy.brainstorm`, then delegate
 
 - Read the hubs (`product.md`, `tech.md`, `design.md`, `plan.md`), the contexts in scope, the
   decisions, every open `questions/tension-*.md`, and the lessons added since the last strategy
-  session. `vibe spec lessons-for <tag>` prints the lessons for one area.
+  session. `vibe memory for <path>...` prints the lessons for some paths.
 - Settle the domain first: terms, contexts and their boundaries. Then the requirements and the
   direction.
 - For a large spec, `spec-scout` finds what applies.
@@ -84,7 +84,8 @@ In `strategy.spec`, delegate `spec` (sonnet).
 2. Settle each tension note: resolve it, or carry it with a named owner. Delete a resolved note.
 3. Bump `updated:` on every file written, and run `vibe spec validate --strict`.
 4. Name what is agreed but not built.
-5. Append a tagged lesson ([format](../spec/reference/lessons.md)) when a durable one surfaced.
+5. Save a lesson with `vibe memory learn "<rule>"` when a durable one surfaced. Then run
+   `vibe memory tidy`; when it has findings, say so in one line.
 
 Which state may write which file is in the rendered `vibe:rules` block of `AGENTS.md`.
 

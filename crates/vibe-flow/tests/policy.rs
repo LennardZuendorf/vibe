@@ -170,9 +170,9 @@ fn the_matrix_covers_every_rule_every_state_and_every_spelling() {
             }
         }
     }
-    assert_eq!(patterns, 25);
-    assert_eq!(cases, 25 * 13);
-    assert_eq!(spelled, 25 * 13 * 7);
+    assert_eq!(patterns, 27);
+    assert_eq!(cases, 27 * 13);
+    assert_eq!(spelled, 27 * 13 * 7);
 }
 
 #[test]
@@ -756,4 +756,20 @@ fn a_direct_request_may_update_a_requirement() {
         decide(policy, "docs/spec/tech.md", "quick.fix").verdict,
         Block
     );
+}
+
+#[test]
+fn topic_files_follow_the_lessons_rule() {
+    for path in ["docs/spec/lessons/x.md", ".spec/lessons/x.md"] {
+        for (state, want) in [
+            ("feature.impl", Verdict::Block),
+            ("feature.compound", Verdict::Allow),
+        ] {
+            assert_eq!(
+                verdict_text(&fixture_text(), "base", path, state),
+                want,
+                "{path} in {state}"
+            );
+        }
+    }
 }

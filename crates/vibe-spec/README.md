@@ -17,7 +17,7 @@ task check   # from the repository root, what a pull request runs
 - Feature and strategy operations, promotion, drift and merge scanning (`feature_ops.rs`, `promote.rs`, `drift.rs`, `scan_merges.rs`).
 - Lessons, plan queries and trace output (`lessons.rs`, `query.rs`, `trace.rs`).
 - The lookup of the notes that cover a path (`lookup.rs`).
-- The MCP stdio server, project registry and stored contexts (`mcp/`, `mcp.rs`, `registry.rs`, `context.rs`); `--tools agent` serves only `spec_plan`, `spec_for` and `spec_tick`.
+- The MCP stdio server, project registry and stored contexts (`mcp/`, `mcp.rs`, `registry.rs`, `context.rs`); `--tools agent` serves only `spec_plan`, `spec_for`, `spec_tick`, `memory_for` and `memory_learn`.
 - Migration, reconciliation and OpenSpec import/export (`migrate.rs`, `reconcile.rs`, `openspec.rs`).
 
 ## Notes

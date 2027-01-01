@@ -418,7 +418,12 @@ fn is_verdict(text: &str) -> bool {
     false
 }
 
-const LESSONS: [&str; 2] = ["docs/spec/lessons.md", ".spec/lessons.md"];
+const LESSONS: [&str; 4] = [
+    "docs/spec/lessons.md",
+    "docs/spec/lessons/",
+    ".spec/lessons.md",
+    ".spec/lessons/",
+];
 const ROOT_SPEC: [&str; 8] = [
     "docs/spec/product.md",
     "docs/spec/tech.md",
@@ -1935,6 +1940,18 @@ mod tests {
         assert_eq!(
             sniff("echo x > flow/state.json").as_deref(),
             Some(".agents/skills/vibe/state.json (use vibe flow state set)")
+        );
+    }
+
+    #[test]
+    fn the_sniffer_guards_topic_files() {
+        assert_eq!(
+            sniff("echo x >> docs/spec/lessons/rust.md").as_deref(),
+            Some("docs/spec/lessons/")
+        );
+        assert_eq!(
+            sniff("cp a .spec/lessons/rust.md").as_deref(),
+            Some(".spec/lessons/")
         );
     }
 

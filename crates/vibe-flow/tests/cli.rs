@@ -884,3 +884,23 @@ fn render_active_rules_prints_checks_and_writes_the_digest() {
     );
     assert_eq!(run(&root, &["render", "active-rules", "--check"]).0, 0);
 }
+
+#[test]
+fn the_digest_includes_topic_lessons() {
+    let root = support::root("render-topic");
+    fs::create_dir_all(root.join("docs/spec/lessons")).unwrap();
+    fs::write(root.join("docs/spec/product.md"), "# P\n").unwrap();
+    fs::write(root.join("docs/spec/lessons.md"), "# Lessons\n").unwrap();
+    fs::write(
+        root.join("docs/spec/lessons/rust.md"),
+        "---\ntype: lessons\n---\n\n### Borrow it\n**Rule:** Borrow first.\n",
+    )
+    .unwrap();
+
+    let (code, stdout, _) = run(&root, &["render", "active-rules"]);
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("- **Borrow it** — Borrow first.\n"),
+        "{stdout}"
+    );
+}

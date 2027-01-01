@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # D58 — Installed once, present everywhere
@@ -30,3 +30,7 @@ rules do the routing. Amends D48: session start may carry instruction text.
 
 **Status:** the page ships ([house rules](../tech/cli/cli-store.md)). The repository facts
 and the resume line at session start are planned for M3; in M2 the work order gives the facts.
+
+**Amended 2026-12-31:** hooks may also add the lessons that match the work, at session start and
+at later events, within a budget. The timing rule above still holds. Not built
+([design](../../superpowers/specs/2026-12-28-compound-knowledge-design.md)).

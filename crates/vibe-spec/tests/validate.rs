@@ -142,3 +142,86 @@ fn sf15_reads_its_limit_from_the_environment() {
         assert!(out.text().ends_with(&format!("Warnings: {}\n", over.len())));
     }
 }
+
+/// The findings and exit code of a flat tree with these files.
+fn lessons(name: &str, files: &[(&str, &str)]) -> (i32, Vec<(String, String, String)>) {
+    let p = project(name);
+    write(&p, ".spec/product.md", ENTRY);
+    write(&p, ".spec/product-ux.md", "# U\n");
+    for (rel, text) in files {
+        write(&p, rel, text);
+    }
+    let (code, v) = common::validate_json(&p, &[], &[]);
+    let found = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["message"].as_str().unwrap().contains("lesson"))
+        .map(|f| {
+            let text = |key: &str| f[key].as_str().unwrap_or_default().to_owned();
+            (text("check"), text("severity"), text("message"))
+        })
+        .collect();
+    (code, found)
+}
+
+fn has(found: &[(String, String, String)], check: &str, severity: &str, needle: &str) -> bool {
+    found
+        .iter()
+        .any(|(c, s, m)| c == check && s == severity && m.contains(needle))
+}
+
+#[test]
+fn nine_topic_files_fail() {
+    let paths: Vec<String> = (1..=9).map(|n| format!(".spec/lessons/t{n}.md")).collect();
+    let files: Vec<(&str, &str)> = paths.iter().map(|p| (p.as_str(), "")).collect();
+    let (_, eight) = lessons("val-eight", &files[..8]);
+    assert!(eight.iter().all(|(c, _, _)| c != "SF37"), "{eight:#?}");
+    let (code, nine) = lessons("val-nine", &files);
+    assert_eq!(code, 1);
+    assert!(has(&nine, "SF37", "error", "9 topic files"), "{nine:#?}");
+}
+
+#[test]
+fn a_folder_in_lessons_fails() {
+    let (code, found) = lessons("val-folder", &[(".spec/lessons/sub/x.md", "")]);
+    assert_eq!(code, 1);
+    assert!(has(&found, "SF38", "error", "lessons/sub"), "{found:#?}");
+}
+
+#[test]
+fn a_lesson_without_a_rule_warns() {
+    let (_, found) = lessons(
+        "val-norule",
+        &[
+            (".spec/lessons.md", "### Root one\n**Tags:** a\n"),
+            (".spec/lessons/rust.md", "### Topic one\n**Rule:**\n"),
+        ],
+    );
+    let root = "lesson 'Root one' in lessons.md has no **Rule:** line";
+    let topic = "lesson 'Topic one' in lessons/rust.md has no **Rule:** line";
+    assert!(has(&found, "SF16", "warning", root), "{found:#?}");
+    assert!(has(&found, "SF16", "warning", topic), "{found:#?}");
+}
+
+#[test]
+fn a_lesson_without_tags_is_clean() {
+    let (_, found) = lessons(
+        "val-notags",
+        &[(".spec/lessons.md", "### A\n**Rule:** x\n")],
+    );
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn an_unknown_field_warns() {
+    let (_, found) = lessons(
+        "val-unknown",
+        &[(
+            ".spec/lessons/rust.md",
+            "### A\n**Rule:** x\n**Colour:** red\n",
+        )],
+    );
+    let needle = "lesson 'A' in lessons/rust.md has an unknown field **Colour:**";
+    assert!(has(&found, "SF39", "warning", needle), "{found:#?}");
+}

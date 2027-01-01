@@ -269,6 +269,7 @@ fn the_docs_name_only_commands_that_exist() {
         ("review/SKILL.md", 3),
         ("tasks/SKILL.md", 4),
         ("config/SKILL.md", 5),
+        ("memory/SKILL.md", 6),
     ] {
         let text = read(file);
         let n = commands(&text).len();
@@ -281,7 +282,7 @@ fn the_docs_name_only_commands_that_exist() {
 #[test]
 fn skills_use_one_spelling() {
     for dir in [
-        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config", "debug",
+        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config", "debug", "memory",
     ] {
         let file = format!("{dir}/SKILL.md");
         let text = read(&file);

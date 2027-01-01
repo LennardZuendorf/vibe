@@ -146,6 +146,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Save and read lessons.
+    Memory {
+        /// Arguments passed to the spec tool's memory command.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -785,6 +791,9 @@ fn main() -> ExitCode {
     if argv.get(1).is_some_and(|arg| arg == "spec") {
         return code(cmd::spec::spec(&argv[2..]));
     }
+    if argv.get(1).is_some_and(|arg| arg == "memory") {
+        return code(cmd::memory::memory(&argv[2..]));
+    }
     if argv.get(1).is_some_and(|arg| arg == "flow") {
         return code(cmd::flow::flow(&argv[2..]));
     }
@@ -848,6 +857,10 @@ fn main() -> ExitCode {
         } => uninstall_command(&hosts, &scope, dry_run),
         Command::Doctor { hosts, scope, json } => doctor_command(&hosts, &scope, json),
         Command::Status { plain } => code(cmd::board::run(plain, false)),
+        Command::Memory { args } => {
+            let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
+            code(cmd::memory::memory(&args))
+        }
         Command::Spec { args } => {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
             code(cmd::spec::spec(&args))

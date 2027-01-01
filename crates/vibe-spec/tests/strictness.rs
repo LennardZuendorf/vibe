@@ -101,7 +101,7 @@ fn a_marker_only_covers_its_own_file() {
 #[test]
 fn strict_refuses_when_every_check_is_off() {
     let p = sf13_tree("str-all-off");
-    let all = r#"{"strictness": {"SF3":"off","SF4":"off","SF8":"off","SF9":"off","SF10":"off","SF11":"off","SF12":"off","SF13":"off","SF14":"off","SF15":"off","SF16":"off","I1":"off","SF20":"off","SF21":"off","SF22":"off","SF23":"off","SF24":"off","SF25":"off","SF26":"off","SF27":"off","SF28":"off","SF29":"off","SF30":"off","SF31":"off","SF32":"off","SF33":"off","SF34":"off","SF35":"off","SF36":"off"}}"#;
+    let all = r#"{"strictness": {"SF3":"off","SF4":"off","SF8":"off","SF9":"off","SF10":"off","SF11":"off","SF12":"off","SF13":"off","SF14":"off","SF15":"off","SF16":"off","I1":"off","SF20":"off","SF21":"off","SF22":"off","SF23":"off","SF24":"off","SF25":"off","SF26":"off","SF27":"off","SF28":"off","SF29":"off","SF30":"off","SF31":"off","SF32":"off","SF33":"off","SF34":"off","SF35":"off","SF36":"off","SF37":"off","SF38":"off","SF39":"off"}}"#;
     write(&p, ".vibe/spec.json", all);
     let plain = spec(&p, &["validate"], &[]);
     assert_eq!(plain.code, 0);
@@ -353,9 +353,9 @@ fn trigger(id: &str) -> Option<Trigger> {
             write(
                 &p,
                 ".spec/lessons.md",
-                "# Lessons\n\n### Untagged\n**Rule:** x\n",
+                "# Lessons\n\n### Unruled\n**Tags:** x\n",
             );
-            plain(p, "has no **Tags:** line")
+            plain(p, "has no **Rule:** line")
         }
         "I1" => {
             write(
@@ -462,6 +462,24 @@ fn trigger(id: &str) -> Option<Trigger> {
                 "---\ntype: flow\nupdated: 2026-01-15\n---\n\nx\n",
             );
             plain(p, "not reachable from a hub")
+        }
+        "SF37" => {
+            for n in 1..=9 {
+                write(&p, &format!(".spec/lessons/t{n}.md"), "");
+            }
+            plain(p, "over the limit of 8")
+        }
+        "SF38" => {
+            write(&p, ".spec/lessons/sub/x.md", "");
+            plain(p, "is a folder")
+        }
+        "SF39" => {
+            write(
+                &p,
+                ".spec/lessons.md",
+                "### A\n**Rule:** x\n**Colour:** red\n",
+            );
+            plain(p, "unknown field")
         }
         "SF35" => {
             write(&p, "docs/superpowers/plans/notes.md", "x\n");
@@ -598,8 +616,8 @@ fn warn_error_off_matrix() {
     );
     assert_eq!(
         registered().len(),
-        29,
-        "the registry holds 29 checks, SF28 retired"
+        32,
+        "the registry holds 32 checks, SF28 retired"
     );
 }
 
@@ -631,7 +649,7 @@ fn json_survives_hostile_bytes() {
     let p = base("mx-hostile");
     std::fs::write(
         p.join(".spec/lessons.md"),
-        b"# Lessons\n\n### Tab\there \x01 \"q\" \\ \xff\xfe x\n**Rule:** y\n",
+        b"# Lessons\n\n### Tab\there \x01 \"q\" \\ \xff\xfe x\n**Tags:** y\n",
     )
     .unwrap();
     std::fs::write(p.join(".spec/features/auth/plan.md"), b"---\ntype: feature-plan\nupdated: 2026-01-15\n---\n\n### auth/1 \xff\xfe\n\n### auth/1 again\n").unwrap();

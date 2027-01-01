@@ -139,8 +139,8 @@ fn shipped_frontmatter_is_valid_yaml() {
         }
     }
 
-    // Four trees (claude, codex, droid, omp) with nine skills each, seven agents, two commands.
-    assert_eq!((skills, agents, commands), (36, 7, 2));
+    // Four trees (claude, codex, droid, omp) with ten skills each, seven agents, two commands.
+    assert_eq!((skills, agents, commands), (40, 7, 2));
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
 
@@ -154,8 +154,8 @@ fn the_lint_rejects_what_yaml_rejects() {
     assert_eq!(fields["d"].as_deref(), Some("e"));
 }
 
-/// The nine shipped skills: source directory and skill name.
-const SKILLS: [(&str, &str); 9] = [
+/// The ten shipped skills: source directory and skill name.
+const SKILLS: [(&str, &str); 10] = [
     ("vibe", "vibe"),
     ("flow", "flow"),
     ("strategy", "strategy"),
@@ -165,6 +165,7 @@ const SKILLS: [(&str, &str); 9] = [
     ("tasks", "task"),
     ("config", "config"),
     ("debug", "debug"),
+    ("memory", "memory"),
 ];
 
 fn repo() -> PathBuf {
