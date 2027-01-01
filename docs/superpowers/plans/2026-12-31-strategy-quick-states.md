@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-31-strategy-quick-states-design.md`
 
+**Approved:** 2027-01-01 "Approve plan and ship for strategy-quick-states"
+
 ## Base
 
 The work sits on `claude/kind-ride-wene2g` (pull request #322, lessons), above `spec-lookup-wiring`. Text quoted here was read at `e892906` (the top of `spec-lookup-wiring`). When this plan was written, #322 did not yet contain `spec-lookup-wiring`. Task 1 reads the text again on the joined base.
