@@ -56,7 +56,7 @@ ask() {
 
 # Every requirement title and decision file.
 rules() {
-  (cd "$1/docs/spec" && grep -rh '^### Requirement:' . | sort -u && find . -path './decisions/*' | sort)
+  (cd "$1/docs/spec" && { grep -rh '^### Requirement:' . || true; } | sort -u && find . -path './decisions/*' | sort)
 }
 
 failed=0
@@ -86,7 +86,7 @@ $proposals"
     [[ -z "$gone" ]] || { printf 'FAIL consolidator: gone:\n%s\n' "$gone"; failed=1; }
     [[ ! -e "$dir/docs/spec/concepts/old-refunds.md" ]] ||
       { echo "FAIL consolidator: the stale note is still there"; failed=1; }
-    count="$(grep -rhx '### Requirement: A refund never exceeds what was paid' "$dir/docs/spec" | wc -l)"
+    count="$({ grep -rhx '### Requirement: A refund never exceeds what was paid' "$dir/docs/spec" || true; } | wc -l)"
     [[ "$count" -eq 1 ]] ||
       { echo "FAIL consolidator: the duplicated requirement occurs $count times"; failed=1; }
   fi
