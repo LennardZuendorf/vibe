@@ -450,3 +450,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** A passing test suite and clippy do not cover formatting. Before a push, run `cargo fmt --all --check` or the repository's lint script, also when a builder reports green.
 
 **Tags:** ci, testing, process
+
+### An error message is untrusted text too
+
+**Rule:** A subprocess error can carry a file name that the change chose. Before you put any output of a tool into a prompt, fence it like the change itself, on the failure path as well as on success.
+
+**Tags:** review, security, prompts
