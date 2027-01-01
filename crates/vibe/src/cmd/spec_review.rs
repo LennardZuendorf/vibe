@@ -34,14 +34,16 @@ struct Args {
     json: bool,
 }
 
-pub(super) fn local_scope(runtime: &Runtime, root: &Path) -> Result<PathBuf, String> {
+pub(super) fn local_scope(runtime: &Runtime, root: &Path) -> Result<spec::Scope, String> {
     let mode = vibe_spec::registered_identity(runtime, &ContextSelector::default())
         .map_err(|e| e.to_string())?;
     if mode == Some(StorageMode::GlobalFirst) {
         return Err("Spec Review requires Git-backed repo-first storage".into());
     }
+    let cwd = runtime.cwd.canonicalize().map_err(|e| e.to_string())?;
+    let invocation = relative_to(root, &cwd)?;
     let found = vibe_spec::discover_root(
-        &runtime.cwd,
+        &cwd,
         None,
         runtime
             .env
@@ -49,39 +51,69 @@ pub(super) fn local_scope(runtime: &Runtime, root: &Path) -> Result<PathBuf, Str
             .map(OsString::as_os_str),
     )
     .map_err(|e| e.message())?;
-    let path = found.dir.canonicalize().map_err(|e| e.to_string())?;
-    let scope = path
-        .strip_prefix(root)
-        .map_err(|_| "spec root is outside the Git checkout")?;
-    if scope.as_os_str().is_empty() {
-        return Err("Spec Review requires a spec root below the Git checkout".into());
-    }
-    Ok(scope.to_owned())
+    discovered_scope(root, invocation, found)
 }
 
-fn output(
-    runtime: &Runtime,
-    scope: &Path,
-    args: &[&str],
-    paths: &[String],
-) -> vibe_spec::CommandOutput {
-    let argv: Vec<OsString> = [
-        OsString::from("vibe-spec"),
-        OsString::from("--root"),
-        scope.into(),
-    ]
-    .into_iter()
-    .chain(args.iter().map(OsString::from))
-    .chain(paths.iter().map(OsString::from))
-    .collect();
+fn relative_to(root: &Path, physical: &Path) -> Result<PathBuf, String> {
+    let relative = physical
+        .strip_prefix(root)
+        .map_err(|_| "Spec Review selection is outside the Git checkout")?;
+    if relative.to_str().is_none() {
+        return Err("Spec Review selection is not UTF-8".into());
+    }
+    Ok(relative.to_owned())
+}
+
+fn discovered_scope(
+    root: &Path,
+    invocation: PathBuf,
+    found: vibe_spec::SpecRoot,
+) -> Result<spec::Scope, String> {
+    let path = relative_to(root, &found.dir.canonicalize().map_err(|e| e.to_string())?)?;
+    let project = relative_to(
+        root,
+        &found.project.canonicalize().map_err(|e| e.to_string())?,
+    )?;
+    if path.as_os_str().is_empty()
+        || !path.starts_with(&project)
+        || !invocation.starts_with(&project)
+    {
+        return Err("Spec Review requires a spec root within its selected project and below the Git checkout".into());
+    }
+    Ok(spec::Scope {
+        invocation,
+        project,
+        path,
+        source: found.source.as_str().into(),
+    })
+}
+
+fn output(runtime: &Runtime, args: &[&str], paths: &[String]) -> vibe_spec::CommandOutput {
+    let argv: Vec<OsString> = [OsString::from("vibe-spec")]
+        .into_iter()
+        .chain(args.iter().map(OsString::from))
+        .chain(paths.iter().map(OsString::from))
+        .collect();
     vibe_spec::run_cli(&argv, runtime, &mut std::io::empty())
 }
 
-fn coverage(runtime: &Runtime, scope: &Path, changed: &[String]) -> Result<String, String> {
-    if changed.is_empty() {
+fn coverage(
+    runtime: &Runtime,
+    root: &Path,
+    scope: &spec::Scope,
+    changed: &[String],
+) -> Result<String, String> {
+    let paths = changed
+        .iter()
+        .filter_map(|path| Path::new(path).strip_prefix(&scope.project).ok())
+        .filter_map(Path::to_str)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if paths.is_empty() {
         return Ok("No changed paths.".into());
     }
-    let found = output(runtime, scope, &["for", "--json", "--"], changed);
+    let found = output(runtime, &["for", "--json", "--"], &paths);
     if found.exit != 0 {
         return Err(format!(
             "spec coverage lookup failed: {}",
@@ -110,7 +142,7 @@ fn coverage(runtime: &Runtime, scope: &Path, changed: &[String]) -> Result<Strin
             .join(path)
             .canonicalize()
             .map_err(|e| e.to_string())?;
-        if !absolute.starts_with(&runtime.cwd) {
+        if !absolute.starts_with(root.join(&scope.path)) {
             return Err("a coverage note is outside the snapshot".into());
         }
         use std::io::Read as _;
@@ -123,15 +155,17 @@ fn coverage(runtime: &Runtime, scope: &Path, changed: &[String]) -> Result<Strin
         if contents.len() > 32768 || rendered.len() + contents.len() > 65536 {
             return Err("the spec coverage exceeds the review's complete scope".into());
         }
-        rendered.push_str(&format!("\n{}\n{contents}\n", path.display()));
+        rendered.push_str(&format!(
+            "\n{}\n{contents}\n",
+            scope.project.join(path).display()
+        ));
     }
     Ok(rendered)
 }
 
-fn validate(runtime: &Runtime, scope: &Path) -> Result<Value, String> {
+fn validate(runtime: &Runtime) -> Result<Value, String> {
     let checked = output(
         runtime,
-        scope,
         &["validate", "--strict", "--pre-merge", "--json"],
         &[],
     );
@@ -168,6 +202,7 @@ fn review_outcome(
     baseline: &Value,
     baseline_root: &Path,
     candidate_root: &Path,
+    shared_project: Option<&Path>,
 ) -> (&'static str, Vec<Value>) {
     if candidate["outcome"] == "passed" {
         return ("passed", Vec::new());
@@ -184,8 +219,10 @@ fn review_outcome(
                 && baseline["drift"]["findings"]
                     .as_array()
                     .is_some_and(|old| old.contains(finding))
-                && artifact_path(finding).is_some_and(|path| {
-                    spec::unchanged_artifact(baseline_root, candidate_root, &path)
+                && shared_project.is_some_and(|project| {
+                    artifact_path(finding).is_some_and(|path| {
+                        spec::unchanged_artifact(baseline_root, candidate_root, &project.join(path))
+                    })
                 })
         })
         .map(|finding| finding["file"].clone())
@@ -196,81 +233,120 @@ fn review_outcome(
     (if only_inherited { "passed" } else { "failed" }, inherited)
 }
 
-fn observe(runtime: &Runtime, inputs: &spec::Inputs<'_>) -> Result<spec::Observed, String> {
-    let scratch_runtime = |root: &Path| {
-        let mut isolated = Runtime {
-            cwd: root.to_owned(),
-            env: Default::default(),
-        };
-        if let Some(path) = runtime.env.get(&OsString::from("PATH")) {
-            isolated.env.insert("PATH".into(), path.clone());
+fn snapshot_scope(root: &Path, selection: &spec::Scope) -> Result<Option<spec::Scope>, String> {
+    let cwd = root.join(&selection.invocation);
+    let explicit = (selection.source == "env").then(|| root.join(&selection.path));
+    match vibe_spec::discover_root(&cwd, None, explicit.as_deref().map(Path::as_os_str)) {
+        Ok(found) => {
+            let scope = discovered_scope(root, selection.invocation.clone(), found)?;
+            if explicit.is_some() && scope.path != selection.path {
+                return Err(
+                    "the explicit spec override resolves to a different snapshot path".into(),
+                );
+            }
+            Ok(Some(scope))
         }
-        isolated.env.insert("HOME".into(), inputs.private.into());
+        Err(vibe_spec::RootMiss::NotFound) => Ok(None),
+        Err(vibe_spec::RootMiss::Missing { path, .. })
+            if explicit.as_ref() == Some(&path) && !path.exists() =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(format!(
+            "cannot resolve the snapshot spec scope: {}",
+            error.message()
+        )),
+    }
+}
+
+fn snapshot_runtime(
+    original: &Runtime,
+    private: &Path,
+    root: &Path,
+    scope: &spec::Scope,
+) -> Runtime {
+    // At the discovered project origin, default/config discovery agrees with
+    // the invocation while relative code paths and returned notes use that origin.
+    let mut isolated = Runtime {
+        cwd: root.join(&scope.project),
+        env: Default::default(),
+    };
+    if let Some(path) = original.env.get(&OsString::from("PATH")) {
+        isolated.env.insert("PATH".into(), path.clone());
+    }
+    isolated.env.insert("HOME".into(), private.into());
+    isolated
+        .env
+        .insert("VIBE_STORE".into(), private.join("store").into());
+    if scope.source == "env" {
         isolated
             .env
-            .insert("VIBE_STORE".into(), inputs.private.join("store").into());
-        isolated
+            .insert("VIBE_SPEC_ROOT".into(), root.join(&scope.path).into());
+    }
+    isolated
+}
+
+fn observe(runtime: &Runtime, inputs: &spec::Inputs<'_>) -> Result<spec::Observed, String> {
+    let baseline = snapshot_scope(inputs.baseline, inputs.scope)?;
+    let (baseline_coverage, baseline_check) = match &baseline {
+        Some(scope) => {
+            let view = snapshot_runtime(runtime, inputs.private, inputs.baseline, scope);
+            (
+                coverage(&view, inputs.baseline, scope, inputs.changed)?,
+                validate(&view)?,
+            )
+        }
+        None => (
+            "No selected spec root at the branch point.".into(),
+            Value::Null,
+        ),
     };
-    let baseline_coverage = match inputs.baseline_scope {
-        Some(scope) => coverage(
-            &scratch_runtime(inputs.baseline),
-            Path::new(scope),
-            inputs.changed,
-        )?,
-        None => "No spec root at the branch point.".into(),
-    };
-    let baseline_check = match inputs.baseline_scope {
-        Some(scope) => validate(&scratch_runtime(inputs.baseline), Path::new(scope))?,
-        None => Value::Null,
-    };
-    let candidate = scratch_runtime(inputs.candidate);
-    let mut candidate_coverage = coverage(&candidate, inputs.scope, inputs.changed)?;
-    let mut deterministic = validate(&candidate, inputs.scope)?;
+    let scope = inputs.scope;
+    if snapshot_scope(inputs.candidate, scope)?.as_ref() != Some(scope) {
+        return Err("the working snapshot differs from the original Spec Review selection".into());
+    }
+    let shared_project = baseline
+        .as_ref()
+        .filter(|base| base.project == scope.project)
+        .map(|base| base.project.as_path());
+    let candidate = snapshot_runtime(runtime, inputs.private, inputs.candidate, scope);
+    let mut candidate_coverage = coverage(&candidate, inputs.candidate, scope, inputs.changed)?;
+    let mut deterministic = validate(&candidate)?;
     let working_absolute = deterministic["outcome"].clone();
     let (working, inherited) = review_outcome(
         &deterministic,
         &baseline_check,
         inputs.baseline,
         inputs.working_checkout,
+        shared_project,
     );
     deterministic["working"] = json!({"absolute_outcome": working_absolute,
         "review_outcome": working, "inherited_artifacts": inherited});
     let mut staged = "passed";
-    if let Some(indexed) = inputs.indexed {
-        let indexed = scratch_runtime(indexed);
-        let scope = match vibe_spec::discover_root(&indexed.cwd, None, None) {
-            Ok(found) => {
-                let physical = found.dir.canonicalize().map_err(|e| e.to_string())?;
-                let relative = physical
-                    .strip_prefix(&indexed.cwd)
-                    .map_err(|_| "the staged spec root is outside the snapshot")?;
-                if relative.as_os_str().is_empty() {
-                    return Err("the staged spec root must be below the snapshot".into());
-                }
-                Some(relative.to_owned())
-            }
-            Err(vibe_spec::RootMiss::NotFound) => None,
-            Err(error) => {
-                return Err(format!(
-                    "cannot resolve the staged spec scope: {}",
-                    error.message()
-                ));
-            }
-        };
+    if let Some(root) = inputs.indexed {
         candidate_coverage.push_str("\n--- Git index spec coverage ---\n");
-        if let Some(scope) = scope {
-            candidate_coverage.push_str(&coverage(&indexed, &scope, inputs.changed)?);
-            let mut checked = validate(&indexed, &scope)?;
-            let (outcome, inherited) =
-                review_outcome(&checked, &baseline_check, inputs.baseline, &indexed.cwd);
+        if let Some(indexed) = snapshot_scope(root, scope)?
+            .filter(|indexed| indexed.project == scope.project && indexed.path == scope.path)
+        {
+            let view = snapshot_runtime(runtime, inputs.private, root, &indexed);
+            candidate_coverage.push_str(&coverage(&view, root, &indexed, inputs.changed)?);
+            let mut checked = validate(&view)?;
+            let (outcome, inherited) = review_outcome(
+                &checked,
+                &baseline_check,
+                inputs.baseline,
+                root,
+                shared_project,
+            );
             staged = outcome;
             checked["review_outcome"] = json!(staged);
             checked["inherited_artifacts"] = json!(inherited);
             deterministic["staged"] = checked;
         } else {
-            candidate_coverage.push_str("No spec root in the Git index.\n");
-            deterministic["staged"] =
-                json!({"outcome": "incomplete", "reason": "No spec root in the Git index"});
+            candidate_coverage
+                .push_str("The Git index does not preserve the working Spec Review selection.\n");
+            deterministic["staged"] = json!({"outcome": "incomplete",
+                "reason": "The Git index does not preserve the working Spec Review selection"});
             staged = "incomplete";
         }
     }

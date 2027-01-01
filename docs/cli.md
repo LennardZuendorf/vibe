@@ -52,7 +52,8 @@ proposal shown, the affected rules and the user's exact approval. Use
 `vibe spec review --strategy --base <ref> --request-file <path>` for the original wording-only request.
 Supply these files from outside the checkout only when the operator or trusted workflow
 can attest to the original words. To check a private review result without starting a
-reviewer, use `vibe spec review --strategy --base <ref> --check-run <id> --json`.
+reviewer, use `vibe spec review --strategy --base <ref> --check-run <id> --json`. Run the check
+from the same checkout-relative directory with the same spec root selection.
 A Strategy receipt requires affirmative authorization. Spec Review reports exact unchanged
 inherited plan and design artifacts separately and checks distinct staged and working snapshots.
 The absolute `validate --strict --pre-merge` check still treats artifacts as errors.

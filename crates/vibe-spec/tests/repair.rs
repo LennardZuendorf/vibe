@@ -71,7 +71,21 @@ fn task5_agent_proposal_schema_describes_private_proof() {
         );
     }
     assert_eq!(
-        proposal["properties"]["edit"]["additionalProperties"],
-        false
+        schema["x-vibe-compat"],
+        "additive-within-major; readers-ignore-unknown-fields"
+    );
+    let edit = &proposal["properties"]["edit"];
+    for proof in ["before", "after", "identity"] {
+        assert!(
+            edit["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry == proof)
+        );
+    }
+    assert!(
+        edit.get("additionalProperties")
+            .is_none_or(|value| value == true)
     );
 }

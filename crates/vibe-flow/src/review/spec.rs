@@ -23,9 +23,18 @@ const CHECKLIST: &str = include_str!("../../../../spec/reference/review-checklis
 const EVIDENCE_CAP: u64 = 32 * 1024;
 const DATA_CAP: usize = 96 * 1024;
 
+/// Repository-relative invocation and discovery provenance for an independent review.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Scope {
+    pub invocation: PathBuf,
+    pub project: PathBuf,
+    pub path: PathBuf,
+    pub source: String,
+}
+
 pub struct Options<'a> {
     pub root: &'a Path,
-    pub scope: &'a Path,
+    pub scope: &'a Scope,
     pub base: &'a str,
     pub host: Option<&'a str>,
     pub request: Option<&'a Path>,
@@ -36,11 +45,10 @@ pub struct Options<'a> {
 
 pub struct Inputs<'a> {
     pub baseline: &'a Path,
-    pub baseline_scope: Option<&'a str>,
     pub candidate: &'a Path,
     pub working_checkout: &'a Path,
     pub indexed: Option<&'a Path>,
-    pub scope: &'a Path,
+    pub scope: &'a Scope,
     pub private: &'a Path,
     pub changed: &'a [String],
 }
@@ -440,9 +448,9 @@ pub fn execute(
     let loaded = settings::load(&venv, &root, &resolved).map_err(failed)?;
     let scope = opts
         .scope
+        .path
         .to_str()
         .ok_or_else(|| failed("spec scope is not UTF-8".into()))?;
-    let baseline_scope = brief::spec_root_at(&root, &loaded.branch_point);
     let entries = index(&root).map_err(failed)?;
     let snap = snapshot(&root, &entries).map_err(failed)?;
     let is_current = || {
@@ -459,7 +467,9 @@ pub fn execute(
     let mut binding = json!({
         "profile": PROFILE, "checklist": checklist, "policy": policy, "root": root,
         "base_ref": opts.base, "base": resolved, "branch_point": loaded.branch_point,
-        "candidate": snap, "scope": scope, "baseline_scope": baseline_scope,
+        "candidate": snap, "scope": scope,
+        "selection": {"invocation": opts.scope.invocation, "project": opts.scope.project,
+            "source": opts.scope.source},
     });
 
     if let Some(strategy) = opts.strategy {
@@ -635,7 +645,6 @@ pub fn execute(
         };
         let observed = observe(&Inputs {
             baseline: baseline.path(),
-            baseline_scope: baseline_scope.as_deref(),
             candidate: candidate.path(),
             working_checkout: &root,
             indexed: indexed.as_ref().map(Scratch::path),

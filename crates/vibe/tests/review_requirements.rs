@@ -781,3 +781,129 @@ fn strategy_requires_affirmative_attestation_and_its_own_receipt() {
     assert!(approved["binding"]["approval_digest"].is_string());
     assert_ne!(approved["run_id"], id);
 }
+
+fn copy_scoped_spec(fx: &Fx, prefix: &str) {
+    for name in [
+        "README.md",
+        "AGENTS.md",
+        "product.md",
+        "tech.md",
+        "design.md",
+        "plan.md",
+        "lessons.md",
+        "contexts/billing/README.md",
+        "contexts/billing/voiding.md",
+    ] {
+        let data = fs::read_to_string(fx.repo.join("docs/spec").join(name)).unwrap();
+        put(&fx.repo, &format!("{prefix}/{name}"), &data);
+    }
+}
+
+fn scoped_spec_review(
+    fx: &Fx,
+    cwd: &str,
+    env: &[(&str, &str)],
+    args: &[&str],
+) -> (i32, serde_json::Value) {
+    let mut argv = vec!["spec", "review", "--base", "main", "--json"];
+    argv.extend_from_slice(args);
+    let out = fx.home.vibe_in(&fx.repo.join(cwd), &argv, env);
+    let report = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "{e}: {}; {}",
+            String::from_utf8_lossy(&out.stdout),
+            out.stderr
+        )
+    });
+    (out.code, report)
+}
+
+#[test]
+fn explicit_spec_override_remains_selected_for_the_staged_candidate() {
+    let fx = spec_review_fixture("review-explicit-scope");
+    copy_scoped_spec(&fx, "custom/spec");
+    let path = "custom/spec/contexts/billing/voiding.md";
+    git(&fx.repo, &["add", "custom"]);
+    git(&fx.repo, &["commit", "-qm", "add alternate spec"]);
+    git(&fx.repo, &["branch", "-f", "main", "HEAD"]);
+    let correct = fs::read_to_string(fx.repo.join(path)).unwrap();
+    put(
+        &fx.repo,
+        path,
+        &correct.replace("type: capability", "type: decision"),
+    );
+    git(&fx.repo, &["add", "--", path]);
+    put(&fx.repo, path, &correct);
+    authorization_host(&fx, "not_needed");
+    let (code, report) = scoped_spec_review(
+        &fx,
+        "",
+        &[("VIBE_SPEC_ROOT", "custom/spec")],
+        &["--host", "claude"],
+    );
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        report["deterministic"]["working"]["absolute_outcome"],
+        "passed"
+    );
+    assert_eq!(report["deterministic"]["staged"]["outcome"], "failed");
+}
+
+#[test]
+fn nested_review_keeps_project_relative_lookup_and_rejects_a_narrower_index_scope() {
+    for (name, nested_scope, config) in [
+        ("default", "product/docs/spec", None),
+        ("config", "product/custom/spec", Some("custom/spec")),
+    ] {
+        let fx = spec_review_fixture(&format!("review-nested-{name}"));
+        copy_scoped_spec(&fx, nested_scope);
+        copy_scoped_spec(&fx, "product/narrow/spec");
+        if let Some(config) = config {
+            put(
+                &fx.repo,
+                "product/.vibe/spec.json",
+                &format!("{{\"root\": \"{config}\"}}\n"),
+            );
+        }
+        let code_path = "product/src/invoicer/cart.py";
+        put(&fx.repo, code_path, "# old cart\n");
+        git(&fx.repo, &["add", "product"]);
+        git(&fx.repo, &["commit", "-qm", "add nested projects"]);
+        git(&fx.repo, &["branch", "-f", "main", "HEAD"]);
+        put(&fx.repo, code_path, "# new cart\n");
+        fx.home.write_exec("bin/claude", "#!/bin/sh\ncat > \"$HOME/nested-prompt\"\nprintf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"{\\\"authorization\\\":\\\"not_needed\\\",\\\"findings\\\":[]}\"}'\n");
+        let (code, report) =
+            scoped_spec_review(&fx, "product/src/invoicer", &[], &["--host", "claude"]);
+        assert_eq!(code, 0, "{name}: {report}");
+        let prompt = fs::read_to_string(fx.home.path("nested-prompt")).unwrap();
+        assert!(
+            prompt.contains(&format!("{nested_scope}/contexts/billing/voiding.md")),
+            "{prompt}"
+        );
+        let id = report["run_id"].as_str().unwrap();
+        assert_eq!(
+            scoped_spec_review(&fx, "product/src", &[], &["--check-run", id]).0,
+            3
+        );
+
+        put(
+            &fx.repo,
+            "product/.vibe/spec.json",
+            "{\"root\": \"narrow/spec\"}\n",
+        );
+        git(&fx.repo, &["add", "product/.vibe/spec.json"]);
+        if let Some(config) = config {
+            put(
+                &fx.repo,
+                "product/.vibe/spec.json",
+                &format!("{{\"root\": \"{config}\"}}\n"),
+            );
+        } else {
+            fs::remove_file(fx.repo.join("product/.vibe/spec.json")).unwrap();
+        }
+        let (code, narrowed) =
+            scoped_spec_review(&fx, "product/src/invoicer", &[], &["--host", "claude"]);
+        assert_eq!(code, 3, "{narrowed}");
+        assert_eq!(narrowed["complete"], false);
+    }
+}

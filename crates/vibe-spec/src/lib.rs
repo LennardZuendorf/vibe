@@ -55,7 +55,8 @@ mod repair;
 mod report;
 mod root;
 pub use root::{
-    Miss as RootMiss, SPEC_LESS, SPEC_MODE_KEY, discover as discover_root, is_spec_less,
+    Miss as RootMiss, Root as SpecRoot, SPEC_LESS, SPEC_MODE_KEY, discover as discover_root,
+    is_spec_less,
 };
 mod scan_merges;
 mod setup;

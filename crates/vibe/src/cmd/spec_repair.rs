@@ -71,7 +71,7 @@ struct Suggestion {
 struct Session {
     runtime: Runtime,
     root: PathBuf,
-    scope: PathBuf,
+    scope: spec::Scope,
     vars: Vec<(String, String)>,
 }
 
@@ -150,7 +150,7 @@ impl Session {
         let relative = physical
             .strip_prefix(&self.root)
             .map_err(|_| "repair target is outside the checkout")?;
-        if !relative.starts_with(&self.scope)
+        if !relative.starts_with(&self.scope.path)
             || input
                 .components()
                 .any(|part| matches!(part, Component::ParentDir))
