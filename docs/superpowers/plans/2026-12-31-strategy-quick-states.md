@@ -60,7 +60,7 @@ Mitigation: resolve the order lines to the shortest wording that keeps both mean
 
 **Files:** Modify: this plan (the measured numbers and any quoted text that differs).
 
-- [ ] **Step 1: Check the base.** All three must succeed, else stop and report:
+- [x] **Step 1: Check the base.** All three must succeed, else stop and report:
 
 ```bash
 git fetch origin claude/kind-ride-wene2g
@@ -68,7 +68,7 @@ git merge-base --is-ancestor origin/claude/kind-ride-wene2g HEAD
 git merge-base --is-ancestor e892906 HEAD || git log --oneline -30 | grep -q 'put note lookup into the orders'
 ```
 
-- [ ] **Step 2: Read the blocks, the skills and the route table again.**
+- [x] **Step 2: Read the blocks, the skills and the route table again.**
 
 ```bash
 sed -n '/^## Orders/,$p' flow/SKILL.md
@@ -78,7 +78,7 @@ sed -n '/^## Which skill loads when/,/^## The tools/p' vibe/SKILL.md
 
   Replace every quote in Tasks 4 to 6 that no longer matches. Keep the edit's meaning.
 
-- [ ] **Step 3: Measure.**
+- [x] **Step 3: Measure.**
 
 ```bash
 python3 - <<'E'
@@ -92,7 +92,7 @@ E
 
   At `e892906` this prints `13 3582 367`; on #322 alone, `13 3556 355`. The moves add 3 bytes (`skill=quick`) and 8 bytes (`skill=strategy`), and the trim removes 30. So the measured total must be at most **3606**. If it is larger, stop and report the number. Do not shorten a block that the plan does not name.
 
-- [ ] **Step 4: Run** `cargo test -p vibe-flow -p vibe` — PASS before any edit. Write the total here: `measured: ____`.
+- [x] **Step 4: Run** `cargo test -p vibe-flow -p vibe` — PASS before any edit. Write the total here: `measured: 13 3581 367`.
 
 ### Task 2: Orders resolve from where the machine came from
 
