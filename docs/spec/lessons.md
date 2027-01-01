@@ -438,3 +438,9 @@ The longer text before the 2026-12-22 pruning: `git show 2d9efab:docs/spec/lesso
 **Rule:** When you write or change a workflow skill, walk it state by state as an agent that loaded only that skill. Every move has its command in the text.
 **Tags:** skills, flow, feature.verify
 **Date:** 2026-12-31
+
+### Say which folder is the project before you resolve a path
+
+**Rule:** A checkout, a spec root below the Git top level, a stored branch and the server's working directory can name different folders. For each path rule, pick one with one shared function, and test a case where they differ.
+
+**Tags:** spec, paths, testing

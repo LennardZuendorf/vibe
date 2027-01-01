@@ -24,6 +24,13 @@ const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
         &[
             ("*root", "root source v"),
             ("*lessons-for", "lessons tags v"),
+            ("*for", "notes paths unowned v"),
+            ("for-note", "matched path title"),
+            ("*tidy", "dead duplicates folders root superseded tiny v"),
+            ("tidy-folder", "files folder"),
+            ("tidy-duplicate", "files what"),
+            ("tidy-dead", "entry key note"),
+            ("diagnostic", "code message"),
             ("lesson", "rule tags title"),
             ("*plan", "feature rows v"),
             ("plan-row", "id status"),

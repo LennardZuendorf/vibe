@@ -47,7 +47,13 @@ pub(super) fn about(name: &str) -> About {
         "spec_plan" => About {
             title: Some("Show a plan"),
             ..read(
-                "Use this to see what to do next in a planned feature, or to resume one. Without `feature` it lists every feature that has a plan, with done and total steps. With `feature` it returns the plan's tasks, the number and text of every step, whether each step is done, and `next`, the first open step. It also returns the full paths of the plan and design files, so you can open them. It changes no plan. For a one-off fix without a plan you do not need this tool.",
+                "Use this to see what to do next in a planned feature, or to resume one. Without `feature` it lists every feature that has a plan, with done and total steps. With `feature` it returns the plan's tasks, the number and text of every step, whether each step is done, and `next`, the first open step. A task's `notes` names the spec notes its plan says to read. It also returns the full paths of the plan and design files, so you can open them. It changes no plan. For a one-off fix without a plan you do not need this tool.",
+            )
+        },
+        "spec_for" => About {
+            title: Some("Find the notes for files"),
+            ..read(
+                "Use this before you change or review files. Lists the spec notes that cover the paths, most specific first, then product.md, tech.md and linked decisions and concepts. Read them. `unowned` holds the paths no bounded context owns. Paths need not exist.",
             )
         },
         "spec_tick" => About {
@@ -125,6 +131,7 @@ pub(super) fn about(name: &str) -> About {
 /// The description of one parameter of an agent tool.
 pub(super) fn parameter(name: &str) -> &'static str {
     match name {
+        "paths" => "Files or folders, relative to the project root or absolute.",
         "feature" => {
             "Feature name as spec_plan lists it, for example `login-form`. In spec_plan, leave it out to list all features."
         }

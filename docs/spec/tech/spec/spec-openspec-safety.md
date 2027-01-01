@@ -3,7 +3,7 @@ type: tech
 applies:
   - "crates/vibe-spec/**"
   - "docs/superpowers/**"
-updated: 2026-12-25
+updated: 2026-12-31
 ---
 
 # Safety
@@ -36,6 +36,13 @@ updated: 2026-12-25
 - `import` never overwrites an existing `features/<id>/` and never writes
   root documents. It refuses any symlink under the source `specs/` and a
   symlinked `features/`. Rollback removes only what it created.
+- `check-drift` reads no plan rows. It reports unbuilt `NOT STARTED` units,
+  hand-written test counts, tension notes, superpowers artifacts and dead
+  entries; its JSON keeps `features`, always empty.
+- A `code:` or `applies:` entry that matches no `git ls-files` path is dead
+  ([lookup](spec-lookup.md)): a warning in both modes, never an error. Without
+  Git, or with `spec-only` scope, the check says it was skipped
+  (`dead_paths_skipped`), but only when the tree has such an entry.
 - `check-drift --pre-merge` fails closed on an unreadable
   `docs/superpowers` subtree.
 - `--json`: exit 0 always prints one JSON object. `--json` without a spec

@@ -3,23 +3,25 @@ type: tech
 applies:
   - "contracts/spec-json.schema.json"
   - "crates/vibe-spec/**"
-updated: 2026-11-29
+updated: 2026-12-31
 ---
 
 # Spec JSON v1
 
-Nine queries, each `--json`, each exit 0 with a JSON object on success.
+Eleven queries, each `--json`, each exit 0 with a JSON object on success.
 `promote` and `import` write files; their JSON reports what was written.
 
 | Query | Answers |
 |---|---|
 | `root` | absolute spec root + how it was found (`source`) |
 | `lessons-for --tag <state>` | lessons tagged for the given flow state |
+| `for <path>...` | the notes that cover the paths, and the paths no context owns |
+| `tidy` | files per folder, tiny, duplicate and superseded notes, dead entries |
 | `plan --feature <f>` | that feature's plan rows |
 | `feature status <f>` | that feature's layer, docs, task rows, source revisions and digest (replaces the positional `feature <f>`). `docs[].path` is a logical, anchor-relative path (`spec/...`, `superpowers/...`; schema def `logical-doc`), not a repo path; `plan --feature` keeps its project-relative `source.path` (schema def `doc`) |
 | `validate` | layout, strictness, examined count, error and warning counts, `checks` (`{id, level}`) and `findings` (`{check, severity, file?, message}`) |
 | `trace` | unit and citation counts, `history` (`all\|since\|none`), `uncited` units, `orphans` |
-| `check-drift` | drift findings and counts |
+| `check-drift` | drift findings and counts; `features` is always empty |
 | `promote` | what the promotion wrote or would write, and the checklist |
 | `openspec` | what `export` or `import` wrote (both directions) |
 
@@ -32,13 +34,18 @@ answer — never a hard failure.
 
 Fields are defined in `contracts/spec-json.schema.json`. Required sets are
 minimal: `root {v, root, source}`, `lessons-for {v, tags, lessons}`,
-`plan {v, feature, rows}`, `feature {v, feature, layer, docs}`.
+`plan {v, feature, rows}`, `for {v, paths, notes, unowned}` with `{path, title, matched}` per note,
+`tidy {v, root, folders, tiny, duplicates, superseded, dead}`, `feature {v, feature, layer, docs}`.
 `root.source` names the discovery step that hit: `flag`, `env`, `config`,
 `docs-spec`, `dot-spec`. Spec JSON is a new `--json` output; the legacy
 `lessons-for.sh --format json` array is a different shape and stays
 byte-identical except that the port emits valid JSON: it escapes quotes,
 backslashes and control characters and replaces invalid UTF-8 with U+FFFD
 (a pinned divergence).
+
+`check-drift` and `tidy` may add `diagnostics`, a list of `{code, message}` for
+checks that did not run. With `dead_paths_skipped`, tracked files were not
+available: an empty `dead` list, or no dead-path warning, proves nothing.
 
 `doc.kind` is `design`, `plan`, `product`, `tech` or `research`.
 `crates/vibe/tests/contracts.rs` pins every required set and the `root.source` order

@@ -62,7 +62,7 @@ fn superpowers_artifacts_warn_and_fail_pre_merge() {
 #[test]
 fn json_validates_and_exits_like_text() {
     let p = project("dr-json");
-    write(&p, ".spec/plan.md", "| auth | DONE |\n");
+    write(&p, ".spec/plan.md", "8 passed\n");
     write(&p, ".spec/features/auth/plan.md", "NOT STARTED\n");
     let out = spec(&p, &["check-drift", "--json"], &[]);
     assert_eq!(out.code, 1);
@@ -74,16 +74,13 @@ fn json_validates_and_exits_like_text() {
         (Some(1), Some(1))
     );
     assert_eq!(v["pre_merge"], false);
-    assert_eq!(
-        v["features"],
-        serde_json::json!([{ "name": "auth", "status": "DONE" }])
-    );
+    assert_eq!(v["features"], serde_json::json!([]));
     let f = v["findings"].as_array().unwrap();
     assert_eq!(f.len(), 2);
-    assert_eq!(f[0]["severity"], "error");
-    assert!(f[0].get("file").is_none());
-    assert_eq!(f[1]["severity"], "warning");
-    assert_eq!(f[1]["file"], ".spec/features/auth/plan.md");
+    assert_eq!(f[0]["severity"], "warning");
+    assert_eq!(f[0]["file"], ".spec/features/auth/plan.md");
+    assert_eq!(f[1]["severity"], "error");
+    assert_eq!(f[1]["file"], ".spec/plan.md");
     let none = project("dr-json-none");
     let miss = spec(&none, &["check-drift", "--json"], &[]);
     assert_eq!((miss.code, miss.stdout.is_empty()), (3, true));
@@ -256,100 +253,6 @@ fn an_entry_that_cannot_be_inspected_in_the_count_walk_fails_closed() {
     );
 }
 
-const ROW: &str = "| demo | scope | IN PROGRESS |\n";
-
-fn hub(children: &str, body: &str) -> String {
-    format!("---\ntype: hub\nchildren: [{children}]\nupdated: 2026-01-15\n---\n\n# Plan\n\n{body}")
-}
-
-fn layered(name: &str, plan: &str) -> vibe_core::testscratch::Scratch {
-    let p = project(name);
-    write(&p, ".vibe/spec.json", common::LEGACY_STRICTNESS);
-    write(&p, "docs/spec/plan.md", plan);
-    write(&p, "docs/spec/features/demo/tech.md", "x\n");
-    p
-}
-
-#[test]
-fn rows_in_a_listed_note_count() {
-    // skill-revision/16
-    let p = layered(
-        "dr-layered",
-        &hub("concepts/feature-sequence.md", "See notes.\n"),
-    );
-    write(&p, "docs/spec/concepts/feature-sequence.md", ROW);
-    let out = spec(&p, &["check-drift"], &[]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    assert!(!out.stderr.contains("has no row"), "{}", out.stderr);
-    assert!(
-        out.stderr
-            .contains("live feature 'demo' \u{2014} root plan says: IN PROGRESS"),
-        "{}",
-        out.stderr
-    );
-}
-
-#[test]
-fn rows_in_a_linked_note_count() {
-    // skill-revision/16: a relative .md link counts like a child.
-    let p = layered("dr-linked", &hub("", "- [Sequence](concepts/seq.md)\n"));
-    write(&p, "docs/spec/concepts/seq.md", ROW);
-    let out = spec(&p, &["check-drift"], &[]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    assert!(
-        out.stderr.contains("root plan says: IN PROGRESS"),
-        "{}",
-        out.stderr
-    );
-}
-
-#[test]
-fn a_missing_row_still_fails_and_a_flat_row_still_passes() {
-    // skill-revision/16 controls
-    let none = layered("dr-norow2", &hub("concepts/feature-sequence.md", ""));
-    write(
-        &none,
-        "docs/spec/concepts/feature-sequence.md",
-        "# Sequence\n",
-    );
-    let out = spec(&none, &["check-drift"], &[]);
-    assert_eq!(out.code, 1, "{}", out.stderr);
-    assert!(
-        out.stderr
-            .contains("feature 'demo' has no row in docs/spec/plan.md"),
-        "{}",
-        out.stderr
-    );
-    let flat = layered("dr-flat", &format!("# Plan\n\n{ROW}"));
-    let out = spec(&flat, &["check-drift"], &[]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-}
-
-#[test]
-fn hostile_children_are_never_read() {
-    // skill-revision/16 (Review Focus 3)
-    let p = layered(
-        "dr-hostile",
-        &hub(
-            "../outside.md, concepts/missing.md, concepts/link.md",
-            "- [Out](../outside.md)\n",
-        ),
-    );
-    write(&p, "outside.md", ROW);
-    write(&p, "docs/spec/concepts/placeholder.md", "x\n");
-    std::os::unix::fs::symlink("../../../outside.md", p.join("docs/spec/concepts/link.md"))
-        .unwrap();
-    let out = spec(&p, &["check-drift"], &[]);
-    assert_eq!(out.code, 1, "{}", out.stderr);
-    assert!(
-        out.stderr
-            .contains("feature 'demo' has no row in docs/spec/plan.md"),
-        "{}",
-        out.stderr
-    );
-    assert!(!out.stderr.contains("panicked"), "{}", out.stderr);
-}
-
 const TENSION_MSG: &str = "spec tension note remains: .spec/questions/tension-auth.md — resolve it in strategy, or move it to the PR description or an issue, then delete it";
 
 #[test]
@@ -390,4 +293,102 @@ fn spec_context_4_unrelated_question_notes_are_not_tension() {
     let got = spec(&p, &["check-drift", "--pre-merge"], &[]);
     assert_eq!(got.code, 0, "{}", got.stderr);
     assert!(!got.stderr.contains("tension"), "{}", got.stderr);
+}
+
+fn drift_json(p: &std::path::Path) -> (i32, serde_json::Value) {
+    let out = spec(p, &["check-drift", "--json"], &[]);
+    assert_spec_json("check-drift", &out.text());
+    (out.code, serde_json::from_slice(&out.stdout).unwrap())
+}
+
+#[test]
+fn a_feature_without_a_plan_row_is_not_drift() {
+    let p = common::layered_tree("dr-no-row");
+    write(
+        &p,
+        "docs/spec/features/demo/product.md",
+        "---\ntype: feature-product\nupdated: 2026-01-15\n---\n\n# P\n",
+    );
+    let out = spec(&p, &["check-drift"], &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!out.stderr.contains("row"), "{}", out.stderr);
+    let (_, v) = drift_json(&p);
+    assert_eq!(v["features"], serde_json::json!([]));
+    let (_, v) = common::validate_json(&p, &["--strict"], &[]);
+    assert!(
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["check"] != "SF28"),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_config_that_names_sf28_still_loads() {
+    let p = project("dr-sf28-config");
+    write(&p, ".spec/plan.md", "x\n");
+    write(&p, ".vibe/spec.json", r#"{"strictness":{"SF28":"error"}}"#);
+    let (_, v) = common::validate_json(&p, &[], &[]);
+    let checks = v["checks"].as_array().unwrap();
+    assert!(
+        checks
+            .iter()
+            .any(|c| c["id"] == "SF28" && c["level"] == "error"),
+        "{v}"
+    );
+}
+
+fn dead_tree(name: &str, git: bool) -> vibe_core::testscratch::Scratch {
+    let p = project(name);
+    write(&p, ".spec/plan.md", "x\n");
+    write(&p, ".spec/areas/gone.md", "---\ncode: src/gone\n---\n");
+    write(
+        &p,
+        ".spec/areas/live.md",
+        "---\ncode: src/a.rs\napplies:\n  - \"**/*.rs\"\n---\n",
+    );
+    write(&p, "src/a.rs", "\n");
+    if git {
+        common::git(&p, "2026-01-15T12:00:00Z", &["init", "-q"]);
+        common::git(&p, "2026-01-15T12:00:00Z", &["add", "-A"]);
+    }
+    write(&p, "src/gone/untracked.rs", "\n");
+    p
+}
+
+const DEAD: &str = "dead path in .spec/areas/gone.md: code 'src/gone' matches no tracked file";
+
+#[test]
+fn dead_entries_warn_and_never_fail() {
+    let p = dead_tree("dr-dead", true);
+    for args in [&["check-drift"][..], &["check-drift", "--pre-merge"][..]] {
+        let out = spec(&p, args, &[]);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(out.stderr, format!("check-drift: WARN: {DEAD}\n"));
+        assert_eq!(out.text(), "check-drift: OK — 0 errors, 1 warning(s).\n");
+    }
+}
+
+#[test]
+fn without_git_the_check_says_skipped() {
+    let p = dead_tree("dr-dead-nogit", false);
+    let out = spec(&p, &["check-drift"], &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        out.stderr,
+        "check-drift: note: dead path check skipped — tracked files are not available\n"
+    );
+    let (_, v) = drift_json(&p);
+    assert_eq!(v["warnings"], 0, "{v}");
+    assert_eq!(v["diagnostics"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["diagnostics"][0]["code"], "dead_paths_skipped");
+
+    let bare = project("dr-nogit-bare");
+    write(&bare, ".spec/plan.md", "x\n");
+    let out = spec(&bare, &["check-drift"], &[]);
+    assert_eq!(out.stderr, "");
+    let (_, v) = drift_json(&bare);
+    assert!(v.get("diagnostics").is_none(), "{v}");
 }

@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "root": "docs/spec",
+  "folders": [{"folder": "concepts", "files": 3}],
+  "tiny": ["docs/spec/concepts/a.md"],
+  "duplicates": [{"what": "same body", "files": ["docs/spec/concepts/b.md", "docs/spec/concepts/c.md"]}],
+  "superseded": [],
+  "dead": [{"note": "docs/spec/concepts/a.md", "key": "code", "entry": "src/gone"}]
+}

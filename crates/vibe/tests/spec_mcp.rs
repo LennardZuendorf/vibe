@@ -76,7 +76,7 @@ fn the_front_door_passes_the_tool_set_through() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(names, ["spec_plan", "spec_tick"]);
+    assert_eq!(names, ["spec_plan", "spec_for", "spec_tick"]);
     client.close();
 }
 

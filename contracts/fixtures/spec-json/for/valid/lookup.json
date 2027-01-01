@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "paths": ["src/billing/refund.rs", "src/other.rs"],
+  "notes": [
+    {"path": "docs/spec/contexts/billing/README.md", "title": "Billing", "matched": ["src/billing"]},
+    {"path": "docs/spec/product.md", "title": "Product", "matched": ["always"]}
+  ],
+  "unowned": ["src/other.rs"]
+}

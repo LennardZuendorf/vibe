@@ -476,12 +476,9 @@ exit 0
 >auth                      .spec/features/auth/tech.md                   8-12         ## Auth
 >auth                      .spec/features/auth/tech.md                   16-18        Tokens expire after 1 hour.
 $ ["check-drift"]
-exit 1
-!check-drift: ERROR: feature 'draft' has no row in .spec/plan.md — a merged feature must be compounded into the root plan
-!check-drift: live feature 'auth' — root plan says: IN PROGRESS
-!check-drift: note: feature 'draft' has no Feature Sequence row in .spec/plan.md.
+exit 0
+>check-drift: OK — 0 errors, 1 warning(s).
 !check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:8:- M1: NOT STARTED
-!check-drift: FAIL — 1 error(s), 1 warning(s).
 $ ["promote"]
 exit 2
 !usage: vibe-spec promote <feature-name> [--dry-run] [--target <file>] [--done] [--no-facts <reason>] [--base <ref>] [--json]
@@ -798,10 +795,10 @@ exit 1
 >--- features/a.b/ ---
 >\x1b[33m  WARN:  features/a.b/plan.md: plan missing '### <feature>/<n>' unit sections (e.g. '### vibe-flow/1 — ...')\x1b[0m
 >\x1b[36m  INFO:  features/a.b: no R-IDs in product.md — R-ID trace check skipped (tag requirement headings '(R1)' to enable)\x1b[0m
->\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'a-b/2' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
->\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'axb/3' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
->\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'b/1' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
->\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'b/4' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'a-b/2' — use a whole-feature gate, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'axb/3' — use a whole-feature gate, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'b/1' — use a whole-feature gate, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/a.b/plan.md: cross-feature unit dependency 'b/4' — use a whole-feature gate, not a unit edge\x1b[0m
 >\x1b[32m  OK:    features/a.b/: checked\x1b[0m
 >
 >========================
@@ -1028,8 +1025,8 @@ exit 1
 >\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
 >\x1b[33m  WARN:  features/auth: duplicate unit heading ID 'auth/1' in plan\x1b[0m
 >\x1b[33m  WARN:  features/auth: R2 in product.md not cited in plan.md (light traceability check)\x1b[0m
->\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/2' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
->\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/3' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/2' — use a whole-feature gate, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/3' — use a whole-feature gate, not a unit edge\x1b[0m
 >\x1b[32m  OK:    features/auth/: checked\x1b[0m
 >
 >--- features/billing/ ---
@@ -1046,11 +1043,8 @@ $ ["scan-merges"]
 exit 0
 >No merge blocks found.
 $ ["check-drift"]
-exit 1
-!check-drift: ERROR: feature 'billing' has no row in .spec/plan.md — a merged feature must be compounded into the root plan
-!check-drift: live feature 'auth' — root plan says: IN PROGRESS
-!check-drift: note: feature 'billing' has no Feature Sequence row in .spec/plan.md.
-!check-drift: FAIL — 1 error(s), 0 warning(s).
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
 
 === features/rid-prefix
 @like features/base
@@ -2557,8 +2551,7 @@ exit 1
 >\x1b[31m  ERROR: No spec files found in .spec/\x1b[0m
 $ ["check-drift"]
 exit 0
->check-drift: OK — 0 errors, 1 warning(s).
-!check-drift: WARN: root plan .spec/plan.md not found; skipping plan-row check.
+>check-drift: OK — 0 errors, 0 warning(s).
 
 === malformed/no-frontmatter
 @file .spec/design.md
@@ -2893,7 +2886,6 @@ exit 0
 $ ["check-drift"]
 exit 0
 >check-drift: OK — 0 errors, 0 warning(s).
-!check-drift: live feature 'auth' — root plan says: IN PROGRESS
 
 === check-drift/streams/2
 @file .spec/features/billing/tech.md
@@ -2901,10 +2893,8 @@ exit 0
 @file .spec/plan.md
 |# Plan
 $ ["check-drift"]
-exit 1
-!check-drift: ERROR: feature 'billing' has no row in .spec/plan.md — a merged feature must be compounded into the root plan
-!check-drift: note: feature 'billing' has no Feature Sequence row in .spec/plan.md.
-!check-drift: FAIL — 1 error(s), 0 warning(s).
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
 
 === check-drift/streams/3
 @file .spec/features/auth/plan.md
@@ -2915,12 +2905,8 @@ exit 1
 || auth | **DONE** | js-core DONE |
 || oauth | DONE ✅ |
 $ ["check-drift"]
-exit 1
-!check-drift: live feature 'auth' — root plan says: DONE
-!check-drift: ERROR: feature 'auth' is DONE in .spec/plan.md but .spec/features/auth/ still exists — compound promotes AND archives; move it to .spec/archive/
-!check-drift: live feature 'oauth' — root plan says: DONE
-!check-drift: ERROR: feature 'oauth' is DONE in .spec/plan.md but .spec/features/oauth/ still exists — compound promotes AND archives; move it to .spec/archive/
-!check-drift: FAIL — 2 error(s), 0 warning(s).
+exit 0
+>check-drift: OK — 0 errors, 0 warning(s).
 
 === check-drift/streams/4
 @file .spec/features/auth/plan.md
@@ -2931,7 +2917,6 @@ exit 1
 $ ["check-drift"]
 exit 0
 >check-drift: OK — 0 errors, 2 warning(s).
-!check-drift: live feature 'auth' — root plan says: NOT STARTED
 !check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:1:- M1: NOT STARTED
 !check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:2:- M2: NOT STARTED
 
@@ -2943,7 +2928,6 @@ exit 0
 $ ["check-drift"]
 exit 0
 >check-drift: OK — 0 errors, 0 warning(s).
-!check-drift: note: feature 'auth' has no Feature Sequence row in .spec/plan.md.
 
 === check-drift/streams/6
 @file .spec/.hidden.md
@@ -2978,8 +2962,6 @@ exit 1
 $ ["check-drift"]
 exit 0
 >check-drift: OK — 0 errors, 2 warning(s).
-!check-drift: live feature 'spec-delta' — root plan says: IN PROGRESS
-!check-drift: live feature 'spec' — root plan says: IN PROGRESS
 !check-drift: WARN: NOT STARTED unit in .spec/features/spec-delta/plan.md:1:NOT STARTED
 !check-drift: WARN: NOT STARTED unit in .spec/features/spec/plan.md:1:NOT STARTED
 
@@ -2988,8 +2970,7 @@ exit 0
 |NOT STARTED
 $ ["check-drift"]
 exit 0
->check-drift: OK — 0 errors, 2 warning(s).
-!check-drift: WARN: root plan .spec/plan.md not found; skipping plan-row check.
+>check-drift: OK — 0 errors, 1 warning(s).
 !check-drift: WARN: NOT STARTED unit in .spec/features/auth/plan.md:1:NOT STARTED
 
 === check-drift/streams/9
@@ -3980,8 +3961,8 @@ exit 0
 >\x1b[33m  WARN:  features/auth/plan.md: plan missing 'Requirements Trace' section linking R-IDs to units\x1b[0m
 >\x1b[33m  WARN:  features/auth: duplicate unit heading ID 'auth/1' in plan\x1b[0m
 >\x1b[33m  WARN:  features/auth: R2 in product.md not cited in plan.md (light traceability check)\x1b[0m
->\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/2' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
->\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/3' — use a whole-feature gate in the root plan Feature Sequence, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/2' — use a whole-feature gate, not a unit edge\x1b[0m
+>\x1b[33m  WARN:  features/auth/plan.md: cross-feature unit dependency 'billing/3' — use a whole-feature gate, not a unit edge\x1b[0m
 >\x1b[32m  OK:    features/auth/: checked\x1b[0m
 >
 >--- features/billing/ ---

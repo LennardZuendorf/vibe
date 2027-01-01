@@ -14,8 +14,10 @@ The spec is the project's durable brain: `product.md`, `tech.md`, `design.md`, `
 vibe spec project init --mode repo-first   # specs live beside the code
 vibe spec init                             # seed the four hubs and lessons
 vibe spec validate --strict                # fail on structure, links or drift
+vibe spec for src/billing/refund.rs        # the notes that cover a path
+vibe spec tidy                             # what is stale; changes nothing
 vibe spec mcp --stdio                      # serve the spec to any MCP client, every tool
-vibe spec mcp --stdio --tools agent        # only spec_plan and spec_tick
+vibe spec mcp --stdio --tools agent        # only spec_plan, spec_for and spec_tick
 ```
 
 `--mode global-first` keeps the same tree outside your checkouts and shares it across clones and worktrees. The spec is Markdown with frontmatter, so it reviews like code.

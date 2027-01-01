@@ -10,7 +10,7 @@ validator keeps the structure, links and frontmatter honest. It also works on it
 ```bash
 vibe spec init                # seed docs/spec/, never overwriting a file
 vibe spec validate --strict   # check structure, links and frontmatter
-vibe spec check-drift         # find merged features that left no trail
+vibe spec check-drift         # find unbuilt units, test counts, dead paths, leftovers
 vibe spec lessons-for auth    # print the lessons tagged for one area
 ```
 
@@ -36,6 +36,7 @@ The spec is layered. Short hubs link to typed notes, so an agent loads what it n
 docs/spec/
 ├── product.md  tech.md  design.md  plan.md   # hubs: what and why, how, look and feel, order
 ├── lessons.md                                # tagged lessons, read by tag
+├── contexts/<context>/                       # root only: a context and its capabilities
 ├── areas/ flows/ concepts/ platform/         # typed notes the hubs link to
 └── tech/ decisions/ questions/ parts/
 ```

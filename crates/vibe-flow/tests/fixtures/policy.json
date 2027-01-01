@@ -1,5 +1,5 @@
 {
-  "$comment": "The twelve guarded-path rules as data: six block rules (cursor, both lessons spellings, both root-spec spellings, and GSD's .planning/ store) plus six warn rules (the twelfth, spec-rules-docs-spec, guards decisions). .planning/ is read-only context except in idle. In an `arms[].reason`, `{state}` is replaced with the queried state. `match` entries may be literal paths or globs (`*`/`?`, matching any run of / any one character INCLUDING `/`); each also matches path-boundary suffixes, reproducing `PATTERN|*/PATTERN`. `arms` is read top to bottom; the first matching state wins, with `states: \"*\"` as catch-all. One `src-tests` arm carries `actor: \"root\"` (warn only, feature.impl) and applies to a root caller only. Never edit this file in an install; it is replaced on upgrade — override from a project's own policy layer instead.",
+  "$comment": "The fourteen guarded-path rules as data: seven block rules (cursor, both lessons spellings, both root-spec spellings, product.md, and GSD's .planning/ store) plus seven warn rules (among them spec-rules-docs-spec for decisions and spec-contexts for bounded contexts). product.md and contexts/ hold the requirements, so a direct request can reach them. .planning/ is read-only context except in idle. In an `arms[].reason`, `{state}` is replaced with the queried state. `match` entries may be literal paths or globs (`*`/`?`, matching any run of / any one character INCLUDING `/`); each also matches path-boundary suffixes, reproducing `PATTERN|*/PATTERN`. `arms` is read top to bottom; the first matching state wins, with `states: \"*\"` as catch-all. One `src-tests` arm carries `actor: \"root\"` (warn only, feature.impl) and applies to a root caller only. Never edit this file in an install; it is replaced on upgrade — override from a project's own policy layer instead.",
   "version": 1,
   "rules": [
     {
@@ -27,7 +27,7 @@
     },
     {
       "id": "root-specs",
-      "match": ["@LEGACY@/product.md", "@LEGACY@/tech.md", "@LEGACY@/design.md", "@LEGACY@/plan.md"],
+      "match": ["@LEGACY@/tech.md", "@LEGACY@/design.md", "@LEGACY@/plan.md"],
       "arms": [
         { "states": ["strategy@LEGACY@", "setup.apply"], "verdict": "allow", "reason": "" },
         { "states": ["feature.compound"], "verdict": "warn", "reason": "@LEGACY@ root specs in feature.compound take only the shape changes the approved design declared; rules are strategy-owned (D56) (current: {state})" },
@@ -36,7 +36,7 @@
     },
     {
       "id": "root-specs-docs-spec",
-      "match": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md"],
+      "match": ["docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md"],
       "arms": [
         { "states": ["strategy@LEGACY@", "setup.apply"], "verdict": "allow", "reason": "" },
         { "states": ["feature.compound"], "verdict": "warn", "reason": "docs/spec root specs in feature.compound take only the shape changes the approved design declared; rules are strategy-owned (D56) (current: {state})" },
@@ -100,6 +100,24 @@
         { "states": ["quick.triage"], "verdict": "warn", "reason": "triage writes no src — only marked probes and one reproducer are allowed (current: {state})" },
         { "states": ["feature.impl", "quick.fix", "setup.apply"], "verdict": "allow", "reason": "" },
         { "states": "*", "verdict": "warn", "reason": "source/test edits outside an impl/fix state (current: {state})" }
+      ]
+    },
+    {
+      "id": "spec-product",
+      "match": ["@LEGACY@/product.md", "docs/spec/product.md"],
+      "arms": [
+        { "states": ["strategy@LEGACY@", "setup.apply"], "verdict": "allow", "reason": "" },
+        { "states": ["quick.fix"], "verdict": "warn", "reason": "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy. (current: {state})" },
+        { "states": ["feature.compound"], "verdict": "warn", "reason": "product.md in feature.compound takes only the shape changes the approved design declared. A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy. (current: {state})" },
+        { "states": "*", "verdict": "block", "reason": "product.md is writable only during strategy@LEGACY@ or setup.apply; quick.fix and feature.compound warn. A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy. For such a request run vibe flow state set quick.triage (from idle), then vibe flow state set quick.fix (current: {state})" }
+      ]
+    },
+    {
+      "id": "spec-contexts",
+      "match": ["@LEGACY@/contexts/*", "docs/spec/contexts/*"],
+      "arms": [
+        { "states": ["strategy@LEGACY@", "setup.apply"], "verdict": "allow", "reason": "" },
+        { "states": "*", "verdict": "warn", "reason": "contexts/ holds requirements. A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy. (current: {state})" }
       ]
     }
   ]

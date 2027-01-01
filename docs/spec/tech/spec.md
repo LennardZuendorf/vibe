@@ -5,7 +5,7 @@ applies:
   - "spec/**"
   - ".vibe/spec.json"
   - "docs/spec/**"
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # Spec Framework — Tech
@@ -28,4 +28,5 @@ and local stdio MCP. Bundled bash scripts remain legacy flat-root fallbacks.
 - [Hooks](spec/spec-hooks.md) — shim, wiring, validate hooks, router, tooth
 - [Setup and commands](spec/spec-setup-commands.md) — setup flags, git hook, OpenCode files, command list
 - [Strategy and feature tools](spec/spec-feature-tools.md) — `spec_strategy` and `spec_feature` ops, store resolution, revisions, close and change events
+- [Lookup](spec/spec-lookup.md) — `spec for` and `spec_for`: matching, order and answer
 - [Projects and MCP](spec/spec-projects-mcp.md) — context, repo-first/global-first storage, reconciliation and local stdio

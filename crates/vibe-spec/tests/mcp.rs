@@ -259,7 +259,7 @@ fn both_lifecycles_list_complete_tools_and_reject_bad_arguments() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 30);
+        assert_eq!(tools.len(), 31);
         for tool in tools {
             assert_eq!(tool["inputSchema"]["type"], "object");
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
@@ -2077,7 +2077,7 @@ fn tool_list_has_spec_strategy_and_the_op_schema_for_spec_feature() {
         let mut c = Client::new(&code, &store, modern, &[]);
         let listed = c.rpc("tools/list", json!({}));
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 30);
+        assert_eq!(tools.len(), 31);
         let find = |name: &str| {
             tools
                 .iter()
@@ -2826,11 +2826,11 @@ fn listed_names(c: &mut Client) -> Vec<String> {
 }
 
 #[test]
-fn the_agent_set_is_two_tools() {
+fn the_agent_set_is_three_tools() {
     let (_s, code, store) = fixture();
     for modern in [false, true] {
         let mut c = Client::agent(&code, &store, modern);
-        assert_eq!(listed_names(&mut c), ["spec_plan", "spec_tick"]);
+        assert_eq!(listed_names(&mut c), ["spec_plan", "spec_for", "spec_tick"]);
         c.close();
     }
 }
@@ -2924,7 +2924,7 @@ fn without_the_flag_every_tool_is_served() {
     let (_s, code, store) = fixture();
     for flags in [&[][..], &["--tools", "all"][..]] {
         let mut c = Client::launch(&code, &store, false, &[], &[], flags);
-        assert_eq!(listed_names(&mut c).len(), 30);
+        assert_eq!(listed_names(&mut c).len(), 31);
         c.close();
     }
 }
@@ -2967,7 +2967,7 @@ fn a_hidden_tool_is_refused_and_never_runs() {
     assert_eq!(tree(&code), before);
     // Every hidden tool names the command that does its work.
     for name in listed_names(&mut all) {
-        if ["spec_plan", "spec_tick"].contains(&name.as_str()) {
+        if ["spec_plan", "spec_for", "spec_tick"].contains(&name.as_str()) {
             continue;
         }
         let message = c.call(&name, json!({}))["error"]["message"].to_string();
@@ -2993,7 +2993,7 @@ fn an_unknown_tool_lists_the_real_ones() {
     assert_eq!(refused["error"]["code"], -32602, "{refused}");
     assert_eq!(
         refused["error"]["message"],
-        "No tool `spec_plans`. This server has: spec_plan, spec_tick."
+        "No tool `spec_plans`. This server has: spec_plan, spec_for, spec_tick."
     );
     c.close();
     let mut c = Client::new(&code, &store, false, &[]);
@@ -3046,7 +3046,7 @@ fn every_tool_has_its_own_description() {
         assert!(seen.insert(text), "shared description: {tool}");
         assert!(text.len() <= 700, "{} is {} long", tool["name"], text.len());
     }
-    assert_eq!(seen.len(), 30);
+    assert_eq!(seen.len(), 31);
     c.close();
 }
 
@@ -3054,6 +3054,7 @@ fn every_tool_has_its_own_description() {
 fn read_tools_say_so() {
     let read = [
         "spec_plan",
+        "spec_for",
         "spec_projects",
         "spec_project_show",
         "spec_context",
@@ -3111,6 +3112,7 @@ fn read_tools_say_so() {
         );
         let title = match name {
             "spec_plan" => json!("Show a plan"),
+            "spec_for" => json!("Find the notes for files"),
             "spec_tick" => json!("Tick a plan step"),
             _ => Value::Null,
         };
@@ -3295,6 +3297,102 @@ fn a_checkout_with_traversal_or_nul_names_the_rule() {
                 json!({"field":"checkout","problem":"wrong_value"})
             );
         }
+    }
+    c.close();
+}
+
+#[test]
+fn spec_for_answers_within_its_schema() {
+    let (_s, code, store) = fixture();
+    std::fs::create_dir_all(code.join("docs/spec/contexts/billing")).unwrap();
+    for (rel, text) in [
+        ("docs/spec/product.md", "# Product\n"),
+        (
+            "docs/spec/contexts/billing/README.md",
+            "---\ntype: context\ncode: src\n---\n# Billing\n",
+        ),
+    ] {
+        std::fs::write(code.join(rel), text).unwrap();
+    }
+    let mut c = Client::agent(&code, &store, false);
+    let reply = c.call(
+        "spec_for",
+        json!({"paths":["src/a.rs","b.rs"],"checkout":code}),
+    );
+    assert_eq!(
+        data(&reply),
+        &json!({
+            "v": 1,
+            "paths": ["src/a.rs", "b.rs"],
+            "notes": [
+                {"path":"docs/spec/contexts/billing/README.md","title":"Billing","matched":["src"]},
+                {"path":"docs/spec/product.md","title":"Product","matched":["always"]},
+            ],
+            "unowned": ["b.rs"],
+        })
+    );
+    for args in [json!({}), json!({"paths":[]}), json!({"paths":[""]})] {
+        let refused = c.call("spec_for", args);
+        assert_eq!(failure(&refused)["code"], "invalid_arguments", "{refused}");
+    }
+    let outside = c.call("spec_for", json!({"paths":["../x"]}));
+    assert_eq!(
+        failure(&outside)["code"],
+        "invalid_lookup_path",
+        "{outside}"
+    );
+    assert!(
+        c.hello["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("Call spec_for with the files you are about to change.")
+    );
+    c.close();
+}
+
+#[test]
+fn spec_plan_notes_pass_the_output_schema() {
+    let (_s, code, store) = feature_repo();
+    std::fs::write(
+        code.join("docs").join(ALPHA_PATH),
+        "# Alpha plan\n\n### Task 1: First\n**Notes:** a.md\n- [ ] one\n\n### Task 2: Second\n- [ ] two\n",
+    )
+    .unwrap();
+    let mut c = Client::agent(&code, &store, false);
+    let reply = c.call("spec_plan", json!({"feature":"alpha"}));
+    let tasks = &data(&reply)["tasks"];
+    assert_eq!(tasks[0]["notes"], "a.md");
+    assert_eq!(tasks[1].get("notes"), Some(&Value::Null));
+    c.close();
+}
+
+#[test]
+fn spec_for_reads_relative_paths_from_the_project_root() {
+    let (_s, code, store) = fixture();
+    let note = code.join("docs/spec/contexts/billing/README.md");
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    std::fs::write(&note, "---\ntype: context\ncode: src\n---\n# Billing\n").unwrap();
+    let sub = code.join("crates/x");
+    std::fs::create_dir_all(&sub).unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&code)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let mut c = Client::agent(&sub, &store, false);
+    for args in [
+        json!({"paths":["src/a.rs"]}),
+        json!({"paths":["src/a.rs"],"checkout":code}),
+    ] {
+        let reply = c.call("spec_for", args);
+        let v = data(&reply);
+        assert_eq!(v["paths"], json!(["src/a.rs"]), "{v}");
+        assert_eq!(v["unowned"], json!([]), "{v}");
+        assert_eq!(
+            v["notes"][0]["path"], "docs/spec/contexts/billing/README.md",
+            "{v}"
+        );
     }
     c.close();
 }

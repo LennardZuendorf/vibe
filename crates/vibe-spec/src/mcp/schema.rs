@@ -20,6 +20,7 @@ pub(super) const NAMES: &[&str] = &[
     "spec_feature",
     "spec_strategy",
     "spec_plan",
+    "spec_for",
     "spec_tick",
     "spec_lessons",
     "spec_list_specs",
@@ -35,7 +36,7 @@ pub(super) const NAMES: &[&str] = &[
     "spec_reconciliation_resolve",
     "spec_refresh",
 ];
-pub(super) const AGENT: &[&str] = &["spec_plan", "spec_tick"];
+pub(super) const AGENT: &[&str] = &["spec_plan", "spec_for", "spec_tick"];
 pub(super) fn names(set: ToolSet) -> &'static [&'static str] {
     match set {
         ToolSet::Agent => AGENT,
@@ -60,6 +61,7 @@ pub(super) fn command(name: &str) -> &'static str {
         "spec_feature" => "feature",
         "spec_strategy" => "strategy",
         "spec_lessons" => "lessons-for",
+        "spec_for" => "for",
         "spec_list_specs" => "list-specs",
         "spec_scan_merges" => "scan-merges",
         "spec_trace" => "trace",
@@ -347,6 +349,18 @@ fn input(name: &str) -> Value {
             ];
         }
         // As `spec_plan`: plain fields.
+        "spec_for" => {
+            fields = vec![
+                (
+                    "paths",
+                    json!({"type":"array","minItems":1,"items":{"type":"string","minLength":1}}),
+                ),
+                ("checkout", s()),
+                ("project", s()),
+                ("branch", s()),
+            ];
+            required.push("paths");
+        }
         "spec_tick" => {
             fields = vec![
                 ("feature", s()),
@@ -432,7 +446,7 @@ fn input(name: &str) -> Value {
         }
     }
     // The plan tools have no root `not`; `request` refuses the pair for them.
-    if !matches!(name, "spec_plan" | "spec_tick")
+    if !AGENT.contains(&name)
         && fields.iter().any(|(k, _)| *k == "checkout")
         && fields.iter().any(|(k, _)| *k == "branch")
     {
@@ -793,9 +807,10 @@ fn plan_steps() -> Value {
             ("id", s()),
             ("title", nullable(s())),
             ("status", s()),
+            ("notes", nullable(s())),
             ("steps", array(step)),
         ],
-        &["id", "title", "status", "steps"],
+        &["id", "title", "status", "notes", "steps"],
     );
     let next = next_box();
     let detail = object(
@@ -969,6 +984,21 @@ fn data(name: &str) -> Value {
         ]}),
         "spec_plan" => plan_steps(),
         "spec_tick" => ticked(),
+        "spec_for" => object(
+            &[
+                ("v", version()),
+                ("paths", strings()),
+                (
+                    "notes",
+                    array(object(
+                        &[("path", s()), ("title", s()), ("matched", strings())],
+                        &["path", "title", "matched"],
+                    )),
+                ),
+                ("unowned", strings()),
+            ],
+            &["v", "paths", "notes", "unowned"],
+        ),
         "spec_lessons" => object(
             &[
                 ("v", version()),
@@ -1470,6 +1500,16 @@ pub(super) fn request(
         "spec_plan" => SpecRequest::PlanSteps(PlanStepsRequest {
             selector: sel.clone(),
             feature: opt(v, "feature"),
+        }),
+        "spec_for" => SpecRequest::For(ForRequest {
+            selector: sel.clone(),
+            paths: v["paths"]
+                .as_array()
+                .ok_or_else(|| invalid("paths"))?
+                .iter()
+                .map(|v| v.as_str().unwrap_or_default().to_owned())
+                .collect(),
+            from_cwd: false,
         }),
         "spec_tick" => SpecRequest::Tick(TickRequest {
             selector: sel.clone(),

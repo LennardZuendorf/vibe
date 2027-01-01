@@ -718,10 +718,10 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_policy_loads_without_errors_and_twelve_rules() {
+    fn the_shipped_policy_loads_without_errors_and_fourteen_rules() {
         let loaded = load_policy(&shipped());
         assert_eq!(loaded.errors, Vec::<String>::new());
-        assert_eq!(loaded.policy.rules.len(), 12);
+        assert_eq!(loaded.policy.rules.len(), 14);
     }
 
     #[test]
@@ -729,7 +729,7 @@ mod tests {
         let loaded = load_policy(&shipped());
         let prose = render_invariants(&loaded.policy);
         let lines: Vec<&str> = prose.lines().collect();
-        assert_eq!(lines.len(), 12);
+        assert_eq!(lines.len(), 14);
         assert_eq!(
             lines[0],
             "- `.vibe/run/flow/state.json`, `.agents/skills/vibe/state.json`, `.agents/flow/state.json` — otherwise: block — state.json is written only via vibe flow state set, never by direct edit"

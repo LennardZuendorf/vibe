@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use vibe_core::exit;
+use vibe_core::scope::covers;
 
 use crate::frontmatter;
+use crate::layered::{Place, place};
 use crate::root::{Miss, Root};
-use crate::text::{find, join_raw, lines, lossy, name_of, walk_all};
+use crate::text::{find, lines, lossy, name_of, walk_all};
 
 /// Command options.
 pub struct Options {
@@ -54,34 +56,6 @@ fn marker_root(cwd: &Path) -> PathBuf {
         d = dir.parent();
     }
     cwd.to_path_buf()
-}
-
-/// The first line holding `needle` (`grep -F … | head -n1`).
-fn first_line_with<'a>(text: &'a [u8], needle: &[u8]) -> Option<&'a [u8]> {
-    lines(text).into_iter().find(|l| find(l, needle).is_some())
-}
-
-/// The original's status-cell scan: split on `|`, keep each cell's ASCII
-/// letters, and match the whole cell. The text after the last `|` is never
-/// read.
-fn row_status(row: &[u8]) -> &'static str {
-    let mut status = "NOT STARTED";
-    let mut rest = row;
-    while let Some(i) = rest.iter().position(|&c| c == b'|') {
-        let cell = rest.get(..i).unwrap_or_default();
-        rest = rest.get(i + 1..).unwrap_or_default();
-        let letters: Vec<u8> = cell
-            .iter()
-            .copied()
-            .filter(u8::is_ascii_alphabetic)
-            .collect();
-        match letters.as_slice() {
-            b"DONE" => return "DONE",
-            b"INPROGRESS" => status = "IN PROGRESS",
-            _ => {}
-        }
-    }
-    status
 }
 
 /// `grep -E '[0-9]+ (passing|passed|assertions|green)'` on one line.
@@ -171,64 +145,6 @@ fn unreadable(shown: &str, e: &std::io::Error) -> Event {
     )
 }
 
-/// Relative `.md` link targets of `text`: `](target)` with the anchor cut,
-/// no scheme, not absolute.
-fn md_link_targets(text: &[u8]) -> Vec<String> {
-    let s = String::from_utf8_lossy(text);
-    let mut out = Vec::new();
-    let mut rest: &str = &s;
-    while let Some((_, tail)) = rest.split_once("](") {
-        let Some((target, after)) = tail.split_once(')') else {
-            break;
-        };
-        rest = after;
-        let target = target.split('#').next().unwrap_or_default().trim();
-        if target.ends_with(".md") && !target.contains("://") && !target.starts_with('/') {
-            out.push(target.to_string());
-        }
-    }
-    out
-}
-
-/// The plan hub and the notes it lists (`children:` or a relative `.md`
-/// link), one level, each kept only when it resolves to a file inside the
-/// root. Display path and bytes; the hub comes first. A missing or
-/// unreadable note is skipped.
-fn plan_texts(dir: &Path, d: &str) -> Vec<(String, Vec<u8>)> {
-    let Ok(plan) = std::fs::read(dir.join("plan.md")) else {
-        return Vec::new();
-    };
-    let mut candidates: Vec<String> = Vec::new();
-    if let Some(fm) = frontmatter::parse(&plan) {
-        candidates.extend(fm.list("children"));
-    }
-    candidates.extend(md_link_targets(&plan));
-    let mut out = vec![(format!("{d}/plan.md"), plan)];
-    let Ok(canon_root) = std::fs::canonicalize(dir) else {
-        return out;
-    };
-    let mut seen = vec![dir.join("plan.md")];
-    for rel in candidates {
-        let rel = rel.trim().trim_start_matches("./").to_string();
-        if rel.is_empty() || rel.contains('{') {
-            continue;
-        }
-        let path = join_raw(dir, rel.as_bytes());
-        let Ok(canon) = std::fs::canonicalize(&path) else {
-            continue;
-        };
-        if !canon.starts_with(&canon_root) || !canon.is_file() || seen.contains(&canon) {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&canon) else {
-            continue;
-        };
-        seen.push(canon);
-        out.push((format!("{d}/{rel}"), bytes));
-    }
-    out
-}
-
 /// Runs the command.
 pub fn run(
     cx: &crate::api::Execution<'_>,
@@ -269,23 +185,23 @@ fn run_mode(
         }
     };
     let d = root.display();
-    let (ev, statuses) = produce(
+    let (ev, skipped) = produce(
+        cx,
         &root.dir,
         Some(&root.project),
         &root.project.join("docs/superpowers"),
-        &d,
-        "docs/superpowers",
+        (&d, "docs/superpowers"),
         opts.pre_merge,
         managed,
     );
-    finish(cx, &d, opts, ev, statuses)
+    finish(cx, &d, opts, ev, skipped)
 }
 fn finish(
     cx: &crate::api::Execution<'_>,
     d: &str,
     opts: &Options,
     ev: Vec<Event>,
-    statuses: Vec<(String, &'static str)>,
+    skipped: bool,
 ) -> (u8, Vec<u8>) {
     let errors = ev.iter().filter(|e| e.sev == Sev::Error).count();
     let warnings = ev.iter().filter(|e| e.sev == Sev::Warning).count();
@@ -304,15 +220,18 @@ fn finish(
                 f
             })
             .collect();
-        let v = json!({
+        let mut v = json!({
             "v": 1,
             "root": d,
             "pre_merge": opts.pre_merge,
             "errors": errors,
             "warnings": warnings,
-            "features": statuses.iter().map(|(n, s)| json!({ "name": n, "status": s })).collect::<Vec<_>>(),
+            "features": [],
             "findings": findings,
         });
+        if skipped {
+            v["diagnostics"] = json!([dead_skipped()]);
+        }
         let code = if errors > 0 { exit::FINDINGS } else { exit::OK };
         return (code, format!("{v}\n").into_bytes());
     }
@@ -356,120 +275,71 @@ mod tests {
     }
 }
 
+/// The `code:` or `applies:` entry of a note that matches no tracked file.
+pub(crate) struct Dead {
+    /// Root-relative note path.
+    pub note: String,
+    pub key: &'static str,
+    pub entry: String,
+}
+
+/// The dead entries of `notes` (root-relative path and bytes), for drift and
+/// tidy. A warning only, so archive, quick, templates and features (their code
+/// may be unbuilt) are left out. `None`: there are entries to check, but no
+/// project or no Git to check them against.
+pub(crate) fn dead_entries<'a>(
+    cx: &crate::api::Execution<'_>,
+    project: Option<&Path>,
+    notes: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+) -> Option<Vec<Dead>> {
+    let mut all = Vec::new();
+    for (note, text) in notes {
+        let parts: Vec<&str> = note.split('/').collect();
+        if parts.iter().any(|p| p.starts_with('.'))
+            || matches!(place(&parts), Place::Exempt | Place::Feature)
+        {
+            continue;
+        }
+        let Some(fm) = frontmatter::parse(text) else {
+            continue;
+        };
+        for key in ["code", "applies"] {
+            all.extend(fm.paths(key).into_iter().map(|entry| Dead {
+                note: note.to_string(),
+                key,
+                entry,
+            }));
+        }
+    }
+    if all.is_empty() {
+        return Some(all);
+    }
+    let out = crate::git::git(cx, project?, &["ls-files", "-z"])?;
+    let tracked: Vec<String> = out
+        .split(|&b| b == 0)
+        .filter(|p| !p.is_empty())
+        .map(lossy)
+        .collect();
+    all.retain(|d| !tracked.iter().any(|path| covers(&d.entry, path).is_some()));
+    Some(all)
+}
+
+pub(crate) fn dead_skipped() -> Value {
+    json!({"code":"dead_paths_skipped","message":"Dead path check skipped: tracked files are not available"})
+}
+
+/// The findings, and whether the dead path check was skipped.
 fn produce(
+    cx: &crate::api::Execution<'_>,
     dir: &Path,
     project: Option<&Path>,
     artifacts: &Path,
-    d: &str,
-    artifact_display: &str,
+    (d, artifact_display): (&str, &str),
     pre_merge: bool,
     managed: bool,
-) -> (Vec<Event>, Vec<(String, &'static str)>) {
-    let plan_path = dir.join("plan.md");
+) -> (Vec<Event>, bool) {
     let mut ev: Vec<Event> = Vec::new();
-    let plan_present = plan_path.is_file();
-    let plan = if plan_present {
-        read_closed(&plan_path, &format!("{d}/plan.md"), &mut ev).map(|hub| {
-            // (a) and (d) read the hub and the notes it lists (skill-revision/16).
-            let mut text = hub;
-            for (_, bytes) in plan_texts(dir, d).into_iter().skip(1) {
-                text.push(b'\n');
-                text.extend(bytes);
-            }
-            text
-        })
-    } else {
-        None
-    };
     let features = crate::adherence::feature_dirs(dir, managed);
-    let mut statuses: Vec<(String, &'static str)> = Vec::new();
-
-    // (a) every live feature folder must be named in the root plan.
-    match &plan {
-        Some(text) => {
-            for dir in &features {
-                let feat = name_of(dir);
-                if find(text, feat.as_bytes()).is_none() {
-                    ev.push(event(
-                        Sev::Error,
-                        cat!(
-                            "feature '",
-                            feat,
-                            "' has no row in ",
-                            d,
-                            "/plan.md — a merged feature must be compounded into the root plan"
-                        ),
-                        None,
-                    ));
-                }
-            }
-        }
-        None if plan_present => {}
-        None => ev.push(event(
-            Sev::Warning,
-            cat!(
-                "root plan ",
-                d,
-                "/plan.md not found; skipping plan-row check."
-            ),
-            None,
-        )),
-    }
-
-    // (d) status of each live feature's row in the root plan.
-    if let Some(text) = &plan {
-        for dir in &features {
-            let feat = name_of(dir);
-            let row = first_line_with(text, format!("| {feat} |").as_bytes())
-                .or_else(|| first_line_with(text, format!("**{feat}**").as_bytes()));
-            let Some(row) = row else {
-                statuses.push((feat.clone(), "NO ROW"));
-                ev.push(event(
-                    Sev::Note,
-                    cat!(
-                        "check-drift: note: feature '",
-                        feat,
-                        "' has no Feature Sequence row in ",
-                        d,
-                        "/plan.md."
-                    ),
-                    None,
-                ));
-                continue;
-            };
-            let status = row_status(row);
-            statuses.push((feat.clone(), status));
-            ev.push(event(
-                Sev::Note,
-                cat!(
-                    "check-drift: live feature '",
-                    feat,
-                    "' — root plan says: ",
-                    status
-                ),
-                None,
-            ));
-            if status == "DONE" {
-                ev.push(event(
-                    Sev::Error,
-                    cat!(
-                        "feature '",
-                        feat,
-                        "' is DONE in ",
-                        d,
-                        "/plan.md but ",
-                        d,
-                        "/features/",
-                        feat,
-                        "/ still exists — compound promotes AND archives; move it to ",
-                        d,
-                        "/archive/"
-                    ),
-                    None,
-                ));
-            }
-        }
-    }
 
     // (b) NOT STARTED units left in a live feature plan.
     for dir in &features {
@@ -510,8 +380,8 @@ fn produce(
     for (shown, e) in &walk_errs {
         ev.push(unreadable(shown, e));
     }
-    for rel in rels {
-        let path = dir.join(&rel);
+    for rel in &rels {
+        let path = dir.join(rel);
         targets.push((format!("{d}/{rel}"), path));
     }
     for (shown, path) in &targets {
@@ -534,6 +404,42 @@ fn produce(
                 ));
             }
         }
+    }
+
+    // Dead `code:` and `applies:` entries. Never an error; an unreadable note
+    // is already a finding of the count walk above.
+    let notes: Vec<(&str, Vec<u8>)> = rels
+        .iter()
+        .filter_map(|rel| Some((rel.as_str(), std::fs::read(dir.join(rel)).ok()?)))
+        .collect();
+    let dead = dead_entries(
+        cx,
+        project,
+        notes.iter().map(|(rel, text)| (*rel, text.as_slice())),
+    );
+    let skipped = dead.is_none();
+    for Dead { note, key, entry } in dead.unwrap_or_default() {
+        let shown = format!("{d}/{note}");
+        ev.push(event(
+            Sev::Warning,
+            cat!(
+                "dead path in ",
+                shown,
+                ": ",
+                key,
+                " '",
+                entry,
+                "' matches no tracked file"
+            ),
+            Some(shown),
+        ));
+    }
+    if skipped {
+        ev.push(event(
+            Sev::Note,
+            cat!("check-drift: note: dead path check skipped — tracked files are not available"),
+            None,
+        ));
     }
 
     let sev = if pre_merge { Sev::Error } else { Sev::Warning };
@@ -625,7 +531,7 @@ fn produce(
         )),
     }
 
-    (ev, statuses)
+    (ev, skipped)
 }
 #[derive(Clone, Debug)]
 pub struct DriftRequest {
@@ -634,25 +540,35 @@ pub struct DriftRequest {
     pub pre_merge: bool,
 }
 pub(crate) fn data(
+    cx: &crate::api::Execution<'_>,
     context: &crate::SpecContext,
     request: &DriftRequest,
 ) -> Result<Value, crate::SpecError> {
     let code = if request.scope == crate::ValidationScope::WithCode {
-        Some(context.require_code()?)
+        Some(context.require_project()?)
     } else {
         None
     };
-    let (events, statuses) = produce(
+    let (events, skipped) = produce(
+        cx,
         &context.spec_root,
-        code,
+        code.as_deref(),
         &context.artifact_root,
-        "spec",
-        "superpowers",
+        ("spec", "superpowers"),
         request.pre_merge,
         true,
     );
+    let mut diagnostics = Vec::new();
+    if code.is_none() {
+        diagnostics.push(
+            json!({"code":"code_checks_skipped","message":"Code drift checks were not examined"}),
+        );
+    }
+    if skipped {
+        diagnostics.push(dead_skipped());
+    }
     Ok(
-        json!({"v":1,"root":"spec","pre_merge":request.pre_merge,"errors":events.iter().filter(|e|e.sev==Sev::Error).count(),"warnings":events.iter().filter(|e|e.sev==Sev::Warning).count(),"features":statuses.iter().map(|(n,s)|json!({"name":n,"status":s})).collect::<Vec<_>>(),"findings":events.iter().filter(|e|e.sev!=Sev::Note).map(|e|json!({"severity":if e.sev==Sev::Error{"error"}else{"warning"},"message":lossy(&e.msg),"file":e.file})).collect::<Vec<_>>(),"diagnostics":if code.is_none(){json!([{"code":"code_checks_skipped","message":"Code drift checks were not examined"}])}else{json!([])}}),
+        json!({"v":1,"root":"spec","pre_merge":request.pre_merge,"errors":events.iter().filter(|e|e.sev==Sev::Error).count(),"warnings":events.iter().filter(|e|e.sev==Sev::Warning).count(),"features":[],"findings":events.iter().filter(|e|e.sev!=Sev::Note).map(|e|json!({"severity":if e.sev==Sev::Error{"error"}else{"warning"},"message":lossy(&e.msg),"file":e.file})).collect::<Vec<_>>(),"diagnostics":diagnostics}),
     )
 }
 
@@ -664,19 +580,19 @@ pub(crate) fn managed_cli(
     json_out: bool,
     cx: &crate::api::Execution<'_>,
 ) -> Result<(u8, Vec<u8>), crate::SpecError> {
-    let (_, (events, statuses)) = crate::cli::read_contextual(api, selector, cx, |context| {
+    let (_, (events, skipped)) = crate::cli::read_contextual(api, selector, cx, |context| {
         crate::documents::collect(context)?;
         let project = if scope == crate::ValidationScope::WithCode {
-            Some(context.require_code()?)
+            Some(context.require_project()?)
         } else {
             None
         };
         Ok(produce(
+            cx,
             &context.spec_root,
-            project,
+            project.as_deref(),
             &context.artifact_root,
-            "spec",
-            "superpowers",
+            ("spec", "superpowers"),
             pre_merge,
             true,
         ))
@@ -689,6 +605,6 @@ pub(crate) fn managed_cli(
             json: json_out,
         },
         events,
-        statuses,
+        skipped,
     ))
 }

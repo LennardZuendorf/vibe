@@ -289,23 +289,27 @@ fn delta_lines(p: &DeltaPlan, dry_run: bool) -> Vec<u8> {
     out
 }
 
+/// Where declared shape changes go, relative to the spec root. `areas/` only
+/// for a tree that has it and has no `contexts/` yet.
+fn shape_target(dir: &Path) -> &'static str {
+    if detect(dir) != Layout::Layered {
+        "tech.md"
+    } else if dir.join("areas").is_dir() && !dir.join("contexts").is_dir() {
+        "areas/"
+    } else {
+        "contexts/"
+    }
+}
+
 /// The promotion checklist (spec section 5): what goes where, per layout.
 fn checklist(root: &Root) -> Vec<(&'static str, String)> {
     let d = root.display();
-    let layered = detect(&root.dir) == Layout::Layered;
-    let to = |flat: &str, kinds: &str| {
-        if layered {
-            format!("{d}/{kinds}")
-        } else {
-            format!("{d}/{flat}")
-        }
-    };
     vec![
         (
             "declared shape changes (description of the code only; never rules, D56)",
-            to("tech.md", "areas/"),
+            format!("{d}/{}", shape_target(&root.dir)),
         ),
-        ("failures", to("lessons.md", "lessons.md")),
+        ("failures", format!("{d}/lessons.md")),
     ]
 }
 
@@ -882,7 +886,7 @@ fn managed_plan(
         }
         return Ok((
             Vec::new(),
-            json!({"v":1,"feature":request.feature,"dry_run":request.dry_run,"artifacts":artifacts,"deleted":[],"checklist":[{"what":"declared shape changes (description of the code only; never rules, D56)","target":"spec/areas/"},{"what":"failures","target":"spec/lessons.md"}]}),
+            json!({"v":1,"feature":request.feature,"dry_run":request.dry_run,"artifacts":artifacts,"deleted":[],"checklist":[{"what":"declared shape changes (description of the code only; never rules, D56)","target":format!("spec/{}", shape_target(&context.spec_root))},{"what":"failures","target":"spec/lessons.md"}]}),
         ));
     };
     let target = request.target.as_deref().unwrap_or("spec/tech.md");
