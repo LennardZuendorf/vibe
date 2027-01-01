@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # D68 — Flow is infrastructure, workflows are the skills
@@ -27,5 +27,5 @@ The orders sit in `flow`, so a workflow skill alone can miss a move; `quick` did
 
 **Amends** [D12](d12-orders-in-the-skill.md): the linked skill is the state's workflow, not one router skill.
 
-**Status:** approved as direction on 2026-12-31. Not built; its own change after `quick` and `debug`
-([D67](d67-debug-is-diagnosis.md)).
+**Status:** approved as direction on 2026-12-31. Built for `quick` and `strategy`. The `feature.*` and
+`setup.*` orders still sit in `flow`.

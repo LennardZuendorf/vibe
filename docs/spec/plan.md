@@ -3,7 +3,7 @@ type: hub
 scope: implementation
 covers: direction, decisions
 children: [concepts/product-milestones.md, tech/evals.md, decisions/README.md, questions/adherence-follow-ups.md]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # vibe — Plan
@@ -25,13 +25,10 @@ Trust comes from proof. Checks run, something that did not write the change revi
 
 ## Spec ahead of the repo
 
-Shipped skill, template and `CLAUDE.md`/`AGENTS.md` text still describe the old behaviour until
-[D66](decisions/d66-orchestrator-first.md) and [D67](decisions/d67-debug-is-diagnosis.md) are built:
-for example the main agent doing a quick fix itself, fixed model names, and no `debug` skill.
-The review models in D66 are today's code.
+Shipped skill, template and `CLAUDE.md`/`AGENTS.md` text still describe the old behaviour:
+for example fixed model names. The review models in D66 are today's code.
 
-The per-state orders still sit in the `flow` skill. [D68](decisions/d68-flow-is-infrastructure.md) moves them into
-the workflow skills, as its own change after D67.
+The per-state orders of `quick` and `strategy` now sit in their own skills; the `feature.*` and `setup.*` orders still sit in the `flow` skill, which [D68](decisions/d68-flow-is-infrastructure.md) moves into the workflow skills as a later change.
 
 This plan holds no milestones, backlog or feature status ([D56](decisions/d56-the-spec-is-context.md)).
 Issues and `vibe-spec feature status` answer those. The [product milestones](concepts/product-milestones.md)
