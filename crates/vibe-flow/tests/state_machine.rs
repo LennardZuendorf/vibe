@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! The shipped state machine agrees with itself and with the orders in `flow/SKILL.md`.
+//! The shipped state machine agrees with itself and with the orders in the skill each state names.
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
@@ -196,14 +196,14 @@ fn every_state_has_orders_that_follow_the_machine() {
 #[test]
 fn a_workflow_skill_is_complete_without_its_orders() {
     let m = machine();
+    // State moves along an edge come from the machine; these are the other commands,
+    // among them the entry moves and the ways out that go through `idle`.
     let workflows: [(&str, &[&str]); 2] = [
         (
             "quick",
             &[
                 "vibe flow state set quick.triage",
-                "vibe flow state set quick.fix",
-                "vibe flow state set quick.verify",
-                "vibe flow state set idle",
+                "vibe flow state set strategy.brainstorm",
                 "vibe spec for",
                 "vibe memory for",
                 "vibe memory tidy",
@@ -219,9 +219,6 @@ fn a_workflow_skill_is_complete_without_its_orders() {
         (
             "strategy",
             &[
-                "vibe flow state set strategy.brainstorm",
-                "vibe flow state set strategy.spec --confirm",
-                "vibe flow state set idle",
                 "vibe spec validate --strict",
                 "vibe flow render active-rules --write",
                 "vibe memory learn",
@@ -244,6 +241,15 @@ fn a_workflow_skill_is_complete_without_its_orders() {
             .collect();
         assert!(!owned.is_empty(), "{name} owns no state");
         for state in owned {
+            for to in next(&m, state) {
+                let gated = m["gates"].get(format!("{state}>{to}")).is_some();
+                let confirm = if gated { " --confirm" } else { "" };
+                let command = format!("vibe flow state set {to}{confirm}");
+                assert!(
+                    text.contains(&command),
+                    "{name} omits `{command}` ({state})"
+                );
+            }
             for delegate in strings(&m["states"][state]["delegates"]) {
                 assert!(text.contains(delegate), "{name} omits `{delegate}`");
             }

@@ -86,8 +86,11 @@ Fallback only when vibe review says the host cannot enforce a capability, or no 
 
 - Restoring intended behaviour, of any size, stays in `quick`. So does new behaviour that was asked for outright.
 - New behaviour that needs a plan, a redesign, or three failed attempts that point at the architecture:
-  ask the user, then use `task`. It starts at `feature.design` and has its one approval question.
-- A broken recorded decision, or a new rule: `strategy`.
+  ask the user, then use `task`. It starts at `feature.design` and has its one approval question. From
+  `quick.triage`, run `vibe flow state set feature.design <feature>`. From `quick.fix` or `quick.verify`,
+  run `vibe flow state set idle` first, then that command.
+- A broken recorded decision, or a new rule: `strategy`. Run `vibe flow state set idle`, then
+  `vibe flow state set strategy.brainstorm`.
 
 ## Exit verdict
 
