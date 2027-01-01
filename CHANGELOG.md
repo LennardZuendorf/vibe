@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
   reads them too.
 
+- The default `AGENTS.md` block names `vibe spec for <path>` for finding what covers an area.
+- The `quick` and `vibe` skills look up the notes that cover a file before code changes. A direct
+  request that states new behaviour may update that requirement; every other requirement change goes
+  through `strategy`.
+- The `task` skill carries spec note paths from exploration into the design, into each plan task as
+  `**Notes:**` and into every dispatch; the `builder` reads them and looks up its own files.
+- The eval case `needed-requirement` fails when a change misses a requirement that only the spec
+  states. It has no recorded score.
+- A review tells its reviewers and verifiers which spec notes cover the changed files, and reports a
+  change that breaks a requirement in one. In a feature review, any requirement edit is a finding.
+- The work orders and the delegation protocol send agents to `vibe spec for` and pass note paths on
+  to delegates.
 - Three spec agents: `spec-scout` finds the notes that apply, `spec-validator` checks the tree and a
   spec change, and `spec-consolidator` proposes numbered merges and applies only the approved ones,
   never dropping a requirement or a decision. **Breaking:** `spec-health` is gone, replaced by

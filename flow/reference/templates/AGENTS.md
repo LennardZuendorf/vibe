@@ -8,17 +8,17 @@
 vibe is the entry point for this project. Invoke `vibe` before you read files, plan or edit (`vibe:vibe` in some agents); it picks the workflow and resumes active work.
 Skip it for a plain question. Load `vibe` only if it is absent from the current main session. Scoped workers follow their dispatch packet.
 <!-- /vibe:route -->
-**No `vibe` skill?** If `vibe` is on PATH, run `vibe flow status` and `vibe flow orders`. Otherwise say so and work without it. Do not install vibe or imitate its state files.
+**No `vibe` skill?** If `vibe` is on PATH, run `vibe flow status` and `vibe flow orders`. Otherwise say so and work without it. Do not install vibe or imitate its state.
 
 Always:
 
 - A direct request is its own approval. Finish it, with its tests and docs.
 - Ask first only if data would be lost, a step cannot be undone, two readings give different results, a recorded decision conflicts, or it needs a contract change nobody asked for.
 - Get explicit user approval before implementing a planned feature, shipping it, or changing spec rules.
-- If the repository has a spec root (`docs/spec/` or `.spec/`), read what covers your area. Never create one unasked.
+- With a spec root (`docs/spec/` or `.spec/`), read what covers your area; `vibe spec for <path>` lists it. Never create one unasked.
 - Never hand-edit `.vibe/run/flow/state.json`.
 - Others may be editing: touch only your own files.
-- Done means the checks ran and you quote their output.
+- Done means checks ran and you quote their output.
 <!-- vibe:instructions:end -->
 
 <!-- vibe:active-rules:start -->

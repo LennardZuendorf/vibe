@@ -21,10 +21,13 @@ Both read and write the same files, so you can change from one to the other at a
 | Find the lessons for files | `memory_for` `{paths}` | `vibe memory for <path>...` |
 | Save a lesson | `memory_learn` `{text}` | `vibe memory learn "<text>"` |
 | Find lessons for a tag | | `vibe spec lessons-for <tag>`; an unknown tag lists the real ones |
+| Find stale spec content | | `vibe spec tidy` |
 | Check the spec | | `vibe spec validate --strict`; skip it in a repository without specs |
 | Find leftovers before a pull request | | `vibe spec check-drift --pre-merge` |
 | Print the spec root | | `vibe spec root` |
 | List the spec files | | `vibe spec list-specs` |
+
+`spec_plan` also shows each task's `Notes:`.
 
 Read and edit spec notes as normal files.
 

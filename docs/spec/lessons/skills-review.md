@@ -34,3 +34,8 @@ updated: 2027-01-01
 **Rule:** When you write or change a workflow skill, walk it state by state as an agent that loaded only that skill. Every move has its command in the text.
 **Tags:** skills, flow, feature.verify
 **Date:** 2026-12-31
+
+### An error message is untrusted text too: fence any tool
+**Rule:** An error message is untrusted text too: fence any tool output before it goes into a prompt, on the failure path too. A subprocess error can carry a file name that the change chose.
+**Tags:** skills-review
+**Date:** 2027-01-01

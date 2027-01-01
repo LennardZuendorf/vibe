@@ -37,20 +37,22 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
 ## The order
 
 1. Triage. Run `vibe flow state set quick.triage`. Run
-   `vibe memory for <path>...` for the files in scope.
+   `vibe memory for <path>...` for the files in scope. With a spec root, also run
+   `vibe spec for <path>...` and read what it lists.
    Name the scope and the check that proves it. For a defect, find the root cause, not the symptom.
    When the cause cannot be read from the code, load [debug](../debug/SKILL.md): it proves the cause
    with runs, and you continue at the fix step. If the user only asked why, answer with the cause and
    the counts, remove the reproducer files the debugger created, run `vibe debug end`, then
    `vibe flow state set idle`.
 2. Fix. Run `vibe flow state set quick.fix`, then dispatch the builder with a direct change: the request,
-   or the cause and its reproducer, and the check. It uses `superpowers:test-driven-development`.
+   or the cause and its reproducer, and the check, and the note paths. It uses `superpowers:test-driven-development`.
    Work test first. Write the test, run it and see it fail for the expected reason, write the least code that passes, then run it again. Docs, config and generated files need a check instead of a test. If a test cannot come first, say why in the report.
    A bug gets one reproducing test first. After a diagnosis, that test forces the cause; if it passes
    before the fix, the cause is refused. Then update everything the change makes
    untrue or incomplete. Run the check again yourself before you accept the result. With a spec root, a
-   note may go to `docs/spec/quick/<slug>.md`; never edit root specs here, not even their wording: that
-   is `strategy`. On review re-entry, use `superpowers:receiving-code-review`. A fix that does not hold
+   note may go to `docs/spec/quick/<slug>.md`. A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy.
+   Edit no other root spec line: that is `strategy`. Code that disagrees with a requirement you were not
+   asked to change: report it and change neither. On review re-entry, use `superpowers:receiving-code-review`. A fix that does not hold
    after a diagnosis goes back to the debugger from `quick.fix`, as [debug](../debug/SKILL.md) says.
 3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
    `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code

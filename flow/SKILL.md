@@ -37,7 +37,7 @@ The cursor owns sequencing and artifact paths; state orders override delegated s
 
 ## Delegation protocol
 
-Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word. The one exception is in `quick`: a docs-only change or one obvious line. `quick` dispatches `vibe:builder`, and `debug` dispatches `vibe:debugger`. Subagents receive no per-turn orders, so their prompt carries what they need.
+Delegate each state procedure. If the delegate is unavailable, announce the degrade and run the step inline once; `doctor` reports which delegates are missing. Self-execution by choice needs the user's explicit word. The one exception is in `quick`: a docs-only change or one obvious line. `quick` dispatches `vibe:builder`, and `debug` dispatches `vibe:debugger`. Subagents receive no per-turn orders, so their prompt carries what they need. Put the notes the work needs into the prompt, as paths from `vibe spec for <files>`; the delegate reads them.
 
 Set the model on every dispatch. The repository's instructions name it and win. Without them these role defaults apply:
 
@@ -176,15 +176,15 @@ skill=vibe · load strategy: write · delegate spec (sonnet) · rules: hubs, con
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.design -->
-skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · vibe memory for <path> + hubs · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by) · rule conflict → conform or questions/tension-<slug>.md · accept: design exists · done → vibe flow state set feature.plan
+skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · vibe memory for <path>, hubs, vibe spec for · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.plan -->
-skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · accept: Spec: links the design, each task has a check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
+skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · accept: Spec: links design, each task: Notes: + check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.impl -->
-skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD · write src/**, tests/** · freeze docs/{spec,superpowers} · builder ticks its steps · cite tasks · accept: each task test passes · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set feature.verify
+skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD, note paths · write src/**, tests/** · freeze docs/{spec,superpowers} · builder ticks its steps · cite tasks · accept: each task test passes · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set feature.verify
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.verify -->
@@ -196,11 +196,11 @@ skill=vibe · declared shape changes only · tensions resolved or in PR · vibe 
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->
-skill=vibe · vibe memory for <path> · defect of unknown cause → debug skill | else self-scope · stop only by the request rule (quick skill) · accept: cause or scope, and check named · done → vibe flow state set quick.fix
+skill=vibe · vibe memory for <path> · root? vibe spec for · unknown cause → debug skill | else self-scope · stop only by request rule (quick) · accept: cause or scope + check named · done → vibe flow state set quick.fix
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.fix -->
-skill=vibe · delegate builder (worker) + superpowers:test-driven-development (bug: test first) · write code, tests, docs, help, callers · docs-only or one obvious line: yourself · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
+skill=vibe · delegate builder (worker, note paths) + superpowers:test-driven-development (bug: test first) · write code, tests, docs, help, callers · docs-only or one obvious line: yourself · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.verify -->
