@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vibe_core::slug::slug;
 
 use crate::cmd::Outcome;
 use crate::cursor::{Cursor, read_cursor};
@@ -795,7 +796,7 @@ fn lesson_target(
 ) -> Result<Target, String> {
     if let Some(root) = spec_root.filter(|root| root.join("lessons").is_dir()) {
         let dir = root.display().to_string();
-        let args = ["memory", "titled", &dir, &lesson.heading];
+        let args = ["memory", "titled", "--", &dir, &lesson.heading];
         let found = Tool::new(paths).accept(&args, READ_DEADLINE)?;
         for file in found.stdout.lines().filter(|file| *file != "lessons.md") {
             let topic = target(root.join(file), lesson)?;
@@ -805,6 +806,13 @@ fn lesson_target(
         }
     }
     target(path, lesson)
+}
+
+/// As `vibe memory learn` counts them: one id is one lesson. A title without an id is
+/// compared as it is written.
+fn same_lesson(a: &str, b: &str) -> bool {
+    let id = slug(a);
+    a == b || (!id.is_empty() && id == slug(b))
 }
 
 fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {
@@ -826,7 +834,7 @@ fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {
     let new = body(&lesson.text, &prose(&lesson.text).0, 0);
     let same: Vec<usize> = lines
         .iter()
-        .filter(|(_, line)| title(line).as_ref() == Some(&lesson.heading))
+        .filter(|(_, line)| title(line).is_some_and(|other| same_lesson(&other, &lesson.heading)))
         .map(|(offset, _)| *offset)
         .collect();
     let present = same.iter().any(|at| body(text, &lines, *at) == new);

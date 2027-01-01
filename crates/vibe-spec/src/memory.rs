@@ -1,6 +1,7 @@
 //! Lessons as typed entries: `lessons.md` and the topic files `lessons/*.md`.
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use vibe_core::slug::slug;
 
 use vibe_core::scope::{Rank, covers};
 
@@ -151,16 +152,6 @@ pub struct Entry {
     pub file: String,
     /// The bytes of the entry in that file.
     pub block: Range<usize>,
-}
-
-/// The heading as an id: lower case, one `-` for each run of other characters.
-fn slug(title: &str) -> String {
-    title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>()
-        .join("-")
 }
 
 fn list(value: &str) -> Vec<String> {

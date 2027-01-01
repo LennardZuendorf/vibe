@@ -92,7 +92,11 @@ impl Fx {
     }
 
     fn compound(&self, args: &[&str]) -> Out {
-        self.put("../lesson.md", LESSON);
+        self.compound_with(LESSON, args)
+    }
+
+    fn compound_with(&self, lesson: &str, args: &[&str]) -> Out {
+        self.put("../lesson.md", lesson);
         let vibe = Path::new(env!("CARGO_BIN_EXE_vibe"));
         self.run(
             vibe,
@@ -310,4 +314,50 @@ fn a_topic_lesson_with_the_same_title_and_another_text_is_refused() {
         &["--no-facts", "x"],
         "flow.md already has a lesson 'Read before writing' with another text",
     );
+}
+
+fn topic_file(lesson: &str) -> String {
+    format!("---\ntype: lessons\ndescription: flow\nupdated: 2026-01-01\n---\n\n{lesson}")
+}
+
+#[test]
+fn a_title_with_the_same_id_is_the_same_lesson_in_either_file() {
+    for (name, path) in [
+        ("compound-id-topic", "docs/spec/lessons/flow.md"),
+        ("compound-id-main", "docs/spec/lessons.md"),
+    ] {
+        let fx = Fx::new(name);
+        let text = if path.ends_with("flow.md") {
+            topic_file(LESSON)
+        } else {
+            format!("{}\n{LESSON}", fx.read(path))
+        };
+        fx.put(path, &text);
+        fx.commit();
+        let main = fx.read("docs/spec/lessons.md");
+        let again = LESSON.replace("before writing", "before writing!");
+
+        let other = again.replace("Read the file first.", "Read it twice.");
+        let out = fx.compound_with(&other, &["--no-facts", "x"]);
+        assert_eq!(out.code, 1, "{name}: {}{}", out.text(), out.stderr);
+        assert!(out.stderr.contains("with another text"), "{}", out.stderr);
+
+        let out = fx.compound_with(&again, &["--no-facts", "x"]);
+        assert_eq!(out.code, 0, "{name}: {}{}", out.text(), out.stderr);
+        assert_eq!(fx.read("docs/spec/lessons.md"), main, "{name}");
+        assert_eq!(fx.read(path), text, "{name}");
+    }
+}
+
+#[test]
+fn a_title_that_starts_with_a_dash_is_looked_up_as_a_title() {
+    let fx = Fx::new("compound-dash-title");
+    let lesson = LESSON.replace("Read before writing", "--no-verify skips the checks");
+    let topic = topic_file(&lesson);
+    fx.put("docs/spec/lessons/flow.md", &topic);
+    fx.commit();
+    let main = fx.read("docs/spec/lessons.md");
+    let out = fx.compound_with(&lesson, &["--no-facts", "x"]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+    assert_eq!(fx.read("docs/spec/lessons.md"), main);
 }
