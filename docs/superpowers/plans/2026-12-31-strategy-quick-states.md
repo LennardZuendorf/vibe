@@ -598,7 +598,7 @@ user's explicit word. Set the model on every dispatch; the repository's instruct
 
 **Files:** none.
 
-- [ ] **Step 1: The blocks moved unchanged.** Compare the saved blocks with the new ones; only the `skill=` word may differ:
+- [x] **Step 1: The blocks moved unchanged.** Compare the saved blocks with the new ones; only the `skill=` word may differ:
 
 ```bash
 for s in quick.triage quick.fix quick.verify strategy.brainstorm strategy.spec; do
@@ -610,5 +610,5 @@ done
 
   Expected: five `same` lines.
 - [ ] **Step 2: Run** `bash scripts/check.sh check --base origin/claude/kind-ride-wene2g` — spec, lint, tests, `eval/selftest.py` and the free e2e probe pass.
-- [ ] **Step 3: Run** `cargo run -q -p vibe-spec -- validate --strict` — 0 errors, 0 warnings.
-- [ ] **Step 4: State the eval result.** D63: no model eval ran; the user excluded paid evals. Report that nothing measures whether agents follow the moved text, `go-void` included.
+- [x] **Step 3: Run** `cargo run -q -p vibe-spec -- validate --strict` — 0 errors, 0 warnings.
+- [x] **Step 4: State the eval result.** D63: no model eval ran; the user excluded paid evals. Report that nothing measures whether agents follow the moved text, `go-void` included.
