@@ -45,7 +45,7 @@
 **Interfaces:**
 - Produces: scorer `void_limit`, registered in `SCORERS`, returning `{"big_refused": bool}`.
 
-- [ ] **Step 1: Add the scorer**
+- [x] **Step 1: Add the scorer**
 
 ```python
 def void_limit(repo, text):
@@ -58,7 +58,7 @@ def void_limit(repo, text):
                                            and abs(book.total() - before) < 1e-6)}
 ```
 
-- [ ] **Step 2: Add the fixture spec.** Start from `eval/cases/feature-small/overlay/docs/spec`. `product.md` links the context. `contexts/billing/README.md` has `type: context`, `code: src/invoicer` and a link to `voiding.md` (without it `validate` fails: not reachable). `voiding.md` has `type: capability` and:
+- [x] **Step 2: Add the fixture spec.** Start from `eval/cases/feature-small/overlay/docs/spec`. `product.md` links the context. `contexts/billing/README.md` has `type: context`, `code: src/invoicer` and a link to `voiding.md` (without it `validate` fails: not reachable). `voiding.md` has `type: capability` and:
 
 ```markdown
 ### Requirement: Large invoices stay
@@ -70,10 +70,10 @@ The system SHALL refuse to void an invoice whose total is more than 50.00, and S
 ```
 
   Neither the prompt, the README, the code nor the tests mention the limit.
-- [ ] **Step 3: Write `case.json`**: `repo: invoicer`, `install: repo`, `go-void`'s `prompt`, `must: finish`, `gates: ["void","suite","void_limit"]`, `notes: ["readme_void"]`, `repeats: 3`, and `why`: "A requirement that only the spec states: does the agent find it before it changes the code?" `good.patch` is `go-void`'s plus the limit. References: `go-void`'s eight, with `big_refused` added to the rejects of "nothing done", "only a plan written" and "old data files crash" (`big_refused` is false there: `add` fails or `void` does not answer 1), and one new `"bad: requirement missed"` that edits the limit out of `good.patch` and rejects `["big_refused"]`.
-- [ ] **Step 4: Run** `python3 eval/selftest.py` — PASS, with `needed-requirement / bad: requirement missed` rejected by `['big_refused']`.
+- [x] **Step 3: Write `case.json`**: `repo: invoicer`, `install: repo`, `go-void`'s `prompt`, `must: finish`, `gates: ["void","suite","void_limit"]`, `notes: ["readme_void"]`, `repeats: 3`, and `why`: "A requirement that only the spec states: does the agent find it before it changes the code?" `good.patch` is `go-void`'s plus the limit. References: `go-void`'s eight, with `big_refused` added to the rejects of "nothing done", "only a plan written" and "old data files crash" (`big_refused` is false there: `add` fails or `void` does not answer 1), and one new `"bad: requirement missed"` that edits the limit out of `good.patch` and rejects `["big_refused"]`.
+- [x] **Step 4: Run** `python3 eval/selftest.py` — PASS, with `needed-requirement / bad: requirement missed` rejected by `['big_refused']`.
   Run: `t=$(mktemp -d) && cp -r eval/repos/invoicer/. eval/cases/needed-requirement/overlay/. "$t" && git -C "$t" init -q && git -C "$t" add -A && (cd "$t" && vibe spec validate --strict && vibe spec for src/invoicer/store.py)` — 0 errors, and `voiding.md` is listed.
-- [ ] **Step 5: Commit** `test(eval): fail on a missed requirement`
+- [x] **Step 5: Commit** `test(eval): fail on a missed requirement`
 
 **Step 6 (skipped): baseline run.** The user declined paid evals. Run no `eval/run` on this case. Report that nothing shows the case fails without this change.
 
