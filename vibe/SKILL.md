@@ -86,7 +86,7 @@ review a change outside a flow. `task` runs a flow from a brief to a pull reques
 vibe has one CLI and one small MCP server over the same files.
 
 - **Plans:** use the MCP tools `spec_plan` and `spec_tick` when your tool list has them. If not, use the CLI. No step needs MCP.
-- **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for lessons and checks, and `vibe config`.
+- **Everything else is CLI:** `vibe flow` for the cursor, orders, gates and reviews, `vibe spec` for checks, `vibe memory` for lessons, and `vibe config`.
 - **In a worktree,** pass its path as `checkout` in every MCP call.
 - **Tick** a plan step as soon as you saw its check pass. Builders tick their own steps.
 
