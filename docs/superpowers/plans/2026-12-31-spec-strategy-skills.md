@@ -60,24 +60,24 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
 **Interfaces:**
 - Produces: guide headings `## Template`, `## Good`, `## Bad`, each followed by one ```` ```markdown ```` block (four backticks where the block holds a fence). `reference/review-checklist.md`, which Tasks 2 and 3 link.
 
-- [ ] **Step 1: Write the failing tests** in `shipped_docs.rs`:
+- [x] **Step 1: Write the failing tests** in `shipped_docs.rs`:
   - `the_example_tree_validates_strictly`: copy `spec/reference/example/` to a scratch project's `docs/spec/` (no `init`); `validate --strict --json` exits 0 with `"findings":[]`.
   - `each_guide_template_validates_when_filled`: after `init`, take each guide's `## Template` block, fill the `{…}` and date placeholders, write it to its home (hub, context, capability, decision), link the notes, and expect the same clean result.
   - In the same test, each hub template's `## ` headings equal those `init` writes into that hub.
   - In `a_root_built_from_the_templates_and_examples_validates_clean`, delete the `## Feature Sequence` block (line ~118): `spec-engine` retired the row rule.
   - Point the lesson test at `spec/reference/lessons.md`, the plan example at `reference/feature-docs.md`, and the token example at the new `design.md` (keep its "Example — token" line).
-- [ ] **Step 2: Run** `cargo test -p vibe-spec --test shipped_docs` — FAIL: missing files.
-- [ ] **Step 3: Move the feature material** into `feature-docs.md`, unchanged except that Feature Sequence sentences go: the "Feature" sections of the product and tech guides and the unit format and example of the plan guide. Move the lesson format from `spec/strategy.md` § Lessons into `reference/lessons.md`.
-- [ ] **Step 4: Write the guides.** The hub templates (and the example hubs) use exactly the `## ` headings in `crates/vibe-spec/src/templates/init/`, as `spec-engine` seeds them: product `Problem`, `Domain`, `Users`, `Success measures`, `Constraints`, `Assumptions`, `Non-goals`, `Principles`, `Requirements`; tech `Boundaries`, `Deployables`, `Context map`, `Contracts`; plan `Direction`; design `Interface`, `Wording`. Each: what the home holds and what stays out (design § Homes and § Words of the model design), Template, Good, Bad with one line on why it is bad. A requirement is `### Requirement: <title>`, a SHALL sentence and a scenario; no IDs, checkboxes, status, phases, feature lists or milestones.
-- [ ] **Step 5: Write the example tree** and the checklist. The checklist is yes/no lines: right home; would an agent act differently without the line; not readable from the code; no history, status or backlog; every requirement has SHALL and a scenario; a term with two meanings says what it is not; a changed or removed requirement or decision is named and approved; links and `code:` set; `vibe spec validate --strict` clean.
-- [ ] **Step 6: Delete the flat templates** and fix `setup.md`, `spec/SKILL.md`, `feature.md` and `feature-plan.md`. No plan row or "Feature Sequence" stays; cross-feature order reads "a whole-feature gate: it starts when the upstream feature is merged". In `spec/SKILL.md` line 141 only the `Fallback only: mark the feature DONE` sentence goes. Replace the core principle with:
+- [x] **Step 2: Run** `cargo test -p vibe-spec --test shipped_docs` — FAIL: missing files.
+- [x] **Step 3: Move the feature material** into `feature-docs.md`, unchanged except that Feature Sequence sentences go: the "Feature" sections of the product and tech guides and the unit format and example of the plan guide. Move the lesson format from `spec/strategy.md` § Lessons into `reference/lessons.md`.
+- [x] **Step 4: Write the guides.** The hub templates (and the example hubs) use exactly the `## ` headings in `crates/vibe-spec/src/templates/init/`, as `spec-engine` seeds them: product `Problem`, `Domain`, `Users`, `Success measures`, `Constraints`, `Assumptions`, `Non-goals`, `Principles`, `Requirements`; tech `Boundaries`, `Deployables`, `Context map`, `Contracts`; plan `Direction`; design `Interface`, `Wording`. Each: what the home holds and what stays out (design § Homes and § Words of the model design), Template, Good, Bad with one line on why it is bad. A requirement is `### Requirement: <title>`, a SHALL sentence and a scenario; no IDs, checkboxes, status, phases, feature lists or milestones.
+- [x] **Step 5: Write the example tree** and the checklist. The checklist is yes/no lines: right home; would an agent act differently without the line; not readable from the code; no history, status or backlog; every requirement has SHALL and a scenario; a term with two meanings says what it is not; a changed or removed requirement or decision is named and approved; links and `code:` set; `vibe spec validate --strict` clean.
+- [x] **Step 6: Delete the flat templates** and fix `setup.md`, `spec/SKILL.md`, `feature.md` and `feature-plan.md`. No plan row or "Feature Sequence" stays; cross-feature order reads "a whole-feature gate: it starts when the upstream feature is merged". In `spec/SKILL.md` line 141 only the `Fallback only: mark the feature DONE` sentence goes. Replace the core principle with:
 
   > **Core principle:** the spec holds current decisions, never history or backlog. Code is truth for descriptions: when code and a description disagree, fix the description in the same change. When code and a requirement disagree, report it and edit neither.
 
   and the `spec/README.md` bullet with:
 
   > - **Code is truth for descriptions.** When the code and a description disagree, the same change fixes the spec. A requirement that disagrees with the code is reported; neither is edited.
-- [ ] **Step 7: Check**
+- [x] **Step 7: Check**
 
   Run: `cargo test -p vibe-spec --test shipped_docs && cargo test -p vibe --test frontmatter --test docs_truth --test payload`
   Expected: PASS
@@ -85,7 +85,7 @@ tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep 
   Expected: no hit outside `feature-docs.md`, `templates/feature-*` and `## Bad` blocks
   Run: `grep -rniF "feature sequence" spec/reference spec/feature.md`
   Expected: no output (`spec/SKILL.md`'s routing row is rewritten in Task 2)
-- [ ] **Step 8: Commit** `feat(spec): guide each spec home by example`
+- [x] **Step 8: Commit** `feat(spec): guide each spec home by example`
 
 ---
 

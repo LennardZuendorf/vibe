@@ -1,146 +1,63 @@
-# Writing Tech Specs
+# Writing `tech.md` and `tech/`
 
-Tech specs answer **how**. Include architecture, code patterns, data flow, file paths, and code examples. Exclude UX opinions — reference the product spec instead.
+The hub that answers **how** the parts fit. It describes the code, so code is truth here.
 
-There are three places tech content goes. Pick the right one.
+**Holds:** boundaries, deployables and which contexts each one holds, the context map (from two
+contexts on: who is upstream, which pattern, through which contract) and contracts. Schemas that
+other contexts or programs rely on sit in `tech/` with `applies:`. How or why something works
+across contexts sits in `concepts/`, with no requirements.
 
----
+**Stays out:** user experience ([design.md](design.md)); requirements ([contexts.md](contexts.md));
+a choice with a rejected option ([decisions.md](decisions.md)); file lists and signatures an agent
+reads from the code.
 
-## 1. Root: `tech.md`
+## Template
 
-The architecture summary. **Stay high-level.** No feature-level detail.
-
-Sections:
-- **Design philosophy** — 3-7 technical principles that constrain decisions
-- **Architecture overview** — directory tree with annotations (NEW / inherited / extended)
-- **Tech stack** — inherited and added, with versions
-- **State / data contracts** — file formats, protocols, invariants that span features
-- **Build vs Inherit** — table of LOC by source to show what you write
-- **Basic implementation** — small support pieces that don't warrant their own feature (installer scripts, conventions)
-- **Build sequence** — table mapping components to features and milestones
-- **Risks & mitigations** — technical risks at the project level
-- **Features index** — table linking to `features/<name>/tech.md`
-
-Describing how one feature is implemented? Move it to `features/<name>/tech.md`.
-
----
-
-## 2. Feature: `features/<name>/tech.md`
-
-Where feature-level architecture lives. **Short-lived** — created during DESIGN, merged into root + archived after COMPOUND.
-
-Sections:
-- **Files** — what gets created or modified, with paths
-- **Contract / API** — interfaces, types, function signatures
-- **Implementation detail** — algorithms, data flow, code examples
-- **Performance budget** — if applicable
-- **Open questions** — feature-scoped technical questions
-
-Mark cross-cutting sections with `<!-- merge -->` ... `<!-- /merge -->` so the COMPOUND merge tooling can promote them into root `tech.md`. Feature-specific detail is not marked and stays in archive.
-
-Frontmatter:
-```yaml
----
-type: feature-tech
-feature: <name>
-sibling: product.md
-parent: ../../tech.md
-updated: YYYY-MM-DD
----
-```
-
----
-
-## 3. Branch: `tech-{topic}.md`
-
-**For cross-cutting concerns only.** Infrastructure. Observability. CI/CD. Deployment. Database conventions. Things that don't belong to one feature.
-
-Create when:
-- The technical area applies to every feature
-- Multiple features reference this area independently
-- Implementation guidance for this area prevents mistakes across the project
-
-Frontmatter:
-```yaml
----
-type: tech-topic
-parent: tech.md
-scope: <topic>
-covers: <comma-separated list>
-updated: YYYY-MM-DD
----
-```
-
-If the topic is really about one feature, it's not a branch doc — it's a feature.
-
----
-
-## Style Rules
-
-**Do:**
-- Include real code examples with file path comments
-- Show interface/type definitions for key data structures
-- Use tables for API surfaces, channels, configuration
-- Reference actual codebase paths
-- Describe data flow with concrete steps
-- List what already exists and MUST NOT be rebuilt
-- State decisions with trade-off rationale
-
-**Don't:**
-- Describe user experience or interaction design
-- Use words like "intuitive", "clean", "user-friendly"
-- Make UX decisions — reference the product spec instead
-- Write aspirational architecture — describe what you build
-
-**Example — Describing an Implementation:**
 ```markdown
-## File Watcher
-
-Agent writes to disk → main process detects via `fs.watch` → renderer reloads.
-
-Conflict prevention:
-- Auto-save triggers before every agent query
-- Own-write tracking: main process records timestamps of writes it initiated
-- Writes within 500ms of own-write are ignored
-
-```typescript
-// apps/electron/src/main/services/files.ts
-const ownWrites = new Map<string, number>();
-
-function onFileChange(filePath: string) {
-  const ownWrite = ownWrites.get(filePath);
-  if (ownWrite && Date.now() - ownWrite < 500) return;
-  notifyRenderer('file:changed', { path: filePath });
-}
-```
-```
-
-Real path. Real code. Concrete algorithm. No UX opinions.
-
+---
+type: hub
+updated: {YYYY-MM-DD}
 ---
 
-## Cross-References
+# Tech
 
-Always link to your product counterpart:
+{The shape in one or two sentences.}
+
+## Boundaries
+
+{What the system owns, and what it only calls.}
+
+## Deployables
+
+{Each thing that ships, and the contexts it holds.}
+
+## Context map
+
+{From two contexts on: upstream, downstream, pattern, contract.}
+
+## Contracts
+
+{What others rely on, where its schema lives and what must not break.}
+```
+
+## Good
+
 ```markdown
-**Requirements:** [product.md](product.md)
-**Requirements:** [../../product.md](../../product.md)  # from feature to root
+## Context map
+
+Billing is downstream of Accounts and conforms to its client ID.
+
+## Contracts
+
+The CSV export is read by accountants' tools. Columns are only added, never renamed.
 ```
 
----
+## Bad
 
-## When to Update vs Create
+```markdown
+## Deployables
 
-- **Update** an existing doc when adding detail to an existing area
-- **Create a feature** when scoping new architecture for a buildable unit of work
-- **Create a branch doc** only when a genuinely cross-cutting technical concern emerges
-- **Never** create a branch doc that's really about one feature — that's a feature
-- **Never** put feature-level implementation detail in `tech.md` — keep it high-level
+We plan to move to microservices. `src/billing/refund.rs` has `fn refund(id: u64)`.
+```
 
----
-
-## Templates
-
-- **Root entrypoint:** [templates/tech.md](templates/tech.md)
-- **Feature spec:** [templates/feature-tech.md](templates/feature-tech.md)
-- **Cross-cutting branch:** [templates/tech-topic.md](templates/tech-topic.md)
+Bad because one sentence is a wish, not the system, and the other is readable from the code.

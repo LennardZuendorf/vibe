@@ -497,7 +497,7 @@ pub(crate) fn task_rows(text: &[u8]) -> Vec<Row> {
 }
 
 /// Rows of a fallback feature plan written as `### <feature>/<n>` headings
-/// (the format `spec/reference/plan.md` teaches): one row per unit, status
+/// (the format `spec/reference/feature-docs.md` teaches): one row per unit, status
 /// from its checkboxes up to the next `##`/`###` heading.
 pub(crate) fn heading_rows(text: &[u8], feature: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();

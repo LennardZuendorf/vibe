@@ -65,7 +65,7 @@ fn assert_clean(p: &Path) {
 #[test]
 fn the_lesson_example_validates_and_is_found_by_its_tag() {
     let p = root("lesson-example");
-    let example = fenced(&doc("spec/strategy.md"), "## Lessons", "```");
+    let example = fenced(&doc("spec/reference/lessons.md"), "## Template", "```");
     let filled: String = example
         .lines()
         .map(|l| match l.starts_with("**Tags:**") {
@@ -110,20 +110,11 @@ fn a_root_built_from_the_templates_and_examples_validates_clean() {
         &template("research", "demo"),
     );
     let plan = fenced(
-        &doc("spec/reference/plan.md"),
+        &doc("spec/reference/feature-docs.md"),
         "## Example (feature plan)",
         "````",
     );
     write(&p, "docs/spec/features/example/plan.md", &plan);
-    let sequence = "\n## Feature Sequence\n\n\
-        | Order | Feature | Deliverable | Test | Status | Starts when |\n\
-        |---:|---|---|---|---|---|\n\
-        | 1 | demo | files | `t` | IN PROGRESS | — |\n\
-        | 2 | example | files | `t` | IN PROGRESS | demo DONE |\n";
-    let root_plan = p.join("docs/spec/plan.md");
-    let before = fs::read_to_string(&root_plan).unwrap();
-    fs::write(&root_plan, before + sequence).unwrap();
-
     assert_clean(&p);
     assert_eq!(spec(&p, &["check-drift"], &[]).code, 0);
     // A merge block left live in a template would be promoted from every new feature.
@@ -191,4 +182,68 @@ fn the_layered_example_validates_strictly() {
             .contains("SF30"),
         "{report}"
     );
+}
+
+fn assert_strictly_clean(p: &Path) {
+    let out = spec(p, &["validate", "--strict", "--json"], &[]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    assert!(out.text().contains("\"findings\":[]"), "{}", out.text());
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap_or_else(|e| panic!("{}: {e}", from.display())) {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_example_tree_validates_strictly() {
+    let p = project("example-tree");
+    copy_tree(&repo().join("spec/reference/example"), &p.join("docs/spec"));
+    assert_strictly_clean(&p);
+}
+
+fn headings(text: &str) -> Vec<&str> {
+    text.lines().filter(|l| l.starts_with("## ")).collect()
+}
+
+#[test]
+fn each_guide_template_validates_when_filled() {
+    let p = root("guide-templates");
+    let template = |guide: &str, heading: &str| {
+        let text = doc(&format!("spec/reference/{guide}.md"));
+        let block = fenced(&text, heading, "```").replace("{YYYY-MM-DD}", "2026-10-24");
+        fill(&block, '{', '}', "filled")
+    };
+    for hub in ["product", "tech", "plan", "design"] {
+        let rel = format!("docs/spec/{hub}.md");
+        let seeded = fs::read_to_string(p.join(&rel)).unwrap();
+        let filled = template(hub, "## Template");
+        assert_eq!(headings(&filled), headings(&seeded), "{hub}");
+        write(&p, &rel, &filled);
+    }
+    let notes = [
+        ("contexts", "## Template", "contexts/billing/README.md"),
+        (
+            "contexts",
+            "## Capability template",
+            "contexts/billing/refunds.md",
+        ),
+        ("decisions", "## Template", "decisions/use-sqlite.md"),
+    ];
+    let tech = p.join("docs/spec/tech.md");
+    let mut links = fs::read_to_string(&tech).unwrap();
+    for (guide, heading, rel) in notes {
+        write(&p, &format!("docs/spec/{rel}"), &template(guide, heading));
+        links.push_str(&format!("\n- [{rel}]({rel})\n"));
+    }
+    fs::write(&tech, links).unwrap();
+    assert_strictly_clean(&p);
 }

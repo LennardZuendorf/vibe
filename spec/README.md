@@ -44,7 +44,8 @@ docs/spec/
 - **The root holds current decisions.** No backlog and no history; Git keeps that.
 - **Features are temporary.** Their designs and plans live in `docs/superpowers/`. At wrap-up the
   lasting facts move into the root and the feature documents are deleted.
-- **Code is truth.** When the spec and the code disagree, the same change fixes the spec.
+- **Code is truth for descriptions.** When the code and a description disagree, the same change
+  fixes the spec. A requirement that disagrees with the code is reported; neither is edited.
 
 The [superpowers](https://github.com/obra/superpowers) skills write the feature documents. Without
 them, the `spec` skill does it and uses `<root>/features/<feature>/` instead.

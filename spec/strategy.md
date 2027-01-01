@@ -67,7 +67,7 @@ Step 3: plan.md        — milestones with completion evidence, current focus
 
 Shape the product direction with `superpowers:brainstorming` before writing root specs when it is installed and `suggest` is not false. Give it the root `product.md` and `tech.md` templates as the format constraint, and get your human partner's yes first.
 
-Templates: [product](reference/templates/product.md), [tech](reference/templates/tech.md), [plan](reference/templates/plan.md), [feature-plan](reference/templates/feature-plan.md).
+Templates: in the guides [product](reference/product.md), [tech](reference/tech.md), [plan](reference/plan.md); [feature-plan](reference/templates/feature-plan.md).
 
 ## Topic doc vs feature folder
 
@@ -115,25 +115,7 @@ Guide: [reference/plan.md](reference/plan.md).
 
 ## Lessons
 
-`lessons.md` is the self-improvement log. It records implementation mistakes so they do not repeat. Add at wrap-up; prune in place. Sessions read matching entries with `vibe-spec lessons-for <tag>`, not the file, so tag each entry with the area it protects.
-
-**Never edit during implementation.** Capture mid-flight thoughts elsewhere. Promote them to lessons at wrap-up, as pattern + rule.
-
-### Format
-
-```markdown
-### <Short description of the mistake>
-**Pattern:** <What went wrong and why>
-**Rule:** <The concrete rule that prevents it from happening again>
-**Tags:** <tag>, <tag>
-**Date:** YYYY-MM-DD
-```
-
-`**Tags:**` is a comma-separated list; `vibe-spec lessons-for <tag>` matches whole tags and `vibe-spec validate` warns (SF16) on an entry without the line. Add `**Pinned-by:** <the check that enforces the rule>` as a fifth line only when a test or gate enforces it; pinned entries sort first in the active-rules digest.
-
-**Be specific.** "Be more careful" is not a lesson.
-
-**Prune when stale.** Delete a lesson that references code that no longer exists.
+Format: [reference/lessons.md](reference/lessons.md).
 
 ## Promotion from feature layer (wrap-up)
 

@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `spec` skill has one guide per home (`product`, `contexts`, `tech`, `decisions`, `plan`,
+  `design`, `lessons`), each with a template, a good and a bad example, a small filled spec root in
+  `reference/example/` and a review checklist. The flat root and topic templates are gone; the
+  fallback feature layer's guidance is in `reference/feature-docs.md`. A requirement that disagrees
+  with the code is reported, not rewritten.
 - `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
   section, or `null`.
 - `vibe spec tidy` reports what is stale and changes nothing: files per folder, tiny notes, duplicate
