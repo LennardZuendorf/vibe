@@ -1,11 +1,13 @@
 # Flow reference
 
 How to configure what the flow injects, how the write policy works, and where runtime state lives.
-Start with the [flow guide](../flow/README.md).
+[Strategy](strategy.md), [Task](task.md) and [Quick / Debug](quick-debug.md) use Flow to track
+state and enforce gates. See the [flow guide](../flow/README.md) for the machine itself.
 
 ## Injection config (`vibe.json`)
 
-The per-turn orders are the *flow's* words. Everything else vibe injects — the
+The per-turn orders come from the skill that owns each state. Strategy and Quick hold
+their orders, and Flow holds the feature and setup orders. Everything else vibe injects — the
 per-turn style rule, session-start rules, and the standing rules rendered into
 `AGENTS.md` — is **content**: blocks authored once, composed into channels,
 configured as data. Shipped defaults live in

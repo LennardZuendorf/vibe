@@ -73,6 +73,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The validator is built from this source, so a change to it is checked against this tree.
       - run: bash scripts/check.sh spec
+      - name: Report pre-merge spec findings
+        if: github.event_name == 'merge_group'
+        run: bash scripts/check.sh spec-pre-merge-report
 
   lint:
     needs: changes

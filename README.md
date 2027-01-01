@@ -8,7 +8,7 @@
 [![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/vibe/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/vibe/actions/workflows/ci.yml)
 [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-5C5C66?labelColor=2A2A30)](LICENSE)
 
-[Install](#install) · [Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Status](#see-every-task) · [Agents](#connect-an-agent) · [CLI reference](docs/cli.md)
+[Install](#install) · [Quick start](#quick-start) · [Features](#features) · [Status](docs/cli.md#status--vibe-status) · [Agents](#connect-an-agent) · [CLI reference](docs/cli.md)
 
 </div>
 
@@ -19,7 +19,7 @@ Vibe Kit adds those three things to the agent you have. Your project's decisions
 ## Why Vibe Kit
 
 - **Memory that outlasts the session.** Requirements, architecture and lessons are Markdown in `docs/spec/`, checked by a validator and reviewed like code.
-- **Gates you control.** The flow does not move from plan to code, or from review to done, without an explicit confirm. The agent is told to wait for yours.
+- **Gates you control.** The flow uses explicit confirms for planning and shipping gates. Task can cover both gates in one approval.
 - **Review by someone else.** Headless reviewers read the diff in a scratch copy. A second agent checks each finding, and only confirmed ones block.
 - **One config for every agent.** Keep instructions, MCP servers and skills in one store and sync them out.
 - **Nothing to sign up for.** There is no account and no service to run. Your data is files on your machine and in your repository.
@@ -73,134 +73,55 @@ vibe doctor --local      # check the wiring
 
 Commit what this writes. Agents in a clone or a cloud session then get the same rules.
 
-Now start a feature in your agent. This is the Claude Code form; [other agents](#connect-an-agent) differ slightly.
+In your agent, ask: “Plan and build CSV export for invoices. Export only the rows I can see.”
+[Task](docs/task.md) turns the brief into a design and plan, asks for approval, and takes the
+reviewed change to a pull request. If you already know the bounded change you want, ask for
+it directly and [Quick](docs/quick-debug.md) takes it from there.
 
-```text
-/flow feature.design csv-export
-```
+## Features
 
-The agent designs, then plans, then stops. See where it is from any shell:
+### Strategy
 
-```console
-$ vibe flow status
-state: feature.plan
-feature: csv-export
-next: feature.impl,feature.design,idle
-...
-```
+Align on product direction, requirements or architectural decisions, then independently review
+the completed spec change. Vibe uses an opinionated, domain-driven design model. Start with one
+bounded context and its domain language. Split when terms or rules diverge. In a separate Billing context,
+“issued invoice” can be a shared term and CSV export a capability with a scenario-backed
+requirement about which rows are visible. An agent editing the export can look up those notes
+with `vibe spec for src/billing/export.rs`. The product hub records the problem and principles,
+the technical hub records boundaries and contracts, and decision notes explain durable choices.
 
-If it tries to start coding without a confirm, the command refuses:
+[Strategy guide](docs/strategy.md)
 
-```console
-$ vibe flow state set feature.impl
-ERROR: 'feature.plan' -> 'feature.impl' is a human gate: human approves plan units + picks impl mode.
-```
+### Task
 
-Read the plan, then approve it:
+Take a feature brief through design, planning, implementation, independent review and a pull
+request. The default approval covers the plan and the approved branch's delivery. You decide
+when to merge.
 
-```text
-/flow feature.impl confirm
-```
+[Task guide](docs/task.md)
 
-Not everything needs a plan. Ask for a fix or a small change directly, and the request is the approval. Your
-agent then conducts: a `builder` agent writes the test and the code, and the main session checks the result. It
-edits by itself only a docs-only change or one obvious line.
+### Quick / Debug
 
-## What you can do
+Ask for a bounded change directly. Quick identifies the affected behavior and verifies the
+fix. If a defect needs runtime evidence, Debug reproduces it, tests hypotheses and hands the
+proven cause back to Quick.
 
-The parts share a binary, not a requirement. Use the spec without the flow, or only the config store.
+[Quick and Debug guide](docs/quick-debug.md)
 
-### Keep decisions in the repository
+### Infrastructure
 
-The spec is your project's memory: four short hubs for product, tech, design and plan, with linked notes and tagged lessons. Agents read it before they write code, and a validator keeps its structure and links honest.
+[Flow](docs/flow.md) tracks the current step in a state machine. Hooks tell the agent which
+orders apply, enforce write rules on supported tool calls, and check receipts where the
+workflow needs them. Gates hold a planned feature at approval and require current verification
+evidence before wrap-up. Use `vibe flow status` to see the current step and `vibe flow orders` to
+recover its instructions.
 
-```bash
-vibe spec validate --strict   # check structure, links and frontmatter
-vibe spec lessons-for auth    # print the lessons tagged for one area
-vibe spec mcp --stdio         # serve the spec to a local MCP client
-```
+### Supplementary tooling
 
-Guide: [spec](spec/README.md)
-
-### Move features through gates
-
-The flow is a small state machine with tracks for features, quick requests, strategy and setup. The agent gets the orders for its current step only, so it is not handed the whole process at once.
-
-```bash
-vibe flow orders           # what the current step asks for
-vibe flow state set idle   # stop; always allowed
-```
-
-Before verify, `vibe flow simplify` records a cleanup pass that ends with your tests. After your approval, `vibe flow compound` wraps the feature up in one command.
-
-Guide: [flow](flow/README.md)
-
-### Find a cause that reading cannot show
-
-For a defect whose cause you cannot read from the code, the `debug` skill sends a `debugger` agent. It
-reproduces the failure, adds marked probes, counts the runs and hands back a proven cause. It fixes
-nothing: `quick` does that. In Claude Code, start it with `/vibe:debug <symptom>`.
-
-`vibe debug` keeps the session and counts the runs, so the counts do not rest on the agent's word. No
-step into verify goes through while the search finds a probe.
-
-Guide: [debug sessions and probes](docs/flow.md#debug-sessions-and-probes)
-
-### Get a second opinion on a change
-
-Fresh reviewers check your change against its requirement and for defects, then give one verdict. The report also says what the change does. They never edit your source. Reviews run on Claude Code, Codex, and OpenCode 1.19.6 on Linux.
-
-```bash
-vibe review --base main              # review the change since main
-vibe review --feature csv-export     # also check it against the feature's requirement
-vibe review --diagram                # also draw how the change flows
-```
-
-From a plain shell, name the reviewer with `--host claude`, `--host codex` or `--host opencode`.
-
-Guide: [review](review/README.md)
-
-### See every task
-
-Run `vibe` in a terminal. One screen lists each checkout and worktree on this
-machine that has a flow running, with its plan progress. What waits for you is at the top.
-It only reads. A project that keeps its specs in the vibe store shows `plan in store`.
-
-```text
-  ██      ██   vibe                                                    4 tasks
-   ██    ██    1 needs you
-
-  Tasks ──────────────────────────────────────────────────────────────── 1 / 4
-     Task           Flow                Plan               Status
-   shop
-  ›  checkout       feature.plan        ░░░░░░░░  0/5      !  Approve plan
-     search         feature.impl        █████░░░  4/6      ~  Building · 2m
-   api
-     rate-limit     feature.verify      ████████  5/5      ~  Reviewing · 6m
-   website
-     typo           quick.fix           —                  =  Quiet 3d
-```
-
-`↑` `↓` select, `Enter` shows every plan step, `a` shows idle folders, `r` reads again, `?` lists
-the keys and `q` quits. A pipe, or `vibe status --plain`, gets a plain table.
-
-The screen reads files and Git. It cannot know whether an agent is running: `Building · 2m` means
-that something changed 2 minutes ago. vibe remembers a folder when its flow moves, from
-this version on. An older folder appears after its next flow move, unless it is a registered project,
-the folder you are in or another worktree of a repository that vibe knows. The root of an old task
-folder is none of these: it shows after its next flow move, or when you run vibe inside it.
-
-### Configure every agent in one place
-
-One store in `~/.config/vibe` holds your instructions, MCP servers and skills, and vibe writes them into each agent's own format. Secrets it detects on import become `${PLACEHOLDERS}`.
-
-```bash
-vibe config import-mcp servers.json   # add MCP servers to the store
-vibe config sync                      # write the store into every agent
-vibe config status                    # show what has drifted
-```
-
-Guide: [CLI reference](docs/cli.md#config--vibe-install-and-vibe-config-sync)
+- [Spec](spec/README.md) keeps requirements, architecture and decisions in Markdown, with path lookup and strict validation. [Memory](memory/SKILL.md) keeps lessons that apply everywhere or to particular paths.
+- [Review](review/README.md) runs fresh reviewers and checks their findings. Run `vibe review --base main` for a standalone review.
+- [Config](docs/cli.md#config--vibe-install-and-vibe-config-sync) projects your reusable instructions, MCP servers and skills into the agents you use.
+- [Status](docs/cli.md#status--vibe-status) shows the checkouts and worktrees Vibe knows, including plan progress and work waiting for you. Run `vibe` in a terminal or `vibe status --plain` for a table.
 
 ## Connect an agent
 
@@ -234,7 +155,7 @@ A web session starts in a fresh container, so the environment's setup script ins
 
 ## How it works
 
-Work moves through the flow one step at a time. The thick arrows are the gates.
+A planned feature moves through these steps. The thick arrows are the gates, which Task normally covers with one approval.
 
 ```mermaid
 %%{init: {"theme":"base","flowchart":{"curve":"basis","subGraphTitleMargin":{"top":6,"bottom":14},"nodeSpacing":40,"rankSpacing":40,"padding":14},"themeVariables":{"fontSize":"14px","primaryColor":"#52525B","primaryTextColor":"#FAFAFA","primaryBorderColor":"#71717A","lineColor":"#71717A","textColor":"#FAFAFA","edgeLabelBackground":"transparent","clusterBkg":"transparent","clusterBorder":"#71717A","titleColor":"#71717A"},"themeCSS":".node rect{rx:14px;ry:14px}.cluster rect{rx:18px;ry:18px}.edgeLabel,.edgeLabel p,.edgeLabel span{color:#8B8B93;background:transparent}.edgeLabel rect,.labelBkg{background:transparent;fill:transparent}.edgeLabel foreignObject{translate:0 -11px}"}}%%
@@ -248,7 +169,7 @@ flowchart LR
 
 Some moves also need a receipt: entering verify needs a simplify pass, and leaving a feature's verify step needs a current review.
 
-`compound` is where the work pays back: lasting decisions and lessons move into the spec, and the temporary feature documents are deleted.
+`compound` is where the work pays back: approved changes to the description of the code and durable lessons move into the spec, and the temporary feature documents are deleted.
 
 Hooks connect the flow to your agent. They tell it the current step on every prompt, guard protected files and hold back the end of a verify step that has no fresh evidence.
 

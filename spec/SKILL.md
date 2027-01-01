@@ -44,6 +44,7 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 3. Route the work by the table below. Announce the route in one line.
 4. Write only where the route says. Nowhere else.
 5. Finish: bump `updated:` on every spec you edited, then run `vibe spec validate`.
+   Strategy additionally requires current independent Spec Review for the final candidate.
    Spec-less: skip.
 
 ## Routing

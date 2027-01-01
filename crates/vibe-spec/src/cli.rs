@@ -44,6 +44,9 @@ enum Command {
         paths: Vec<PathBuf>,
     },
     /// Repair a single proven local-link rename.
+    #[command(
+        after_help = "The unified vibe CLI also supports agent proposals and explicit application:\n  vibe spec fix --agent --base <REF> --review <RUN_ID> [--host <ID>] --proposal-out <FILE> [--json] -- <PATH>\n  vibe spec fix --apply-plan <FILE> --approve <ID> [--json]"
+    )]
     Fix {
         #[arg(long)]
         dry_run: bool,

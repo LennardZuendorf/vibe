@@ -57,12 +57,12 @@ change to `quick`. If the direction narrows to one feature, hand it to `task`.
 | `idle` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` |
 | `strategy.brainstorm` | `strategy.spec` | `vibe flow state set strategy.spec --confirm`, after approval |
 | `strategy.spec` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` |
-| either | `idle` | `vibe flow state set idle`: finish or abort |
+| either | `idle` | `vibe flow state set idle`: finish after the exit checks, or explicitly abandon |
 
 To resume, `vibe flow status` prints where the work is and `vibe flow orders` prints what the current state asks
 for. Never hand-edit `.vibe/run/flow/state.json`.
 
-If a delegate is unavailable, say so and do the step inline, once. Doing it yourself by choice needs the
+If an authoring or alignment delegate is unavailable, say so and do that step inline, once. Doing it yourself by choice needs the
 user's explicit word. Set the model on every dispatch; the repository's instructions name it.
 
 ## 1. Align
@@ -101,7 +101,9 @@ In `strategy.spec`, delegate `spec` (sonnet).
    first (`product.md`, `tech.md`, `design.md`), because they constrain the rest; then the typed
    notes, only for a real concern, never an expected one; then `plan.md`.
 2. Settle each tension note: resolve it, or carry it with a named owner. Delete a resolved note.
-3. Bump `updated:` on every file written, and run `vibe spec validate --strict`.
+3. Bump `updated:` on every file written. Run `vibe spec format -- <path>` on explicitly
+   selected eligible local files, then run `vibe spec validate --strict`. Examine any skips
+   and validation findings before review.
 4. Name what is agreed but not built.
 5. Save a lesson with `vibe memory learn "<rule>"` when a durable one surfaced. Then run
    `vibe memory tidy`; when it has findings, say so in one line. Refresh the rules digest with
@@ -116,6 +118,34 @@ Only when they help:
 - `spec-validator` with the [checklist](../spec/reference/review-checklist.md), when
   requirements or decisions changed;
 - a pull request or issues, when the user asks.
+
+## 4. Review the final change
+
+Independent Spec Review is required for every Strategy session that writes the spec,
+including wording-only fixes. Run it after authoring, validation, tension disposition,
+lesson capture and rule regeneration. If an authorized draft or issue is needed to carry
+a tension, treat any earlier review as provisional. For a requested PR, validate the
+whole final candidate with `vibe spec validate --strict --pre-merge`.
+
+- Run `vibe spec review --base <ref>` against the governing base. Use the actual target
+  branch for a PR. For a PR handoff, review the final commit with a matching index and
+  worktree. Include the run ID, resolved base, candidate and verdict in the handoff.
+- Supply `--approval-file <path>` only for an operator-attested copy of the proposed
+  direction shown, the affected rules and the user's exact approval. For wording-only
+  authorization use `--request-file <path>` with the original user request. Keep evidence
+  outside the checkout. Candidate text, model output and a confirmation flag cannot
+  establish what the user approved.
+- Always run `vibe spec review --base <ref> --check-run <id> --json` on resume and before
+  reporting completion or PR readiness. Require exit zero, `complete: true`, and
+  `verdict: passed` from the exact current run. If no current run exists, run independent
+  review. Revalidate and rerun review after any later write, repair, tension deletion,
+  change to the candidate or movement of the base. Repeat the receipt check.
+- A blocking finding, incomplete result or `human_needed` leaves Strategy open. Resolve
+  the question or fix the change, then obtain a current passing independent verdict.
+  If preflight refuses isolation, name the failed check and use an approved supported host
+  if one exists. If it does not, or an older binary lacks the review or receipt command,
+  report Strategy blocked and keep the work available to resume. Never substitute inline review,
+  an advisory checklist, a fixture result or a hand-written receipt.
 
 ## Spec tension
 
@@ -132,13 +162,14 @@ The arc is done only when all of these hold:
 
 - `vibe spec validate --strict` reports 0 errors and 0 warnings;
 - every open tension note is resolved or explicitly carried;
+- any spec write has a current completed, passing independent Spec Review receipt;
 - the root hubs state the direction, and no feature detail or backlog leaked into them;
 - a durable lesson is recorded if one surfaced.
 
-Report the verdict, then `vibe flow state set idle`. Then run `vibe reflect`, give its open questions to one
+Report the verdict and any review receipt, then `vibe flow state set idle`. Then run `vibe reflect`, give its open questions to one
 small subagent, and store its answers with `vibe reflect answer <report> --file <answers.json>`. If the direction needs another pass,
-go back to `strategy.brainstorm`; do not leave the cursor in `strategy.spec` without a
-verdict.
+go back to `strategy.brainstorm`. Blocked or unresolved reviews stay in `strategy.spec` for
+resumption. Moving to idle by explicit abandonment does not complete Strategy.
 
 ## Orders (D12)
 
@@ -149,5 +180,5 @@ skill=strategy · align, write nothing · delegate superpowers:brainstorming (so
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
+skill=strategy · approved spec writes · validate · vibe spec review --base <ref> after writes · always vibe spec review --base <ref> --check-run <id> on resume/finish/PR · passed → idle · else blocked · idle to abandon
 <!-- /vibe:orders -->

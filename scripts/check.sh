@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The checks, named as CI names its jobs. Each CI job runs exactly one of these.
 #
-# usage: check.sh spec|lint|test|docs|e2e|audit
+# usage: check.sh spec|spec-pre-merge-report|lint|test|docs|e2e|audit
 #        check.sh check [--all | --base <ref>]   what a pull request runs for your changes
 #                                                (default: --base origin/main)
 set -euo pipefail
@@ -99,6 +99,14 @@ case $task in
 esac
 case $task in
   spec|lint|test|docs|e2e|audit) "do_$task" ;;
+  spec-pre-merge-report)
+    if cargo run -q --locked -p vibe-spec -- validate --strict --pre-merge; then
+      echo "spec pre-merge report: passed"
+    else
+      status=$?
+      echo "spec pre-merge report: exit $status (report only)"
+    fi
+    ;;
   check) do_check "$@" ;;
-  *) echo "usage: check.sh spec|lint|test|docs|e2e|audit|check [--all|--base <ref>]" >&2; exit 2 ;;
+  *) echo "usage: check.sh spec|spec-pre-merge-report|lint|test|docs|e2e|audit|check [--all|--base <ref>]" >&2; exit 2 ;;
 esac

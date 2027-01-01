@@ -322,3 +322,33 @@ fn a_false_path_or_command_is_found() {
         ]
     );
 }
+
+#[test]
+fn strategy_requires_current_independent_spec_review_after_writes() {
+    let skill = read("strategy/SKILL.md");
+    let orders = skill
+        .split_once("<!-- vibe:orders:strategy.spec -->")
+        .unwrap()
+        .1
+        .split_once("<!-- /vibe:orders -->")
+        .unwrap()
+        .0;
+    for required in ["vibe spec review", "--check-run", "blocked", "passed"] {
+        assert!(
+            orders.contains(required),
+            "Strategy writer orders lack {required}"
+        );
+    }
+    for required in [
+        "including wording-only",
+        "on resume",
+        "after any later write",
+        "human_needed",
+        "older binary",
+        "inline review",
+        "hand-written receipt",
+    ] {
+        assert!(skill.contains(required), "Strategy skill lacks {required}");
+    }
+    assert!(read("strategy/checks.md").contains("strategy.current-spec-review"));
+}
