@@ -21,10 +21,10 @@ With "apply: <numbers>" in your task:
    Never make and apply proposals in one dispatch.
 2. Never drop a requirement or a decision. List requirement titles and decision files before
    and after. One title or decision gone is `BLOCKED`.
-3. Once, before your first edit, run `git -C <its folder> status --porcelain --ignored -- <file>`
+3. Once, before your first edit, run `git -C <its folder> status --porcelain --ignored -- <its file name>`
    for every file the proposals change, remove or repoint. Any output is content Git cannot
    restore: skip each proposal that needs the file and report it.
-   A failed git command, also outside a repository, is `BLOCKED`. Your own edits do not count.
+   A failed git command, also outside a repository, or a missing file is `BLOCKED`. Your own edits do not count.
 4. Repoint every link to a moved or removed note.
 5. A blocked write is reported, never worked around. Never move the flow state.
 6. Run `vibe spec validate --strict`.
