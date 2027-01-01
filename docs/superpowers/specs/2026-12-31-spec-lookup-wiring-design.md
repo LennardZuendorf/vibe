@@ -1,12 +1,12 @@
 # Spec lookup wiring (T3)
 
-The last part of the [spec model](2026-12-31-spec-model-design.md): its § Wiring rows for skills, dispatch, review and `AGENTS.md`, and § Who may change a requirement as `quick` applies it. It builds after spec engine (pull request #320) (`vibe spec for`, `spec_for`, `notes` in `spec_plan`) and lands after `spec-strategy-skills` (T2). It assumes the [rule text](2026-12-31-spec-model-rules-design.md) is approved and merged.
+The last part of the [spec model](2026-12-31-spec-model-design.md): its § Wiring rows for skills, dispatch, review and `AGENTS.md`, and § Who may change a requirement as `quick` applies it. Spec engine (`vibe spec for`, `spec_for`, `notes` in `spec_plan`), `spec-strategy-skills` (T2), the [rule text](2026-12-31-spec-model-rules-design.md) and pull request #318 (`debug`, the shared `builder`) are on the base.
 
 ## Context
 
 **Serves:** [product](../../spec/product.md): Memory, an agent finds the part of the spec that covers the code it edits.
 
-**Constrained-by:** [D12](../../spec/decisions/d12-orders-in-the-skill.md) (orders live in the skill), [D56](../../spec/decisions/d56-the-spec-is-context.md) (rules and who writes them), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (a request is its own approval), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (skills and orders ship against evals), [tech](../../spec/tech.md) (`vibe-flow` reads the spec only through the `vibe-spec` CLI).
+**Constrained-by:** [D12](../../spec/decisions/d12-orders-in-the-skill.md) (orders live in the skill), [D56](../../spec/decisions/d56-the-spec-is-context.md) (rules and who writes them), [D59](../../spec/decisions/d59-the-request-is-the-approval.md) (a request is its own approval), [D63](../../spec/decisions/d63-behaviour-is-proven-by-evals.md) (skills and orders ship against evals), [D66](../../spec/decisions/d66-orchestrator-first.md) (one builder, orchestrator first), [D67](../../spec/decisions/d67-debug-is-diagnosis.md) (debug only finds the cause), [tech](../../spec/tech.md) (`vibe-flow` reads the spec only through the `vibe-spec` CLI).
 
 ## Choices
 
@@ -19,7 +19,7 @@ Each is a recommendation.
 | `task` explore | The files the brief touches | Note paths |
 | `task` design | Same list | Links the notes that hold requirements under `Constrained-by:`, so S-1 reads them at the branch point |
 | `task` plan | Each task's files | A `**Notes:**` line per task: paths, or `none` |
-| `task-builder` | Before its first edit | Reads the `Notes:`, then `vibe spec for` on its own files |
+| `builder` (`task` and `quick`) | Before its first edit | Reads the `Notes:` or the dispatched paths, then `vibe spec for` on its own files |
 | Any dispatcher | Every packet | Note paths, never note text |
 | `quick`, `vibe` | Before changing code | Reads what the lookup lists |
 
@@ -42,12 +42,13 @@ Without `vibe` on `PATH`, an agent reads what covers its area, as today.
 ### Requirement changes
 
 - `quick` states the rule word for word: "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy." It replaces "never edit root specs here" for requirements only; every other root spec line stays with `strategy`.
+- The `builder` does `quick`'s fix (D66), so its ban on spec edits gets one exception: a direct change may update a requirement whose new behaviour the request states.
 - `vibe`'s route table sends requirement and direction changes to `strategy`, document mechanics to `spec`. A requested behaviour change stays `quick`.
 - The request block of `quick` and the house rules do not change. House rules apply in repositories without a spec and have 13 words left.
 
 ### Orders
 
-The average over all states is at its 275-byte limit, so added words are paid for in the same edit. Six blocks change: `strategy.spec` (drops "milestones", if T2 left it), `feature.design`, `feature.plan`, `feature.impl`, `quick.triage`, `quick.fix`. `feature.impl` keeps "builder ticks its steps". The average falls to 271.
+The average over all states may not pass 275 bytes and is 273, so added words are paid for in the same edit. Five blocks change: `feature.design`, `feature.plan`, `feature.impl`, `quick.triage`, `quick.fix`. Only the lookup is added: the `debug` hand-off, the `builder` dispatch and "builder ticks its steps" stay. `feature.design` drops "accept: design exists". The average becomes 275.
 
 ### `AGENTS.md` block
 
@@ -57,8 +58,7 @@ The line becomes "With a spec root (`docs/spec/` or `.spec/`), read what covers 
 
 - One case, `needed-requirement`: the `go-void` request in a repository whose billing context requires that an invoice over 50.00 is not voided. Only the spec says so. A hidden check fails when the void succeeds.
 - It proves that a needed requirement is not missed. It does not prove that the agent found it through `spec for`.
-- The case is built first and run once before any behaviour change, as a baseline. Without that score a later pass cannot be credited to the change.
-- Expected spend: about $7, at most $12: the baseline about $0.60 (capped at $2), then one pass of all cases (capped at $10). The build asks before each run.
+- The user declined paid evals, so the case is never run: only the free self-test checks its scorer. Nothing shows that the case fails without this change, or that it passes with it.
 
 ### Out of scope
 

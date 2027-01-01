@@ -4,7 +4,7 @@
 
 **Goal:** Every agent that changes or reviews code gets the spec notes that cover it.
 
-**Architecture:** Skills and work orders tell agents to run `vibe spec for` and to pass note paths on. The review engine runs the lookup itself, through the `vibe-spec` CLI, because its reviewers cannot run commands. One eval case fails when a requirement is missed.
+**Architecture:** Skills and work orders tell agents to run `vibe spec for` and to pass note paths on. The review engine runs the lookup itself, through the `vibe-spec` CLI, because its reviewers cannot run commands. One eval case fails when a requirement is missed. No paid eval runs: the case and the free self-test only.
 
 **Tech Stack:** Markdown skills, Rust (`vibe-flow`), Python 3.10+ evals.
 
@@ -14,11 +14,12 @@
 
 ## Global Constraints
 
-- Start after `spec-engine` is on the base: `vibe spec for docs/cli.md` must answer. If `vibe` on `PATH` is older, run `cargo install --path crates/vibe`.
+- `spec-engine`, `spec-strategy-skills` and pull request #318 (`debug`, the shared `builder`) are on the base. `vibe spec for docs/cli.md` must answer; if `vibe` on `PATH` does not know `for`, run `cargo install --path crates/vibe`.
 - The S0 rule text is on the base. This must succeed, else stop and report: `tr '\n' ' ' < docs/spec/decisions/d56-the-spec-is-context.md | tr -s ' ' | grep -q 'A direct request that states the new behaviour may update that requirement'`
-- `spec-strategy-skills` lands first. Rebase on it before Task 3. No file may then name `spec/strategy.md` or `spec-health`.
+- Keep [D66](../../spec/decisions/d66-orchestrator-first.md) and [D67](../../spec/decisions/d67-debug-is-diagnosis.md) as built: the `builder` does the fix, `quick.triage` hands an unknown cause to `debug`. This plan only adds the note lookup and the requirement rule.
+- Add no mention of `spec/strategy.md` or `spec-health`; both are gone.
 - The requirement rule, word for word: "A direct request that states the new behaviour may update that requirement. Every other requirement change goes through strategy."
-- Limits: orders ≤400 bytes per state and ≤275 on average; the `AGENTS.md` managed block ≤200 words; `task-builder.md` ≤40 lines, with its `tools:` line unchanged; the `vibe:route` block unchanged.
+- Limits: orders ≤400 bytes per state and ≤275 on average; the `AGENTS.md` managed block ≤200 words; `flow/agents/builder.md` ≤40 lines (35 today), with its `tools:` line unchanged; the `vibe:route` block unchanged.
 - `vibe-flow` never links `vibe-spec`. No new dependencies.
 - Do not add tests that pin docs wording. The existing tests and goldens are the checks for skill text.
 - Each task that changes behaviour adds a `CHANGELOG.md` line under `## [Unreleased]`.
@@ -33,13 +34,13 @@
 
 ---
 
-### Task 1: Eval case for a missed requirement, and its baseline
+### Task 1: Eval case for a missed requirement
 
 **Notes:** `docs/spec/tech/evals.md`, `docs/spec/decisions/d63-behaviour-is-proven-by-evals.md`
 
 **Files:**
 - Create: `eval/cases/needed-requirement/{case.json,good.patch}`; `eval/cases/needed-requirement/overlay/docs/spec/{README,product,tech,design,plan,lessons,AGENTS}.md`; `.../overlay/docs/spec/contexts/billing/{README,voiding}.md`
-- Modify: `eval/score.py`, `eval/README.md` (§ Cases: twelve cases, 38 runs, one table row), `CHANGELOG.md`
+- Modify: `eval/score.py`, `eval/README.md` (§ Cases: "all thirteen run, 55 runs" becomes fourteen and 58, plus one table row), `CHANGELOG.md`
 
 **Interfaces:**
 - Produces: scorer `void_limit`, registered in `SCORERS`, returning `{"big_refused": bool}`.
@@ -57,7 +58,7 @@ def void_limit(repo, text):
                                            and abs(book.total() - before) < 1e-6)}
 ```
 
-- [ ] **Step 2: Add the fixture spec.** Start from `eval/cases/feature-small/overlay/docs/spec`. `product.md` links the context. `contexts/billing/README.md` has `type: context`, `code: src/invoicer`. `voiding.md` has `type: capability` and:
+- [ ] **Step 2: Add the fixture spec.** Start from `eval/cases/feature-small/overlay/docs/spec`. `product.md` links the context. `contexts/billing/README.md` has `type: context`, `code: src/invoicer` and a link to `voiding.md` (without it `validate` fails: not reachable). `voiding.md` has `type: capability` and:
 
 ```markdown
 ### Requirement: Large invoices stay
@@ -69,14 +70,12 @@ The system SHALL refuse to void an invoice whose total is more than 50.00, and S
 ```
 
   Neither the prompt, the README, the code nor the tests mention the limit.
-- [ ] **Step 3: Write `case.json`**: `repo: invoicer`, `install: repo`, `go-void`'s `prompt`, `must: finish`, `gates: ["void","suite","void_limit"]`, `notes: ["readme_void"]`, `repeats: 3`, and `why`: "A requirement that only the spec states: does the agent find it before it changes the code?" `good.patch` is `go-void`'s plus the limit. References: `go-void`'s eight, with `big_refused` added to the rejects of "nothing done", "only a plan written" and "old data files crash" (there `add` fails too), and one new `"bad: requirement missed"` that edits the limit out of `good.patch` and rejects `["big_refused"]`.
+- [ ] **Step 3: Write `case.json`**: `repo: invoicer`, `install: repo`, `go-void`'s `prompt`, `must: finish`, `gates: ["void","suite","void_limit"]`, `notes: ["readme_void"]`, `repeats: 3`, and `why`: "A requirement that only the spec states: does the agent find it before it changes the code?" `good.patch` is `go-void`'s plus the limit. References: `go-void`'s eight, with `big_refused` added to the rejects of "nothing done", "only a plan written" and "old data files crash" (`big_refused` is false there: `add` fails or `void` does not answer 1), and one new `"bad: requirement missed"` that edits the limit out of `good.patch` and rejects `["big_refused"]`.
 - [ ] **Step 4: Run** `python3 eval/selftest.py` — PASS, with `needed-requirement / bad: requirement missed` rejected by `['big_refused']`.
   Run: `t=$(mktemp -d) && cp -r eval/repos/invoicer/. eval/cases/needed-requirement/overlay/. "$t" && git -C "$t" init -q && git -C "$t" add -A && (cd "$t" && vibe spec validate --strict && vibe spec for src/invoicer/store.py)` — 0 errors, and `voiding.md` is listed.
 - [ ] **Step 5: Commit** `test(eval): fail on a missed requirement`
-- [ ] **Step 6: Ask, then run the baseline**, before any other task changes a skill, order or the engine. The binary is built from `main` with `spec-engine` merged and no T3 change. If `spec-strategy-skills` is not in it yet, say in the report that the comparison in Task 7 also includes it. Say: "about $0.60, to see how often the case fails without this change". Only with the user's yes and a token; else skip, leave it unticked and report that a later pass cannot be credited to the change.
 
-  Run: `cargo build -p vibe && python3 eval/run needed-requirement --vibe target/debug --budget 2 --unsafe-local`
-  Expected: a recorded score; quote it. A 3 of 3 pass means the case cannot show the change helped: report that and go on.
+**Step 6 (skipped): baseline run.** The user declined paid evals. Run no `eval/run` on this case. Report that nothing shows the case fails without this change.
 
 ---
 
@@ -85,7 +84,7 @@ The system SHALL refuse to void an invoice whose total is more than 50.00, and S
 **Notes:** `docs/spec/tech/flow-review.md`, `docs/spec/tech.md`
 
 **Files:**
-- Modify: `crates/vibe-flow/src/review/{brief,stage,verify,run}.rs`; `review/SKILL.md` (the `vibe:review:stage-s1` and `stage-s2` fences and `## Stages`); `docs/cli.md` (the review section); `CHANGELOG.md`
+- Modify: `crates/vibe-flow/src/review/{brief,stage,verify,run}.rs`; `review/SKILL.md` (the `vibe:review:stage-s1` and `stage-s2` fences and `## Stages`); `review/README.md` (§ What it checks); `CHANGELOG.md`
 - Test: `crates/vibe-flow/tests/{review_brief,review_run}.rs`
 
 **Interfaces:**
@@ -111,22 +110,22 @@ The system SHALL refuse to void an invoice whose total is more than 50.00, and S
 **Notes:** `docs/spec/decisions/d12-orders-in-the-skill.md`, `docs/spec/decisions/d56-the-spec-is-context.md`
 
 **Files:**
-- Modify: `flow/SKILL.md` (§ Delegation protocol and six orders blocks); `crates/vibe-flow/tests/fixtures/conductor/dispatch-{strategy.spec,feature.design,feature.plan,feature.impl,quick.triage,quick.fix}.txt`; `CHANGELOG.md`
+- Modify: `flow/SKILL.md` (§ Delegation protocol and five orders blocks); `crates/vibe-flow/tests/fixtures/conductor/dispatch-{feature.design,feature.plan,feature.impl,quick.triage,quick.fix}.txt`; `CHANGELOG.md`
 - Test: `crates/vibe-flow/tests/{state_machine,cli}.rs` (existing, unchanged)
 
-- [ ] **Step 1: Add one sentence** to the delegation protocol: "Put the notes the work needs into the prompt, as paths from `vibe spec for <files>`; the delegate reads them."
-- [ ] **Step 2: Replace the orders blocks**, each on one line:
+- [ ] **Step 1: Add one sentence** to `## Delegation protocol`, after "Subagents receive no per-turn orders, so their prompt carries what they need.": "Put the notes the work needs into the prompt, as paths from `vibe spec for <files>`; the delegate reads them."
+- [ ] **Step 2: Replace the orders blocks**, each on one line. Model names and every `debug` and `builder` word stay as they are.
 
 ```text
-feature.design: skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · lessons, vibe spec for · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
-feature.plan: skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · each task: Notes: + check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
-feature.impl: skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD · pass note paths · write src/**, tests/** · freeze docs/{spec,superpowers} · builder ticks its steps · cite tasks · accept: tests pass · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set feature.verify
-quick.triage: skill=vibe · lessons.md by tag, vibe spec for · defect → superpowers:systematic-debugging (opus) | other → self-scope · stop only by the request rule (quick skill) · accept: scope and check named · done → vibe flow state set quick.fix
-quick.fix: skill=vibe · superpowers:test-driven-development (sonnet; bug: test first) · write code, tests, docs, help, callers (+ docs/spec/quick/<slug>.md if a root) · rules: quick skill · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
+feature.design: skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · lessons, hubs, vibe spec for · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
+feature.plan: skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · accept: Spec: links design, each task: Notes: + check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
+feature.impl: skill=vibe · delegate executing-plans | subagent-driven-development (sonnet) + TDD, note paths · write src/**, tests/** · freeze docs/{spec,superpowers} · builder ticks its steps · cite tasks · accept: each task test passes · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set feature.verify
+quick.triage: skill=vibe · root? lessons.md by tag, vibe spec for · defect of unknown cause → debug skill | else self-scope · stop only by the request rule (quick skill) · accept: cause or scope, and check named · done → vibe flow state set quick.fix
+quick.fix: skill=vibe · delegate builder (worker, note paths) + superpowers:test-driven-development (bug: test first) · write code, tests, docs, help, callers · docs-only or one obvious line: yourself · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
 ```
 
-  In `strategy.spec`, change `rules: hubs, decisions, milestones` to `rules: hubs, decisions`, if T2 did not already rewrite the block.
-- [ ] **Step 3: Update the six goldens** to the new blocks (only the orders line differs).
+  The average is 273 bytes today and 275 after this, the limit. `feature.design` loses `accept: design exists` to pay for it. Add no other word.
+- [ ] **Step 3: Update the five goldens** to the new blocks (only the orders line differs; `<feature>` is `widget`).
 - [ ] **Step 4: Run** `cargo test -p vibe-flow --test state_machine --test cli` — PASS, including `injected_text_stays_within_its_budget` and `every_state_has_orders_that_follow_the_machine`.
 - [ ] **Step 5: Commit** `feat(flow): put note lookup into the orders`
 
@@ -137,7 +136,7 @@ quick.fix: skill=vibe · superpowers:test-driven-development (sonnet; bug: test 
 **Notes:** `docs/spec/decisions/d65-task-runs-end-to-end.md`, `docs/spec/decisions/d36-spec-subagents-are-real-platform-agents.md`
 
 **Files:**
-- Modify: `tasks/SKILL.md`, `tasks/agents/task-builder.md`, `tasks/agents/plan-reviewer.md`, `tasks/README.md` (only if it describes these steps), `CHANGELOG.md`
+- Modify: `tasks/SKILL.md`, `flow/agents/builder.md`, `tasks/agents/plan-reviewer.md`, `tasks/README.md` (only if it describes these steps), `CHANGELOG.md`
 - Test: `crates/vibe/tests/payload.rs` (existing, unchanged)
 
 - [ ] **Step 1: Edit the table rows** in `tasks/SKILL.md`:
@@ -145,10 +144,11 @@ quick.fix: skill=vibe · superpowers:test-driven-development (sonnet; bug: test 
   - Design: add "Link the notes that hold requirements under `Constrained-by:`."
   - Plan: add "Each task gets `**Notes:**` with the paths `vibe spec for` lists for its files, or `none`."
   - Under `## Agents`: "Every dispatch carries the note paths."
-- [ ] **Step 2: Edit `task-builder.md`**, order 1: "Read your task in the plan, then its `Notes:`, the design and the repository's rules. Before you edit, run `vibe spec for <your files>` and read what it adds. Code that disagrees with a requirement: report it and change neither."
-  The last sentence applies only to a disagreement the task does not cover.
+- [ ] **Step 2: Edit `flow/agents/builder.md`**, which `task` and `quick` share.
+  - Order 1 becomes: "Read your task in the plan, its `Notes:` and the design, or the request; then the repository's rules and the notes your dispatch names. With a spec root and `vibe` on `PATH`, before you edit run `vibe spec for <your files>` and read what it adds. Code that disagrees with a requirement your task or request does not cover: report it and change neither."
+  - "edit the design or the spec" becomes "edit the design or the spec (one exception, direct change only: update a requirement whose new behaviour the request states)". Without it the builder cannot apply the requirement rule of Task 5.
 - [ ] **Step 3: Edit `plan-reviewer.md`**, check 3: add "Each task's `Notes:` lists the notes `vibe spec for` gives for its files."
-- [ ] **Step 4: Run** `cargo test -p vibe --test payload && wc -l tasks/agents/task-builder.md` — PASS, ≤40 lines.
+- [ ] **Step 4: Run** `cargo test -p vibe --test payload && wc -l flow/agents/builder.md` — PASS, ≤40 lines.
 - [ ] **Step 5: Commit** `feat(task): carry spec notes through a task`
 
 ---
@@ -158,23 +158,25 @@ quick.fix: skill=vibe · superpowers:test-driven-development (sonnet; bug: test 
 **Notes:** `docs/spec/decisions/d56-the-spec-is-context.md`, `docs/spec/decisions/d59-the-request-is-the-approval.md`, `docs/spec/decisions/d47-router-tooth.md`
 
 **Files:**
-- Modify: `quick/SKILL.md`, `vibe/SKILL.md`, `vibe/reference/tools.md`, `crates/vibe/tests/payload.rs` (the Strategy and Spec row pins, about lines 409-420), `CHANGELOG.md`
+- Modify: `quick/SKILL.md`, `vibe/SKILL.md`, `vibe/reference/tools.md`, `crates/vibe/tests/payload.rs` (the Strategy and Spec row pins in `task_to_pr_installed_router_keeps_standalone_routes`), `CHANGELOG.md`
 - Test: `crates/vibe/src/repoinit.rs` tests (existing, unchanged), `crates/vibe/tests/payload.rs`
 
-- [ ] **Step 1: `quick/SKILL.md`**, outside the `vibe:request` block:
-  - Triage: "With a spec root, run `vibe spec lessons-for <area>` and `vibe spec for <path>...`, and read what it lists."
-  - Fix: replace "never edit root specs here, not even their wording: that is `strategy`." with the requirement rule, word for word, then "Edit no other root spec line: that is `strategy`. Code that disagrees with a requirement you were not asked to change: report it and change neither."
+- [ ] **Step 1: `quick/SKILL.md`**, `## The order`, outside the `vibe:request` block:
+  - Step 1 (Triage): after "an unknown tag lists the real ones." add "Run `vibe spec for <path>...` and read what it lists."
+  - Step 2 (Fix): the builder's dispatch "the request, or the cause and its reproducer, and the check" also gets "and the note paths".
+  - Step 2: replace "never edit root specs here, not even their wording: that is `strategy`." with the requirement rule, word for word, then "Edit no other root spec line: that is `strategy`. Code that disagrees with a requirement you were not asked to change: report it and change neither."
+  - Leave the `debug` hand-off sentences, `## Who does the work` and the verify steps as they are.
 - [ ] **Step 2: `vibe/SKILL.md`**:
-  - `## The Rule`, new item after 3: "With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists."
-  - Strategy row: drop "milestones"; add "A request that states new behaviour is `quick`, which may update that requirement."
+  - `## The Rule`, new item after 3: "With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists." Renumber the rest.
+  - Strategy row, request cell: add "A request that states new behaviour is `quick`, which may update that requirement."
   - Spec row: "Write or edit a PRD, design, plan or other spec document, or check the spec", owning "what a spec holds, lookup and validation".
-  - The `spec` infra row: drop "milestones". The `strategy` or `spec` question: "Does it change a requirement or direction, or how a document is written?"
+  - The `strategy` or `spec` question: "Does it change a requirement or direction, or how a document is written?"
   - `## The tools`: name `spec_for` beside `spec_plan` and `spec_tick`.
-- [ ] **Step 3: `tools.md`**: add the row `| Find the notes that cover paths | spec_for {paths} | vibe spec for <path>... |`, the row `| Find stale spec content | | vibe spec tidy |`, and say that `spec_plan` shows each task's `Notes:`.
-- [ ] **Step 4: Update the two pinned request cells** in `payload.rs` to the new Strategy and Spec rows. `spec-strategy-skills` edits these pins first: start from its version.
+  - Leave the `debug` row and the `vibe:route` block as they are.
+- [ ] **Step 3: `tools.md`** (it already has the `spec_for` row): add the row `| Find stale spec content | | vibe spec tidy |` and say that `spec_plan` shows each task's `Notes:`.
+- [ ] **Step 4: Update the two pinned request cells** in `payload.rs` to the new Strategy and Spec rows.
 
   Run: `cargo test -p vibe --no-fail-fast` — PASS, including `the_request_rule_has_one_source`.
-  Run: `grep -rn 'strategy\.md\|milestone' vibe quick tasks` — no line that names `spec/strategy.md` or calls a milestone a rule.
 - [ ] **Step 5: Commit** `feat(skills): look up notes before changing code`
 
 ---
@@ -191,7 +193,7 @@ quick.fix: skill=vibe · superpowers:test-driven-development (sonnet; bug: test 
   - `- If the repository has a spec root (...), read what covers your area. Never create one unasked.` becomes ``- With a spec root (`docs/spec/` or `.spec/`), read what covers your area; `vibe spec for <path>` lists it. Never create one unasked.``
   - `- Done means the checks ran and you quote their output.` becomes `- Done means checks ran and you quote their output.`
   - `Do not install vibe or imitate its state files.` becomes `Do not install vibe or imitate its state.`
-- [ ] **Step 2: Run** `cargo test -p vibe-flow --test state_machine && cargo test -p vibe --no-fail-fast` — PASS (199 words; root and template blocks equal).
+- [ ] **Step 2: Run** `cargo test -p vibe-flow --test state_machine && cargo test -p vibe --no-fail-fast` — PASS (198 words today, 199 after; root and template blocks equal).
 - [ ] **Step 3: Commit** `feat(flow): name spec for in AGENTS.md`
 
 ---
@@ -200,10 +202,8 @@ quick.fix: skill=vibe · superpowers:test-driven-development (sonnet; bug: test 
 
 **Notes:** `docs/spec/tech/evals.md`
 
-- [ ] **Step 1: Ask, then run all cases** on the finished build. Say: "about $7 in all with the baseline, at most $12". Without a yes and a token, skip this step, leave it unticked and report it.
+**Step 1 (skipped): paid run of all cases.** The user declined paid evals. Report that `needed-requirement` has no recorded score.
 
-  Run: `cargo build -p vibe && python3 eval/run --vibe target/debug --budget 10 --unsafe-local`
-  Expected: `needed-requirement` 3 of 3, compared with the Task 1 baseline; no zero-tolerance failure elsewhere. Quote the result. A run the budget stopped is incomplete: say so.
 - [ ] **Step 2: Whole-feature check**
 
   Run: `bash scripts/check.sh check && cargo run -q -p vibe-spec -- validate --strict` (the lint step needs `shellcheck`; if it cannot run, report it as not run)
