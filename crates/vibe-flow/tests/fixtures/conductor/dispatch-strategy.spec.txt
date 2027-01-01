@@ -1,4 +1,4 @@
 orders:
 skill=vibe · load strategy: write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
 model: sonnet
-write surface: docs/spec/product.md, docs/spec/tech.md, docs/spec/design.md, docs/spec/plan.md, docs/spec/lessons.md, docs/spec/contexts/**, docs/spec/decisions/*, docs/spec/tech/**
+write surface: docs/spec/product.md, docs/spec/tech.md, docs/spec/design.md, docs/spec/plan.md, docs/spec/lessons.md, docs/spec/contexts/**, docs/spec/concepts/**, docs/spec/decisions/**, docs/spec/tech/**, docs/spec/questions/**, docs/spec/areas/**, docs/spec/flows/**, docs/spec/platform/**, docs/spec/parts/**
