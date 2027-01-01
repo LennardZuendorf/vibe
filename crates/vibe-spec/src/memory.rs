@@ -334,8 +334,14 @@ fn title_of(text: &str) -> String {
     }
 }
 
+/// The topic file that `topic` names; `None` for `lessons.md`, which the name
+/// `lessons` means too.
+fn named(topic: Option<&str>) -> Option<&str> {
+    topic.filter(|t| *t != "lessons")
+}
+
 fn topic_file(topic: Option<&str>) -> Result<String, SpecError> {
-    let Some(topic) = topic else {
+    let Some(topic) = named(topic) else {
         return Ok("lessons.md".into());
     };
     let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
@@ -445,11 +451,12 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     if id.is_empty() {
         return Err(invalid("the first line needs a letter or a digit"));
     }
-    let file = topic_file(note.topic.as_deref())?;
+    let topic = named(note.topic.as_deref());
+    let file = topic_file(topic)?;
     let path = home.dir.join(&file);
     let _lock = guest_lock(home)?;
     let new = !path.is_file();
-    if new && note.topic.is_some() {
+    if new && topic.is_some() {
         room_for_topic(&home.dir)?;
     }
     if let Some(old) = read_dir(&home.dir).into_iter().find(|e| e.id == id) {
@@ -460,10 +467,10 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     }
     let today = crate::text::today_utc();
     let mut text = if new {
-        new_file(note.topic.as_deref(), note.description.as_deref())
+        new_file(topic, note.description.as_deref())
     } else {
         let old = std::fs::read_to_string(&path).map_err(|e| unwritable(&path, &e))?;
-        match note.topic {
+        match topic {
             Some(_) => touched(old, &today),
             None => old,
         }
@@ -479,7 +486,7 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     if !applies.is_empty() {
         text.push_str(&format!("**Applies:** {applies}\n"));
     }
-    if let Some(topic) = &note.topic {
+    if let Some(topic) = topic {
         text.push_str(&format!("**Tags:** {topic}\n"));
     }
     text.push_str(&format!("**Date:** {today}\n"));
@@ -569,7 +576,10 @@ fn selected(entry: &Entry, query: &Query) -> bool {
     }) && query
         .topic
         .as_deref()
-        .is_none_or(|topic| entry.file == format!("lessons/{topic}.md"))
+        .is_none_or(|topic| match named(Some(topic)) {
+            Some(topic) => entry.file == format!("lessons/{topic}.md"),
+            None => entry.file == "lessons.md",
+        })
 }
 
 /// The backticked paths of the `**Files:**` block of a task section, with
@@ -1212,7 +1222,7 @@ pub fn relocate(
     topic: &str,
     description: Option<&str>,
 ) -> Result<Saved, SpecError> {
-    let target = topic_file(Some(topic).filter(|t| *t != "lessons"))?;
+    let target = topic_file(Some(topic))?;
     let mut warning = None;
     change(home, None, || {
         let files = load(&home.dir)?;
@@ -1222,7 +1232,7 @@ pub fn relocate(
             return Err(invalid(format!("lesson {id} is in {target} already")));
         }
         let old = read_if_any(&home.dir.join(&target))?;
-        let new_topic = Some(topic).filter(|_| target != "lessons.md");
+        let new_topic = named(Some(topic));
         if old.is_none() && new_topic.is_some() {
             room_for_topic(&home.dir)?;
         }

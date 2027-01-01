@@ -1107,3 +1107,28 @@ fn a_move_that_leaves_no_path_warns() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.stderr.contains("no path finds"), "{}", out.stderr);
 }
+
+#[test]
+fn the_topic_lessons_is_lessons_md() {
+    let f = spec_fixture("memory-topic-lessons");
+    let out = memory(
+        &f,
+        &f.code,
+        &[
+            "learn",
+            "Quote paths",
+            "--topic",
+            "lessons",
+            "--applies",
+            "a.sh",
+        ],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!f.code.join("docs/spec/lessons").exists());
+    let text = std::fs::read_to_string(f.code.join("docs/spec/lessons.md")).unwrap();
+    assert!(text.starts_with("# Lessons\n\n### Quote paths\n"), "{text}");
+    assert!(!text.contains("**Tags:**"), "{text}");
+    let out = memory(&f, &f.code, &["for", "a.sh", "--topic", "lessons"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.text().contains("quote-paths"), "{}", out.text());
+}
