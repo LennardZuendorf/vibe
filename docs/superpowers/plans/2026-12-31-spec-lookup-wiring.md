@@ -139,17 +139,17 @@ quick.fix: skill=vibe · delegate builder (worker, note paths) + superpowers:tes
 - Modify: `tasks/SKILL.md`, `flow/agents/builder.md`, `tasks/agents/plan-reviewer.md`, `tasks/README.md` (only if it describes these steps), `CHANGELOG.md`
 - Test: `crates/vibe/tests/payload.rs` (existing, unchanged)
 
-- [ ] **Step 1: Edit the table rows** in `tasks/SKILL.md`:
+- [x] **Step 1: Edit the table rows** in `tasks/SKILL.md`:
   - Explore: add "Run `vibe spec for` on the files the brief touches and give the agents the note paths."
   - Design: add "Link the notes that hold requirements under `Constrained-by:`."
   - Plan: add "Each task gets `**Notes:**` with the paths `vibe spec for` lists for its files, or `none`."
   - Under `## Agents`: "Every dispatch carries the note paths."
-- [ ] **Step 2: Edit `flow/agents/builder.md`**, which `task` and `quick` share.
+- [x] **Step 2: Edit `flow/agents/builder.md`**, which `task` and `quick` share.
   - Order 1 becomes: "Read your task in the plan, its `Notes:` and the design, or the request; then the repository's rules and the notes your dispatch names. With a spec root and `vibe` on `PATH`, before you edit run `vibe spec for <your files>` and read what it adds. Code that disagrees with a requirement your task or request does not cover: report it and change neither."
   - "edit the design or the spec" becomes "edit the design or the spec (one exception, direct change only: update a requirement whose new behaviour the request states)". Without it the builder cannot apply the requirement rule of Task 5.
-- [ ] **Step 3: Edit `plan-reviewer.md`**, check 3: add "Each task's `Notes:` lists the notes `vibe spec for` gives for its files."
-- [ ] **Step 4: Run** `cargo test -p vibe --test payload && wc -l flow/agents/builder.md` — PASS, ≤40 lines.
-- [ ] **Step 5: Commit** `feat(task): carry spec notes through a task`
+- [x] **Step 3: Edit `plan-reviewer.md`**, check 3: add "Each task's `Notes:` lists the notes `vibe spec for` gives for its files."
+- [x] **Step 4: Run** `cargo test -p vibe --test payload && wc -l flow/agents/builder.md` — PASS, ≤40 lines.
+- [x] **Step 5: Commit** `feat(task): carry spec notes through a task`
 
 ---
 
