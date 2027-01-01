@@ -26,6 +26,8 @@ fn flow_root(name: &str) -> vibe_core::testscratch::Scratch {
         fs::create_dir_all(&dir).unwrap();
         fs::copy(&skill, dir.join("SKILL.md")).unwrap();
     }
+    support::seed_skill(&root, "quick");
+    support::seed_skill(&root, "strategy");
     root
 }
 

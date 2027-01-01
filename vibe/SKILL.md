@@ -57,7 +57,8 @@ Take the first row that matches. When the work also needs a later row, load that
 
 | The request | Load | It owns |
 |---|---|---|
-| About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
+| About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `quick`, `strategy`, else `flow` | that state's orders and moves |
+| `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine and the gates |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
 | Change direction, principles, requirements, decisions or other spec rules, or settle a tension note. A request that states new behaviour is `quick`, which may update that requirement. | `strategy` | the strategy track and the two `strategy.*` states |
 | "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
@@ -70,17 +71,17 @@ Take the first row that matches. When the work also needs a later row, load that
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.
 
-`strategy` and `quick` are the entry arcs: load them when the work starts from nothing. `flow`
-takes over once the cursor moves. `spec` and `flow` are not alternatives. `flow` sequences the
-work and hands its spec states to `spec`; `spec` decides what the rules are, `flow` decides when
-they are written. `review` is called by `flow`'s verify state, and can also be loaded directly to
+`strategy` and `quick` are the entry arcs: load them when the work starts from nothing. Each keeps
+its own states once the cursor moves; `flow` keeps the feature and setup states. `spec` says what
+a spec holds, and `strategy` decides when its rules change. `review` is called by the verify
+states, and can also be loaded directly to
 review a change outside a flow. `task` runs a flow from a brief to a pull request; it does not replace it.
 
 **If two rows seem to fit, ask:**
 
 - `quick` or `task`? Did they ask for the change, or for a feature to be planned first or taken to a pull request? The change is `quick`, whatever its size. A feature to plan first or to deliver as a pull request is `task`.
 - `strategy` or `spec`? Does it change a requirement or direction, or how a document is written? A requirement or direction is `strategy`.
-- `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering is `flow`; the rest is `task`.
+- `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering takes the first row; the rest is `task`.
 
 ## The tools
 

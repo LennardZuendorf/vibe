@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Use on /flow, to continue, approve or abort a flow, or to set up or repair vibe.
+  Use on /flow, to continue, approve or abort a feature or setup flow, or to set up or repair vibe.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -22,9 +22,9 @@ workflow. It keeps two records apart: `docs/spec/` is durable memory — what th
 and the rules — and `.vibe/run/flow/state.json` is the disposable cursor: which state runs next.
 
 Ten skills ship together. `vibe` is the root: it routes and owns precedence. `spec` writes the
-spec root only. This skill, `flow`, owns the cursor once a flow starts, plus the continuation
-arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
-each with its own skill. `review` holds the severity rubric and the verdict contract. `task`
+spec root only. This skill, `flow`, owns the `setup` and `feature` states: their orders, their cursor moves and
+the continuation arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
+each with its own skill that holds its states, orders and cursor moves. `vibe flow` keeps the shared cursor. `review` holds the severity rubric and the verdict contract. `task`
 takes a feature from a brief to a pull request. `config` owns the store every host is projected from. `debug` finds and proves a cause that reading cannot show. `memory` owns the lessons.
 Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
 
@@ -86,7 +86,7 @@ A Claude Code on the web session starts in a fresh container, so the environment
 
 ## strategy
 
-The entry arc from nothing is the `strategy` skill: it owns the rules track and the two `strategy.*` states, and needs a spec root. Load it to start that direction. This skill keeps the cursor and the orders.
+The entry arc from nothing is the `strategy` skill: it owns the rules track and the two `strategy.*` states, and needs a spec root. Load it to start that direction. It holds their orders and moves. This skill keeps the cursor.
 
 ## feature
 
@@ -110,11 +110,11 @@ Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or r
 
 ## quick
 
-The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states and the request rule.
+The entry arc for a direct request is the `quick` skill: it owns the `quick.*` states, their orders and moves, and the request rule. This skill keeps the cursor.
 
 ## verify
 
-Run the real checks, then review the change with `vibe flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe flow review start`, then `vibe flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+Run the real checks (`superpowers:verification-before-completion`), then review the change with `vibe flow review --record`: it spawns headless reviewer and verifier agents and derives the verdict `passed`, `gaps_found`, or `human_needed` into the state receipt. For a long run, use `vibe flow review start`, then `vibe flow review fetch <run> --wait 60`. If `review` asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
 
 Fallback only when vibe review says the host cannot enforce a capability, or no host is named: review with code-reviewer (opus), write the receipt without run:, with `verdict:` and `independent: false` in its frontmatter, and state independent: false at the gate. Any other failure is not a verdict.
 Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point.
@@ -156,8 +156,8 @@ You conduct; delegates build. A direct request is its own approval. You edit onl
 
 ## Orders (D12)
 
-Per-turn orders, one byte-stable block per skill-owning state; only `<feature>` interpolates.
-`vibe flow orders` resolves the current one.
+Per-turn orders, one byte-stable block per state that links `vibe`; only `<feature>` interpolates.
+The `strategy.*` and `quick.*` blocks are in those skills. `vibe flow orders` resolves the current one.
 
 <!-- vibe:orders:setup.detect -->
 skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md block, adapters · report missing/present · preflight plugins · write nothing · accept: report lists both · done → vibe flow state set setup.apply
@@ -165,14 +165,6 @@ skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md bloc
 
 <!-- vibe:orders:setup.apply -->
 skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe flow state set idle
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:strategy.brainstorm -->
-skill=vibe · load strategy: align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:strategy.spec -->
-skill=vibe · load strategy: write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.design -->
@@ -193,16 +185,4 @@ skill=vibe · delegate verification-before-completion · vibe flow review --reco
 
 <!-- vibe:orders:feature.compound -->
 skill=vibe · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (opus) · accept: cursor idle
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:quick.triage -->
-skill=vibe · vibe memory for <path> · root? vibe spec for · unknown cause → debug skill | else self-scope · stop only by request rule (quick) · accept: cause or scope + check named · done → vibe flow state set quick.fix
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:quick.fix -->
-skill=vibe · delegate builder (worker, note paths) + superpowers:test-driven-development (bug: test first) · write code, tests, docs, help, callers · docs-only or one obvious line: yourself · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:quick.verify -->
-skill=vibe · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why>, reflect | gaps → vibe flow state set quick.fix
 <!-- /vibe:orders -->

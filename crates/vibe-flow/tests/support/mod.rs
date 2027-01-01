@@ -61,6 +61,14 @@ pub fn root(name: &str) -> vibe_core::testscratch::Scratch {
     root
 }
 
+/// Installs a shipped workflow skill beside `root`'s data home.
+pub fn seed_skill(root: &Path, name: &str) {
+    let dir = root.join(".agents").join("skills").join(name);
+    fs::create_dir_all(&dir).expect("skill dir");
+    let source = manifest().join(format!("../../{name}/SKILL.md"));
+    fs::copy(source, dir.join("SKILL.md")).expect("copy skill");
+}
+
 /// The shipped policy's bytes.
 pub fn shipped_policy() -> String {
     fs::read_to_string(manifest().join("../../flow/content/policy.json")).expect("shipped policy")

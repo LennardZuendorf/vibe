@@ -124,6 +124,32 @@ fn check_machine(vibe_dir: &Path, jq_present: bool) -> String {
     ok("machine", "state-machine.json present")
 }
 
+/// A warning for each state whose skill has no orders block to print.
+fn check_orders(paths: &crate::paths::FlowPaths) -> String {
+    let Ok(machine) = Machine::load_paths(paths) else {
+        return String::new();
+    };
+    let text = |value: Option<&serde_json::Value>| {
+        value
+            .and_then(serde_json::Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    machine
+        .state_keys()
+        .iter()
+        .filter(|state| text(machine.inject(state)).is_none())
+        .filter_map(|state| Some((state, text(machine.skill(state))?)))
+        .filter(|(state, skill)| crate::orders::block(paths, skill, state).is_none())
+        .map(|(state, skill)| {
+            warn(
+                "orders",
+                &format!("{state}: no orders block in the `{skill}` skill"),
+            )
+        })
+        .collect()
+}
+
 /// The core checks for a repository whose flow data is the binary's own: there is no data
 /// home to look at, so the data, the machine and the cursor are read the way the hooks read
 /// them (in-process, through [`crate::paths::FlowPaths`]).
@@ -147,6 +173,7 @@ fn check_embedded(paths: &crate::paths::FlowPaths) -> String {
         Ok(_) => ok("machine", "state-machine.json embedded"),
         Err(_) => warn("machine", "the embedded state-machine.json is not valid"),
     });
+    lines.push_str(&check_orders(paths));
     lines.push_str(&check_cursor(paths));
     lines
 }
@@ -577,6 +604,7 @@ pub fn run(paths: &crate::paths::FlowPaths, options: &Options) -> Outcome {
     stdout.push_str(&check_link_or_dir("core.spec", &skills_dir.join("spec")));
     stdout.push_str(&check_link_or_dir("core.vibe", vibe_dir));
     stdout.push_str(&check_machine(vibe_dir, jq.0));
+    stdout.push_str(&check_orders(paths));
     stdout.push_str(&check_cursor(paths));
     let adapter = check_adapter(&root);
     stdout.push_str(&adapter.lines);
@@ -630,6 +658,12 @@ mod tests {
     fn a_complete_old_install_reports_ok_lines_in_order() {
         let root = scratch("ok");
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
+        for name in ["quick", "strategy"] {
+            copy(
+                &format!("{name}/SKILL.md"),
+                &root.join(format!(".agents/skills/{name}/SKILL.md")),
+            );
+        }
         copy(
             "flow/state-machine.json",
             &root.join(".agents/skills/vibe/state-machine.json"),

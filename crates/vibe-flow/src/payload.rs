@@ -319,6 +319,10 @@ mod tests {
             &root.join(".agents/skills/vibe/state-machine.json"),
         );
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
+        copy(
+            "quick/SKILL.md",
+            &root.join(".agents/skills/quick/SKILL.md"),
+        );
         let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
         (root, paths)
     }
@@ -423,7 +427,7 @@ mod tests {
         assert_eq!(refreshed.seq, 1);
         assert!(refreshed.level.contains("quick.fix"), "{}", refreshed.level);
         assert!(
-            refreshed.edge.starts_with("skill=vibe"),
+            refreshed.edge.starts_with("skill=quick"),
             "{}",
             refreshed.edge
         );

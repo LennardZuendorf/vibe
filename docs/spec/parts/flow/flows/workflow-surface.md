@@ -1,6 +1,6 @@
 ---
 type: flow
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Workflow Surface
@@ -57,4 +57,4 @@ flowchart LR
     classDef key fill:#E4E4E7,color:#18181B,stroke:#A1A1AA,stroke-width:2px
 ```
 
-Each state has an orders block in `flow/SKILL.md`. `vibe flow orders` prints the block for the current state.
+Each state's orders block lives in the skill that the machine names for it: `quick`, `strategy`, or `flow` for `setup.*` and `feature.*`. `vibe flow orders` prints the block for the current state.

@@ -123,6 +123,30 @@ pub fn run(paths: &FlowPaths, arg: Option<&str>) -> Outcome {
     Outcome::new(0, line(&orders_text(paths, state, &feature)), String::new())
 }
 
+/// The orders block for `state`, from the first copy of `skill` that has one.
+pub fn block(paths: &FlowPaths, skill: &str, state: &str) -> Option<String> {
+    let disk =
+        |name: &str| std::fs::read_to_string(skills_dir(paths).join(name).join("SKILL.md")).ok();
+    let copies = if skill == "vibe" {
+        // Some supported installs split the machine and legacy flow skill.
+        // A router has no orders block, so it cannot impersonate flow here.
+        let data = paths.read_data("SKILL.md").ok();
+        [
+            data.and_then(|bytes| String::from_utf8(bytes).ok()),
+            disk("vibe"),
+        ]
+    } else if paths.uses_embedded() {
+        [paths.embedded_skill(skill), disk(skill)]
+    } else {
+        [disk(skill), paths.embedded_skill(skill)]
+    };
+    copies.into_iter().flatten().find_map(|text| {
+        let block = extract(&text, &format!("vibe:orders:{state}"))?;
+        let block = strip_trailing_newlines(&block);
+        (!block.is_empty()).then(|| block.to_string())
+    })
+}
+
 /// The resolved orders text for `state`, without a trailing newline.
 pub fn orders_text(paths: &FlowPaths, state: &str, feature: &Value) -> String {
     let machine = Machine::load_paths(paths).ok();
@@ -137,30 +161,8 @@ pub fn orders_text(paths: &FlowPaths, state: &str, feature: &Value) -> String {
             .skill(state)
             .and_then(Value::as_str)
             .filter(|text| !text.is_empty());
-        if let Some(skill) = skill {
-            let primary = if skill == "vibe" {
-                paths
-                    .read_data("SKILL.md")
-                    .ok()
-                    .and_then(|bytes| String::from_utf8(bytes).ok())
-            } else {
-                paths.embedded_skill(skill).or_else(|| {
-                    std::fs::read_to_string(skills_dir(paths).join(skill).join("SKILL.md")).ok()
-                })
-            };
-            // Some supported installs split the machine and legacy flow skill.
-            // A router has no orders block, so it cannot impersonate flow here.
-            let legacy = (skill == "vibe")
-                .then(|| std::fs::read_to_string(skills_dir(paths).join("vibe/SKILL.md")).ok())
-                .flatten();
-            for text in [primary, legacy].into_iter().flatten() {
-                if let Some(block) = extract(&text, &format!("vibe:orders:{state}")) {
-                    let block = strip_trailing_newlines(&block);
-                    if !block.is_empty() {
-                        return interpolate(block, feature);
-                    }
-                }
-            }
+        if let Some(found) = skill.and_then(|skill| block(paths, skill, state)) {
+            return interpolate(&found, feature);
         }
         let inline = machine
             .inject(state)
@@ -356,6 +358,10 @@ mod tests {
             &root.join(".agents/skills/vibe/state-machine.json"),
         );
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
+        copy(
+            "quick/SKILL.md",
+            &root.join(".agents/skills/quick/SKILL.md"),
+        );
         let content = root.join(".agents/skills/vibe/content");
         fs::create_dir_all(&content).expect("content dir");
         fs::write(
@@ -429,7 +435,7 @@ mod tests {
         let (root, paths) = installed("arg");
         write_cursor(&root, "idle", "");
         let out = run(&paths, Some("quick.fix"));
-        assert!(out.stdout.starts_with("skill=vibe"), "{}", out.stdout);
+        assert!(out.stdout.starts_with("skill=quick"), "{}", out.stdout);
     }
 
     #[test]
@@ -457,10 +463,10 @@ mod tests {
         let (root, paths) = installed("unclosed");
         fs::write(
             root.join(".agents/skills/vibe/SKILL.md"),
-            "<!-- vibe:orders:quick.verify -->\nsecret tail\n",
+            "<!-- vibe:orders:feature.verify -->\nsecret tail\n",
         )
         .expect("skill");
-        write_cursor(&root, "quick.verify", "");
+        write_cursor(&root, "feature.verify", "");
         let out = run(&paths, None);
         assert!(!out.stdout.contains("secret tail"), "{}", out.stdout);
         assert_eq!(out.stdout, format!("{GENERIC_FALLBACK}\n"));

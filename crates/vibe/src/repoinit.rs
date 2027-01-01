@@ -650,18 +650,22 @@ mod tests {
         }
         assert_eq!(rule(crate::store::house::RULES), source);
 
-        let block = |opener: &str, closer: &str| {
-            let (_, rest) = FLOW.split_once(opener).expect("opener");
+        let block = |text: &'static str, opener: &str, closer: &str| {
+            let (_, rest) = text.split_once(opener).expect("opener");
             rest.split_once(closer).expect("closer").0
         };
         for (name, text) in [
             (
                 "quick.triage orders",
-                block("<!-- vibe:orders:quick.triage -->", "<!-- /vibe:orders -->"),
+                block(
+                    QUICK,
+                    "<!-- vibe:orders:quick.triage -->",
+                    "<!-- /vibe:orders -->",
+                ),
             ),
             (
                 "doctrine",
-                block("<!-- vibe:doctrine -->", "<!-- /vibe:doctrine -->"),
+                block(FLOW, "<!-- vibe:doctrine -->", "<!-- /vibe:doctrine -->"),
             ),
         ] {
             assert!(text.contains("request rule"), "{name}: {text}");

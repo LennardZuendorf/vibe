@@ -1,5 +1,5 @@
 {
-  "$comment": "vibe flow state machine. Static source of truth for the flow. States are compound <flow>.<phase> keys. Under D12 the per-turn orders are NOT stored here: skill-owning states carry inject:null and the orders live in the linked vibe skill's SKILL.md `## Orders (D12)` section (a <!-- vibe:orders:<state> --> block), resolved by `vibe flow orders`. Only `idle` keeps an inline inject (skill-less fallback). The orders block is byte-stable; only <feature> interpolates, so the per-turn inject stays prompt-cache safe. `vibe flow state set` is the only sanctioned writer of state.json. A single top-level `style` note governs output density for every state.",
+  "$comment": "vibe flow state machine. Static source of truth for the flow. States are compound <flow>.<phase> keys. Under D12 the per-turn orders are NOT stored here: skill-owning states carry inject:null and the orders live in the `## Orders (D12)` section of the skill that the state names (`vibe` means the flow skill) (a <!-- vibe:orders:<state> --> block), resolved by `vibe flow orders`. Only `idle` keeps an inline inject (skill-less fallback). The orders block is byte-stable; only <feature> interpolates, so the per-turn inject stays prompt-cache safe. `vibe flow state set` is the only sanctioned writer of state.json. A single top-level `style` note governs output density for every state.",
   "version": "1",
   "initial": "idle",
   "flows": ["idle", "setup", "strategy", "feature", "quick"],
@@ -47,7 +47,7 @@
     },
 
     "strategy.brainstorm": {
-      "skill": "vibe",
+      "skill": "strategy",
       "delegates": ["superpowers:brainstorming"],
       "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
       "writes": [],
@@ -56,7 +56,7 @@
       "exit": "direction is clear enough to write into root specs"
     },
     "strategy.spec": {
-      "skill": "vibe",
+      "skill": "strategy",
       "delegates": ["spec"],
       "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
       "writes": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
@@ -112,7 +112,7 @@
     },
 
     "quick.triage": {
-      "skill": "vibe",
+      "skill": "quick",
       "delegates": ["vibe:debugger"],
       "reads": ["docs/spec/lessons.md"],
       "writes": ["marked probes", "one reproducer"],
@@ -121,7 +121,7 @@
       "exit": "root cause or scope identified, with the check that proves it"
     },
     "quick.fix": {
-      "skill": "vibe",
+      "skill": "quick",
       "delegates": ["vibe:builder", "superpowers:test-driven-development", "superpowers:receiving-code-review"],
       "reads": ["docs/spec/lessons.md"],
       "writes": ["src/**", "tests/**", "docs, help text and callers", "docs/spec/quick/<slug>.md"],
@@ -130,7 +130,7 @@
       "exit": "change implemented with its tests; docs, help text and callers updated; simplify pass recorded for a code change"
     },
     "quick.verify": {
-      "skill": "vibe",
+      "skill": "quick",
       "delegates": ["superpowers:verification-before-completion", "code-reviewer"],
       "reads": ["src/**", "tests/**"],
       "writes": [".vibe/run/flow/evidence/quick.md", "docs/spec/lessons.md"],

@@ -13,8 +13,8 @@ metadata:
 # strategy — how the spec changes
 
 The entry arc for changing what the product is. `vibe` routes here. This skill is the one home
-of how the spec's rules change; [`spec`](../spec/SKILL.md) says what a spec holds. `flow` owns
-the cursor, the state machine, the gates and the per-turn orders.
+of how the spec's rules change; [`spec`](../spec/SKILL.md) says what a spec holds. This skill holds the orders and moves of
+`strategy.brainstorm` and `strategy.spec`. `vibe flow` keeps the cursor, the gate and the write rules.
 
 ## Rules and description
 
@@ -50,6 +50,21 @@ This track needs a spec root. `vibe spec root` prints it. A spec-less repo has n
 track: offer `vibe spec init` once, never create a root unasked, and route a bounded
 change to `quick`. If the direction narrows to one feature, hand it to `task`.
 
+## Moves
+
+| From | To | Command |
+|---|---|---|
+| `idle` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` |
+| `strategy.brainstorm` | `strategy.spec` | `vibe flow state set strategy.spec --confirm`, after approval |
+| `strategy.spec` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` |
+| either | `idle` | `vibe flow state set idle`: finish or abort |
+
+To resume, `vibe flow status` prints where the work is and `vibe flow orders` prints what the current state asks
+for. Never hand-edit `.vibe/run/flow/state.json`.
+
+If a delegate is unavailable, say so and do the step inline, once. Doing it yourself by choice needs the
+user's explicit word. Set the model on every dispatch; the repository's instructions name it.
+
 ## 1. Align
 
 Run `vibe flow state set strategy.brainstorm`, then delegate
@@ -71,6 +86,10 @@ Name each requirement or decision that changes or goes.
 
 A wording fix needs no second question: the request is the approval.
 
+Approval is the user's own words: a literal reply naming the gate (`approve direction`) or a clear yes to the
+question above. Silence, another gate, another agent, a standing instruction not to ask, or your own judgement
+is not approval.
+
 The `strategy.brainstorm>strategy.spec` gate is human. Cross it only after that approval, with
 `vibe flow state set strategy.spec --confirm`.
 
@@ -85,7 +104,8 @@ In `strategy.spec`, delegate `spec` (sonnet).
 3. Bump `updated:` on every file written, and run `vibe spec validate --strict`.
 4. Name what is agreed but not built.
 5. Save a lesson with `vibe memory learn "<rule>"` when a durable one surfaced. Then run
-   `vibe memory tidy`; when it has findings, say so in one line.
+   `vibe memory tidy`; when it has findings, say so in one line. Refresh the rules digest with
+   `vibe flow render active-rules --write`.
 
 Which state may write which file is in the rendered `vibe:rules` block of `AGENTS.md`.
 
@@ -115,12 +135,19 @@ The arc is done only when all of these hold:
 - the root hubs state the direction, and no feature detail or backlog leaked into them;
 - a durable lesson is recorded if one surfaced.
 
-Report the verdict, then `vibe flow state set idle`. If the direction needs another pass,
+Report the verdict, then `vibe flow state set idle`. Then run `vibe reflect`, give its open questions to one
+small subagent, and store its answers with `vibe reflect answer <report> --file <answers.json>`. If the direction needs another pass,
 go back to `strategy.brainstorm`; do not leave the cursor in `strategy.spec` without a
 verdict.
 
-## Hand back to the machine
+## Orders (D12)
 
-For the cursor, the legal transitions, the gates and the per-turn orders, read `flow`.
-`vibe flow status` prints where the work is and `vibe flow orders` prints what the current
-state asks for. Never hand-edit `.vibe/run/flow/state.json`.
+Per-turn orders, one byte-stable block per state. `vibe flow orders` prints the current one.
+
+<!-- vibe:orders:strategy.brainstorm -->
+skill=strategy · align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
+<!-- /vibe:orders -->
+
+<!-- vibe:orders:strategy.spec -->
+skill=strategy · write · delegate spec (sonnet) · rules: hubs, contexts, decisions · resolve or carry tensions · accept: vibe spec validate --strict passes · lesson? tag in lessons.md, regen rules · done → vibe flow state set idle
+<!-- /vibe:orders -->

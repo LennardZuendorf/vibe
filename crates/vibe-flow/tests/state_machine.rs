@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! The shipped state machine agrees with itself and with the orders in `flow/SKILL.md`.
+//! The shipped state machine agrees with itself and with the orders in the skill each state names.
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
@@ -54,13 +54,37 @@ fn block(text: &str, open: &str, close: &str) -> String {
         .join("\n")
 }
 
-/// A state's orders: its block in `SKILL.md`; idle's sit in the machine.
-fn orders(machine: &Value, skill: &str, state: &str) -> String {
+/// The `SKILL.md` that a state's machine entry names; `vibe` and `null` mean the flow skill.
+fn skill_text(machine: &Value, state: &str) -> String {
+    match machine["states"][state]["skill"].as_str() {
+        None | Some("vibe") => read("flow/SKILL.md"),
+        Some(name) => read(&format!("{name}/SKILL.md")),
+    }
+}
+
+/// A state's orders: its block in the owning skill; idle's sit in the machine.
+fn orders(machine: &Value, state: &str) -> String {
     if state == "idle" {
         return machine["states"]["idle"]["inject"].as_str().unwrap().into();
     }
     let open = format!("<!-- vibe:orders:{state} -->");
-    block(skill, &open, "<!-- /vibe:orders -->")
+    block(&skill_text(machine, state), &open, "<!-- /vibe:orders -->")
+}
+
+/// A skill's text without its orders blocks, on one line.
+fn prose(skill: &str) -> String {
+    let mut inside = false;
+    let mut out = Vec::new();
+    for line in read(&format!("{skill}/SKILL.md")).lines() {
+        if line.starts_with("<!-- vibe:orders:") {
+            inside = true;
+        } else if line == "<!-- /vibe:orders -->" {
+            inside = false;
+        } else if !inside {
+            out.extend(line.split_whitespace().map(str::to_string));
+        }
+    }
+    out.join(" ")
 }
 
 #[test]
@@ -99,9 +123,10 @@ fn every_linked_skill_and_delegate_exists() {
             let path = repo().join(".agents/skills").join(name).join("SKILL.md");
             assert!(path.is_file(), "{state}: no skill `{name}`");
         }
+        let owner = skill_text(&m, state);
         for delegate in strings(&m["states"][state]["delegates"]) {
             assert!(
-                skill.contains(delegate),
+                owner.contains(delegate),
                 "{state}: SKILL.md omits `{delegate}`"
             );
         }
@@ -118,11 +143,10 @@ fn every_linked_skill_and_delegate_exists() {
 #[test]
 fn every_state_has_orders_that_follow_the_machine() {
     let m = machine();
-    let skill = read("flow/SKILL.md");
     let gated = gate_sources(&m);
     let mut targets = 0;
     for state in states(&m) {
-        let orders = orders(&m, &skill, state);
+        let orders = orders(&m, state);
         assert!(!orders.is_empty(), "{state} has no orders");
         assert_eq!(
             m["states"][state]["inject"].is_null(),
@@ -152,13 +176,83 @@ fn every_state_has_orders_that_follow_the_machine() {
         );
     }
     assert!(targets >= 8, "only {targets} ordered transitions examined");
-    for line in skill.lines() {
-        if let Some(rest) = line.strip_prefix("<!-- vibe:orders:") {
-            let state = rest.trim_end_matches(" -->");
-            assert!(
-                states(&m).contains(&state),
-                "orders for unknown state {state}"
-            );
+    for dir in [
+        "flow", "vibe", "strategy", "quick", "spec", "review", "tasks", "config", "debug", "memory",
+    ] {
+        let owner = if dir == "flow" { "vibe" } else { dir };
+        for line in read(&format!("{dir}/SKILL.md")).lines() {
+            if let Some(rest) = line.strip_prefix("<!-- vibe:orders:") {
+                let state = rest.trim_end_matches(" -->");
+                assert_eq!(
+                    m["states"][state]["skill"], owner,
+                    "{dir} holds orders for {state}"
+                );
+            }
+        }
+    }
+}
+
+/// D68: an agent that loaded only the workflow skill can take every step its orders name.
+#[test]
+fn a_workflow_skill_is_complete_without_its_orders() {
+    let m = machine();
+    // State moves along an edge come from the machine; these are the other commands,
+    // among them the entry moves and the ways out that go through `idle`.
+    let workflows: [(&str, &[&str]); 2] = [
+        (
+            "quick",
+            &[
+                "vibe flow state set quick.triage",
+                "vibe flow state set strategy.brainstorm",
+                "vibe spec for",
+                "vibe memory for",
+                "vibe memory tidy",
+                "vibe flow simplify",
+                "vibe flow review --record",
+                "vibe flow compound --lesson <file>",
+                "--no-lesson",
+                "vibe reflect answer",
+                "vibe flow status",
+                "vibe flow orders",
+            ],
+        ),
+        (
+            "strategy",
+            &[
+                "vibe spec validate --strict",
+                "vibe flow render active-rules --write",
+                "vibe memory learn",
+                "vibe memory tidy",
+                "vibe reflect answer",
+                "vibe flow status",
+                "vibe flow orders",
+                "Approval is the user's own words",
+            ],
+        ),
+    ];
+    for (name, commands) in workflows {
+        let text = prose(name);
+        for command in commands {
+            assert!(text.contains(command), "{name} omits `{command}`");
+        }
+        let owned: Vec<_> = states(&m)
+            .into_iter()
+            .filter(|s| m["states"][*s]["skill"] == name)
+            .collect();
+        assert!(!owned.is_empty(), "{name} owns no state");
+        for state in owned {
+            for to in next(&m, state) {
+                let gated = m["gates"].get(format!("{state}>{to}")).is_some();
+                let confirm = if gated { " --confirm" } else { "" };
+                let command = format!("vibe flow state set {to}{confirm}");
+                assert!(
+                    text.contains(&command),
+                    "{name} omits `{command}` ({state})"
+                );
+            }
+            for delegate in strings(&m["states"][state]["delegates"]) {
+                assert!(text.contains(delegate), "{name} omits `{delegate}`");
+            }
         }
     }
 }
@@ -216,7 +310,7 @@ fn idle_says_what_each_state_is_for() {
 
 #[test]
 fn the_build_order_says_who_ticks() {
-    let impl_orders = orders(&machine(), &read("flow/SKILL.md"), "feature.impl");
+    let impl_orders = orders(&machine(), "feature.impl");
     assert!(
         impl_orders.contains("builder ticks its steps"),
         "{impl_orders}"
@@ -226,16 +320,15 @@ fn the_build_order_says_who_ticks() {
 #[test]
 fn the_orders_name_simplify_and_compound() {
     let m = machine();
-    let skill = read("flow/SKILL.md");
     for state in ["feature.impl", "quick.fix"] {
-        let orders = orders(&m, &skill, state);
+        let orders = orders(&m, state);
         assert!(
             orders.contains("simplify: vibe flow simplify · done →"),
             "{state}: {orders}"
         );
     }
     for state in ["feature.compound", "quick.verify"] {
-        let orders = orders(&m, &skill, state);
+        let orders = orders(&m, state);
         assert!(
             orders.contains("vibe flow compound --lesson <file> | --no-lesson <why>"),
             "{state}: {orders}"
@@ -250,7 +343,7 @@ fn injected_text_stays_within_its_budget() {
     let skill = read("flow/SKILL.md");
     let sizes: Vec<(&str, usize)> = states(&m)
         .into_iter()
-        .map(|s| (s, orders(&m, &skill, s).len()))
+        .map(|s| (s, orders(&m, s).len()))
         .collect();
     for (state, size) in &sizes {
         assert!(*size <= 400, "{state}: orders are {size} bytes");

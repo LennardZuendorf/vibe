@@ -13,8 +13,8 @@ metadata:
 # quick — the direct-request track
 
 The arc for a change the user asked for: a fix, a typo, a rename, a new flag or command.
-`vibe` routes here. This skill owns the three `quick.*` states and the request rule; `flow`
-owns the cursor, the gates and the per-turn orders. It works with or without a spec root.
+`vibe` routes here. This skill owns the three `quick.*` states, their orders and moves, and the
+request rule. `vibe flow` keeps the cursor. It works with or without a spec root.
 
 ## The request rule
 
@@ -32,7 +32,8 @@ You conduct: hold the request and the verdicts, dispatch, and accept. You edit y
 docs-only change or one obvious line, with its test if it is code. Everything else goes to the `builder`.
 Claude Code offers `vibe:builder`; any other host gives a general subagent the text of
 [agents/builder.md](../flow/agents/builder.md). Without subagents, say so and do the step inline, once.
-Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol)); the builder is a worker.
+Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol)); the builder is a worker: the model the
+repository's instructions name, else the host's mid tier.
 
 ## The order
 
@@ -41,7 +42,7 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
    `vibe spec for <path>...` and read what it lists.
    Name the scope and the check that proves it. For a defect, find the root cause, not the symptom.
    When the cause cannot be read from the code, load [debug](../debug/SKILL.md): it proves the cause
-   with runs, and you continue at the fix step. If the user only asked why, answer with the cause and
+   with runs, and you continue at the fix step. Claude Code offers `vibe:debugger` for the runs. If the user only asked why, answer with the cause and
    the counts, remove the reproducer files the debugger created, run `vibe debug end`, then
    `vibe flow state set idle`.
 2. Fix. Run `vibe flow state set quick.fix`, then dispatch the builder with a direct change: the request,
@@ -57,10 +58,10 @@ Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol));
 3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
    `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code
    change. [Other skills that help](../flow/SKILL.md#other-skills-that-help) lists more.
-4. Verify. A docs-only change needs no review: check it, run `vibe flow state set idle`, and stop here.
+4. Verify. A docs-only change needs no review: check it, run `vibe flow state set idle`, and go to step 6.
    `vibe flow compound` does not run for it. Put a lesson from it in your final report; it goes
    into `lessons.md` only with a later change. Otherwise run
-   `vibe flow state set quick.verify`, run the real checks, then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
+   `vibe flow state set quick.verify`, run the real checks (`superpowers:verification-before-completion`), then `vibe flow review --record`; if it asks for `--host`, pass it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.
    The receipt is `.vibe/run/flow/evidence/quick.md`.
    While a debug session is open, `vibe debug run --as proof` is one of the real checks. A `not proven:`
    result sends the work back to `quick.fix`. A `by hand:` result is not a failure: the failure was
@@ -77,13 +78,19 @@ Fallback only when vibe review says the host cannot enforce a capability, or no 
    `vibe flow compound --no-lesson "<why>"`. The lesson is a `### ` block with `**Rule:**` and
    `**Tags:**` lines. It goes to `lessons.md` with a spec root, to the receipt without one. The
    command returns to `idle`. Then run `vibe memory tidy`; when it has findings, say so in one line.
+6. Reflect. After `vibe flow compound`, and after a docs-only change went to `idle`, run `vibe reflect`. Give its
+   open questions to one small subagent, so that you do not grade yourself, and store its answers with
+   `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.
 
 ## When to break off
 
 - Restoring intended behaviour, of any size, stays in `quick`. So does new behaviour that was asked for outright.
 - New behaviour that needs a plan, a redesign, or three failed attempts that point at the architecture:
-  ask the user, then use `task`. It starts at `feature.design` and has its one approval question.
-- A broken recorded decision, or a new rule: `strategy`.
+  ask the user, then use `task`. It starts at `feature.design` and has its one approval question. From
+  `quick.triage`, run `vibe flow state set feature.design <feature>`. From `quick.fix` or `quick.verify`,
+  run `vibe flow state set idle` first, then that command.
+- A broken recorded decision, or a new rule: `strategy`. Run `vibe flow state set idle`, then
+  `vibe flow state set strategy.brainstorm`.
 
 ## Exit verdict
 
@@ -96,5 +103,24 @@ Report the verdict. `gaps_found` routes back to
 leave the cursor in `quick.verify` without a verdict. One case differs: `human_needed` because no
 reviewer could run leaves no finding to fix. Stop, tell the user why, and keep the state.
 
-`vibe flow status` prints where the work is and `vibe flow orders` prints what the current
-state asks for. Never hand-edit `.vibe/run/flow/state.json`.
+## Resume or abort
+
+`vibe flow status` prints where the work is and `vibe flow orders` prints what the current state asks for:
+continue from that step. `vibe flow state set idle` aborts from any state. Never hand-edit
+`.vibe/run/flow/state.json`.
+
+## Orders (D12)
+
+Per-turn orders, one byte-stable block per state. `vibe flow orders` prints the current one.
+
+<!-- vibe:orders:quick.triage -->
+skill=quick · vibe memory for <path> · root? vibe spec for · unknown cause → debug skill | else self-scope · stop only by request rule (quick) · accept: cause or scope + check named · done → vibe flow state set quick.fix
+<!-- /vibe:orders -->
+
+<!-- vibe:orders:quick.fix -->
+skill=quick · delegate builder (worker, note paths) + superpowers:test-driven-development (bug: test first) · write code, tests, docs, help, callers · docs-only or one obvious line: yourself · accept: tests pass, docs true · re-entry: receiving-code-review · simplify: vibe flow simplify · done → vibe flow state set quick.verify | docs-only → idle, reflect
+<!-- /vibe:orders -->
+
+<!-- vibe:orders:quick.verify -->
+skill=quick · superpowers:verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/quick.md · accept: verdict set · passed → vibe flow compound --lesson <file> | --no-lesson <why>, reflect | gaps → vibe flow state set quick.fix
+<!-- /vibe:orders -->

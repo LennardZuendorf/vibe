@@ -617,6 +617,8 @@ mod conductor {
             skill.join("SKILL.md"),
         )
         .expect("copy SKILL.md");
+        support::seed_skill(&root, "quick");
+        support::seed_skill(&root, "strategy");
         root
     }
 
@@ -657,6 +659,37 @@ mod conductor {
             assert!(stderr.is_empty(), "{state}: {stderr}");
             assert_eq!(stdout, fixture(&format!("dispatch-{state}.txt")), "{state}");
         }
+    }
+
+    /// One walk through both strategy states with the shipped files: idle, gate, write, idle.
+    #[test]
+    fn a_strategy_walk_prints_the_strategy_skills_orders() {
+        let root = support::root("strategy-walk");
+        fs::create_dir_all(root.join("docs/spec")).expect("spec root");
+        support::seed_skill(&root, "strategy");
+        let orders = || run(&root, &["orders"]).1;
+        assert_eq!(run(&root, &["state", "set", "strategy.brainstorm"]).0, 0);
+        assert!(
+            orders().starts_with("skill=strategy · align"),
+            "{}",
+            orders()
+        );
+        assert_ne!(
+            run(&root, &["state", "set", "strategy.spec"]).0,
+            0,
+            "the gate is closed"
+        );
+        assert_eq!(
+            run(&root, &["state", "set", "strategy.spec", "--confirm"]).0,
+            0
+        );
+        assert!(
+            orders().starts_with("skill=strategy · write"),
+            "{}",
+            orders()
+        );
+        assert_eq!(run(&root, &["state", "set", "idle"]).0, 0);
+        assert!(orders().starts_with("state=idle"), "{}", orders());
     }
 
     #[test]

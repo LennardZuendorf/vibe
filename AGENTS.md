@@ -66,7 +66,7 @@ Know what exists before you read or create files.
 | `crates/vibe/payload/`, `crates/vibe/build.rs` | **Live** — the plugin payload the `vibe` binary embeds (Claude, Codex, Droid trees, OpenCode/OMP shims) plus the allowlisted `spec/` and `flow/` skill files |
 | `install.sh` | **Live** — POSIX bootstrapper only: fetches and verifies the `vibe` release tarball; then run `vibe install` |
 | **`flow.json`** | **Does not exist** — never expect, read, or create this file |
-| Per-turn inject / D12 orders-in-skills | **Live** — orders sourced from linked `vibe` skill via `vibe flow orders` |
+| Per-turn inject / D12 orders-in-skills | **Live** — orders sourced from the skill each state names, via `vibe flow orders` |
 
 When in doubt, read [docs/spec/plan.md](docs/spec/plan.md) for spec-vs-repo gaps.
 
@@ -98,8 +98,8 @@ This is the **end-state** the repo is building. Reference the root
 - **Machine:** `.agents/flow/state-machine.json` — static states, skills, legal `next`.
 - **Transitions:** only via `vibe flow state set <flow.phase> [feature]` (`vibe-flow state set` is the same command);
   never edit `state.json` by hand.
-- **Routing:** per-turn orders live in the `vibe` skill (D12, `## Orders` in `SKILL.md`); the machine
-  holds the `skill` link, not prose. `vibe flow orders` resolves the current state's orders.
+- **Routing:** per-turn orders live in `## Orders` of the `SKILL.md` each state names (D12, D68): `quick`,
+  `strategy`, else `flow`; the machine holds the `skill` link, not prose. `vibe flow orders` resolves the current state's orders.
 - **Adapters:** hooks read `.agents/flow`, not `.claude/state.json`.
 
 `.claude/` is a runtime adapter — not canonical.
@@ -191,9 +191,9 @@ Fallback features: `docs/spec/features/<feature>/{product,tech}.md` required;
 
 - 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — Do not patch a guard per evasion. State the invariant as "no module may obtain X by any means unless allowlisted" and enforce a mechanical property that holds for any syntax. Match the whole comment-stripped file, pin exemptions by exact line and count, and list the evasions you tried on your fix.
 - 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
+- **An error message is untrusted text too: fence any tool** — An error message is untrusted text too: fence any tool output before it goes into a prompt, on the failure path too. A subprocess error can carry a file name that the change chose.
+- **Run the lint job's own commands before a push** — Run the lint job's own commands before a push A passing test suite and clippy do not cover formatting. Before a push, run `cargo fmt --all --check` or the repository's lint script, also when a builder reports green.
 - **A workflow skill names every cursor move it needs** — When you write or change a workflow skill, walk it state by state as an agent that loaded only that skill. Every move has its command in the text.
-- **Do not make the ship review wait for a later step** — Before the review, write each check result into the plan with its commit. Name the steps that come after the gate when you ask for approval, so that one answer also covers `human_needed` for them.
-- **Review a direction as a whole, from two sides** — Before you ask for approval of a direction or a large plan, give the whole package to two agents that wrote none of it. One checks it against the user's literal words, one asks what can go or come later and how early you learn that it works.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->
