@@ -44,7 +44,8 @@ docs/spec/
 - **The root holds current decisions.** No backlog and no history; Git keeps that.
 - **Features are temporary.** Their designs and plans live in `docs/superpowers/`. At wrap-up the
   lasting facts move into the root and the feature documents are deleted.
-- **Code is truth.** When the spec and the code disagree, the same change fixes the spec.
+- **Code is truth for descriptions.** When the code and a description disagree, the same change
+  fixes the spec. A requirement that disagrees with the code is reported; neither is edited.
 
 The [superpowers](https://github.com/obra/superpowers) skills write the feature documents. Without
 them, the `spec` skill does it and uses `<root>/features/<feature>/` instead.
@@ -69,10 +70,10 @@ reconciliation and MCP limits are in the
 | Path | What it is |
 |---|---|
 | [SKILL.md](SKILL.md) | The rules agents follow: routing, layers, wrap-up |
-| [strategy.md](strategy.md) | How to write the root layer |
+| [strategy](../strategy/SKILL.md) | How the root layer changes |
 | [feature.md](feature.md) | How to write a feature without superpowers |
 | [reference/](reference/) | Writing guides and templates |
-| [agents/](agents/) | `spec-promoter` and `spec-health` |
+| [agents/](agents/) | `spec-promoter`, `spec-scout`, `spec-validator` and `spec-consolidator` |
 
 ## Notes
 

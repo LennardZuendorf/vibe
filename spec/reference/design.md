@@ -1,87 +1,59 @@
-# Writing Design Specs
+# Writing `design.md`
 
-Design specs answer **how it should feel and behave** for users and agents. Include interaction patterns, visual language, information hierarchy, and tone. Exclude implementation detail — reference the tech spec instead.
+The optional hub for **look and tone**, for users and agents.
 
-There are two places design content goes. Pick the right one.
+**Holds:** interface rules (interaction, visual language, states) and wording rules. A visual
+product may add design tokens as frontmatter.
 
+**Stays out:** architecture ([tech.md](tech.md)); requirements ([contexts.md](contexts.md)); one
+feature's screens; adjectives without a rule an agent can check.
+
+## Template
+
+```markdown
+---
+type: hub
+updated: {YYYY-MM-DD}
 ---
 
-## 1. Root: `design.md`
+# Design
 
-The cross-cutting design language. **Stay high-level.** No feature-level flows or screens.
+## Interface
 
-Sections (visual projects — see token-plus-prose below):
-- **Overview** — look, feel, interaction personality, audience, what agents must preserve
-- **Colors** — semantic roles and how tokens apply
-- **Typography** — hierarchy, font roles, rhythm, reading density
-- **Layout** — spacing, grid, density, responsive behavior, containment
-- **Elevation & Depth** — shadows, borders, layers, tonal contrast
-- **Shapes** — radius, edge language, icon shape, component silhouettes
-- **Components** — reusable patterns with use-when guidance
-- **Do's and Don'ts** — concise guardrails
-- **Feature Design Index** — table linking to `features/<name>/design.md`
+{Rules an agent can apply without guessing.}
 
-For **non-visual workflow design**, omit token groups and use prose-only sections such as design principles, interaction conventions, information hierarchy, and agent tone. See [Non-visual mode](#non-visual-prose-only-mode) below.
+## Wording
 
-Describing one feature's screens or flows? Move it to `features/<name>/design.md`.
-
----
-
-## 2. Feature: `features/<name>/design.md`
-
-Where feature-level UX and interaction detail lives. **Short-lived** — created during DESIGN, merged or archived after COMPOUND.
-
-Sections:
-- **Design rules** — feature-scoped constraints agents must follow
-- **User flows** — key paths, states, and transitions
-- **Interaction detail** — controls, feedback, empty/error states
-- **Copy and tone** — labels, messages, agent-facing language when relevant
-- **Open questions** — feature-scoped design decisions still open
-
-Optional: include token overrides in frontmatter when this feature diverges from root tokens.
-
-Frontmatter:
-```yaml
----
-type: feature-design
-feature: <name>
-sibling: product.md
-parent: ../../design.md
-updated: YYYY-MM-DD
----
+{Terms, tone, and how errors are phrased.}
 ```
 
----
+## Good
 
-## Token-Plus-Prose Pattern
+```markdown
+## Interface
 
-For visual identity or UI design systems, follow the public
-[`DESIGN.md` format](https://github.com/google-labs-code/design.md): YAML
-frontmatter for machine-readable tokens plus markdown prose for human rationale.
+A destructive action names what it removes and asks once.
 
-Use it inside `docs/spec/design.md` or `docs/spec/features/<name>/design.md`. Do not move
-design docs out of `docs/spec/`.
+## Wording
 
-**Useful token groups:**
-- `colors`
-- `typography`
-- `rounded`
-- `spacing`
-- `components`
+An error says what failed, then what to do. No apology.
+```
 
-**Recommended section order** (match prose sections to token groups):
-1. Overview
-2. Colors
-3. Typography
-4. Layout
-5. Elevation & Depth
-6. Shapes
-7. Components
-8. Do's and Don'ts
+## Bad
 
-Keep token groups you need; delete unused groups. Prose sections explain *why* and *when* — tokens hold the canonical values.
+```markdown
+## Interface
 
-**Example — token frontmatter:**
+The interface should feel clean, modern and intuitive.
+```
+
+Bad because every design passes it, so it changes nothing an agent does.
+
+## Example — token
+
+Tokens follow the public [`DESIGN.md` format](https://github.com/google-labs-code/design.md).
+Keep only the groups you use. Prose says why and when; the tokens hold the values.
+
 ```yaml
 ---
 type: hub
@@ -103,64 +75,3 @@ spacing:
   md: 16px
 ---
 ```
-
----
-
-## Non-Visual Prose-Only Mode
-
-Workflow, CLI, and agent-harness projects often have no visual interface. The same
-`design.md` filename still applies — but the doc is prose-first:
-
-- Omit token groups from frontmatter (or leave `design_format` unset).
-- Replace visual sections with workflow-oriented prose: design principles, state
-  visibility, delegation ergonomics, information hierarchy, adapter copy tone.
-- Link to feature `design.md` files when a buildable unit has distinct interaction
-  shape (e.g. setup vs verify flows).
-
-Root `design.md` sets project-wide conventions; feature `design.md` captures
-feature-scoped interaction detail. Product and tech specs stay separate — design
-bridges feel and behavior without architecture or requirements duplication.
-
----
-
-## Style Rules
-
-**Do:**
-- State concrete interaction rules agents can apply without guessing
-- Use tables for component patterns, states, and copy conventions
-- Link parent ↔ feature design docs both ways
-- Preserve token values in frontmatter; explain semantics in prose
-- Describe empty, loading, and error states when they affect UX
-
-**Don't:**
-- Specify file paths, APIs, or implementation choices — that's tech
-- Restate requirements verbatim — link to product instead
-- Use vague adjectives ("clean", "modern", "intuitive") without measurable rules
-- Split one feature's design across root and feature docs
-
----
-
-## Cross-References
-
-Always link to your product and tech counterparts:
-```markdown
-**Product:** [product.md](product.md)
-**Architecture:** [tech.md](tech.md)
-**Parent:** [../../design.md](../../design.md)  # from feature to root
-```
-
----
-
-## When to Update vs Create
-
-- **Update** root `design.md` when a convention applies project-wide
-- **Create a feature `design.md`** when UX, interaction, or tone detail is scoped to one buildable unit
-- **Never** put feature-level flows or screens in root `design.md`
-- **Never** duplicate product requirements in design — link and add feel/behavior only
-
----
-
-## Templates
-
-- **Root entrypoint:** [templates/design.md](templates/design.md)
-- **Feature design:** [templates/feature-design.md](templates/feature-design.md)

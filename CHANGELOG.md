@@ -30,6 +30,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wait for each other, so that none is lost.
 - Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
   reads them too.
+
+- Three spec agents: `spec-scout` finds the notes that apply, `spec-validator` checks the tree and a
+  spec change, and `spec-consolidator` proposes numbered merges and applies only the approved ones,
+  never dropping a requirement or a decision. **Breaking:** `spec-health` is gone, replaced by
+  `spec-validator`; delete an old `.opencode/agents/spec-health.md`.
+- The `strategy` skill is the one home of how the spec changes: align, approve ("Approve this
+  direction and write it to the spec?"), write. For a wording fix in a root spec document the
+  request is the approval. `spec/strategy.md` is gone, and `strategy.spec` may also write
+  every spec folder: `contexts/`, `concepts/`, `decisions/`, `tech/`, `questions/` and the older kind folders.
+- The `spec` skill has one guide per home (`product`, `contexts`, `tech`, `decisions`, `plan`,
+  `design`, `lessons`), each with a template, a good and a bad example, a small filled spec root in
+  `reference/example/` and a review checklist. The flat root and topic templates are gone; the
+  fallback feature layer's guidance is in `reference/feature-docs.md`. A requirement that disagrees
+  with the code is reported, not rewritten.
 - `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its
   section, or `null`.
 - `vibe spec tidy` reports what is stale and changes nothing: files per folder, tiny notes, duplicate

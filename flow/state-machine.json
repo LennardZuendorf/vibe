@@ -49,7 +49,7 @@
     "strategy.brainstorm": {
       "skill": "vibe",
       "delegates": ["superpowers:brainstorming"],
-      "reads": ["docs/spec/lessons.md", "docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/decisions/README.md", "docs/spec/questions/tension-*.md"],
+      "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
       "writes": [],
       "inject": null,
       "next": ["strategy.spec", "idle"],
@@ -58,8 +58,8 @@
     "strategy.spec": {
       "skill": "vibe",
       "delegates": ["spec"],
-      "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md"],
-      "writes": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md"],
+      "reads": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
+      "writes": ["docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md", "docs/spec/lessons.md", "docs/spec/contexts/**", "docs/spec/concepts/**", "docs/spec/decisions/**", "docs/spec/tech/**", "docs/spec/questions/**", "docs/spec/areas/**", "docs/spec/flows/**", "docs/spec/platform/**", "docs/spec/parts/**"],
       "inject": null,
       "next": ["strategy.brainstorm", "idle"],
       "exit": "root specs updated and validated; open tension notes resolved or carried; if a durable lesson surfaced, record it before going idle"

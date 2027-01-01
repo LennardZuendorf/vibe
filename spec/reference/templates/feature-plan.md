@@ -30,7 +30,7 @@ updated: {YYYY-MM-DD}
 **Architecture:** [tech.md](tech.md)
 <!-- Add Design header link when design.md exists (optional). -->
 
-**Feature gate:** Starts when {upstream feature} is `DONE` (root [plan.md](../../plan.md) Feature Sequence). Does not depend on any other feature's units — only on the whole upstream feature.
+**Feature gate:** a whole-feature gate: it starts when the upstream feature is merged ({upstream feature}). Does not depend on any other feature's units — only on the whole upstream feature.
 
 ---
 
@@ -78,7 +78,7 @@ Units are `{name}/n` — the feature slug plus an integer assigned once and **ne
 
 **Requirements:** R1, R2
 
-**Dependencies:** {Prior **same-feature** units only; use `—` when none. Cross-feature order lives in the root Feature Sequence, never here.}
+**Dependencies:** {Prior **same-feature** units only; use `—` when none. Cross-feature order is a whole-feature gate, never here.}
 
 **Files:**
 
@@ -156,7 +156,7 @@ Units are `{name}/n` — the feature slug plus an integer assigned once and **ne
 |---|---|---|
 | {name}/2 | {downstream same-feature units} | {name}/1 |
 
-Same-feature dependencies only. Cross-feature order is a whole-feature gate in the root [plan.md](../../plan.md) Feature Sequence, not a unit edge here.
+Same-feature dependencies only. Cross-feature order is a whole-feature gate: it starts when the upstream feature is merged.
 
 <!-- /include-when-material -->
 

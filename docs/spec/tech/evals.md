@@ -1,7 +1,7 @@
 ---
 type: tech
 applies: ["eval/**"]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Evals
@@ -11,7 +11,8 @@ Parent: [tech](../tech.md). Rule: [D63](../decisions/d63-behaviour-is-proven-by-
 **Status:** `eval/run` and `eval/probe` exist. All seven tier 1 cases and three usage cases (`own-claude-md`,
 `second-request`, `vague-bug`) have recorded results. None runs on Codex or OpenCode, and CI runs none. The probe covers an upgrade; its
 100-skills `--crowded` case fails today ([eval/README](../../../eval/README.md)). `eval/activation`,
-`spec/tests/evals`, `spec/tests/pressure` and `tests/evals` still only ask which skill was picked.
+`spec/tests/pressure` and `tests/evals` still only ask which skill was picked. `spec/tests/evals/planted/run.sh` holds two
+paid cases (the validator finds planted errors; the consolidator applies approved proposals without dropping rules), run only with `--yes-spend`.
 
 ## Tiers
 

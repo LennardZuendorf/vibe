@@ -3,7 +3,7 @@ type: tech
 applies:
   - "contracts/spec-json.schema.json"
   - "crates/vibe-spec/**"
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Spec JSON v1
@@ -55,7 +55,7 @@ exactly, so dropping or adding a required field fails the gate.
 one row per `### Task N:`, with status `done`, `in-progress` or `todo` from
 its checkboxes. Without that plan, they come from `<root>/features/<f>/plan.md`:
 the `| Unit | Status |` table when the file has one, otherwise one row per
-`### <feature>/<n>` heading (the grammar `spec/reference/plan.md` teaches), with
+`### <feature>/<n>` heading (the grammar `spec/reference/feature-docs.md` teaches), with
 status from its checkboxes. An empty answer names the file on stderr with the
 forms that file's own layer reads and only those — `### Task <n>:` for a
 superpowers plan, the table or `### <feature>/<n>` headings for the fallback

@@ -98,3 +98,7 @@ Lessons here apply everywhere. The others are in `lessons/<topic>.md`; `vibe mem
 **Rule:** For a claim that others will trust, list the ways Git or the host can make it untrue (sparse, submodules, filters, replace refs, HEAD moving) and test or document each.
 **Tags:** git, review, guards
 **Date:** 2026-12-25
+
+### Run the lint job's own commands before a push
+**Rule:** Run the lint job's own commands before a push A passing test suite and clippy do not cover formatting. Before a push, run `cargo fmt --all --check` or the repository's lint script, also when a builder reports green.
+**Date:** 2027-01-01

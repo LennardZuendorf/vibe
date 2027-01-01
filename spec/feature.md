@@ -4,7 +4,7 @@ Fallback feature flow. Run this only when the spec skill's Routing table sends y
 
 The fallback applies only when superpowers is not installed, your human partner says *self*, `.vibe/spec.json` sets `"featureLayer": "vibe"`, or OpenSpec interchange is required. The default feature layer is `superpowers:brainstorming` then `superpowers:writing-plans` (see [SKILL.md](SKILL.md) § Routing).
 
-Give each **named** unit of work `<root>/features/<feature>/` (`<root>` is the spec root; `vibe-spec root` prints it). These specs are **branch-scoped**. Create them in design. Read them in implementation. Wrap them up at the end: promote cross-cutting decisions, then remove the folder. The folder is gone **before the branch merges**. Never read `archive/` for active work — **CODE IS TRUTH**. Keep global, long-living rules in root files: [strategy.md](strategy.md).
+Give each **named** unit of work `<root>/features/<feature>/` (`<root>` is the spec root; `vibe-spec root` prints it). These specs are **branch-scoped**. Create them in design. Read them in implementation. Wrap them up at the end: promote cross-cutting decisions, then remove the folder. The folder is gone **before the branch merges**. Never read `archive/` for active work — **CODE IS TRUTH**. Keep global, long-living rules in root files: [strategy](../strategy/SKILL.md).
 
 Wrap-up: spec SKILL.md § Wrap-up.
 
@@ -28,7 +28,7 @@ If any condition fails, stay in this flow.
 
 Confirm the feature name with your human partner. Read the spec root's `product.md` and `tech.md`, and run `vibe-spec lessons-for <area>`, before writing anything.
 
-The feature conforms to the spec and never edits its rules (D56). Start `product.md` with a `## Context` section: `Serves:` (milestone or requirement) and `Constrained-by:` (decisions or principles), or `none`. A conflict with a rule becomes `<root>/questions/tension-<slug>.md` (`type: question`) for strategy; it is branch-local and leaves before the pull request. Create `<root>/features/<feature>/` when the name is settled.
+The feature conforms to the spec and never edits its rules (D56). Start `product.md` with a `## Context` section: `Serves:` (requirement or direction) and `Constrained-by:` (decisions or principles), or `none`. A conflict with a rule becomes `<root>/questions/tension-<slug>.md` (`type: question`) for strategy; it is branch-local and leaves before the pull request. Create `<root>/features/<feature>/` when the name is settled.
 
 ### 2. Interview for WHAT
 
@@ -40,7 +40,7 @@ Run a dialogue, not a form fill. Cover:
 
 Reject vague requirements. If your human partner cannot state observable behaviour, keep interviewing.
 
-Write to `product.md`. Follow [reference/product.md](reference/product.md) § feature product. Omit empty sections.
+Write to `product.md`. Follow [reference/feature-docs.md](reference/feature-docs.md) § Feature product. Omit empty sections.
 
 ### 3. Rigor gate
 
@@ -58,17 +58,17 @@ If unsure, choose lite. Never create `design.md` "just in case."
 
 Trace the codebase (existing files, contracts, KTDs). Write **only sections with content** to `tech.md`: paths, interfaces, file layout, risks. Write no speculative boilerplate. Write only the template's REQUIRED sections; omit empty ones.
 
-Delegate tracing to `feature-dev:code-explorer` and approach sketching to `feature-dev:code-architect` when they are installed and `suggest` is not false. Give them [reference/tech.md](reference/tech.md) § feature tech as the constraint. Without them, do the step yourself.
+Delegate tracing to `feature-dev:code-explorer` and approach sketching to `feature-dev:code-architect` when they are installed and `suggest` is not false. Give them [reference/feature-docs.md](reference/feature-docs.md) § Feature tech as the constraint. Without them, do the step yourself.
 
-When step 3 chose full, write `design.md`. Template: [reference/templates/feature-design.md](reference/templates/feature-design.md). Guide and token format: [reference/design.md](reference/design.md).
+When step 3 chose full, write `design.md`. Template: [reference/templates/feature-design.md](reference/templates/feature-design.md). Guide: [reference/feature-docs.md](reference/feature-docs.md) § Feature design; token format: [reference/design.md](reference/design.md).
 
 ### 5. Plan units
 
-Write `plan.md` with stable `<feature>/n` unit IDs (`### <feature>/1`, `### <feature>/2`, … per [reference/plan.md](reference/plan.md)):
+Write `plan.md` with stable `<feature>/n` unit IDs (`### <feature>/1`, `### <feature>/2`, … per [reference/feature-docs.md](reference/feature-docs.md)):
 
 - Each unit cites requirement IDs from `product.md`
 - Each unit names test scenarios and verification evidence (command, test path, behaviour check)
-- Same-feature dependencies only — cross-feature order is a whole-feature gate in the root `plan.md` Feature Sequence
+- Same-feature dependencies only — cross-feature order is a whole-feature gate: it starts when the upstream feature is merged
 
 **Human gate:** your human partner confirms units before implementation.
 
@@ -108,7 +108,7 @@ before the branch merges. This repo keeps none. The filled-in root docs in the s
 | `product.md` | yes | What this feature does (requirements, UX) |
 | `tech.md` | yes | How it is built (paths, contracts, implementation) |
 | `design.md` | optional | UI/UX or design-system fragment for this feature |
-| `plan.md` | recommended | Stable unit IDs, dependencies, verification — see [reference/plan.md](reference/plan.md) |
+| `plan.md` | recommended | Stable unit IDs, dependencies, verification — see [reference/feature-docs.md](reference/feature-docs.md) |
 | `research.md` | optional | Discovery artifacts |
 
 **Frontmatter** (shape; adjust paths to your tree):
@@ -123,7 +123,7 @@ updated: YYYY-MM-DD
 ---
 ```
 
-Full conventions: [reference/product.md](reference/product.md) § feature product, [reference/tech.md](reference/tech.md) § feature tech.
+Full conventions: [reference/feature-docs.md](reference/feature-docs.md).
 
 ## Lifecycle
 
@@ -156,7 +156,7 @@ All workflow phases and adapters call the same flow reader — one JSON shape ev
 
 Keep feature-only sections (one file's line count, one hook's exit code table) **outside** merge markers. Wrap-up discards them.
 
-Details: [reference/tech.md](reference/tech.md) (merge markers, feature `tech.md` sections).
+Details: [reference/feature-docs.md](reference/feature-docs.md) § Feature tech.
 
 ## What stays vs what graduates
 
@@ -166,7 +166,7 @@ Details: [reference/tech.md](reference/tech.md) (merge markers, feature `tech.md
 | Feature file list for this build | Global file layout diagram |
 | One feature's user-visible copy | Reusable design principles in root `product.md` |
 
-If everything you wrote applies to **every** future feature, that content belongs in [strategy.md](strategy.md) / root topic docs. Move it up. Never bury it in a feature folder. Layer rules: [SKILL.md](SKILL.md) § Layers.
+If everything you wrote applies to **every** future feature, that content belongs in [strategy](../strategy/SKILL.md) / root topic docs. Move it up. Never bury it in a feature folder. Layer rules: [SKILL.md](SKILL.md) § Layers.
 
 ## Archive and delete
 
@@ -174,11 +174,11 @@ Step 4 of the by-hand steps in [SKILL.md](SKILL.md) § Wrap-up moves a fallback 
 
 Once validation passes, ask your human partner to delete the archive. The folder is gone **before the branch merges**. Keep an archive past the branch only with a stated reason (rejected alternatives, plan archaeology worth standalone history).
 
-**Delete checklist:** root `plan.md` Feature Sequence row → DONE with live-surface link; no links pointing at `features/<feature>/` or `archive/<feature>/`; never restore the folder if validation complains. A wrapped-up feature is absent from `features/`.
+**Delete checklist:** no links pointing at `features/<feature>/` or `archive/<feature>/`; never restore the folder if validation complains. A wrapped-up feature is absent from `features/`.
 
 ## Templates and validation
 
 - Feature templates: [feature-product](reference/templates/feature-product.md), [feature-tech](reference/templates/feature-tech.md), [feature-plan](reference/templates/feature-plan.md), optional [feature-design](reference/templates/feature-design.md)
-- Writing guides: [product](reference/product.md), [tech](reference/tech.md), [plan](reference/plan.md), [design](reference/design.md)
+- Writing guide: [feature docs](reference/feature-docs.md)
 
-Global layer handoff: [strategy.md](strategy.md).
+Global layer handoff: [strategy](../strategy/SKILL.md).

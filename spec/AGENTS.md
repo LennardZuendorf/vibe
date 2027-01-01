@@ -13,9 +13,9 @@ targets as `.agents/skills/spec/`.
 | Path | Role |
 |---|---|
 | `SKILL.md` | Skill router — entry point the agent loads |
-| `strategy.md`, `feature.md` | Guides (root strategy, fallback feature authoring) |
+| `feature.md` | Guide for fallback feature authoring |
 | `reference/` | Templates + per-doc authoring references |
-| `agents/` | Claude Code agents (`spec-promoter.md`, `spec-health.md`) |
+| `agents/` | Claude Code agents (`spec-promoter.md`, `spec-scout.md`, `spec-validator.md`, `spec-consolidator.md`) |
 | `tests/` | `evals/` and `pressure/`, run by hand against a model — **source-only, never ships** |
 
 ## Working here

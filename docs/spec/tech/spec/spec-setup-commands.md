@@ -4,7 +4,7 @@ applies:
   - "crates/vibe-spec/**"
   - ".opencode/**"
   - ".git/hooks/**"
-updated: 2026-12-23
+updated: 2027-01-01
 ---
 
 # Setup
@@ -17,7 +17,7 @@ idempotently, and restores on failure. `--git-hooks` writes `pre-commit`
 runs `validate --changed --strict` with `VIBE_SPEC_STRICTNESS='{"SF29":"error"}'`
 and is the only hook that exits 1. `VIBE_SPEC_STRICTNESS` is a JSON object in
 the `strictness` schema, merged over the config. `--opencode` writes
-`.opencode/agents/spec-promoter.md`, `.opencode/agents/spec-health.md` and
+`.opencode/agents/{spec-promoter,spec-validator,spec-scout,spec-consolidator}.md` and
 `.opencode/plugins/vibe-spec.js`, a `tool.execute.after` shim that runs `hook
 validate`. `--agents-md` adds or refreshes the router block between
 `<!-- vibe-spec:router:start -->` and `<!-- vibe-spec:router:end -->`.

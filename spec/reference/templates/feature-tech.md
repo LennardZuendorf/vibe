@@ -52,7 +52,7 @@ interface {Name} {
 <!--
   Merge markers. To promote a cross-cutting section into the root tech.md, wrap it in the HTML
   comment pair `merge` ... `/merge` (opening and closing marker each on its own line, written out
-  in full as in reference/tech.md § merge markers). `vibe-spec promote {name}` appends the wrapped
+  in full as in reference/feature-docs.md § Feature tech). `vibe-spec promote {name}` appends the wrapped
   blocks. The markers are not written here, because a live block would be promoted as it stands.
 -->
 -->

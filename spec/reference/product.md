@@ -1,177 +1,99 @@
-# Writing Product Specs
+# Writing `product.md`
 
-Product specs answer **what** and **why**. They describe user experience, not implementation. The moment you write code, component names, or architecture details — stop. That's a tech spec.
+The hub that answers **why**, plus the requirements that hold for the whole product.
 
-There are three places product content goes. Pick the right one.
+**Holds:** the problem, the domain and its subdomains (where to invest), users, success measures,
+constraints, assumptions, non-goals, principles and product-wide requirements.
 
----
+**Stays out:** architecture and code ([tech.md](tech.md)); what one context lets someone do
+([contexts.md](contexts.md)); feature lists, phases, status, backlog and history.
 
-## 1. Root: `product.md`
+A requirement is `### Requirement: <title>`, a SHALL sentence and at least one scenario. The title
+is its name, so it carries no ID. A line goes in only if an agent would act differently without it
+and cannot read it from the code.
 
-The mini PRD. **Stay high-level** — no feature-level detail (canonical: [SKILL.md](../SKILL.md) § Layers, Rule 2).
+## Template
 
-Sections:
-- **Story** — the problem in one paragraph
-- **One-liner** — what the product is in one sentence
-- **Requirements** — what the product must do at a project level
-- **Design principles** — 3-7 rules that resolve ambiguity during implementation
-- **Target user** — concrete, not "everyone"
-- **Non-goals** — what you are explicitly NOT building
-- **Implementation phases** — high-level milestones with exit criteria
-- **Features index** — table linking to `features/<name>/product.md`
-- **Open questions** — project-level decisions still open
-
-Feature-level UX belongs in `features/<name>/product.md`.
-
----
-
-## 2. Feature: `features/<name>/product.md`
-
-Where feature-level UX and requirements live. **Short-lived** — created during DESIGN, archived after the feature ships.
-
-Sections:
-- **Scope** — Owns / Does not own table; explicit boundaries vs neighbour features
-- **Why this feature exists** — the problem this feature solves, in one paragraph
-- **Requirements** — numbered, testable
-- **User experience** — what the user sees and does, with concrete examples
-- **Outputs** — what the feature produces
-- **Non-goals** — feature-scoped non-goals
-- **Open questions** — feature-scoped questions
-
-Link to feature `plan.md` in the header when present. Planning conventions: [plan.md](plan.md) (writing guide in this folder).
-
-Frontmatter:
-```yaml
----
-type: feature-product
-feature: <name>
-sibling: tech.md
-parent: ../../product.md
-updated: YYYY-MM-DD
----
-```
-
----
-
-## 3. Branch: `product-{topic}.md`
-
-**For cross-cutting concerns only.** Design system. Naming conventions. UX patterns that apply to every feature. If your "branch doc" is really about one feature, it's not a branch doc — it's a feature.
-
-Create when:
-- The topic spans multiple features
-- The content has its own evolution (e.g., a design language that grows over time)
-- Implementation guidance for this topic prevents mistakes across the project
-
-Frontmatter:
-```yaml
----
-type: product-topic
-parent: product.md
-scope: <topic>
-covers: <comma-separated list>
-updated: YYYY-MM-DD
----
-```
-
-The `design` scope is the only place product and tech content may legitimately mix (design tokens are both brand identity and hex values).
-
----
-
-## Anti-slop
-
-Artifacts are durable memory — not session transcripts.
-
-- **Repo-relative paths only** — `docs/spec/features/foo/product.md`, not absolute or machine-specific paths.
-- **No process exhaust** — omit interview notes, brainstorming dumps, and "we considered X" unless the decision matters.
-- **No qualifiers or hedges** — state decisions; delete "maybe", "probably", "might want to".
-- **Omit empty sections** — if a section has no content yet, leave it out; add when there is something to say.
-
----
-
-## Style Rules
-
-**Do:**
-- Describe what the user sees and does
-- Use concrete examples
-- State decisions with rationale
-- Use tables for structured comparisons
-- Write non-goals to prevent scope creep
-
-**Don't:**
-- Reference components, hooks, atoms, or any code constructs
-- Mention codebase file paths
-- Describe technical architecture or data flow
-- Use words like "implement", "render", "component", "API"
-- Write pseudocode
-
-**Example — Describing a Feature:**
 ```markdown
-## Auto-Save
-
-Notes save automatically:
-- Debounce 1.5s after the last keystroke
-- Save on blur, tab switch, and window focus loss
-- Cmd+S works but is rarely needed
-- No save dialogs, ever
-
-Dirty indicator (dot on tab title) appears immediately on edit, disappears on save.
-```
-
-No atoms, no event handlers, no file I/O. Pure user experience.
-
+---
+type: hub
+updated: {YYYY-MM-DD}
 ---
 
-## Cross-References
+# Product
 
-Always link to your tech counterpart:
+{What the product is, in one sentence.}
+
+## Problem
+
+{Who has which problem, and what it costs them.}
+
+## Domain
+
+{The business domain. Name the core subdomain, where to invest, and the supporting ones.}
+
+## Users
+
+{Who uses it, concretely.}
+
+## Success measures
+
+{What you would measure to know it works.}
+
+## Constraints
+
+{Limits that no design may break.}
+
+## Assumptions
+
+{What is taken as true and would change the direction if false.}
+
+## Non-goals
+
+{What the product will not do.}
+
+## Principles
+
+{The rules that settle a trade-off.}
+
+## Requirements
+
+### Requirement: {title}
+
+The product SHALL {obligation}.
+
+#### Scenario: {name}
+
+- **WHEN** {action}
+- **THEN** {observable result}
+```
+
+## Good
+
 ```markdown
-**Architecture:** [tech.md](tech.md)            # for feature/branch docs
-**Architecture:** [../../tech.md](../../tech.md)  # for feature docs pointing to root
+## Non-goals
+
+- No payroll. Invoices go to clients; wages stay with the accountant's tool.
+
+## Requirements
+
+### Requirement: Books stay readable without us
+
+The product SHALL export every record to plain CSV.
+
+#### Scenario: a freelancer leaves
+
+- **WHEN** they ask for their data
+- **THEN** they get every invoice and refund as CSV
 ```
 
-This bridges WHAT to HOW so the reader can navigate.
+## Bad
 
----
+```markdown
+## Requirements
 
-## When to Update vs Create
-
-- **Update** an existing doc when adding detail to an existing area
-- **Create a feature** when scoping a new buildable unit of work
-- **Create a branch doc** only when a genuinely cross-cutting concern emerges
-- **Never** create a branch doc that's really about one feature — that's a feature
-- **Never** put feature-level detail in root `product.md` — canonical rule in [SKILL.md](../SKILL.md) § Layers (Rule 2)
-
----
-
-## Templates
-
-- **Root entrypoint:** [templates/product.md](templates/product.md)
-- **Feature spec:** [templates/feature-product.md](templates/feature-product.md)
-- **Cross-cutting branch:** [templates/product-topic.md](templates/product-topic.md)
-
----
-
-## OpenSpec frontmatter (optional)
-
-Feature `product.md` files may include a machine-readable `requirements:` list in their YAML frontmatter. This is **opt-in** — files without it pass `vibe-spec validate` unchanged.
-
-```yaml
-requirements:
-  - id: R1
-    title: "Login with email"
-    strength: SHALL
-    scenarios: 2
-  - id: R2
-    title: "Password reset flow"
-    strength: SHALL
-    scenarios: 1
+- [x] R1 Invoicing (Phase 1, shipped in March)
+- [ ] R2 Dashboards (next milestone)
 ```
 
-Fields:
-- `id` — short stable ID (referenced in plan.md unit `Depends` column and Requirements Trace)
-- `title` — requirement title (matches `### Requirement: <title>`)
-- `strength` — RFC-2119 keyword: SHALL / MUST / SHOULD / MAY
-- `scenarios` — expected count of `#### Scenario:` blocks under this requirement
-
-No tool reads this list. `vibe-spec validate` reads the requirement headings and the scenario blocks in the body, not these fields.
-
+Bad because it is a backlog with status: the tracker owns that, and no line says what must hold.
