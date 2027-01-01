@@ -602,7 +602,7 @@ fn agent_note(context: &SpecContext, path: &Path) -> Result<(Note, String), Stri
     if before
         .lines()
         .any(|line| line.trim_start().starts_with("### Requirement:"))
-        || !crate::frontmatter::parse(&note.bytes).is_some_and(|f| f.scalar("type") == Some("tech"))
+        || crate::frontmatter::parse(&note.bytes).is_none_or(|f| f.scalar("type") != Some("tech"))
     {
         return Err("agent repair requires a typed technical note without requirements".into());
     }

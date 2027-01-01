@@ -114,7 +114,9 @@ impl Session {
                 doc["deterministic"]["outcome"].as_str(),
                 Some("passed" | "failed")
             )
-            || !doc["human_checks"].as_array().is_some_and(Vec::is_empty)
+            || doc["human_checks"]
+                .as_array()
+                .is_none_or(|checks| !checks.is_empty())
         {
             return Err(
                 "agent repair requires a current, completed review with no unresolved human checks"
@@ -131,8 +133,8 @@ impl Session {
                 finding["verdict"] != "confirmed"
                     || finding["category"] == "requirement"
                     || finding["acknowledged"] != false
-                    || !finding["evidence"].as_array().is_some_and(|evidence| {
-                        !evidence.is_empty() && evidence.iter().all(|e| e["file"] == target)
+                    || finding["evidence"].as_array().is_none_or(|evidence| {
+                        evidence.is_empty() || evidence.iter().any(|e| e["file"] != target)
                     })
             })
         {
