@@ -1,7 +1,7 @@
 ---
 type: tech
 applies: ["crates/vibe-flow/src/review/**", "crates/vibe-flow/src/simplify.rs", "crates/vibe-flow/src/requires.rs", "crates/vibe-flow/src/cmd/review.rs", "crates/vibe-flow/src/hook.rs", "contracts/review.schema.json", "contracts/exit-codes.json"]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 # Independent review (`vibe-flow review`)
 Parent: [tech](../tech.md). Related: [trusted verification receipts](flow-trusted-verification.md), [summary and pull request diagram](flow-review-summary.md).
@@ -48,6 +48,7 @@ Profiles for `claude`, `opencode`, `codex`, `droid` live in `review/host.rs`. A 
 - Each finding gets a fresh verifier (at most 4 at once, highest severity first): `confirmed`, `disputed` or rejected. Rejected findings leave the report. A finding no verifier judged is `disputed` and its stage cannot count as run.
 - `review/gate.rs` derives the verdict; no caller supplies one. Stale (`current` false) gives `human_needed`; a confirmed, non-pre-existing, unacknowledged finding in a blocking tier gives `gaps_found`; otherwise an incomplete stage, a pending finding or a human-check requirement gives `human_needed`; else `passed`.
 - Settings: global `review` object in `<store>/store.json`, then the `review` key of `vibe.json` read at the branch point, which may only tighten; loosening is ignored and listed in `settings_ignored`.
+- Note paths in briefs: each reviewer and verifier brief gets a `## Notes that cover the changed files` section per worktree, from `vibe-spec for --json` on that worktree's changed files (at most 200 files; the brief says how many were looked up). It lists the note paths only, inside a data fence, with a `Worktree:` label when several worktrees are in the brief; the agent reads them in its checkout. No spec root at the branch point gives no section. A failed lookup says so in one lead sentence followed by the error in a fenced block, and blocks nothing.
 
 ## Evidence and the Stop gate
 Every closed run writes `verdict.json` (one line `{"verdict","candidate"}`). Every run also writes `tree.json` when it starts: the reviewed roots and one digest of their tracked and untracked, non-ignored files, without the harness's own (`.vibe/run/`, `.vibe/last-inject`, the warnings logs). `--record` adds `evidence/feature-<feature>.md` or `quick.md` last, with frontmatter `verdict`, `run`, `candidate`, which binds to that `verdict.json`. `review_binding_check` in `hook.rs` runs after the receipt-exists-and-newer rule.

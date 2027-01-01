@@ -14,7 +14,7 @@
 use super::brief::{self, BriefContext, Role};
 use super::finding::{Finding, FindingVerdict, Severity, StageId};
 use super::skill;
-use super::stage::{AskOptions, Raised, Shared, ask, changed_for, diff_for, workspace};
+use super::stage::{AskOptions, Raised, Shared, ask, changed_for, diff_for, notes_for, workspace};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -130,6 +130,7 @@ fn verify_one(sh: &Shared, idx: usize, raised: &Raised) -> Result<Answer, String
     if raised.finding.stage == StageId::S1 {
         prompt.push_str(sh.cited_rules.get().map_or("", String::as_str));
     }
+    prompt.push_str(&notes_for(sh, &raised.wts));
     if raised.reraised {
         prompt.push_str("\n## Earlier dismissal\n");
         prompt.push_str(&reraised());

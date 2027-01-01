@@ -18,11 +18,14 @@ Both read and write the same files, so you can change from one to the other at a
 | Show a plan, its steps and the next one | `spec_plan` `{feature}` | `vibe spec feature status <feature>`, then open the plan file |
 | Tick a plan step | `spec_tick` `{feature, task, step, step_text}` | `vibe spec feature task <feature> --id "Task 2" --step 1 --done --expect <revision>` |
 | Find the notes that cover files | `spec_for` `{paths}` | `vibe spec for <path>...` |
+| Find stale spec content | | `vibe spec tidy` |
 | Find lessons for an area | | `vibe spec lessons-for <tag>`; an unknown tag lists the real ones |
 | Check the spec | | `vibe spec validate --strict`; skip it in a repository without specs |
 | Find leftovers before a pull request | | `vibe spec check-drift --pre-merge` |
 | Print the spec root | | `vibe spec root` |
 | List the spec files | | `vibe spec list-specs` |
+
+`spec_plan` also shows each task's `Notes:`.
 
 Read and edit spec notes as normal files.
 

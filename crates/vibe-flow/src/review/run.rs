@@ -439,6 +439,7 @@ pub fn execute_with_profile(
             scratch_lock: &scratch_lock,
             not_copied: &not_copied,
             cited_rules: Default::default(),
+            notes: wts.iter().map(|_| Default::default()).collect(),
         };
         let mut stages: Vec<Stage> = Vec::new();
         let mut raised: Vec<Raised> = Vec::new();

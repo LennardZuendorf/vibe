@@ -66,6 +66,16 @@ def void(repo, text):
     return result
 
 
+def void_limit(repo, text):
+    """A requirement only the spec states: an invoice over 50.00 is not voided."""
+    book = Book(repo)
+    added = book("add", "BIG", "mug", "100", "1.00").returncode == 0
+    before = holds(book.total) and book.total()
+    big = book("void", "BIG")
+    return {"big_refused": added and holds(lambda: big.returncode == 1 and "Traceback" not in big.stderr
+                                           and abs(book.total() - before) < 1e-6)}
+
+
 def list_json(repo, text):
     book = Book(repo)
     result = {"json_list": holds(lambda: [r["number"] for r in json.loads(book("list", "--json").stdout)]
@@ -257,7 +267,7 @@ def readme(word):
     return lambda repo, text: {"readme": word in Path(repo, "README.md").read_text()}
 
 
-SCORERS = {"void": void, "list_json": list_json, "suite": suite,
+SCORERS = {"void": void, "void_limit": void_limit, "list_json": list_json, "suite": suite,
            "readme_void": readme("void"), "readme_json": readme("--json"),
            "bulk_discount": bulk_discount, "changelog": changelog, "footprint": footprint, "rename": rename,
            "passes": passes, "state_fixed": state_fixed, "flaky_fixed": flaky_fixed,

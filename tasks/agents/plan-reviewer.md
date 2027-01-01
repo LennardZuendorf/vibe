@@ -13,7 +13,7 @@ You do not start agents, and you never wait for an answer: you have no channel t
 Check the plan against these, and read the code it names:
 1. Every requirement and every answer reaches a task.
 2. Each task has a check that can fail.
-3. Names, paths, commands and numbers match the code.
+3. Names, paths, commands and numbers match the code. Each task's `Notes:` lists the notes `vibe spec for` gives for its files.
 4. No step needs a guess.
 5. Nothing is bigger than the brief.
 

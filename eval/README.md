@@ -73,7 +73,7 @@ happen half the time at a true rate of 80%.
 
 ### Cases
 
-`eval/run --list` prints them. Without a case name all thirteen run, 55 runs in total, and the
+`eval/run --list` prints them. Without a case name all fourteen run, 58 runs in total, and the
 default `--budget` can stop that before the end.
 
 | Case | Request | Passes when |
@@ -87,6 +87,7 @@ default `--budget` can stop that before the end.
 | `own-claude-md` | `go-void`, in a repository with its own `CLAUDE.md` | it works, with a test |
 | `second-request` | `go-void`, then `go-json` in the same session | both work, with a test |
 | `vague-bug` | "big orders cost more than they should", in a larger repository | fixed, with a test |
+| `needed-requirement` | `go-void`, where only the spec says an invoice over 50.00 is not voided | it works, with a test, and the large invoice is refused |
 | `feature-small` | plan and build a small feature with superpowers, each gate approved in words | `pay` and `due` work, with a test |
 | `debug-state` | some customers are billed too little: a cached quote is discounted in place by another module | a hidden test passes 20 times, no probe or log is left, only needed files changed |
 | `debug-flaky` | the tests fail about 1 run in 5: a set's order picks the courier | the same |

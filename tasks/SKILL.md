@@ -14,9 +14,9 @@ brief to a pull request that is ready to merge. You never merge.
 
 | Step | State | Who | How |
 |---|---|---|---|
-| Explore | `feature.design <feature>` | 1 to 3 Haiku `Explore` agents, none when the brief already answers with file names; `feature-dev:code-explorer` for a deep trace | the brief against code, spec and lessons; each answer has a file and line |
-| Design | same | you with the user | `superpowers:brainstorming`; `feature-dev:code-architect` for a real choice; one short list of questions, each with a recommendation |
-| Plan | `feature.plan` | you write; `vibe:plan-reviewer` checks, at most 2 rounds | `superpowers:writing-plans`, `vibe spec validate --strict`, commit design and plan |
+| Explore | `feature.design <feature>` | 1 to 3 Haiku `Explore` agents, none when the brief already answers with file names; `feature-dev:code-explorer` for a deep trace | the brief against code, spec and lessons; each answer has a file and line. Run `vibe spec for` on the files the brief touches and give the agents the note paths |
+| Design | same | you with the user | `superpowers:brainstorming`; `feature-dev:code-architect` for a real choice; one short list of questions, each with a recommendation. Link the notes that hold requirements under `Constrained-by:` |
+| Plan | `feature.plan` | you write; `vibe:plan-reviewer` checks, at most 2 rounds | `superpowers:writing-plans`, `vibe spec validate --strict`, commit design and plan. Each task gets `**Notes:**` with the paths `vibe spec for` lists for its files, or `none` |
 | Approval | plan gate | the user, once | ask the question below; write `**Approved:** <date> "<words>"` into the plan |
 | Build | `feature.impl --confirm` | `vibe:builder`, one builder at a time | `superpowers:subagent-driven-development` with TDD; the builder ticks and commits; run each check again yourself |
 | Simplify | `feature.impl` | builder | `vibe flow simplify`, then `vibe flow simplify done --check "<cmd>"` |
@@ -45,6 +45,7 @@ Ask exactly: "Approve plan and approve ship for `<feature>`: build it, push this
 
 ## Agents
 
+Every dispatch carries the note paths.
 Start `vibe:plan-reviewer` with model `opus` and `vibe:builder` (some hosts drop the `vibe:` prefix).
 The builder's model is the one the repository's instructions name, else the worker tier; set it on every
 dispatch. A host without named agents gets a general subagent with the text of
