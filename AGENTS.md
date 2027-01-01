@@ -191,9 +191,9 @@ Fallback features: `docs/spec/features/<feature>/{product,tech}.md` required;
 
 - 📌 **A guard is only as strong as the capability it bans, not the spelling it matches** — When a guard is evaded, do not add a pattern for the evasion. State the invariant as "no module may obtain X by any means unless allowlisted" and enforce a mechanical property that holds for any syntax. Match the whole comment-stripped file, pin exemptions by exact line and count, and list the evasions you tried against your own fix.
 - 📌 **Porting a script destroys the oracle that proves the port — freeze it first** — Before you replace an implementation, save its predecessor's behaviour as fixtures or a frozen copy and compare against it. Start with anything that can block, delete or halt. Where the old code disagrees with itself, follow the fail-safe branch and pin the difference.
+- **A workflow skill names every cursor move it needs** — When you write or change a workflow skill, walk it state by state as an agent that loaded only that skill. Every move has its command in the text.
 - **Do not make the ship review wait for a later step** — Before the review, write each check result into the plan with its commit. Name the steps that come after the gate when you ask for approval, so that one answer also covers `human_needed` for them.
 - **Review a direction as a whole, from two sides** — Before you ask for approval of a direction or a large plan, give the whole package to two agents that wrote none of it. One checks it against the user's literal words, one asks what can go or come later and how early you learn that it works.
-- **Name the state in which a guarantee is false, then test it** — For a claim that others will trust, list the ways Git or the host can make it untrue (sparse, submodules, filters, replace refs, HEAD moving) and test or document each.
 <!-- vibe:active-rules:end -->
 
 <!-- vibe:rules -->

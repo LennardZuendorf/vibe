@@ -44,15 +44,23 @@ impl Frontmatter {
         }
     }
 
-    /// The paths under `key`: list items, or a scalar split on `,`. Trimmed,
-    /// empties dropped.
+    /// The paths under `key`: list items, or a scalar split on `,` outside
+    /// quotes. A list item is split only when it is itself a list of quoted
+    /// paths. Unquoted, trimmed, empties dropped.
     pub fn paths(&self, key: &str) -> Vec<String> {
-        let items = match self.get(key) {
-            Some(Value::Scalar(s)) => s.split(',').map(str::to_string).collect(),
-            _ => self.list(key),
-        };
-        items
+        let scalar = matches!(self.get(key), Some(Value::Scalar(_)));
+        self.list(key)
             .iter()
+            .flat_map(|item| {
+                if scalar || quoted_list(item.as_bytes()) {
+                    split_items(item.as_bytes())
+                        .into_iter()
+                        .map(unquote)
+                        .collect()
+                } else {
+                    vec![item.clone()]
+                }
+            })
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect()
@@ -71,6 +79,7 @@ pub(crate) fn body_lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
 fn unquote(s: &[u8]) -> String {
     let t = trim_space(s);
     let quoted = t.len() >= 2
+        && !quoted_list(t)
         && matches!(
             (t.first(), t.last()),
             (Some(b'"'), Some(b'"')) | (Some(b'\''), Some(b'\''))
@@ -79,6 +88,18 @@ fn unquote(s: &[u8]) -> String {
         t.get(1..t.len() - 1).unwrap_or_default()
     } else {
         t
+    })
+}
+
+/// True for `"a", ...`: a quoted first item with a comma after it, so the
+/// outer quotes of the whole value do not belong together.
+fn quoted_list(s: &[u8]) -> bool {
+    let Some((&quote @ (b'"' | b'\''), rest)) = s.split_first() else {
+        return false;
+    };
+    rest.iter().position(|&c| c == quote).is_some_and(|end| {
+        let after = rest.get(end + 1..).unwrap_or_default();
+        trim_start_space(after).first() == Some(&b',')
     })
 }
 
@@ -243,5 +264,36 @@ mod tests {
         assert_eq!(fm.paths("list"), ["c", "d"]);
         assert_eq!(fm.paths("empty"), Vec::<String>::new());
         assert_eq!(fm.paths("none"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn paths_reads_every_quoting_form() {
+        for line in [
+            r#"code: "a/**", "b,c""#,
+            r#"code: 'a/**', 'b,c' # why"#,
+            r#"code: "a/**",'b,c'"#,
+            r#"code: ["a/**", 'b,c']"#,
+            "code:\n  - \"a/**\"\n  - 'b,c'",
+            "code:\n  - \"a/**\", 'b,c'",
+        ] {
+            let fm = parse(format!("---\n{line}\n---\n").as_bytes()).unwrap();
+            assert_eq!(fm.paths("code"), ["a/**", "b,c"], "{line}");
+        }
+        for line in [
+            r#"code: a/**, "b""#,
+            r#"code: "a/**", b"#,
+            r#"code: "a/**, b""#,
+            r#"code: 'a/**, b'"#,
+            "code:\n  - a/**\n  - 'b'",
+        ] {
+            let fm = parse(format!("---\n{line}\n---\n").as_bytes()).unwrap();
+            assert_eq!(fm.paths("code"), ["a/**", "b"], "{line}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_scalar_with_an_escaped_quote_loses_its_outer_quotes() {
+        let fm = parse(b"---\nt: \"Say \\\"hi\\\", then go\"\n---\n").unwrap();
+        assert_eq!(fm.scalar("t"), Some("Say \\\"hi\\\", then go"));
     }
 }

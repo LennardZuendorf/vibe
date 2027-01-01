@@ -18,6 +18,8 @@ use crate::text::{Fences, lossy, trim_space};
 pub struct ForRequest {
     pub selector: crate::ContextSelector,
     pub paths: Vec<String>,
+    /// Start relative paths at the runtime's cwd, not the project root.
+    pub from_cwd: bool,
 }
 
 struct Note<'a> {

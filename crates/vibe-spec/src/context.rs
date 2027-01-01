@@ -81,6 +81,22 @@ impl SpecContext {
                 )
             })
     }
+    /// Repo-first, the folder that owns the spec root, which may lie below the
+    /// Git top level.
+    pub(crate) fn owner_dir(&self) -> Option<PathBuf> {
+        // A repo-first artifact root is `<project>/docs/superpowers`.
+        let owner = match self.mode {
+            StorageMode::RepoFirst => self.artifact_root.ancestors().nth(2),
+            StorageMode::GlobalFirst => None,
+        };
+        owner.map(crate::lookup::physical)
+    }
+    /// The folder that code checks read paths from: [`Self::owner_dir`], or the
+    /// code checkout. Refuses like [`Self::require_code`].
+    pub(crate) fn require_project(&self) -> Result<PathBuf, SpecError> {
+        let code = self.require_code()?;
+        Ok(self.owner_dir().unwrap_or_else(|| code.to_path_buf()))
+    }
     /// Call under the mutation lock. A checkout switch never retargets a write.
     pub fn ensure_current(
         &self,

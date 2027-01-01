@@ -162,3 +162,54 @@ fn without_git_tidy_says_dead_paths_were_not_checked() {
     let text = spec(&p, &["tidy"], &[]).text();
     assert!(text.contains("Dead path check skipped"), "{text}");
 }
+
+#[test]
+fn a_spec_root_in_a_subfolder_has_the_dead_entries_check_drift_has() {
+    let p = vibe_core::testscratch::scratch("vibe-spec-test", "tidy-subroot");
+    let app = p.join("app");
+    note(&app, "docs/spec/concepts/live.md", "code: src\n", LONG);
+    note(&app, "docs/spec/concepts/gone.md", "code: src/gone\n", LONG);
+    write(&app, "src/a.rs", "\n");
+    common::git(&p, "2026-01-15T12:00:00Z", &["init", "-q"]);
+    common::git(&p, "2026-01-15T12:00:00Z", &["add", "-A"]);
+    assert_eq!(
+        tidy(&app)["dead"],
+        json!([{"note": "docs/spec/concepts/gone.md", "key": "code", "entry": "src/gone"}])
+    );
+    let drift = spec(&app, &["check-drift"], &[]);
+    let said = format!("{}{}", drift.text(), drift.stderr);
+    assert!(said.contains("src/gone"), "{said}");
+    assert!(!said.contains("live.md"), "{said}");
+}
+
+#[test]
+fn a_stored_branch_without_its_code_skips_the_dead_path_check() {
+    let p = vibe_core::testscratch::scratch("vibe-spec-test", "tidy-off-branch");
+    let (code, store) = (p.join("code"), p.join("store"));
+    write(&code, "src/a.rs", "\n");
+    let at = "2026-01-15T12:00:00Z";
+    common::git(&code, at, &["init", "-q", "-b", "main"]);
+    common::git(&code, at, &["add", "-A"]);
+    common::git(&code, at, &["commit", "-qm", "one"]);
+    common::git(&code, at, &["branch", "topic"]);
+    let env = [("VIBE_STORE", store.to_str().unwrap())];
+    let init = spec(&code, &["project", "init", "--mode", "global-first"], &env);
+    assert_eq!(init.code, 0, "{}", init.stderr);
+    common::git(&code, at, &["checkout", "-q", "topic"]);
+    let init = spec(&code, &["branch", "init", "topic", "--from", "main"], &env);
+    assert_eq!(init.code, 0, "{}", init.stderr);
+    let root = spec(&code, &["root"], &env).text().trim_end().to_owned();
+    note(
+        Path::new(&root),
+        "concepts/a.md",
+        "code: src/only-on-topic\n",
+        LONG,
+    );
+    common::git(&code, at, &["checkout", "-q", "main"]);
+
+    let out = spec(&code, &["--branch", "topic", "tidy", "--json"], &env);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["dead"], json!([]), "{v}");
+    assert_eq!(v["diagnostics"][0]["code"], "dead_paths_skipped", "{v}");
+}

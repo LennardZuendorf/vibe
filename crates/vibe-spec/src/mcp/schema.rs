@@ -1580,6 +1580,7 @@ pub(super) fn request(
                 .iter()
                 .map(|v| v.as_str().unwrap_or_default().to_owned())
                 .collect(),
+            from_cwd: false,
         }),
         "spec_tick" => SpecRequest::Tick(TickRequest {
             selector: sel.clone(),

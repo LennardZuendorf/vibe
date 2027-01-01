@@ -33,6 +33,7 @@ const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
             ("tidy-folder", "files folder"),
             ("tidy-duplicate", "files what"),
             ("tidy-dead", "entry key note"),
+            ("diagnostic", "code message"),
             ("lesson", "rule tags title"),
             ("*plan", "feature rows v"),
             ("plan-row", "id status"),

@@ -15,15 +15,15 @@ Back to [Spec Framework — Tech](../spec.md).
 
 ## Matching
 
-`code:` says what a note describes, `applies:` what a rule governs. `vibe_core::scope::covers` matches both, against paths relative to the project root.
+`code:` says what a note describes, `applies:` what a rule governs. `vibe_core::scope::covers` matches both, against paths relative to the project root. That root is the folder that owns the spec root, as in `check-drift`, so it may lie below the Git top level. For a global-first store it is the code checkout.
 
 - An entry without `*` or `?` is a file or a folder prefix that ends at `/`, so `src/bill` does not cover `src/billing/x.rs`.
-- Any other entry is a `vibe_core::glob` glob over the whole path.
+- Any other entry is a `vibe_core::glob` glob over the whole path. An entry `x/**` also covers the folder `x`.
 - A leading `./` or `/` and a trailing `/` change nothing. An empty entry covers nothing.
 
 ## Arguments
 
-A path need not exist. A relative one starts at the current directory inside the checkout, else at the project root. Backslashes, `./`, a trailing `/` and `..` are normalised. An empty path, the project root or a path outside the project is refused (`invalid_lookup_path`, exit 2).
+A path need not exist. In `vibe spec for` a relative one starts at the current directory inside the project, else at the project root. In `spec_for` it always starts at the project root, wherever the server runs. Backslashes, `./`, a trailing `/` and `..` are normalised. An empty path, the project root or a path outside the project is refused (`invalid_lookup_path`, exit 2).
 
 ## Order
 
@@ -46,6 +46,6 @@ An entry is dead when it covers no `git ls-files` path, so an untracked file doe
 - Tiny notes: kind notes with at most 5 non-blank body lines, headings and frontmatter not counted.
 - Duplicates: one `### Requirement:` title in two places, or two kind notes with the same body. Feature docs are left out, because they restate the requirements they change.
 - Superseded: a decision whose `# ` heading or bold opening says `superseded`.
-- Dead `code:` and `applies:` entries. Without Git it adds a `dead_paths_skipped` diagnostic.
+- Dead `code:` and `applies:` entries. Without Git, or for a stored branch that no checkout has open, it adds a `dead_paths_skipped` diagnostic.
 
 It compares text only. Judging what two notes mean is not its job. The JSON answer is [Spec JSON v1](../contracts/contracts-spec-json.md) `tidy`.

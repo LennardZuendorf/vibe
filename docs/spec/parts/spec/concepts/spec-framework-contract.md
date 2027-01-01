@@ -14,6 +14,7 @@ This repository retains `docs/spec/`. Layered layout (D44):
 docs/spec/
 ├── README.md · AGENTS.md · product.md · tech.md · design.md · plan.md · lessons.md
 ├── areas/ flows/ concepts/ platform/ tech/ decisions/ questions/   (on demand)
+├── contexts/<context>/                                             (root only, optional)
 ├── parts/<part>/                                                   (optional)
 ├── features/<feature>/{product,tech,design,plan,research}.md        (fallback, D45)
 └── archive/<feature>/                                              (fallback, transient)

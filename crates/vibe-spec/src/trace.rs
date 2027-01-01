@@ -297,11 +297,11 @@ pub(crate) fn data(
     context: &crate::SpecContext,
     since: Option<&str>,
 ) -> Result<serde_json::Value, crate::SpecError> {
-    let project = context.require_code()?;
+    let project = context.require_project()?;
     let result = produce(
         &crate::api::Execution::new(runtime),
         &context.spec_root,
-        project,
+        &project,
         "spec",
         since,
         true,
@@ -323,7 +323,7 @@ pub(crate) fn managed_cli(
         produce(
             cx,
             &context.spec_root,
-            context.require_code()?,
+            &context.require_project()?,
             "spec",
             since,
             true,

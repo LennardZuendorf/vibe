@@ -218,7 +218,7 @@ Plans sequence decisions — they are not implementation dumps.
 
 ## Example (multi-feature repo)
 
-Root `plan.md` feature sequence (status is one of `NOT STARTED | IN PROGRESS | BLOCKED | DONE`; `vibe-spec check-drift` reads `IN PROGRESS` and `DONE`, and any other word, `ACTIVE` included, reads as `NOT STARTED`):
+Root `plan.md` feature sequence (status is one of `NOT STARTED | IN PROGRESS | BLOCKED | DONE`):
 
 | Order | Feature | Deliverable | Test | Status | Starts when |
 |---:|---|---|---|---|---|

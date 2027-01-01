@@ -545,14 +545,14 @@ pub(crate) fn data(
     request: &DriftRequest,
 ) -> Result<Value, crate::SpecError> {
     let code = if request.scope == crate::ValidationScope::WithCode {
-        Some(context.require_code()?)
+        Some(context.require_project()?)
     } else {
         None
     };
     let (events, skipped) = produce(
         cx,
         &context.spec_root,
-        code,
+        code.as_deref(),
         &context.artifact_root,
         ("spec", "superpowers"),
         request.pre_merge,
@@ -583,14 +583,14 @@ pub(crate) fn managed_cli(
     let (_, (events, skipped)) = crate::cli::read_contextual(api, selector, cx, |context| {
         crate::documents::collect(context)?;
         let project = if scope == crate::ValidationScope::WithCode {
-            Some(context.require_code()?)
+            Some(context.require_project()?)
         } else {
             None
         };
         Ok(produce(
             cx,
             &context.spec_root,
-            project,
+            project.as_deref(),
             &context.artifact_root,
             ("spec", "superpowers"),
             pre_merge,

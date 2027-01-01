@@ -91,8 +91,8 @@ Do not skip routing for a small fix, defer spec work until after code, or edit a
 `vibe spec root --json` prints `layout`.
 - **layered** (what `vibe spec init` creates): the four hubs `product|tech|design|plan.md`
   are `type: hub`, ≤150 lines, and only link. Detail lives in typed notes (≤200 lines)
-  under `areas/ flows/ concepts/ platform/ tech/ decisions/ questions/` or
-  `parts/<part>/`. A topic is a folder note, never a root `*-<topic>.md`.
+  under `areas/ flows/ concepts/ platform/ tech/ decisions/ questions/`,
+  `contexts/<context>/` (root only) or `parts/<part>/`. A topic is a folder note, never a root `*-<topic>.md`.
   Read [reference/layered.md](reference/layered.md) before you add a note.
 - **flat** (legacy): the root docs and templates in [reference/setup.md](reference/setup.md) § Flat layout apply.
 

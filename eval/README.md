@@ -127,7 +127,8 @@ This is not a sandbox: the agent runs as you, in accept-edits mode, and can read
 Outside CI (`CI` unset, `0` or `false`) a run therefore also needs `--unsafe-local`.
 
 A baseline from another Claude Code version or another `setup` is not compared. Runs whose answers
-came from more than one model are labelled `mixed: …` and compared with no baseline.
+came from more than one model, or from another model than the host named (a `[1m]`-style suffix or
+a date aside), are labelled `mixed: …` and compared with no baseline.
 
 ### Resume
 

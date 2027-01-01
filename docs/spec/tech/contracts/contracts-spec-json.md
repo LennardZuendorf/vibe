@@ -43,6 +43,10 @@ byte-identical except that the port emits valid JSON: it escapes quotes,
 backslashes and control characters and replaces invalid UTF-8 with U+FFFD
 (a pinned divergence).
 
+`check-drift` and `tidy` may add `diagnostics`, a list of `{code, message}` for
+checks that did not run. With `dead_paths_skipped`, tracked files were not
+available: an empty `dead` list, or no dead-path warning, proves nothing.
+
 `doc.kind` is `design`, `plan`, `product`, `tech` or `research`.
 `crates/vibe/tests/contracts.rs` pins every required set and the `root.source` order
 exactly, so dropping or adding a required field fails the gate.

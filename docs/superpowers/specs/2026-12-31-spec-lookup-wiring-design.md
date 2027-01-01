@@ -1,6 +1,6 @@
 # Spec lookup wiring (T3)
 
-The last part of the [spec model](2026-12-31-spec-model-design.md): its § Wiring rows for skills, dispatch, review and `AGENTS.md`, and § Who may change a requirement as `quick` applies it. It builds after [spec engine](2026-12-31-spec-engine-design.md) (`vibe spec for`, `spec_for`, `notes` in `spec_plan`) and lands after `spec-strategy-skills` (T2). It assumes the [rule text](2026-12-31-spec-model-rules-design.md) is approved and merged.
+The last part of the [spec model](2026-12-31-spec-model-design.md): its § Wiring rows for skills, dispatch, review and `AGENTS.md`, and § Who may change a requirement as `quick` applies it. It builds after spec engine (pull request #320) (`vibe spec for`, `spec_for`, `notes` in `spec_plan`) and lands after `spec-strategy-skills` (T2). It assumes the [rule text](2026-12-31-spec-model-rules-design.md) is approved and merged.
 
 ## Context
 

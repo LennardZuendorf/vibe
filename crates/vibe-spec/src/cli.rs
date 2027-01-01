@@ -181,7 +181,7 @@ enum Command {
         #[command(subcommand)]
         command: FeatureCommand,
     },
-    /// Check that merged features left a wrap-up trail.
+    /// Report unbuilt units, test counts, dead paths and leftovers.
     ///
     /// `--pre-merge` also fails on superpowers artifacts left under
     /// docs/superpowers/.
@@ -2121,6 +2121,7 @@ fn op_call(
             request: SpecRequest::For(crate::ForRequest {
                 selector: selector.clone(),
                 paths: paths.clone(),
+                from_cwd: true,
             }),
             json: *json,
         })),
