@@ -500,6 +500,9 @@ enum MemoryCommand {
         #[command(flatten)]
         selector: ManagementSelector,
     },
+    /// Print the lesson files under `dir` that hold this title.
+    #[command(hide = true)]
+    Titled { dir: PathBuf, title: String },
     /// Save a lesson.
     Learn {
         /// The rule, at most 300 characters. Its first line is the title.
@@ -749,6 +752,14 @@ fn memory(
         MemoryCommand::Retire { id, selector } => {
             retire(&home(runtime, &selector.context())?, id)?;
             Ok(format!("retired {id}\n").into_bytes())
+        }
+        MemoryCommand::Titled { dir, title } => {
+            let files = crate::memory::titled(dir, title);
+            Ok(files
+                .iter()
+                .map(|f| format!("{f}\n"))
+                .collect::<String>()
+                .into_bytes())
         }
         MemoryCommand::Learn {
             text,

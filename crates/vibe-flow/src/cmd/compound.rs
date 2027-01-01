@@ -187,7 +187,7 @@ fn finish_quick(
             let path = spec_root
                 .as_ref()
                 .map_or_else(|| receipt.clone(), |root| root.join("lessons.md"));
-            target(path, lesson)
+            lesson_target(paths, spec_root.as_deref(), path, lesson)
         })
         .transpose()?;
     // The receipt speaks for the tree as it is, before the lesson and the rules.
@@ -298,7 +298,10 @@ fn finish_feature(
         });
     };
     let target = lesson
-        .map(|lesson| target(spec_root.join("lessons.md"), lesson))
+        .map(|lesson| {
+            let path = spec_root.join("lessons.md");
+            lesson_target(paths, Some(&spec_root), path, lesson)
+        })
         .transpose()?;
 
     let status = tool.status(&spec_root, feature)?;
@@ -780,6 +783,28 @@ fn body<'a>(text: &'a str, lines: &[(usize, &str)], at: usize) -> Vec<&'a str> {
         body.pop();
     }
     body
+}
+
+/// [`target`] at `path`, unless a topic file of `spec_root` holds the lesson already. Which
+/// files hold the title is `vibe-spec`'s to say, as it does for `memory learn`.
+fn lesson_target(
+    paths: &FlowPaths,
+    spec_root: Option<&Path>,
+    path: PathBuf,
+    lesson: &Lesson,
+) -> Result<Target, String> {
+    if let Some(root) = spec_root.filter(|root| root.join("lessons").is_dir()) {
+        let dir = root.display().to_string();
+        let args = ["memory", "titled", &dir, &lesson.heading];
+        let found = Tool::new(paths).accept(&args, READ_DEADLINE)?;
+        for file in found.stdout.lines().filter(|file| *file != "lessons.md") {
+            let topic = target(root.join(file), lesson)?;
+            if topic.present {
+                return Ok(topic);
+            }
+        }
+    }
+    target(path, lesson)
 }
 
 fn target(path: PathBuf, lesson: &Lesson) -> Result<Target, String> {

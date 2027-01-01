@@ -282,3 +282,32 @@ fn a_forced_layer_that_is_empty_beside_the_other_still_refuses() {
     fx.put(".vibe/spec.json", "{\"featureLayer\": \"vibe\"}\n");
     fx.refused(&["--no-facts", "x"], "layer_empty");
 }
+
+#[test]
+fn a_lesson_already_in_a_topic_file_is_not_written_again() {
+    let fx = Fx::new("compound-topic-same");
+    let topic =
+        format!("---\ntype: lessons\ndescription: flow\nupdated: 2026-01-01\n---\n\n{LESSON}");
+    fx.put("docs/spec/lessons/flow.md", &topic);
+    fx.commit();
+    let main = fx.read("docs/spec/lessons.md");
+    let out = fx.compound(&["--no-facts", "x"]);
+    assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
+    assert_eq!(fx.read("docs/spec/lessons.md"), main);
+    assert_eq!(fx.read("docs/spec/lessons/flow.md"), topic);
+}
+
+#[test]
+fn a_topic_lesson_with_the_same_title_and_another_text_is_refused() {
+    let fx = Fx::new("compound-topic-other");
+    let other = LESSON.replace("Read the file first.", "Read it twice.");
+    fx.put(
+        "docs/spec/lessons/flow.md",
+        &format!("---\ntype: lessons\ndescription: flow\nupdated: 2026-01-01\n---\n\n{other}"),
+    );
+    fx.commit();
+    fx.refused(
+        &["--no-facts", "x"],
+        "flow.md already has a lesson 'Read before writing' with another text",
+    );
+}

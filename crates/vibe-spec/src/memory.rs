@@ -286,6 +286,18 @@ pub fn read_dir(dir: &Path) -> Vec<Entry> {
         .collect()
 }
 
+/// The files under `dir` with a lesson that [`learn`] would count as `title`.
+pub fn titled(dir: &Path, title: &str) -> Vec<String> {
+    let id = slug(title);
+    let mut files: Vec<String> = read_dir(dir)
+        .into_iter()
+        .filter(|e| e.id == id)
+        .map(|e| e.file)
+        .collect();
+    files.dedup();
+    files
+}
+
 const MAX_RULE: usize = 300;
 const MAX_TITLE: usize = 60;
 pub(crate) const MAX_TOPICS: usize = 8;
