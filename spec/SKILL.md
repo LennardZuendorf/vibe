@@ -173,7 +173,7 @@ Do not write a blocked file: put the lesson in your report, and take a hub chang
 - spec-promoter ([agents/spec-promoter.md](agents/spec-promoter.md), model sonnet): preview and apply, step 1 of the fallback steps.
 - spec-scout ([agents/spec-scout.md](agents/spec-scout.md), model haiku): what applies to some paths, when the spec is too large to read here.
 - spec-validator ([agents/spec-validator.md](agents/spec-validator.md), model sonnet): `/spec health`, or a change to requirements or decisions. Give it the change and the path of [reference/review-checklist.md](reference/review-checklist.md).
-- spec-consolidator ([agents/spec-consolidator.md](agents/spec-consolidator.md), model sonnet): duplicate, tiny or stale notes. Show its proposals, get a yes, dispatch again with "apply: <numbers>" and those proposals' text.
+- spec-consolidator ([agents/spec-consolidator.md](agents/spec-consolidator.md), model sonnet): duplicate, tiny or stale notes. Show its proposals and get a yes. The apply runs in `strategy.spec`: after that strategy approval (`strategy` skill), dispatch again with "apply: <numbers>" and those proposals' text.
 
 Dispatch the promoter with the feature name; show the dry run; after a yes, dispatch again
 with "apply: yes". `DONE` or `DONE_WITH_CONCERNS` →

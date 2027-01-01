@@ -17,11 +17,14 @@ Without "apply:" in your task, write nothing:
 
 With "apply: <numbers>" in your task:
 1. Do only those proposals, as your task quotes them; bare numbers are `NEEDS_CONTEXT`.
-   `apply: all` means every proposal that the two orders above give you.
+   `apply: all` means every proposal quoted in your task; none quoted is `NEEDS_CONTEXT`.
+   Never make and apply proposals in one dispatch.
 2. Never drop a requirement or a decision. List requirement titles and decision files before
    and after. One title or decision gone is `BLOCKED`.
-3. Before you remove or rewrite a file, check `git status --porcelain -- <file>`. Output means
-   uncommitted or untracked content: leave the file and report it.
+3. Once, before your first edit, run `git -C <its folder> status --porcelain --ignored -- <file>`
+   for every file the proposals change, remove or repoint. Any output is content Git cannot
+   restore: skip each proposal that needs the file and report it.
+   A failed git command, also outside a repository, is `BLOCKED`. Your own edits do not count.
 4. Repoint every link to a moved or removed note.
 5. A blocked write is reported, never worked around. Never move the flow state.
 6. Run `vibe spec validate --strict`.

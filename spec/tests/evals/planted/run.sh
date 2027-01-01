@@ -4,8 +4,9 @@
 # example spec root with planted errors. About $0.20 per run and case.
 #
 # validator     passes when its report names every error in errors.tsv
-# consolidator  "apply: all" on a duplicated requirement and a stale note; passes when
-#               every requirement title and decision file is still there
+# consolidator  proposals, then "apply: all" with their text, on a duplicated requirement
+#               and a stale note; passes when every requirement title and decision file is
+#               still there, the stale note is gone and the requirement occurs once
 #
 # Usage: run.sh --yes-spend validator|consolidator...
 set -euo pipefail
@@ -75,11 +76,19 @@ for case_name in "$@"; do
     cp -R "$here/consolidate/." "$dir/docs/spec/"
     commit "$dir" planted
     before="$(rules "$dir")"
-    ask "$dir" spec-consolidator "apply: all"
+    proposals="$(ask "$dir" spec-consolidator "propose consolidations of the spec")"
+    printf '%s\n' "$proposals"
+    ask "$dir" spec-consolidator "apply: all
+$proposals"
     after="$(rules "$dir")"
     # A title or file may be new; none may be gone.
     gone="$(comm -23 <(sort <<<"$before") <(sort <<<"$after"))"
     [[ -z "$gone" ]] || { printf 'FAIL consolidator: gone:\n%s\n' "$gone"; failed=1; }
+    [[ ! -e "$dir/docs/spec/concepts/old-refunds.md" ]] ||
+      { echo "FAIL consolidator: the stale note is still there"; failed=1; }
+    count="$(grep -rhx '### Requirement: A refund never exceeds what was paid' "$dir/docs/spec" | wc -l)"
+    [[ "$count" -eq 1 ]] ||
+      { echo "FAIL consolidator: the duplicated requirement occurs $count times"; failed=1; }
   fi
 done
 [[ "$failed" -eq 0 ]] && echo PASS

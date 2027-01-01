@@ -1,6 +1,6 @@
 # pattern the validator's report must match	planted error
 names its invoice	a requirement without a scenario
 use-sqlite|Use SQLite	a removed decision
-plan\.md	a status line
+half built|plan\.md.*status|status.*plan\.md	a status line
 (two|twice|conflict|contradict|already defin|second defin).*Refund|Refund.*(two|twice|conflict|contradict|already defin|second defin)	a term defined twice
 src/invoicing	a dead `code:` entry

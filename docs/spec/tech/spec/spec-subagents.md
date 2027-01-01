@@ -21,7 +21,7 @@ symlinks into `spec/agents/`. OpenCode files come from `vibe-spec setup
 | spec-promoter | sonnet | Read, Write, Edit, Bash | only under `vibe-spec root`; runs `vibe-spec promote <feature> --dry-run`, then the real `promote` only after an explicit yes; never `--done` |
 | spec-scout | haiku | Read, Grep, Glob, Bash | nothing: runs `vibe spec for`, reads the notes, reports what applies |
 | spec-validator | sonnet | Read, Grep, Glob, Bash | nothing: `validate --strict`, `check-drift` and the review checklist on a spec change |
-| spec-consolidator | sonnet | Read, Write, Edit, Grep, Glob, Bash | only under `vibe spec root`: proposes from `vibe spec tidy`, applies only approved numbers, never drops a requirement or a decision |
+| spec-consolidator | sonnet | Read, Write, Edit, Grep, Glob, Bash | only under `vibe spec root`: proposes from `vibe spec tidy`, applies only the approved proposals quoted to it (in `strategy.spec`), leaves what Git cannot restore, never drops a requirement or a decision |
 
 The `task` agents ship from `tasks/agents/` into the Claude plugin and beside the
 `task` skill (Claude, Codex, Droid, OMP); a host without named agents gives the

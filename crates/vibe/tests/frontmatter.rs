@@ -272,6 +272,21 @@ fn the_consolidator_never_drops_rules() {
 }
 
 #[test]
+fn the_consolidator_applies_only_quoted_proposals() {
+    let text = fs::read_to_string(repo().join("spec/agents/spec-consolidator.md")).unwrap();
+    assert!(text.contains("`apply: all` means every proposal quoted in your task"));
+    assert!(text.lines().count() <= 40);
+}
+
+#[test]
+fn the_consolidator_keeps_what_git_cannot_restore() {
+    let text = fs::read_to_string(repo().join("spec/agents/spec-consolidator.md")).unwrap();
+    assert!(text.contains("Once, before your first edit"));
+    assert!(text.contains("status --porcelain --ignored -- <file>"));
+    assert!(text.contains("A failed git command, also outside a repository, is `BLOCKED`"));
+}
+
+#[test]
 fn task_agents_declare_name_tools_and_model() {
     // The builder and the debugger name no model: the dispatch takes it from the repository's instructions.
     for (name, dir, model, tools) in [
