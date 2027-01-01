@@ -947,3 +947,163 @@ fn a_global_first_project_stays_usable_after_cleanup() {
     );
     assert!(!out.text().contains(".bak"), "{}", out.text());
 }
+
+#[test]
+fn learn_refuses_a_file_that_would_hide_the_lesson() {
+    let f = spec_fixture("memory-learn-hidden");
+    let dir = f.code.join("docs/spec");
+    for open in ["```\n", "<!-- draft\n"] {
+        write(
+            &f.code,
+            "docs/spec/lessons.md",
+            &format!("### Old\n**Rule:** a\n\n{open}"),
+        );
+        refused(&f, &dir, &["learn", "New rule"], 2);
+        let out = memory(&f, &f.code, &["learn", "New rule"]);
+        assert!(out.stderr.contains("lessons.md"), "{}", out.stderr);
+    }
+}
+
+#[test]
+fn parallel_learns_in_a_guest_repo_keep_every_lesson() {
+    let f = fixture("memory-parallel");
+    let h = home_of(&f.code, &f.store);
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for n in 0..8 {
+            let (h, start) = (&h, &start);
+            scope.spawn(move || {
+                start.wait();
+                for m in 0..3 {
+                    let note = vibe_spec::memory::Note {
+                        text: format!("Rule {n} {m}"),
+                        ..Default::default()
+                    };
+                    vibe_spec::memory::learn(h, &note).unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(ids(&h.dir).len(), 24);
+    let left: Vec<_> = std::fs::read_dir(&h.dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["lessons.md"]);
+}
+
+#[test]
+fn a_held_guest_lock_stops_learn_and_cleanup() {
+    let f = fixture("memory-locked");
+    run_ok(&f, &["learn", "One"]);
+    let dir = home_of(&f.code, &f.store).dir;
+    write(&dir, "memory.lock", "another holder");
+    refused(&f, &dir, &["learn", "Two"], 1);
+    refused(&f, &dir, &["retire", "one"], 1);
+    let out = memory(&f, &f.code, &["learn", "Two"]);
+    assert!(out.stderr.contains("memory.lock"), "{}", out.stderr);
+}
+
+#[test]
+fn a_topic_lesson_no_path_finds_is_saved_with_a_warning() {
+    let f = spec_fixture("memory-learn-warning");
+    let warns = |args: &[&str]| {
+        let out = memory(&f, &f.code, args);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert!(out.text().starts_with("saved "), "{}", out.text());
+        out.stderr.contains("--applies")
+    };
+    assert!(warns(&["learn", "One", "--topic", "shell"]));
+    assert!(!warns(&[
+        "learn",
+        "Two",
+        "--topic",
+        "shell",
+        "--applies",
+        "a.sh"
+    ]));
+    assert!(!warns(&["learn", "Three"]));
+    write(
+        &f.code,
+        "docs/spec/lessons/git.md",
+        "---\ntype: lessons\ndescription: d\napplies: [g.sh]\n---\n",
+    );
+    assert!(!warns(&["learn", "Four", "--topic", "git"]));
+    assert_eq!(ids(&f.code.join("docs/spec")).len(), 4);
+}
+
+#[test]
+fn merge_into_a_topic_lesson_without_paths_adds_them() {
+    let f = spec_fixture("memory-merge-bare-topic");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Gone\n**Rule:** g\n**Applies:** a.rs\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/shell.md",
+        "---\ntype: lessons\ndescription: d\n---\n### Kept\n**Rule:** k\n",
+    );
+    commit(&f);
+    run_ok(&f, &["merge", "gone", "kept"]);
+    assert_eq!(found(&f, &["a.rs"]), ["kept"]);
+}
+
+#[test]
+fn merge_does_not_narrow_a_lesson_that_applies_everywhere() {
+    let f = spec_fixture("memory-merge-everywhere");
+    write(
+        &f.code,
+        "docs/spec/lessons.md",
+        "### Everywhere\n**Rule:** e\n\n### Narrow\n**Rule:** n\n**Applies:** a.rs\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/shell.md",
+        "---\ntype: lessons\ndescription: d\n---\n### Bare\n**Rule:** b\n",
+    );
+    commit(&f);
+    let dir = f.code.join("docs/spec");
+    refused(&f, &dir, &["merge", "everywhere", "narrow"], 2);
+    refused(&f, &dir, &["merge", "everywhere", "bare"], 2);
+    run_ok(&f, &["merge", "narrow", "everywhere"]);
+    assert_eq!(found(&f, &["other.rs"]), ["everywhere"]);
+}
+
+#[test]
+fn move_keeps_the_paths_a_lesson_had_from_its_topic() {
+    let f = spec_fixture("memory-move-scope");
+    write(
+        &f.code,
+        "docs/spec/lessons/git.md",
+        "---\ntype: lessons\ndescription: d\napplies: [g.sh, h.sh]\n---\n\
+         ### One\n**Rule:** a\n### Two\n**Rule:** b\n### Three\n**Rule:** c\n",
+    );
+    write(
+        &f.code,
+        "docs/spec/lessons/same.md",
+        "---\ntype: lessons\ndescription: d\napplies: [g.sh, h.sh]\n---\n",
+    );
+    commit(&f);
+    for (id, topic) in [("one", "new"), ("two", "lessons"), ("three", "same")] {
+        let out = memory(&f, &f.code, &["move", id, topic]);
+        assert_eq!((out.code, out.stderr.as_str()), (0, ""));
+        commit(&f);
+    }
+    assert_eq!(found(&f, &["g.sh"]).len(), 3);
+    assert!(found(&f, &["other.rs"]).is_empty());
+    // The target has the same paths already, so the entry keeps its bytes.
+    let same = read(&f.code.join("docs/spec/lessons/same.md"));
+    assert!(!same.contains("**Applies:**"), "{same}");
+}
+
+#[test]
+fn a_move_that_leaves_no_path_warns() {
+    let f = spec_fixture("memory-move-warning");
+    write(&f.code, "docs/spec/lessons.md", "### One\n**Rule:** a\n");
+    commit(&f);
+    let out = memory(&f, &f.code, &["move", "one", "shell"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stderr.contains("no path finds"), "{}", out.stderr);
+}

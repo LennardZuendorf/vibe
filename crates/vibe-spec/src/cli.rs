@@ -645,8 +645,17 @@ fn task_of(values: Option<&[String]>) -> Result<Option<(String, u32)>, crate::Sp
     Ok(Some((feature.clone(), number)))
 }
 
-fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, crate::SpecError> {
+fn memory(
+    cx: &crate::api::Execution<'_>,
+    command: &MemoryCommand,
+    runtime: &crate::Runtime,
+) -> Result<Vec<u8>, crate::SpecError> {
     use crate::memory::{Note, Query, home, learn, lookup, merge, relocate, retire, tidy};
+    let warn = |warning: Option<&String>| {
+        if let Some(warning) = warning {
+            diag!(cx, "warning: {warning}");
+        }
+    };
     match command {
         MemoryCommand::For {
             paths,
@@ -665,6 +674,7 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
                     state: state.clone(),
                     agent: agent.clone(),
                     topic: topic.clone(),
+                    from_cwd: true,
                 },
             )?;
             if *json {
@@ -727,8 +737,9 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
             selector,
         } => {
             let home = home(runtime, &selector.context())?;
-            let file = relocate(&home, id, topic, description.as_deref())?;
-            let path = home.dir.join(file);
+            let moved = relocate(&home, id, topic, description.as_deref())?;
+            warn(moved.warning.as_ref());
+            let path = home.dir.join(moved.file);
             Ok(format!("moved {id} to {}\n", path.display()).into_bytes())
         }
         MemoryCommand::Merge { id, into, selector } => {
@@ -756,6 +767,7 @@ fn memory(command: &MemoryCommand, runtime: &crate::Runtime) -> Result<Vec<u8>, 
                     applies: applies.clone(),
                 },
             )?;
+            warn(saved.warning.as_ref());
             let path = home.dir.join(&saved.file);
             Ok(format!("saved {} in {}\n", saved.id, path.display()).into_bytes())
         }
@@ -1241,7 +1253,7 @@ fn execute(
         return cx.finish(exit::FINDINGS, Vec::new());
     }
     if let Command::Memory { command } = &cli.command {
-        return match memory(command, &domain_runtime) {
+        return match memory(&cx, command, &domain_runtime) {
             Ok(stdout) => cx.finish(exit::OK, stdout),
             Err(error) => {
                 diag!(&cx, "{error}");

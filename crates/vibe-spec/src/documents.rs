@@ -155,12 +155,13 @@ pub(crate) fn collect(context: &SpecContext) -> Result<Files, SpecError> {
     walk(context, &context.artifact_root, "superpowers", &mut out)?;
     Ok(out)
 }
-/// Private history admits only Markdown beneath its two document anchors.
 /// What a lessons cleanup keeps next to the file it changed. It is no document.
 pub(crate) fn lessons_backup(spec: &Path, dir: &Path, name: &str) -> bool {
     name.ends_with(".md.bak")
         && (dir == spec.join("lessons") || (dir == spec && name == "lessons.md.bak"))
 }
+/// Private history admits only Markdown beneath its two document anchors, and
+/// the [`lessons_backup`] files.
 pub(crate) fn admit_global_tree(context: &SpecContext) -> Result<(), SpecError> {
     fn walk(dir: &Path, spec: &Path) -> Result<(), SpecError> {
         crate::registry::confined(dir, dir).map_err(|_| invalid())?;

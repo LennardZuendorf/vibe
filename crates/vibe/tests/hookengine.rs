@@ -2320,11 +2320,11 @@ fn the_stop_gate_waits_while_a_subagent_runs() {
 fn a_shell_write_to_lessons_warns_once() {
     let (home, proj) = project("engine-one-warning");
     with_spec_root(&proj);
-    let said = |phase: &str| {
+    let said = |phase: &str, file: &str| {
         set_cursor(&proj, "feature", phase);
         let payload = serde_json::json!({
             "hook_event_name": "PreToolUse", "cwd": &proj, "tool_name": "Bash",
-            "tool_input": {"command": "echo x >> docs/spec/lessons.md"},
+            "tool_input": {"command": format!("echo x >> docs/spec/{file}")},
         });
         let (code, out, err) = vibe_hook(
             &["hook", "pre-tool", "--host", "claude"],
@@ -2335,13 +2335,12 @@ fn a_shell_write_to_lessons_warns_once() {
         assert_eq!(code, 0, "{err}");
         format!("{}{err}", String::from_utf8_lossy(&out))
     };
-    assert_eq!(
-        said("impl").matches("lessons.md").count(),
-        1,
-        "{}",
-        said("impl")
-    );
-    assert_eq!(said("compound"), "");
+    for file in ["lessons.md", "lessons/rust.md"] {
+        let impl_said = said("impl", file);
+        assert_eq!(impl_said.lines().count(), 1, "{impl_said}");
+        assert!(impl_said.contains("docs/spec/lessons"), "{impl_said}");
+        assert_eq!(said("compound", file), "");
+    }
     // Dropping the lessons line keeps the warning for another spec file in the same command.
     set_cursor(&proj, "feature", "compound");
     let payload = serde_json::json!({

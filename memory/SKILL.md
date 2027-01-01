@@ -69,7 +69,8 @@ the answer. It gives at most five lessons; do not read the whole file instead.
 
 `vibe memory learn "<rule>" --applies <paths>` saves a lesson at once, also inside a flow. The first
 line becomes the title. `--topic <topic>` saves to `lessons/<topic>.md`; a new topic takes
-`--description <text>`. When the user says "remember this", save it and say which file has it. In a
+`--description <text>`. Without `--applies`, a lesson in a topic with no `applies` is saved with a
+warning: no path finds it, so add the paths. When the user says "remember this", save it and say which file has it. In a
 checkout, commit the file with the change.
 
 ## Compound
@@ -90,9 +91,10 @@ Then run `vibe memory tidy`. When it has findings, print one line that says so. 
 
 | Command | Does |
 |---|---|
-| `vibe memory move <id> <topic>` | moves a lesson; `lessons` is `lessons.md` |
-| `vibe memory merge <id> <into>` | removes `<id>`; `<into>` gains its tags and paths |
+| `vibe memory move <id> <topic>` | moves a lesson with the paths its topic gave it; `lessons` is `lessons.md` |
+| `vibe memory merge <id> <into>` | removes `<id>`; `<into>` gains its tags and paths; refused when only `<id>` applies everywhere |
 | `vibe memory retire <id>` | removes a lesson |
 
+A lesson that applied everywhere takes the paths of the topic it moves to; `move` warns when there are none.
 In a checkout these refuse a dirty tree, so Git can undo them. In the vibe store they keep each
 changed file as `<file>.bak`. A rule that is too long is shortened by hand; the user reviews the text.

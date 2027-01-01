@@ -306,6 +306,8 @@ pub struct Saved {
     pub id: String,
     /// `lessons.md` or `lessons/<topic>.md`, under [`Home::dir`].
     pub file: String,
+    /// Why a lookup by path cannot return it.
+    pub warning: Option<String>,
 }
 
 fn invalid(message: impl Into<String>) -> SpecError {
@@ -388,8 +390,33 @@ fn touched(text: String, today: &str) -> String {
 
 impl Saved {
     pub(crate) fn value(&self) -> serde_json::Value {
-        serde_json::json!({"v": 1, "id": self.id, "file": self.file})
+        let mut value = serde_json::json!({"v": 1, "id": self.id, "file": self.file});
+        if let Some(warning) = &self.warning {
+            value["warning"] = warning.as_str().into();
+        }
+        value
     }
+}
+
+/// The warning for a lesson that is in `file` with these effective paths.
+fn unfindable(file: &str, paths: &[String]) -> Option<String> {
+    (file != "lessons.md" && paths.is_empty()).then(|| {
+        format!(
+            "no path finds this lesson: give it an `**Applies:**` line (`learn --applies`) or {file} an `applies` list"
+        )
+    })
+}
+
+/// Holds a guest folder for one read and write; `None` elsewhere, where the
+/// transaction locks.
+fn guest_lock(home: &Home) -> Result<Option<vibe_core::lock::Lock>, SpecError> {
+    if home.context.is_some() {
+        return Ok(None);
+    }
+    let path = home.dir.join("memory.lock");
+    crate::registry::lock_controlled(&home.dir, &path, None)
+        .map(Some)
+        .map_err(|e| SpecError::new(&e.code, format!("{}: {}", path.display(), e.message)))
 }
 
 /// Appends one lesson. Nothing is written when it is refused.
@@ -417,6 +444,7 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     }
     let file = topic_file(note.topic.as_deref())?;
     let path = home.dir.join(&file);
+    let _lock = guest_lock(home)?;
     let new = !path.is_file();
     if new && note.topic.is_some() {
         room_for_topic(&home.dir)?;
@@ -437,6 +465,7 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
             None => old,
         }
     };
+    let before = parse(&file, text.as_bytes()).len();
     if !text.is_empty() {
         if !text.ends_with('\n') {
             text.push('\n');
@@ -451,8 +480,23 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
         text.push_str(&format!("**Tags:** {topic}\n"));
     }
     text.push_str(&format!("**Date:** {today}\n"));
+    let after = parse(&file, text.as_bytes());
+    if after.len() != before + 1 || after.last().is_none_or(|e| e.id != id) {
+        return Err(hidden(&file));
+    }
+    let paths = after.last().map(|e| effective(&home.dir, e));
     write(home, &file, text.into_bytes())?;
-    Ok(Saved { id, file })
+    Ok(Saved {
+        warning: unfindable(&file, &paths.unwrap_or_default()),
+        id,
+        file,
+    })
+}
+
+fn hidden(files: &str) -> SpecError {
+    invalid(format!(
+        "a lesson would be lost from view; close any open comment or code fence in {files}"
+    ))
 }
 
 fn unwritable(path: &Path, error: &std::io::Error) -> SpecError {
@@ -496,13 +540,15 @@ const MAX_CHARS: usize = 1500;
 /// What a lookup is about. A field left out does not filter.
 #[derive(Clone, Debug, Default)]
 pub struct Query {
-    /// Relative to the current directory, or absolute. They need not exist.
+    /// Relative to the project root, or absolute. They need not exist.
     pub paths: Vec<String>,
     /// A feature and a task number: adds the paths of its `**Files:**` block.
     pub task: Option<(String, u32)>,
     pub state: Option<String>,
     pub agent: Option<String>,
     pub topic: Option<String>,
+    /// Start relative paths at the runtime's cwd, not the project root.
+    pub from_cwd: bool,
 }
 
 fn among<'a>(values: impl IntoIterator<Item = &'a str>, wanted: &str) -> bool {
@@ -627,7 +673,11 @@ fn queried(home: &Home, query: &Query) -> Result<Option<Vec<String>>, SpecError>
         return Ok(None);
     }
     let project = crate::lookup::physical(&home.project_root);
-    let base = crate::lookup::base(&home.runtime.cwd, &project);
+    let base = if query.from_cwd {
+        crate::lookup::base(&home.runtime.cwd, &project)
+    } else {
+        project.clone()
+    };
     let mut paths = query
         .paths
         .iter()
@@ -1042,10 +1092,7 @@ fn keeps_all(edits: &[Edit], gone: Option<&str>) -> Result<(), SpecError> {
     after.sort();
     if before != after {
         let files: Vec<&str> = edits.iter().map(|e| e.file.as_str()).collect();
-        return Err(invalid(format!(
-            "a lesson would be lost from view; close any open comment or code fence in {}",
-            files.join(" and ")
-        )));
+        return Err(hidden(&files.join(" and ")));
     }
     Ok(())
 }
@@ -1127,6 +1174,7 @@ fn change(
         Ok::<_, SpecError>(edits)
     };
     if home.context.is_none() {
+        let _lock = guest_lock(home)?;
         for edit in planned()? {
             replace(&home.dir.join(&edit.file), &edit.new, "lesson")?;
         }
@@ -1153,15 +1201,16 @@ fn change(
     Ok(())
 }
 
-/// Moves a lesson into a topic file; `lessons` is `lessons.md`. Returns the
-/// file it is in now.
+/// Moves a lesson into a topic file; `lessons` is `lessons.md`. The paths it
+/// had from its old topic go with it.
 pub fn relocate(
     home: &Home,
     id: &str,
     topic: &str,
     description: Option<&str>,
-) -> Result<String, SpecError> {
+) -> Result<Saved, SpecError> {
     let target = topic_file(Some(topic).filter(|t| *t != "lessons"))?;
+    let mut warning = None;
     change(home, None, || {
         let files = load(&home.dir)?;
         let (entry, source) = only(&files, id)?;
@@ -1180,12 +1229,20 @@ pub fn relocate(
         } else {
             eol_of(source)
         };
+        let paths = effective(&home.dir, &entry);
+        let there = file_applies(&home.dir, &target);
+        let block = if entry.applies.is_empty() && !paths.is_empty() && paths != there {
+            with_field(block, "Applies", &paths.join(", "), eol)
+        } else {
+            block.to_vec()
+        };
+        warning = unfindable(&target, if paths.is_empty() { &there } else { &paths });
         let text = old
             .clone()
             .unwrap_or_else(|| new_file(new_topic, description).into_bytes());
         Ok(vec![
             Edit {
-                new: dated(&target, appended(text, block, eol)),
+                new: dated(&target, appended(text, &block, eol)),
                 file: target.clone(),
                 old,
             },
@@ -1196,7 +1253,11 @@ pub fn relocate(
             },
         ])
     })?;
-    Ok(target)
+    Ok(Saved {
+        id: id.to_owned(),
+        file: target,
+        warning,
+    })
 }
 
 /// Removes one lesson.
@@ -1236,9 +1297,16 @@ pub fn merge(home: &Home, id: &str, into: &str) -> Result<(), SpecError> {
             .to_vec();
         let eol = eol_of(kept_text);
         let paths = effective(&home.dir, &kept);
+        let more = effective(&home.dir, &gone);
         // A lesson that applies everywhere must not be narrowed.
-        if !paths.is_empty() {
-            let all = union(paths.clone(), &effective(&home.dir, &gone));
+        let everywhere = |e: &Entry, paths: &[String]| e.file == "lessons.md" && paths.is_empty();
+        if !everywhere(&kept, &paths) {
+            if everywhere(&gone, &more) {
+                return Err(invalid(format!(
+                    "lesson {id} applies everywhere and {into} does not; merge {into} into {id} instead"
+                )));
+            }
+            let all = union(paths.clone(), &more);
             if all != paths {
                 block = with_field(&block, "Applies", &all.join(", "), eol);
             }

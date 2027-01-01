@@ -149,7 +149,9 @@ pub(super) fn parameter(name: &str) -> &'static str {
         "topic" => "Topic file, such as `shell`.",
         "text" => "The rule, at most 300 characters.",
         "description" => "What a new topic file is for.",
-        "applies" => "Paths or globs the rule governs.",
+        "applies" => {
+            "Paths or globs the rule governs. A new topic needs them, or no path finds the lesson."
+        }
         "feature" => {
             "Feature name as spec_plan lists it, for example `login-form`. In spec_plan, leave it out to list all features."
         }

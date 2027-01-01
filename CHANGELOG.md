@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP tools `memory_for` and `memory_learn` find and save lessons. Agents get five tools instead of three.
 - `vibe memory move <id> <topic>`, `merge <id> <into-id>` and `retire <id>` clean the lessons. In a
   checkout they need a clean Git tree; in the store they keep each changed file as `<file>.bak`.
+  `move` keeps the paths a lesson had from its topic.
+- `memory learn` and `move` warn when no path finds the lesson. Saves in a repository without a spec
+  wait for each other, so that none is lost.
 - Lessons may live in topic files, `lessons/<topic>.md`, next to `lessons.md`. `vibe spec lessons-for`
   reads them too.
 - `spec_plan` gives each task `notes`, the text of the first `Notes:` or `**Notes:**` line in its

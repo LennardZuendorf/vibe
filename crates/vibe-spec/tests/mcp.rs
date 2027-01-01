@@ -3470,3 +3470,28 @@ fn spec_for_reads_relative_paths_from_the_project_root() {
     }
     c.close();
 }
+
+#[test]
+fn memory_for_reads_relative_paths_from_the_project_root() {
+    let (_s, code, store) = feature_repo();
+    let sub = code.join("crates/x");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut c = Client::agent(&sub, &store, false);
+    data(&c.call(
+        "memory_learn",
+        json!({"text":"Root rule","applies":["src/a.rs"]}),
+    ));
+    let found = c.call("memory_for", json!({"paths":["src/a.rs"]}));
+    assert_eq!(data(&found)["lessons"][0]["id"], "root-rule", "{found}");
+    c.close();
+}
+
+#[test]
+fn memory_learn_warns_when_no_path_finds_the_lesson() {
+    let (_s, code, store) = feature_repo();
+    let mut c = Client::agent(&code, &store, false);
+    let saved = c.call("memory_learn", json!({"text":"Lost rule","topic":"shell"}));
+    let warning = data(&saved)["warning"].as_str().unwrap_or_default();
+    assert!(warning.contains("applies"), "{saved}");
+    c.close();
+}

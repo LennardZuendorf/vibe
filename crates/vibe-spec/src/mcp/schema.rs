@@ -1053,7 +1053,12 @@ fn data(name: &str) -> Value {
             &["v", "lessons"],
         ),
         "memory_learn" => object(
-            &[("v", version()), ("id", s()), ("file", s())],
+            &[
+                ("v", version()),
+                ("id", s()),
+                ("file", s()),
+                ("warning", s()),
+            ],
             &["v", "id", "file"],
         ),
         "spec_lessons" => object(
@@ -1601,6 +1606,7 @@ pub(super) fn request(
                 state: opt(v, "state"),
                 agent: opt(v, "agent"),
                 topic: opt(v, "topic"),
+                from_cwd: false,
             },
         },
         "memory_learn" => SpecRequest::MemoryLearn {
