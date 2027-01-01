@@ -283,7 +283,9 @@ fn the_consolidator_keeps_what_git_cannot_restore() {
     let text = fs::read_to_string(repo().join("spec/agents/spec-consolidator.md")).unwrap();
     assert!(text.contains("Once, before your first edit"));
     assert!(text.contains("status --porcelain --ignored -- <its file name>"));
-    assert!(text.contains("A failed git command, also outside a repository, or a missing file is `BLOCKED`"));
+    assert!(text.contains(
+        "A failed git command, also outside a repository, or a missing file is `BLOCKED`"
+    ));
 }
 
 #[test]
