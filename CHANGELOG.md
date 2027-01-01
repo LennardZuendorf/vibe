@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- This repository's lessons are split into eight topic files under `docs/spec/lessons/`; `lessons.md` keeps
+  the ones that apply everywhere.
 - A tenth skill, `memory`, owns the lessons: their format, lookup, capture and cleanup. The lesson
   format moves there from `spec`, and the other skills use the `vibe memory` commands.
 - `validate` checks the lessons topic files: more than 8 in `lessons/` or a folder there is an error

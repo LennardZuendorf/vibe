@@ -239,8 +239,8 @@ Guard: in a checkout, refuse when `git status --porcelain` is not empty, so each
 
 72 entries today (the design counted 71). Lessons writes need an allowed flow state (`setup.apply` or `feature.compound`); the root moves the cursor, not the worker.
 
-- [ ] **Step 1: Write the check first:** `grep -h '^### ' docs/spec/lessons.md | sort > "$TMPDIR/before"`.
-- [ ] **Step 2: Propose the assignment** (title → topic, each topic's `applies`, and the new wording of the one rule over 300 characters, "A guard is only as strong as the capability it bans") and get the user's approval.
-- [ ] **Step 3: Move the entries** without other text changes. Keep in `lessons.md` only those that apply everywhere.
-- [ ] **Step 4: Run** `grep -h '^### ' docs/spec/lessons.md docs/spec/lessons/*.md | sort | diff "$TMPDIR/before" -` (empty), `cargo run -q -p vibe -- spec validate --strict` (0 errors 0 warnings) and, `vibe memory tidy` built from this branch (no `long_rule`, `no_match` or `dead_glob`).
-- [ ] **Step 5: Commit** `docs(spec): split lessons into topics`.
+- [x] **Step 1: Write the check first:** `grep -h '^### ' docs/spec/lessons.md | sort > "$TMPDIR/before"`.
+- [x] **Step 2: Propose the assignment** (title → topic, each topic's `applies`, and the new wording of the one rule over 300 characters, "A guard is only as strong as the capability it bans") and get the user's approval.
+- [x] **Step 3: Move the entries** without other text changes. Keep in `lessons.md` only those that apply everywhere.
+- [x] **Step 4: Run** `grep -h '^### ' docs/spec/lessons.md docs/spec/lessons/*.md | sort | diff "$TMPDIR/before" -` (empty), `cargo run -q -p vibe -- spec validate --strict` (0 errors 0 warnings) and, `vibe memory tidy` built from this branch (no `long_rule`, `no_match` or `dead_glob`).
+- [x] **Step 5: Commit** `docs(spec): split lessons into topics`.
