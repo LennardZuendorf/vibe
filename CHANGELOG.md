@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `strategy` skill is the one home of how the spec changes: align, approve ("Approve this
   direction and write it to the spec?"), write. For a wording fix in a root spec document the
   request is the approval. `spec/strategy.md` is gone, and `strategy.spec` may also write
-  `contexts/`, `decisions/` and `tech/`.
+  every spec folder: `contexts/`, `concepts/`, `decisions/`, `tech/`, `questions/` and the older kind folders.
 - The `spec` skill has one guide per home (`product`, `contexts`, `tech`, `decisions`, `plan`,
   `design`, `lessons`), each with a template, a good and a bad example, a small filled spec root in
   `reference/example/` and a review checklist. The flat root and topic templates are gone; the
