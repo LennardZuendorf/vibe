@@ -85,3 +85,20 @@ fn a_named_data_home_is_used_as_given() {
     write(&root, "pinned/state-machine.json", MACHINE);
     assert_eq!(orders(&root, Some(&root.join("pinned"))), GENERIC_FALLBACK);
 }
+
+#[test]
+fn doctor_names_a_state_whose_orders_are_gone() {
+    let root = scratch("orders-doctor");
+    write(
+        &root,
+        ".agents/flow/state-machine.json",
+        &MACHINE.replace("\"quick\"", "\"vibe\""),
+    );
+    write(&root, ".agents/flow/SKILL.md", "no orders here\n");
+    let (code, stdout, _) = support::run(&root, &["doctor"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("warn orders quick.fix: "), "{stdout}");
+    write(&root, ".agents/flow/SKILL.md", ON_DISK);
+    let (_, stdout, _) = support::run(&root, &["doctor"]);
+    assert!(!stdout.contains("warn orders"), "{stdout}");
+}

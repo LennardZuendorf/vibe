@@ -250,7 +250,7 @@ pub fn block(paths: &FlowPaths, skill: &str, state: &str) -> Option<String> {
 - Consumes: `orders::block` (Task 2), `Machine::state_keys`.
 - Produces: one line `warn orders <state>: …` for each state that does not resolve; no line when all do.
 
-- [ ] **Step 1: Write the failing test** (append to `orders_sources.rs`). It is the half-updated install: an old machine beside a `flow` skill that lost the block.
+- [x] **Step 1: Write the failing test** (append to `orders_sources.rs`). It is the half-updated install: an old machine beside a `flow` skill that lost the block.
 
 ```rust
 #[test]
@@ -267,8 +267,8 @@ fn doctor_names_a_state_whose_orders_are_gone() {
 }
 ```
 
-- [ ] **Step 2: Run** `cargo test -p vibe-flow --test orders_sources doctor` — FAIL, no such line.
-- [ ] **Step 3: Implement**
+- [x] **Step 2: Run** `cargo test -p vibe-flow --test orders_sources doctor` — FAIL, no such line.
+- [x] **Step 3: Implement**
 
 ```rust
 /// A warning for each state whose skill has no orders block to print.
@@ -292,8 +292,8 @@ fn check_orders(paths: &crate::paths::FlowPaths) -> String {
 
   In `check_embedded`: `lines.push_str(&check_orders(paths));` before `check_cursor`. In `run`: `stdout.push_str(&check_orders(paths));` after `check_machine`.
 
-- [ ] **Step 4: Run** `cargo test -p vibe-flow -p vibe` — PASS. A test fixture that newly warns is missing a skill file: seed the file, do not change the expected report.
-- [ ] **Step 5: Commit** `feat(flow): warn when a state has no orders`
+- [x] **Step 4: Run** `cargo test -p vibe-flow -p vibe` — PASS. A test fixture that newly warns is missing a skill file: seed the file, do not change the expected report.
+- [x] **Step 5: Commit** `feat(flow): warn when a state has no orders`
 
 ### Task 4: Move the quick states to `quick`
 
