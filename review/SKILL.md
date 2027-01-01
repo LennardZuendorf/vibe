@@ -118,7 +118,7 @@ single worktree; S-1 is skipped when the review has no feature, or when requirem
 resolved and the settings allow skipping.
 
 Where the branch point has a spec root, every stage and verifier also gets the paths of the spec
-notes that cover the changed files (`vibe-spec for`, per worktree). A change that breaks a
+notes that cover the changed files (`vibe spec for`, per worktree). A change that breaks a
 requirement in a listed note, without updating it, is a requirement finding. Only a direct
 request may update a requirement, and only one whose new behaviour it states. A planned feature
 never edits one: S-1 reports every requirement or scenario the diff adds, changes or removes.
