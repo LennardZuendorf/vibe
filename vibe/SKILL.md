@@ -43,7 +43,7 @@ finish, and `vibe doctor` is what checks it:
 
 | Load | It owns |
 |---|---|
-| `spec` | the rules: the spec root, decisions, features, milestones, what may be written where |
+| `spec` | the rules: the spec root, decisions, features, what may be written where |
 | `flow` — the machine | the cursor, the state machine, the hooks that move it between states |
 | config data | `.vibe/spec.json`, `vibe.json` at the root — the schema lives in `docs/spec`, not in a skill |
 
@@ -57,8 +57,8 @@ Take the first row that matches. When the work also needs a later row, load that
 |---|---|---|
 | About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
-| Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
-| Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
+| Change direction, principles, requirements, decisions or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
+| Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`feature.md`) |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 | Find why a defect happens when the cause cannot be read from the code, or `/vibe:debug` | `debug` | the diagnosis: reproduce, probe, count the runs, accept a cause; `quick` then fixes |

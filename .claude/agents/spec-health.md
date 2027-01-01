@@ -1,1 +1,0 @@
-../../spec/agents/spec-health.md

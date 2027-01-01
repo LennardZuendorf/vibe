@@ -16,8 +16,10 @@ prompt holds your orders.
 
 ## Overview
 
-**Core principle:** the spec holds current decisions, never history or backlog;
-code is truth, so when spec and code disagree, fix the spec in the same change.
+**Core principle:** the spec holds current decisions, never history or backlog. Code is truth
+for descriptions: when code and a description disagree, fix the description in the same change.
+When code and a requirement disagree, report it and edit neither.
+
 `<root>` is the directory `vibe spec root` prints. Bundled commands are run, not read.
 
 `vibe` owns routing; this skill owns the spec layer once routed here.
@@ -48,9 +50,9 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 
 | Work | Do this | Writes |
 |---|---|---|
-| Strategy: product direction, architecture, decisions, the Feature Sequence, design language, topic docs | Load [strategy.md](strategy.md). Edit the root spec yourself (dialogue via `superpowers:brainstorming` allowed) | `<root>` root docs only |
+| Strategy: direction, principles, requirements, decisions, architecture, design language, contexts | Load `strategy` | per `strategy` |
 | Feature, new or structural | Load `task`; it loads `flow`, so that the cursor moves, and runs `superpowers:brainstorming`, then `superpowers:writing-plans`; topic = feature name; conform to spec rules. | `docs/superpowers/specs/`, `docs/superpowers/plans/` |
-| A wording fix in a root spec document (a hub or a decision) | Load `strategy`; its gate needs the user's yes | per `strategy` |
+| A wording fix in a root spec document (a hub or a decision) | Load `strategy`; the request is the approval | per `strategy` |
 | A change asked for outright, outside those documents: bug, typo, flag, small feature | Load `quick` | per `quick` |
 | Implementing an approved plan | Follow the plan; the design doc is frozen. | code and tests |
 | Question (not design: "how should we build X" is a feature) | Answer from the spec and the code | nothing |
@@ -77,7 +79,7 @@ A wrapped-up feature has no folder: route to its live surface, never restore it.
 | `research <feature>` | Fallback only: open `<root>/features/<feature>/research.md` |
 | `promote <feature>` | Run § Wrap-up |
 | `diff <feature>` · `lessons-for <tag>` · `validate` | Run `vibe spec scan-merges <feature>` · `vibe spec lessons-for <tag>` · `vibe spec validate` |
-| `health` | Run the spec-health agent (`vibe spec validate` + `vibe spec check-drift`) |
+| `health` | Run the spec-validator agent (§ Roles and dispatch) |
 | `product` · `tech` · `design` · `plan` · `lessons` | Load that root doc and follow its links |
 | `setup` | Run [reference/setup.md](reference/setup.md) |
 | `strategy` · `feature [<feature>]` · _(none)_ | Route by the table above |
@@ -88,15 +90,33 @@ Do not skip routing for a small fix, defer spec work until after code, or edit a
 
 ## Layers
 
+Each home answers one question. Its guide says what it holds and shows an example.
+
+| Question | Home | Guide |
+|---|---|---|
+| Why, and product-wide requirements | `product.md` | [product](reference/product.md) |
+| What: bounded contexts, capabilities, terms, requirements | `contexts/` | [contexts](reference/contexts.md) |
+| How: boundaries, deployables, contracts | `tech.md`, `tech/`, `concepts/` | [tech](reference/tech.md) |
+| Which choice, and what was rejected | `decisions/` | [decisions](reference/decisions.md) |
+| Where to: long-term direction | `plan.md` | [plan](reference/plan.md) |
+| Look and tone (optional) | `design.md` | [design](reference/design.md) |
+| What went wrong once | `lessons.md` | [lessons](reference/lessons.md) |
+
+A **context** is where one model and its language hold, not a service or a code folder. A
+**capability** is what it lets someone do. A **requirement** is `### Requirement: <title>`, a SHALL
+sentence and a scenario. A **concept** explains how or why across contexts and has no requirements.
+
+Before changing code, `vibe spec for <path>...` lists the notes that cover it.
+
 `vibe spec root --json` prints `layout`.
 - **layered** (what `vibe spec init` creates): the four hubs `product|tech|design|plan.md`
-  are `type: hub`, ≤150 lines, and only link. Detail lives in typed notes (≤200 lines)
+  are `type: hub`, ≤150 lines, with short content and links. Detail lives in typed notes (≤200 lines)
   under `areas/ flows/ concepts/ platform/ tech/ decisions/ questions/`,
   `contexts/<context>/` (root only) or `parts/<part>/`. A topic is a folder note, never a root `*-<topic>.md`.
   Read [reference/layered.md](reference/layered.md) before you add a note.
-- **flat** (legacy): the root docs and templates in [reference/setup.md](reference/setup.md) § Flat layout apply.
+- **flat** (legacy): the root docs in [reference/setup.md](reference/setup.md) § Flat layout apply.
 
-Root layer: persistent, current only. Guides: [product](reference/product.md) · [tech](reference/tech.md) · [design](reference/design.md) · [plan](reference/plan.md).
+Root layer: persistent, current only.
 
 Feature layer: branch-scoped, deleted before merge:
 
@@ -136,9 +156,8 @@ Do not write a blocked file: put the lesson in your report, and take a hub chang
 1. Preview: `vibe spec promote <feature> --dry-run`; promote only declared shape
    changes, never rules (D56). Get a yes; apply via spec-promoter.
 2. Lesson: append one tagged entry to `<root>/lessons.md` only when a durable rule
-   surfaced ([strategy.md](strategy.md) § Lessons).
+   surfaced ([reference/lessons.md](reference/lessons.md)).
 3. Resolve each `questions/tension-*` note in strategy or move it to the PR body; delete it.
-   Fallback only: mark the feature DONE in the root Feature Sequence.
 4. Remove the feature layer: superpowers → `vibe spec promote <feature> --done`
    (commit the plan and design first; it refuses what git cannot restore;
    add `--no-facts "<why>"` when the wrap-up changes nothing in the spec root);
@@ -152,9 +171,11 @@ Do not write a blocked file: put the lesson in your report, and take a hub chang
 ## Roles and dispatch
 
 - spec-promoter ([agents/spec-promoter.md](agents/spec-promoter.md), model sonnet): preview and apply, step 1 of the fallback steps.
-- spec-health ([agents/spec-health.md](agents/spec-health.md), model haiku): `/spec health`.
+- spec-scout ([agents/spec-scout.md](agents/spec-scout.md), model haiku): what applies to some paths, when the spec is too large to read here.
+- spec-validator ([agents/spec-validator.md](agents/spec-validator.md), model sonnet): `/spec health`, or a change to requirements or decisions. Give it the change and the path of [reference/review-checklist.md](reference/review-checklist.md).
+- spec-consolidator ([agents/spec-consolidator.md](agents/spec-consolidator.md), model sonnet): duplicate, tiny or stale notes. Show its proposals and get a yes. The apply runs in `strategy.spec`: after that strategy approval (`strategy` skill), dispatch again with "apply: <numbers>" and those proposals' text.
 
-Dispatch it with the feature name; show the dry run; after a yes, dispatch again
+Dispatch the promoter with the feature name; show the dry run; after a yes, dispatch again
 with "apply: yes". `DONE` or `DONE_WITH_CONCERNS` →
 use the report; `NEEDS_CONTEXT` → supply it, re-dispatch once; `BLOCKED` or a second
 `NEEDS_CONTEXT` → do the step yourself. You run `--done` (fallback step 4).
@@ -174,7 +195,7 @@ vibe kit, then run `vibe install`) and do not install it yourself:
 ## Config
 
 Read [reference/setup.md](reference/setup.md) § Config (`.vibe/spec.json` keys `featureLayer`,
-`suggest`, `superpowers`) before you route. It also holds `/spec setup` and the flat templates.
+`suggest`, `superpowers`) before you route. It also holds `/spec setup` and the flat layout.
 
 ## Current Project State
 

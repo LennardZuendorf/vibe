@@ -47,21 +47,19 @@ On `/spec setup`:
 A flat root (`vibe-spec root --json` prints `"layout": "flat"`) keeps every root doc
 at the top of the spec root. On a layered root, follow [layered.md](layered.md) instead.
 
-| Doc | Holds | Guide |
-|---|---|---|
-| `<root>/product.md` | story, users, requirements, non-goals | [product.md](product.md) |
-| `<root>/tech.md` | stack, layout, contracts, risks | [tech.md](tech.md) |
-| `<root>/design.md` | design language, UX conventions | [design.md](design.md) |
-| `<root>/plan.md` | Feature Sequence, gates, current focus | [plan.md](plan.md) |
-| `<root>/lessons.md` | tagged lessons | — |
-| `<root>/{product,tech}-<topic>.md` | cross-cutting topic docs | [product.md](product.md) |
-
-## Templates (flat layout only)
-
-Copy into the spec root:
-
-| Template | For |
+| Doc | Guide |
 |---|---|
-| [product.md](templates/product.md) · [tech.md](templates/tech.md) · [design.md](templates/design.md) · [plan.md](templates/plan.md) | root docs |
-| [product-topic.md](templates/product-topic.md) · [tech-topic.md](templates/tech-topic.md) · [plan-topic.md](templates/plan-topic.md) | cross-cutting topic docs (`type: product-topic` / `tech-topic` / `plan-topic`) |
-| [feature-product.md](templates/feature-product.md) · [feature-tech.md](templates/feature-tech.md) · [feature-design.md](templates/feature-design.md) · [feature-plan.md](templates/feature-plan.md) · [research.md](templates/research.md) | fallback feature folder (any layout) |
+| `<root>/product.md` | [product.md](product.md) |
+| `<root>/tech.md` | [tech.md](tech.md) |
+| `<root>/design.md` | [design.md](design.md) |
+| `<root>/plan.md` | [plan.md](plan.md) |
+| `<root>/lessons.md` | [lessons.md](lessons.md) |
+| `<root>/{product,tech}-<topic>.md` | [product.md](product.md), [tech.md](tech.md) |
+
+Take a guide's content rules, and keep the frontmatter the flat file already has: `type: hub`
+turns a root layered.
+
+## Templates
+
+Root docs have their template inside the guide. The fallback feature folder (any layout) copies
+[feature-product.md](templates/feature-product.md) · [feature-tech.md](templates/feature-tech.md) · [feature-design.md](templates/feature-design.md) · [feature-plan.md](templates/feature-plan.md) · [research.md](templates/research.md).

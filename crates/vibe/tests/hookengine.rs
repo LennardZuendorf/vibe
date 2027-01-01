@@ -911,7 +911,7 @@ fn cli_claude_foreground_delegate_return_carries_only_the_acceptance_context() {
                 "{kind}"
             );
         }
-        for kind in ["Explore", "vibe:spec-health", "other:builder"] {
+        for kind in ["Explore", "vibe:spec-validator", "other:builder"] {
             let mut agent = payload.clone();
             agent["tool_input"] = serde_json::json!({"subagent_type":kind,"prompt":"look"});
             let (code, out, _) = vibe_hook(

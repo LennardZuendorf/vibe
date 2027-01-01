@@ -158,9 +158,11 @@ fn git_hook_follows_a_worktree() {
     );
 }
 
-const OC: [&str; 3] = [
+const OC: [&str; 5] = [
     ".opencode/agents/spec-promoter.md",
-    ".opencode/agents/spec-health.md",
+    ".opencode/agents/spec-validator.md",
+    ".opencode/agents/spec-scout.md",
+    ".opencode/agents/spec-consolidator.md",
     ".opencode/plugins/vibe-spec.js",
 ];
 
@@ -171,7 +173,7 @@ fn opencode_files() {
         let out = spec(&p, &["setup", "--opencode"], &[]);
         assert_eq!(out.code, 0, "{}{}", out.text(), out.stderr);
     }
-    for rel in &OC[..2] {
+    for rel in &OC[..4] {
         let t = std::fs::read_to_string(p.join(rel)).unwrap();
         assert!(t.starts_with("---\n"), "{t}");
         assert!(t.contains("<!-- vibe-spec:opencode v1 -->"));
@@ -181,13 +183,19 @@ fn opencode_files() {
     let promoter = std::fs::read_to_string(p.join(OC[0])).unwrap();
     assert!(promoter.contains("model: anthropic/claude-sonnet"));
     assert!(promoter.contains("  write: true"));
-    let health = std::fs::read_to_string(p.join(OC[1])).unwrap();
-    assert!(health.contains("  write: false"));
+    for rel in &OC[1..3] {
+        let reader = std::fs::read_to_string(p.join(rel)).unwrap();
+        assert!(reader.contains("  write: false"), "{rel}");
+        assert!(reader.contains("  edit: false"), "{rel}");
+    }
+    let consolidator = std::fs::read_to_string(p.join(OC[3])).unwrap();
+    assert!(consolidator.contains("  write: true"));
+    let validator = std::fs::read_to_string(p.join(OC[1])).unwrap();
     let source =
-        std::fs::read_to_string(common::repo().join("spec/agents/spec-health.md")).unwrap();
+        std::fs::read_to_string(common::repo().join("spec/agents/spec-validator.md")).unwrap();
     let body = source.split("---\n").nth(2).unwrap();
-    assert!(health.ends_with(body), "body must stay verbatim");
-    let js = std::fs::read_to_string(p.join(OC[2])).unwrap();
+    assert!(validator.ends_with(body), "body must stay verbatim");
+    let js = std::fs::read_to_string(p.join(OC[4])).unwrap();
     assert!(js.starts_with("// vibe-spec:opencode v1"));
     assert!(js.contains("tool.execute.after"));
     assert!(js.contains("hook"));
@@ -201,7 +209,7 @@ fn opencode_refuses_a_foreign_file_and_writes_nothing() {
     assert_eq!(out.code, 1, "{}", out.stderr);
     assert_eq!(std::fs::read_to_string(p.join(OC[1])).unwrap(), "mine\n");
     assert!(!p.join(OC[0]).exists());
-    assert!(!p.join(OC[2]).exists());
+    assert!(!p.join(OC[4]).exists());
 }
 
 #[test]
