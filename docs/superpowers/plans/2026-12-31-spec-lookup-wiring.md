@@ -189,12 +189,12 @@ quick.fix: skill=vibe · delegate builder (worker, note paths) + superpowers:tes
 - Modify: `flow/reference/templates/AGENTS.md`, `AGENTS.md` (the managed block only, byte for byte), `CHANGELOG.md`
 - Test: `crates/vibe-flow/tests/state_machine.rs`, `crates/vibe/src/repoinit.rs` (existing, unchanged)
 
-- [ ] **Step 1: Make three edits** in both files:
+- [x] **Step 1: Make three edits** in both files:
   - `- If the repository has a spec root (...), read what covers your area. Never create one unasked.` becomes ``- With a spec root (`docs/spec/` or `.spec/`), read what covers your area; `vibe spec for <path>` lists it. Never create one unasked.``
   - `- Done means the checks ran and you quote their output.` becomes `- Done means checks ran and you quote their output.`
   - `Do not install vibe or imitate its state files.` becomes `Do not install vibe or imitate its state.`
-- [ ] **Step 2: Run** `cargo test -p vibe-flow --test state_machine && cargo test -p vibe --no-fail-fast` — PASS (198 words today, 199 after; root and template blocks equal).
-- [ ] **Step 3: Commit** `feat(flow): name spec for in AGENTS.md`
+- [x] **Step 2: Run** `cargo test -p vibe-flow --test state_machine && cargo test -p vibe --no-fail-fast` — PASS (198 words today, 199 after; root and template blocks equal).
+- [x] **Step 3: Commit** `feat(flow): name spec for in AGENTS.md`
 
 ---
 

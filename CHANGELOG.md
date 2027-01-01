@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The default `AGENTS.md` block names `vibe spec for <path>` for finding what covers an area.
 - The `quick` and `vibe` skills look up the notes that cover a file before code changes. A direct
   request that states new behaviour may update that requirement; every other requirement change goes
   through `strategy`.
