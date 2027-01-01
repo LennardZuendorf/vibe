@@ -302,6 +302,8 @@ pub struct Note {
     /// Used when the topic file is new; the topic's name without it.
     pub description: Option<String>,
     pub applies: Vec<String>,
+    /// Start relative `applies` at the runtime's cwd, not the project root.
+    pub from_cwd: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -428,6 +430,29 @@ fn guest_lock(home: &Home) -> Result<Option<vibe_core::lock::Lock>, SpecError> {
         .map_err(|e| SpecError::new(&e.code, format!("{}: {}", path.display(), e.message)))
 }
 
+/// `applies` relative to the project root, as [`queried`] reads the paths of a
+/// lookup. A leading `**` names any depth, so it has no folder to start from.
+fn rooted(home: &Home, applies: &[String], from_cwd: bool) -> Result<String, SpecError> {
+    let project = crate::lookup::physical(&home.project_root);
+    let base = if from_cwd {
+        crate::lookup::base(&home.runtime.cwd, &project)
+    } else {
+        project.clone()
+    };
+    let entries = applies
+        .iter()
+        .flat_map(|value| list(value))
+        .map(|entry| {
+            if entry.starts_with("**") {
+                Ok(entry)
+            } else {
+                crate::lookup::relative(&base, &project, &entry)
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(one_line(&entries.join(", ")))
+}
+
 /// Appends one lesson. Nothing is written when it is refused.
 pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
     let rule = one_line(&note.text);
@@ -440,7 +465,7 @@ pub fn learn(home: &Home, note: &Note) -> Result<Saved, SpecError> {
         )));
     }
     let title = title_of(&note.text);
-    let applies = one_line(&note.applies.join(", "));
+    let applies = rooted(home, &note.applies, note.from_cwd)?;
     if [&rule, &title, &applies]
         .iter()
         .any(|v| in_comment(v, false))

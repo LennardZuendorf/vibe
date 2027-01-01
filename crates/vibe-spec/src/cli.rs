@@ -776,6 +776,7 @@ fn memory(
                     topic: topic.clone(),
                     description: description.clone(),
                     applies: applies.clone(),
+                    from_cwd: true,
                 },
             )?;
             warn(saved.warning.as_ref());

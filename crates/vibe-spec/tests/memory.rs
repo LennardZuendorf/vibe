@@ -1132,3 +1132,43 @@ fn the_topic_lessons_is_lessons_md() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.text().contains("quote-paths"), "{}", out.text());
 }
+
+#[test]
+fn learn_stores_applies_relative_to_the_project_root() {
+    let f = spec_fixture("memory-applies-relative");
+    write(&f.code, "src/a.rs", "");
+    let sub = f.code.join("src");
+    let absolute = f.code.join("docs/b.md");
+    for (cwd, title, applies) in [
+        (&f.code, "Absolute", absolute.to_str().unwrap()),
+        (&sub, "From below", "a.rs"),
+        (&sub, "Parent", "../top.sh"),
+        (&sub, "Any depth", "**/*.toml"),
+    ] {
+        let out = memory(&f, cwd, &["learn", title, "--applies", applies]);
+        assert_eq!(out.code, 0, "{title}: {}", out.stderr);
+    }
+    let applies: Vec<Vec<String>> = read_dir(&f.code.join("docs/spec"))
+        .into_iter()
+        .map(|e| e.applies)
+        .collect();
+    assert_eq!(
+        applies,
+        [["docs/b.md"], ["src/a.rs"], ["top.sh"], ["**/*.toml"]]
+    );
+    let out = memory(&f, &sub, &["for", "a.rs"]);
+    assert!(out.text().contains("from-below"), "{}", out.text());
+    let out = memory(&f, &f.code, &["for", "docs/b.md"]);
+    assert!(out.text().contains("absolute"), "{}", out.text());
+}
+
+#[test]
+fn learn_refuses_applies_outside_the_project() {
+    let f = spec_fixture("memory-applies-outside");
+    for applies in ["../x.rs", "/etc/passwd"] {
+        let out = memory(&f, &f.code, &["learn", "Text", "--applies", applies]);
+        assert_ne!(out.code, 0, "{applies}");
+        assert!(out.stderr.contains("outside the project"), "{}", out.stderr);
+    }
+    assert!(!f.code.join("docs/spec/lessons.md").exists());
+}

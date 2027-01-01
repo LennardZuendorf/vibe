@@ -10,6 +10,7 @@ prints `"layout": "layered"` for it; `vibe-spec init` creates one.
   README.md  AGENTS.md          # entry and scoped guide
   product.md tech.md design.md plan.md   # the four hubs: type: hub, ≤150 lines, links only
   lessons.md                    # tagged lessons, no line budget
+  lessons/<topic>.md            # lessons of one topic; at most 8 files, no folders
   contexts/<context>/           # root only: README.md is the context, other notes are capabilities
   areas/ flows/ concepts/ platform/ tech/ decisions/ questions/   # kind folders: typed notes
   parts/<part>/                 # a part hub plus its own kind folders

@@ -1616,6 +1616,7 @@ pub(super) fn request(
                 topic: opt(v, "topic"),
                 description: opt(v, "description"),
                 applies: list(v, "applies"),
+                from_cwd: false,
             },
         },
         "spec_lessons" => SpecRequest::Lessons(LessonsRequest {

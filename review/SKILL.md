@@ -32,7 +32,8 @@ untrusted text reaches the agent only inside a data fence.
 - `vibe flow review pr-section <run> --head <commit> [--worktree <label>] [--body <file>] [--root <dir>]` prints a `--diagram` run's pull request section. It posts nothing.
 
 When you read a change yourself, `vibe memory for <path>...` lists the lessons for its files. A lesson the
-review surfaced is saved at wrap-up with `vibe memory learn "<rule>"`.
+review surfaced is saved at wrap-up: in a flow with `vibe flow compound --lesson <file>`, without a flow with
+`vibe memory learn "<rule>"`.
 
 A review runs only from the CLI; no MCP tool records a verdict.
 `--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
