@@ -609,6 +609,6 @@ done
 ```
 
   Expected: five `same` lines.
-- [ ] **Step 2: Run** `bash scripts/check.sh check --base origin/claude/kind-ride-wene2g` — spec, lint, tests, `eval/selftest.py` and the free e2e probe pass.
+- [x] **Step 2: Run** `bash scripts/check.sh check --base origin/claude/kind-ride-wene2g` — spec, lint, tests, `eval/selftest.py` and the free e2e probe pass.
 - [x] **Step 3: Run** `cargo run -q -p vibe-spec -- validate --strict` — 0 errors, 0 warnings.
 - [x] **Step 4: State the eval result.** D63: no model eval ran; the user excluded paid evals. Report that nothing measures whether agents follow the moved text, `go-void` included.
