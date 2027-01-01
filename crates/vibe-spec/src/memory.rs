@@ -23,6 +23,7 @@ pub enum PlaceKind {
 #[derive(Clone, Debug)]
 pub struct Home {
     pub dir: PathBuf,
+    /// The folder `applies` paths are relative to; it may lie below the Git top level.
     pub project_root: PathBuf,
     pub place: PlaceKind,
     /// `None` in a guest repository.
@@ -38,8 +39,8 @@ pub fn home(runtime: &Runtime, selector: &ContextSelector) -> Result<Home, SpecE
             return Ok(Home {
                 dir: context.spec_root.clone(),
                 project_root: context
-                    .checkout
-                    .clone()
+                    .owner_dir()
+                    .or_else(|| context.checkout.clone())
                     .unwrap_or_else(|| runtime.cwd.clone()),
                 place: match context.mode {
                     StorageMode::RepoFirst => PlaceKind::Checkout,

@@ -1277,3 +1277,37 @@ fn retire_keeps_a_crlf_topic_file_crlf_and_dates_it() {
     run_ok(&f, &["retire", "one"]);
     assert_crlf_and_dated(&file);
 }
+
+#[test]
+fn a_spec_root_in_a_subfolder_sets_the_base_of_every_path() {
+    let f = fixture("memory-subroot");
+    let sub = f.code.join("sub");
+    write(&f.code, "sub/docs/spec/product.md", "# P\n");
+    write(&f.code, "sub/src/a.rs", "");
+    write(
+        &f.code,
+        "sub/docs/superpowers/plans/2026-01-01-thing.md",
+        "# Plan\n\n### Task 1: first\n\n**Files:**\n- Modify: `src/a.rs`\n",
+    );
+    commit(&f);
+    assert_eq!(home_of(&sub, &f.store).project_root, sub);
+
+    let out = memory(&f, &sub, &["learn", "Mind a", "--applies", "src/a.rs"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let lessons = read(&sub.join("docs/spec/lessons.md"));
+    assert!(lessons.contains("**Applies:** src/a.rs\n"), "{lessons}");
+    for args in [&["for", "src/a.rs"][..], &["for", "--task", "thing", "1"]] {
+        let out = memory(&f, &sub, args);
+        assert!(out.text().contains("(mind-a, "), "{args:?}: {}", out.text());
+    }
+    assert!(findings(&f, &sub).is_empty(), "{:?}", findings(&f, &sub));
+
+    // A change anywhere in the checkout still blocks a cleanup.
+    commit(&f);
+    write(&f.code, "outside.txt", "x");
+    let out = memory(&f, &sub, &["retire", "mind-a"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    std::fs::remove_file(f.code.join("outside.txt")).unwrap();
+    let out = memory(&f, &sub, &["retire", "mind-a"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+}
