@@ -784,12 +784,14 @@ fn main() -> ExitCode {
     }
     // A copy or symlink named after a tool behaves exactly as that tool's own binary.
     match argv.first().and_then(|argv0| vibe::multicall(argv0)) {
-        Some(vibe::Tool::Spec) => return code(vibe_spec::run_process(&argv)),
+        Some(vibe::Tool::Spec) => return code(cmd::spec::run(cmd::spec::Invocation::Alias(&argv))),
         Some(vibe::Tool::Flow) => return code(cmd::flow::run_argv(&argv)),
         None => {}
     }
     if argv.get(1).is_some_and(|arg| arg == "spec") {
-        return code(cmd::spec::spec(&argv[2..]));
+        return code(cmd::spec::run(cmd::spec::Invocation::Subcommand(
+            &argv[2..],
+        )));
     }
     if argv.get(1).is_some_and(|arg| arg == "memory") {
         return code(cmd::memory::memory(&argv[2..]));
@@ -863,7 +865,7 @@ fn main() -> ExitCode {
         }
         Command::Spec { args } => {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
-            code(cmd::spec::spec(&args))
+            code(cmd::spec::run(cmd::spec::Invocation::Subcommand(&args)))
         }
         Command::Task { .. } => code(cmd::task::task(&mut io::stderr())),
         Command::Flow { args } => {

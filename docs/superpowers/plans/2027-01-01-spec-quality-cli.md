@@ -14,9 +14,9 @@
 
 **Files:** `crates/vibe-spec/src/{cli,api,context,check,report,validate,drift}.rs`, `crates/vibe/src/{main,cmd/spec}.rs`, `contracts/spec-json.schema.json`, `tests/behaviour/spec.txt`, `crates/vibe-spec/tests/{cli,validate,validate_hooks,strictness,drift,project_e2e}.rs`, `crates/vibe/tests/cmd_spec.rs`.
 
-- [ ] Pin Validate and Check-drift text, stderr, JSON, hook events, exit codes, strict no-input refusal, option precedence, registered selectors, absent Git evidence, and MCP/Spec tidy parity. Keep existing SF/I IDs, severity overrides, reserved SF28 and configurable SF29. Record external-linter behavior.
-- [ ] Establish the unified/multicall adapter, owner responsibilities and test seams. The standalone binary retains existing capabilities and offers new deterministic previews and validation. Unsupported new writes or agent actions name the unified command. Test argument tails, help and selector conflicts. No new Flow/Spec cross-crate dependency.
-- [ ] Run affected Spec and unified CLI parity tests. Leave old invocations, including standalone binary and installed multicall aliases, compatible.
+- [x] Pin Validate and Check-drift text, stderr, JSON, hook events, exit codes, strict no-input refusal, option precedence, registered selectors, absent Git evidence, and MCP/Spec tidy parity. Keep existing SF/I IDs, severity overrides, reserved SF28 and configurable SF29. Record external-linter behavior.
+- [x] Establish the unified/multicall adapter, owner responsibilities and test seams. The standalone binary retains existing capabilities and offers new deterministic previews and validation. Unsupported new writes or agent actions name the unified command. Test argument tails, help and selector conflicts. No new Flow/Spec cross-crate dependency.
+- [x] Run affected Spec and unified CLI parity tests. Leave old invocations, including standalone binary and installed multicall aliases, compatible.
 
 ### Task 2: Add deterministic Validate pre-merge
 
