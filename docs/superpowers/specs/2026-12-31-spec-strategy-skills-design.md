@@ -1,6 +1,6 @@
 # Spec and strategy skills (T2)
 
-The skill half of the [spec model](2026-12-31-spec-model-design.md): its § The skills, plus the subagent and reference rows of "Scope added on 2026-12-31", which wins. This file records only what that design leaves open. It starts only when D36 and D56 carry the new rule text. It assumes [spec engine](2026-12-31-spec-engine-design.md) (`spec for`, `spec tidy`, `contexts/`, `spec_for`) and the [rule text](2026-12-31-spec-model-rules-design.md), which is not applied yet.
+The skill half of the [spec model](2026-12-31-spec-model-design.md): its § The skills, plus the subagent and reference rows of "Scope added on 2026-12-31", which wins. This file records only what that design leaves open. It starts only when D36 and D56 carry the new rule text. It assumes spec engine (pull request #320) (`spec for`, `spec tidy`, `contexts/`, `spec_for`) and the [rule text](2026-12-31-spec-model-rules-design.md), which is not applied yet.
 
 ## Context
 
