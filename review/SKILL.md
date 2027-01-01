@@ -31,6 +31,9 @@ untrusted text reaches the agent only inside a data fence.
 - `--diagram` (on the run and on `start`) also draws the change, with one more agent per worktree.
 - `vibe flow review pr-section <run> --head <commit> [--worktree <label>] [--body <file>] [--root <dir>]` prints a `--diagram` run's pull request section. It posts nothing.
 
+When you read a change yourself, `vibe memory for <path>...` lists the lessons for its files. A lesson the
+review surfaced is saved at wrap-up with `vibe memory learn "<rule>"`.
+
 A review runs only from the CLI; no MCP tool records a verdict.
 `--record` writes the verify receipt and needs the cursor in a verify state. `--continue` starts
 a fresh run. Pass `--host` when the run asks for it. A request for `--host` alone is not "no host is named": pass the host you run on. That case means you cannot name one of the listed hosts.

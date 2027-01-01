@@ -21,11 +21,11 @@ over any delegated skill's idea of what comes next.
 workflow. It keeps two records apart: `docs/spec/` is durable memory — what the product is, why,
 and the rules — and `.vibe/run/flow/state.json` is the disposable cursor: which state runs next.
 
-Nine skills ship together. `vibe` is the root: it routes and owns precedence. `spec` writes the
+Ten skills ship together. `vibe` is the root: it routes and owns precedence. `spec` writes the
 spec root only. This skill, `flow`, owns the cursor once a flow starts, plus the continuation
 arcs `setup`, `feature`, `verify` and `compound`. `strategy` and `quick` are the entry arcs,
 each with its own skill. `review` holds the severity rubric and the verdict contract. `task`
-takes a feature from a brief to a pull request. `config` owns the store every host is projected from. `debug` finds and proves a cause that reading cannot show.
+takes a feature from a brief to a pull request. `config` owns the store every host is projected from. `debug` finds and proves a cause that reading cannot show. `memory` owns the lessons.
 Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
 
 Cold start: a missing `.vibe/run/flow/state.json` means `idle`. Run `vibe flow status` to read the
@@ -92,7 +92,7 @@ The entry arc from nothing is the `strategy` skill: it owns the rules track and 
 
 Needs a spec root for its reads; in a spec-less repo offer `vibe spec init` or route to `quick` first, and never create a root unasked. A feature conforms to the spec and never edits its rules.
 
-1. For a named feature, read the matching lessons and the root hubs.
+1. For a named feature, run `vibe memory for <path>...` and read the root hubs.
 2. Create the design through `superpowers:brainstorming`. Its `## Context` names what it serves and the rules that constrain it, or `none`. The design has a `## Shape changes` section: the spec files that the wrap-up will change, or `none`. Each entry is a list item that starts with the path in backticks, relative to the spec root. A conflict with a rule becomes a `questions/tension-<slug>.md` note (`type: question`) for strategy. Use `code-explorer` for trace and `code-architect` for needed sketches.
 3. Create the plan through `superpowers:writing-plans`. It defines verification for each task and links the design with this line, backticks included:
 
@@ -126,6 +126,8 @@ Write no source. Route targeted findings to the fix state and design drift to pl
 
 After ship approval, write only the shape changes that the design declared, then run `vibe flow compound`. It checks the plan steps, the shape changes and open tension notes, adds the lesson, refreshes the active rules, removes the design and plan, and returns to `idle`. The approval covers all of that. Anything the design did not declare still needs a yes. Commit the design and the plan, ticks included, before it: it does not delete what Git cannot restore. In any other flow state, finish the flow and pass its ship gate first; never remove the design or the plan by hand there.
 
+After it, run `vibe memory tidy`; when it has findings, say so in one line.
+
 It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block with `**Rule:**` and `**Tags:**` lines. `--dry-run` previews it. With no `task` pull request, finish the branch after it with `superpowers:finishing-a-development-branch`, last, because it merges; the user merges a `task` pull request. `quick` ends with the same command from `quick.verify`.
 
 `compound`, and `state set idle` after other work, then run `vibe reflect`. Give its open questions to one small subagent, so that you do not grade yourself, and store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.
@@ -141,7 +143,7 @@ It needs `--lesson <file>` or `--no-lesson <why>`; the lesson is a `### ` block 
 Do not add a second code review: `vibe flow review` is the independent one.
 
 <!-- vibe:doctrine -->
-vibe flow — working model. The sessions are ephemeral. Read `plan.md`, active design and plan; `lessons.md` via `vibe spec lessons-for`. No `.vibe/run/flow/state.json` means idle.
+vibe flow — working model. The sessions are ephemeral. Read `plan.md`, active design and plan; `lessons.md` via `vibe memory for`. No `.vibe/run/flow/state.json` means idle.
 
 Orders own sequencing and paths; delegates own method. Never edit `.vibe/run/flow/state.json` by hand; use `vibe flow state set`.
 
@@ -174,7 +176,7 @@ skill=vibe · delegate spec (sonnet) · rules: hubs, decisions, milestones · re
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.design -->
-skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · read lessons + hubs · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by) · rule conflict → conform or questions/tension-<slug>.md · accept: design exists · done → vibe flow state set feature.plan
+skill=vibe · delegate superpowers:brainstorming (opus, topic=<feature>) · vibe memory for <path> + hubs · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by) · rule conflict → conform or questions/tension-<slug>.md · accept: design exists · done → vibe flow state set feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.plan -->
@@ -194,7 +196,7 @@ skill=vibe · declared shape changes only · tensions resolved or in PR · vibe 
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.triage -->
-skill=vibe · root? read lessons.md by tag · defect of unknown cause → debug skill | else self-scope · stop only by the request rule (quick skill) · accept: cause or scope, and check named · done → vibe flow state set quick.fix
+skill=vibe · vibe memory for <path> · defect of unknown cause → debug skill | else self-scope · stop only by the request rule (quick skill) · accept: cause or scope, and check named · done → vibe flow state set quick.fix
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:quick.fix -->

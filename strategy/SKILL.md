@@ -38,7 +38,7 @@ change to `quick`. If the direction narrows to one feature, hand it to `task`.
 
 1. Read the four hubs (`product.md`, `tech.md`, `design.md`, `plan.md`), the decisions
    index, every open `questions/tension-*.md`, and the lessons added since the last
-   strategy session. `vibe spec lessons-for <tag>` prints the lessons for one area.
+   strategy session. `vibe memory for <path>...` prints the lessons for some paths.
 2. Run `vibe flow state set strategy.brainstorm`, then delegate
    `superpowers:brainstorming` (sonnet) with the hubs and the tension notes as input.
    This state writes nothing: scratch only.
@@ -52,8 +52,9 @@ change to `quick`. If the direction narrows to one feature, hand it to `task`.
 5. Settle each tension note: resolve it, or carry it with a named owner. Delete a note
    once it is resolved. A feature never edits a rule, so an unsettled conflict stays a
    note for the next session.
-6. Run `vibe spec validate --strict`, bump `updated:` on every file written, and append
-   a tagged lesson to `lessons.md` when a durable one surfaced.
+6. Run `vibe spec validate --strict`, bump `updated:` on every file written, and save a
+   lesson with `vibe memory learn "<rule>"` when a durable one surfaced. Then run
+   `vibe memory tidy`; when it has findings, say so in one line.
 
 ## Exit verdict
 

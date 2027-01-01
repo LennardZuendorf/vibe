@@ -36,8 +36,8 @@ When the Codex spec tooth is active, use the dedicated skill read described in
 
 1. Load this skill when `vibe` routes spec work here, or the user names the spec, a PRD,
    a design doc, a plan or a roadmap.
-2. Run `vibe spec lessons-for <area tags>` for the area you touch, and read that
-   area's hub. Read the whole `<root>/lessons.md` only at strategy and wrap-up.
+2. Run `vibe memory for <path>...` for the paths you touch, and read that
+   area's hub. [memory](../memory/SKILL.md) owns the lessons.
    No root: work spec-less and do not create one. If the message names a broken config or a missing configured path, fix that first.
 3. Route the work by the table below. Announce the route in one line.
 4. Write only where the route says. Nowhere else.
@@ -136,7 +136,7 @@ Do not write a blocked file: put the lesson in your report, and take a hub chang
 1. Preview: `vibe spec promote <feature> --dry-run`; promote only declared shape
    changes, never rules (D56). Get a yes; apply via spec-promoter.
 2. Lesson: append one tagged entry to `<root>/lessons.md` only when a durable rule
-   surfaced ([strategy.md](strategy.md) § Lessons).
+   surfaced ([memory](../memory/SKILL.md) § Format).
 3. Resolve each `questions/tension-*` note in strategy or move it to the PR body; delete it.
    Fallback only: mark the feature DONE in the root Feature Sequence.
 4. Remove the feature layer: superpowers → `vibe spec promote <feature> --done`

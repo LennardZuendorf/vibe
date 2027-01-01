@@ -115,25 +115,8 @@ Guide: [reference/plan.md](reference/plan.md).
 
 ## Lessons
 
-`lessons.md` is the self-improvement log. It records implementation mistakes so they do not repeat. Add at wrap-up; prune in place. Sessions read matching entries with `vibe-spec lessons-for <tag>`, not the file, so tag each entry with the area it protects.
-
-**Never edit during implementation.** Capture mid-flight thoughts elsewhere. Promote them to lessons at wrap-up, as pattern + rule.
-
-### Format
-
-```markdown
-### <Short description of the mistake>
-**Pattern:** <What went wrong and why>
-**Rule:** <The concrete rule that prevents it from happening again>
-**Tags:** <tag>, <tag>
-**Date:** YYYY-MM-DD
-```
-
-`**Tags:**` is a comma-separated list; `vibe-spec lessons-for <tag>` matches whole tags and `vibe-spec validate` warns (SF16) on an entry without the line. Add `**Pinned-by:** <the check that enforces the rule>` as a fifth line only when a test or gate enforces it; pinned entries sort first in the active-rules digest.
-
-**Be specific.** "Be more careful" is not a lesson.
-
-**Prune when stale.** Delete a lesson that references code that no longer exists.
+`lessons.md` and `lessons/<topic>.md` hold the lessons. Their format, lookup and cleanup belong to
+[memory](../memory/SKILL.md).
 
 ## Promotion from feature layer (wrap-up)
 

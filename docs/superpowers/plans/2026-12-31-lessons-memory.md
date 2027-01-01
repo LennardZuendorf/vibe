@@ -225,11 +225,11 @@ Guard: in a checkout, refuse when `git status --porcelain` is not empty, so each
 
 `shipped_docs.rs:68` (`the_lesson_example_validates_and_is_found_by_its_tag`) reads `spec/strategy.md` `## Lessons`: move that section into `memory/SKILL.md`, point the test there and drop its `SF16` assertion in favour of "no finding names the lesson". If `docs/superpowers/plans/2026-12-31-spec-strategy-skills.md` has landed below this branch, `spec/strategy.md` is gone and the format is in `spec/reference/lessons.md`: move that file's content into `memory/SKILL.md` instead, delete it, repoint its links (`grep -rn "reference/lessons.md" spec strategy flow crates`) and its `build.rs` allowlist entry.
 
-- [ ] **Step 1: Write the failing tests:** add `memory` to the test skill lists above and point `shipped_docs.rs` at the skill; add `row memory/SKILL.md 'test e2e'` to `changes.test.sh`.
-- [ ] **Step 2: Run** `cargo test -p vibe --test payload; cargo test -p vibe-spec --test shipped_docs; bash scripts/changes.test.sh` — all fail.
-- [ ] **Step 3: Write the skill, add it to every list above, add `memory/*` to the skill rule in `changes.sh`, and edit the pointers.**
-- [ ] **Step 4: Run** `bash scripts/check.sh check` — pass.
-- [ ] **Step 5: Commit** `feat(skills): add the memory skill`.
+- [x] **Step 1: Write the failing tests:** add `memory` to the test skill lists above and point `shipped_docs.rs` at the skill; add `row memory/SKILL.md 'test e2e'` to `changes.test.sh`.
+- [x] **Step 2: Run** `cargo test -p vibe --test payload; cargo test -p vibe-spec --test shipped_docs; bash scripts/changes.test.sh` — all fail.
+- [x] **Step 3: Write the skill, add it to every list above, add `memory/*` to the skill rule in `changes.sh`, and edit the pointers.**
+- [x] **Step 4: Run** `bash scripts/check.sh check` — pass.
+- [x] **Step 5: Commit** `feat(skills): add the memory skill`.
 
 ### Task 12: Migrate this repository's lessons
 

@@ -14,7 +14,7 @@ brief to a pull request that is ready to merge. You never merge.
 
 | Step | State | Who | How |
 |---|---|---|---|
-| Explore | `feature.design <feature>` | 1 to 3 Haiku `Explore` agents, none when the brief already answers with file names; `feature-dev:code-explorer` for a deep trace | the brief against code, spec and lessons; each answer has a file and line |
+| Explore | `feature.design <feature>` | 1 to 3 Haiku `Explore` agents, none when the brief already answers with file names; `feature-dev:code-explorer` for a deep trace | the brief against code, spec and lessons (`vibe memory for <path>`); each answer has a file and line |
 | Design | same | you with the user | `superpowers:brainstorming`; `feature-dev:code-architect` for a real choice; one short list of questions, each with a recommendation |
 | Plan | `feature.plan` | you write; `vibe:plan-reviewer` checks, at most 2 rounds | `superpowers:writing-plans`, `vibe spec validate --strict`, commit design and plan |
 | Approval | plan gate | the user, once | ask the question below; write `**Approved:** <date> "<words>"` into the plan |
@@ -23,7 +23,7 @@ brief to a pull request that is ready to merge. You never merge.
 | Review | `feature.verify` | separate reviewers | `vibe flow review --record` |
 | Fix | back to `feature.impl` | builder | `superpowers:receiving-code-review`, then simplify and review again; after three failed rounds, ask |
 | PR and feedback | `feature.verify` | you; builder fixes in `feature.impl` | push, draft PR; review again before every push |
-| Wrap up | `feature.compound --confirm` | you | declared shape changes, `vibe flow compound --lesson <file>` or `--no-lesson "<why>"`, commit, push, wait for CI |
+| Wrap up | `feature.compound --confirm` | you | declared shape changes, `vibe flow compound --lesson <file>` or `--no-lesson "<why>"`, `vibe memory tidy` (findings: one line), commit, push, wait for CI |
 | Hand over | `idle` | you | say "Ready to merge", overruled findings first; the user merges |
 
 Move with `vibe flow state set <state>`. You write design and plan but no code. Create a task branch before the

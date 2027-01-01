@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A tenth skill, `memory`, owns the lessons: their format, lookup, capture and cleanup. The lesson
+  format moves there from `spec`, and the other skills use the `vibe memory` commands.
 - `validate` checks the lessons topic files: more than 8 in `lessons/` or a folder there is an error
   (`SF37`, `SF38`), and a field nothing reads warns (`SF39`). Topic files fit the layered layout.
 - `vibe memory learn "<text>"` saves a lesson, also in a repository without a spec: it then goes to

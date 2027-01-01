@@ -3,7 +3,7 @@ name: vibe
 description: >-
   Use when starting any work in a vibe repository: a fix, feature, review, plan, resume or setup. Load it first.
 user-invocable: true
-argument-hint: "[spec|flow|strategy|quick|review|task|config|debug]"
+argument-hint: "[spec|flow|strategy|quick|review|task|config|debug|memory]"
 compatibility: "Required: vibe. Optional: bash, jq."
 metadata:
   author: lennarddib
@@ -14,8 +14,9 @@ metadata:
 
 ## What this is
 
-vibe is a workflow harness for coding agents. One cursor decides where the work is, and eight
-capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config` and `debug`.
+vibe is a workflow harness for coding agents. One cursor decides where the work is, and nine
+capability skills carry it: `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`, `debug`
+and `memory`.
 This skill is the entry point. It owns the cursor, states the precedence, and points at the one
 capability skill the request needs. Load that skill after this one, never instead of it.
 
@@ -58,6 +59,7 @@ Take the first row that matches. When the work also needs a later row, load that
 | About the active flow (continue, approve, abort, where it stands), `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine, the gates and the per-turn orders |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
 | Change direction, principles, requirements, decisions, milestones or other spec rules, or settle a tension note | `strategy` | the strategy track and the two `strategy.*` states |
+| "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
 | Write or edit a requirement, PRD, design, plan, roadmap or decision, or anything under the spec root or `docs/superpowers/` | `spec` | the spec layer and its routing table (`strategy.md`, `feature.md`) |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
 | Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |

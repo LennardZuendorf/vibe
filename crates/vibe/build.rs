@@ -1,7 +1,7 @@
 //! Generates the table of files the `vibe` binary embeds (`$OUT_DIR/embedded.rs`).
 //!
 //! Two sources feed it. The plugin payload templates live in `crates/vibe/payload/`. The skills
-//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`, `debug`) are embedded from their
+//! (`vibe`, `spec`, `flow`, `strategy`, `quick`, `review`, `task`, `config`, `debug`, `memory`) are embedded from their
 //! repository sources, `vibe/`, `spec/`, `flow/`, `strategy/`, `quick/`, `review/`, `tasks/`,
 //! `config/` and `debug/`, because no checkout exists where the binary runs. Each skill has an explicit
 //! allowlist of what it needs at runtime, so a new source-only file never ships by accident.
@@ -44,6 +44,7 @@ struct Skill {
 /// `config`: the store model — what `~/.config/vibe` holds, how install and sync project it, and
 /// why a host's own file is never the place to edit. The CLI reference stays in `docs/cli.md`.
 /// `debug`: the method of a diagnosis and its debugger agent; the runs are counted by `vibe debug`.
+/// `memory`: the lessons, from capture to cleanup.
 const SKILLS: &[Skill] = &[
     Skill {
         name: "vibe",
@@ -116,6 +117,12 @@ const SKILLS: &[Skill] = &[
         dir: "debug",
         source: "debug",
         allow: &["SKILL.md", "agents/"],
+    },
+    Skill {
+        name: "memory",
+        dir: "memory",
+        source: "memory",
+        allow: &["SKILL.md"],
     },
 ];
 

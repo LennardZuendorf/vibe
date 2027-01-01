@@ -60,7 +60,7 @@ fn the_fallback_is_one_sentence_and_narrow() {
 fn no_skill_counts_an_open_verdict_as_done() {
     let mut examined = 0;
     for dir in [
-        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config", "debug",
+        "vibe", "flow", "strategy", "quick", "spec", "review", "tasks", "config", "debug", "memory",
     ] {
         for paragraph in read(&format!("{dir}/SKILL.md")).split("\n\n") {
             if !paragraph.starts_with("Done means") {
