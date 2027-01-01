@@ -137,6 +137,9 @@ enum Command {
     },
     /// Validate the spec tree (structure, links, frontmatter, strictness).
     Validate {
+        /// Check the whole selected candidate with Validate and Check-drift.
+        #[arg(long, conflicts_with_all = ["spec_only", "file", "changed", "event"])]
+        pre_merge: bool,
         #[arg(long)]
         spec_only: bool,
         /// Promote every non-off check to error; refuse a run that examined nothing.
@@ -1287,6 +1290,26 @@ fn execute(
         checkout: cli.checkout.clone(),
         branch: cli.branch.clone(),
     };
+    if let Command::Validate {
+        pre_merge: true,
+        strict,
+        json,
+        format,
+        ..
+    } = &cli.command
+    {
+        if *format == validate::Format::Hook {
+            diag!(&cx, "validate: --pre-merge does not support --format hook");
+            return cx.finish(exit::USAGE, Vec::new());
+        }
+        let (code, out) = validate::pre_merge(
+            &domain_runtime,
+            &selector,
+            *strict,
+            *json || *format == validate::Format::Json,
+        );
+        return cx.finish(code, out);
+    }
     let registered = crate::registry::store_root(&domain_runtime)
         .map(|root| {
             !std::fs::symlink_metadata(root.join("spec/registry.json"))
@@ -1457,6 +1480,7 @@ fn execute(
             changed,
             file,
             event,
+            ..
         } => validate::run(
             &cx,
             &found,
@@ -1707,6 +1731,7 @@ fn managed_legacy(
             file,
             event,
             spec_only,
+            ..
         } => {
             let result = read_contextual(&api, selector, cx, |context| {
                 crate::validate::legacy_context_result(
@@ -1917,6 +1942,7 @@ fn repo_legacy(
             file,
             event,
             spec_only: false,
+            ..
         } => read(&|| {
             validate::run_registered(
                 cx,

@@ -225,3 +225,139 @@ fn an_unknown_field_warns() {
     let needle = "lesson 'A' in lessons/rust.md has an unknown field **Colour:**";
     assert!(has(&found, "SF39", "warning", needle), "{found:#?}");
 }
+
+#[test]
+fn pre_merge_requires_git_and_rejects_partial_or_hook_modes() {
+    // spec-quality-cli Task 2
+    let p = common::layered_tree("validate-pre-merge-no-git");
+    for extra in [
+        vec!["--spec-only"],
+        vec!["--file", "docs/spec/product.md"],
+        vec!["--changed"],
+        vec!["--format", "hook"],
+        vec!["--event", "Stop"],
+    ] {
+        let out = common::spec(&p, &[vec!["validate", "--pre-merge"], extra].concat(), &[]);
+        assert_eq!(out.code, 2, "{}", out.stderr);
+    }
+    let out = common::spec(&p, &["validate", "--pre-merge", "--json"], &[]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value["v"], 1);
+    assert_eq!(value["profile"], "pre-merge");
+    assert_eq!(value["outcome"], "incomplete");
+    assert_eq!(value["diagnostics"][0]["code"], "git_evidence_unavailable");
+}
+
+#[test]
+fn pre_merge_keeps_drift_warning_severity_and_escalates_leftovers() {
+    let p = common::layered_tree("validate-pre-merge-drift");
+    let date = "2026-01-01T00:00:00Z";
+    common::git(&p, date, &["init", "-b", "main"]);
+    common::git(&p, date, &["add", "."]);
+    common::git(&p, date, &["commit", "-m", "seed"]);
+    write(&p, "docs/spec/features/example/plan.md", "NOT STARTED\n");
+    write(&p, "docs/spec/questions/tension-example.md", "# Open\n");
+    write(&p, "docs/superpowers/plans/example.md", "# Plan\n");
+    write(&p, "README.md", "8 passed\n");
+    let out = common::spec(
+        &p,
+        &["validate", "--pre-merge", "--strict", "--format", "json"],
+        &[],
+    );
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value["outcome"], "failed");
+    assert_eq!(value["validate"]["strict"], true);
+    for (id, severity) in [
+        ("unstarted_unit", "warning"),
+        ("dead_path", "warning"),
+        ("test_count", "error"),
+        ("tension", "error"),
+        ("artifact", "error"),
+    ] {
+        assert!(
+            value["drift"]["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|finding| finding["id"] == id && finding["severity"] == severity),
+            "{value}"
+        );
+    }
+    let text = common::spec(&p, &["validate", "--pre-merge"], &[]);
+    assert_eq!(text.code, 1);
+    assert!(text.text().contains("Validate\n"));
+    assert!(text.text().contains("Check-drift\n"));
+    assert!(text.text().ends_with("pre-merge: failed\n"));
+}
+
+#[test]
+fn clean_pre_merge_passes_without_invoking_external_lint() {
+    let p = common::layered_tree("validate-pre-merge-pass");
+    let date = "2026-01-01T00:00:00Z";
+    common::git(&p, date, &["init", "-b", "main"]);
+    common::git(&p, date, &["add", "."]);
+    common::git(&p, date, &["commit", "-m", "seed"]);
+    let out = common::spec(
+        &p,
+        &["validate", "--pre-merge", "--json"],
+        &[("VIBE_DESIGN_LINT", "1")],
+    );
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.code, 0, "{value}");
+    assert_eq!(value["outcome"], "passed");
+    assert_eq!(value["validate"]["errors"], 0);
+    assert_eq!(value["drift"]["errors"], 0);
+    assert_eq!(
+        value["validate"]["diagnostics"][0]["code"],
+        "external_lint_disabled"
+    );
+    let head = common::git_out(&p, &["rev-parse", "HEAD"]);
+    common::git(&p, date, &["switch", "--detach", &head]);
+    let detached = common::spec(&p, &["validate", "--pre-merge", "--json"], &[]);
+    assert_eq!(detached.code, 0, "{}", detached.text());
+}
+
+#[test]
+fn pre_merge_refuses_when_checkout_evidence_changes_during_the_checks() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = common::layered_tree("validate-pre-merge-changing-checkout");
+    let date = "2026-01-01T00:00:00Z";
+    common::git(&p, date, &["init", "-b", "main"]);
+    common::git(&p, date, &["add", "."]);
+    common::git(&p, date, &["commit", "-m", "seed"]);
+    write(&p, "README.md", "# Before\n");
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|dir| dir.join("git"))
+        .find(|path| path.is_file())
+        .unwrap();
+    let shim = project("validate-pre-merge-git-shim");
+    write(
+        &shim,
+        "git",
+        "#!/bin/sh\ncase \"$*\" in\n  *' ls-files -z') printf '# After\\n' > \"$TEST_README\" ;;\nesac\nexec \"$TEST_GIT\" \"$@\"\n",
+    );
+    let shim_git = shim.join("git");
+    std::fs::set_permissions(shim_git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(shim.to_path_buf())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let readme = p.join("README.md");
+    let out = common::spec(
+        &p,
+        &["validate", "--pre-merge", "--json"],
+        &[
+            ("PATH", path.to_str().unwrap()),
+            ("TEST_README", readme.to_str().unwrap()),
+            ("TEST_GIT", git.to_str().unwrap()),
+        ],
+    );
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.code, 1, "{value}");
+    assert_eq!(value["outcome"], "incomplete");
+    assert_eq!(value["diagnostics"][0]["code"], "candidate_changed");
+    assert_eq!(std::fs::read_to_string(readme).unwrap(), "# After\n");
+}

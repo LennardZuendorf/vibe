@@ -77,6 +77,10 @@ pub(crate) struct Observation {
     records: Vec<RecordId>,
 }
 impl Observation {
+    pub(crate) fn head_for(&self, target: &BranchId) -> Option<&str> {
+        (&self.target == target).then_some(self.code_head.as_str())
+    }
+
     pub(crate) fn value(&self) -> Value {
         json!({"v":1,"project":self.project.as_str(),"target":self.target.as_str(),"code_head":self.code_head,"records":self.records.iter().map(RecordId::as_str).collect::<Vec<_>>()})
     }

@@ -856,6 +856,53 @@ pub(crate) fn preview_locked<T>(
     context.ensure_current(&api.runtime, selector)?;
     Ok(result)
 }
+/// A stored branch preview cannot authorize a pre-merge verdict from a prior
+/// code observation or an unfinished refresh. This check never refreshes.
+pub(crate) fn require_pre_merge_observation(
+    api: &SpecApi,
+    context: &SpecContext,
+    locked: &Locked,
+) -> Result<(), SpecError> {
+    if context.mode != StorageMode::GlobalFirst {
+        return Ok(());
+    }
+    let registry = registry::load(&api.runtime)?;
+    let id = context
+        .project_id
+        .as_ref()
+        .ok_or_else(|| error("invalid_context", "global project missing"))?;
+    let state = registry::load_project(&registry, id)?;
+    let branch = state
+        .branches
+        .iter()
+        .find(|branch| Some(&branch.code_ref) == context.code_ref.as_ref())
+        .ok_or_else(|| error("branch_not_found", "selected branch missing"))?;
+    let pending = locked.anchor.join(format!("refresh-{}.json", branch.id));
+    registry::confined(&locked.anchor, &pending)?;
+    match fs::symlink_metadata(&pending) {
+        Ok(_) => {
+            return Err(error(
+                "refresh_pending",
+                "selected branch has an unfinished refresh",
+            ));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(error("unreadable_input", err.to_string())),
+    }
+    let observed = state
+        .observations
+        .iter()
+        .find_map(|observation| observation.head_for(&branch.id))
+        .or(branch.last_code_head.as_deref());
+    if observed.is_none() || observed != context.code_head.as_deref() {
+        return Err(error(
+            "stale_branch_evidence",
+            "stored spec has no current observation of the selected code commit",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn read_preview<T>(
     api: &SpecApi,
     selector: &ContextSelector,
