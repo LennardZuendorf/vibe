@@ -105,7 +105,7 @@ E
 **Interfaces:**
 - Produces: `pub fn block(paths: &FlowPaths, skill: &str, state: &str) -> Option<String>` in `orders.rs`; `FlowPaths::embedded_skill` answers for a repository's own machine too.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -193,8 +193,8 @@ fn a_named_data_home_is_used_as_given() {
 }
 ```
 
-- [ ] **Step 2: Run** `cargo test -p vibe-flow --test orders_sources` — FAIL: `a_repositorys_machine_without_the_skill_falls_back_to_the_binary` prints `state=unknown`. The others pass already.
-- [ ] **Step 3: Implement.** In `paths.rs`:
+- [x] **Step 2: Run** `cargo test -p vibe-flow --test orders_sources` — FAIL: `a_repositorys_machine_without_the_skill_falls_back_to_the_binary` prints `state=unknown`. The others pass already.
+- [x] **Step 3: Implement.** In `paths.rs`:
 
 ```rust
     /// The embedded `SKILL.md` of a skill. A `--vibe-dir` home is used as given, so none then.
@@ -235,8 +235,8 @@ pub fn block(paths: &FlowPaths, skill: &str, state: &str) -> Option<String> {
         }
 ```
 
-- [ ] **Step 4: Run** `cargo test -p vibe-flow -p vibe` — PASS.
-- [ ] **Step 5: Commit** `fix(flow): find orders beside any machine`
+- [x] **Step 4: Run** `cargo test -p vibe-flow -p vibe` — PASS.
+- [x] **Step 5: Commit** `fix(flow): find orders beside any machine`
 
 ### Task 3: Doctor names a state without orders
 

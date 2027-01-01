@@ -176,9 +176,9 @@ impl FlowPaths {
         std::fs::read(self.data.join(rel))
     }
 
-    /// The embedded `SKILL.md` of a skill, when the data comes from the binary.
+    /// The embedded `SKILL.md` of a skill. A `--vibe-dir` home is used as given, so none then.
     pub fn embedded_skill(&self, skill: &str) -> Option<String> {
-        let embedded = self.embedded.filter(|_| self.uses_embedded())?;
+        let embedded = self.embedded.filter(|_| !self.pinned)?;
         let bytes = (embedded.0)(&format!("{skill}/SKILL.md"))?;
         String::from_utf8(bytes.to_vec()).ok()
     }
