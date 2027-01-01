@@ -46,6 +46,6 @@ An entry is dead when it covers no `git ls-files` path, so an untracked file doe
 - Tiny notes: kind notes with at most 5 non-blank body lines, headings and frontmatter not counted.
 - Duplicates: one `### Requirement:` title in two places, or two kind notes with the same body. Feature docs are left out, because they restate the requirements they change.
 - Superseded: a decision whose `# ` heading or bold opening says `superseded`.
-- Dead `code:` and `applies:` entries. Without Git it adds a `dead_paths_skipped` diagnostic.
+- Dead `code:` and `applies:` entries. Without Git, or for a stored branch that no checkout has open, it adds a `dead_paths_skipped` diagnostic.
 
 It compares text only. Judging what two notes mean is not its job. The JSON answer is [Spec JSON v1](../contracts/contracts-spec-json.md) `tidy`.

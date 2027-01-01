@@ -47,10 +47,12 @@ fn superseded(prose: &[&[u8]]) -> bool {
     title.is_some_and(|t| t.to_ascii_lowercase().contains("superseded"))
 }
 
-/// The Spec JSON v1 `tidy` answer.
+/// The Spec JSON v1 `tidy` answer. `project` places the shown paths; `code`
+/// holds the selected branch's files, when a checkout has them.
 pub(crate) fn data(
     cx: &crate::api::Execution<'_>,
     project: Option<&Path>,
+    code: Option<&Path>,
     spec_root: &Path,
     files: &Files,
 ) -> Value {
@@ -123,11 +125,8 @@ pub(crate) fn data(
         .map(|(what, files)| json!({"what":what,"files":files}))
         .collect();
 
-    let dead = crate::drift::dead_entries(
-        cx,
-        project,
-        notes.iter().map(|(rel, _, text)| (*rel, *text)),
-    );
+    let dead =
+        crate::drift::dead_entries(cx, code, notes.iter().map(|(rel, _, text)| (*rel, *text)));
     let skipped = dead.is_none();
     let dead: Vec<Value> = dead
         .unwrap_or_default()

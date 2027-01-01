@@ -315,9 +315,12 @@ impl SpecApi {
             }),
             SpecRequest::Tidy(selector) => self.read_domain(&selector, |context, files| {
                 let project = self.scope_dir(context, &selector)?;
+                // As `check-drift`: never another branch's files.
+                let code = context.require_project().ok();
                 Ok(crate::tidy::data(
                     &crate::api::Execution::new(&self.runtime),
                     project.as_deref(),
+                    code.as_deref(),
                     &context.spec_root,
                     files,
                 ))
