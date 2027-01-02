@@ -10,14 +10,36 @@ For a bounded change you want done directly, ask [Quick](quick-debug.md).
 
 The agent explores the relevant code and spec, writes a design in `docs/superpowers/specs/`,
 then prepares a plan in `docs/superpowers/plans/`. The design links the rules it must conform to.
-Each plan task points to notes found by `vibe spec for` for the files in scope. A separate plan
-reviewer checks the plan.
+Each plan task points to notes found by `vibe spec for` for the files in scope. Independent product
+and technical reviews check the current plan. Product review uses Astra 6.3 on Codex, Opus 5.6 on
+Claude Code, or the strongest available model on other hosts. If the named model is unavailable,
+the agent discloses the substitution. The agent reports findings and their disposition. Material
+changes are reviewed again. This applies to plan-only and guest plans and to approval waivers.
+A plan-only request ends with the reviewed plan.
+
+```mermaid
+flowchart LR
+    brief[Brief and user corrections] --> plan[Design and plan]
+    plan --> review[Independent product and technical review]
+    review -->|findings| plan
+    review -->|plan-only request| done[Reviewed plan]
+    review -->|current plan| approval[User approval to implement]
+    approval --> build[Build]
+    build --> verify[Verify and review]
+    verify -->|targeted fixes| build
+    verify -->|scope drift| plan
+    verify -->|passed| ship[User ship approval]
+    ship --> pr[Push and open PR]
+    pr -->|feedback requires changes| build
+    pr -->|feedback resolved| wrap[Wrap-up]
+```
 
 The default question is “Approve plan and approve ship for `<feature>`: build it, push this
 branch, open the PR and wrap up once the review has passed?” A yes covers building, commits,
 pushing the task branch, the PR and its feedback, and wrap-up after review passes. If you
 approve only the plan, the agent asks again before pushing. Discuss any scope expansion with
-the agent before it proceeds. The approval authorizes an ordinary push of the task branch.
+the agent before it proceeds. The approval authorizes an ordinary push of the task branch. A Strategy handoff requires separate
+Task approval. Material plan changes require renewed review and approval.
 
 ## Build, review and handover
 
@@ -27,9 +49,17 @@ the agent before it proceeds. The approval authorizes an ordinary push of the ta
    `vibe flow review --record`. Findings can send the work back for fixes and another review.
 3. The agent pushes the reviewed branch and opens a draft PR. It works through CI and review
    feedback, then wraps up approved changes to the spec's description and any durable lesson.
-   You get the PR, its evidence and the remaining decisions. You merge it.
+   You get the PR, its evidence and the remaining decisions. You merge it. PR feedback is separate
+   from plan and ship approval. Missing reviewer feedback leaves the work resumable.
 
-On the regular adopted-repository path, [Flow](flow.md) tracks the feature gates and receipts.
+Scope PRs by business capability and owning domain. Move unrelated changes to follow-ups. Keep
+governing spec and implementation in separate PRs. Stack dependent work on its prerequisite and
+recheck against the actual base after it moves. For contract changes, ship a compatible provider
+first, migrate consumers separately, then retire the old shape. Explain an atomic exception and
+its compatibility evidence in the PR.
+
+Vibe routes and coordinates the cursor; Task owns the `feature.*` procedures and orders. On the
+regular adopted-repository path, [Flow](flow.md) tracks the feature gates and receipts.
 A repository without a spec root uses the guest path through Quick states and keeps Task's
 temporary documents out of the committed changes. Resume with `vibe flow status`, then read the
 plan ticks, approval record and PR. The [Task skill](../tasks/SKILL.md) covers guest mode,
