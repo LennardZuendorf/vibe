@@ -152,3 +152,38 @@ fn legacy_setup_can_resume_from_embedded_orders_unless_pinned_or_customized() {
     write(&root, file, &machine.replace("null", "\"custom inline\""));
     assert_eq!(read(None), "custom inline");
 }
+
+#[test]
+fn pinned_source_tree_resolves_task_orders_without_overriding_installed_task() {
+    let root = scratch("orders-source-task");
+    let flow = root.join("source/flow");
+    write(
+        &root,
+        "source/flow/state-machine.json",
+        include_str!("../../../flow/state-machine.json"),
+    );
+    write(&root, "source/vibe/SKILL.md", "router");
+    let paths = FlowPaths::resolve(Some(&root), Some(&flow), &root, &NoEnv);
+    let read = |state| orders_text(&paths, state, &Value::Null);
+    assert_eq!(read("feature.plan"), GENERIC_FALLBACK);
+    write(
+        &root,
+        "source/tasks/SKILL.md",
+        include_str!("../../../tasks/SKILL.md"),
+    );
+    for state in [
+        "feature.design",
+        "feature.plan",
+        "feature.impl",
+        "feature.verify",
+        "feature.compound",
+    ] {
+        assert!(read(state).starts_with("skill=task "), "{state}");
+    }
+    write(
+        &root,
+        "source/task/SKILL.md",
+        "<!-- vibe:orders:feature.plan -->\ncustom\n<!-- /vibe:orders -->\n",
+    );
+    assert_eq!(read("feature.plan"), "custom");
+}

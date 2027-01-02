@@ -125,8 +125,20 @@ pub fn run(paths: &FlowPaths, arg: Option<&str>) -> Outcome {
 
 /// The orders block for `state`, from the first copy of `skill` that has one.
 pub fn block(paths: &FlowPaths, skill: &str, state: &str) -> Option<String> {
-    let disk =
-        |name: &str| std::fs::read_to_string(skills_dir(paths).join(name).join("SKILL.md")).ok();
+    let disk = |name: &str| {
+        let skills = skills_dir(paths);
+        // The source checkout names the sibling directory tasks/. Respect
+        // installed task/ overrides and never search outside this skill set.
+        let dir = if name == "task"
+            && paths.data_dir().parent() == Some(skills.as_path())
+            && !skills.join("task").exists()
+        {
+            "tasks"
+        } else {
+            name
+        };
+        std::fs::read_to_string(skills.join(dir).join("SKILL.md")).ok()
+    };
     let copies = if skill == "vibe" {
         // Some supported installs split the machine and legacy flow skill.
         // A router has no orders block, so it cannot impersonate flow here.
