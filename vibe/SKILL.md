@@ -61,14 +61,14 @@ Take the first row that matches. When the work also needs a later row, load that
 
 | The request | Load | It owns |
 |---|---|---|
-| About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `task` for `feature.*`, `quick` for `quick.*`, `strategy` for `strategy.*`, else `flow` | that state's orders and moves |
-| `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine and the gates |
+| About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `task` for `feature.*`, `quick` for `quick.*`, `strategy` for `strategy.*`, `config` for `setup.*`, else `flow` | that state's orders and moves |
+| `/flow` | `flow` | the cursor, the state machine and the gates |
 | Change direction, principles, requirements, decisions or an inherited boundary, or settle a tension. The direct Quick requirement exception still applies. | `strategy` | the strategy track and the two `strategy.*` states |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the five `feature.*` states and feature delivery |
 | "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
 | Write or edit a PRD, design, plan or other spec document, or check the spec | `spec` | what a spec holds, lookup and validation |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
-| Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
+| Set up or repair a repository, change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions | `config` | where each host keeps its copy, and what `vibe doctor` compares |
 | Find why a defect happens when the cause cannot be read from the code, or `/vibe:debug` | `debug` | the diagnosis: reproduce, probe, count the runs, accept a cause; `quick` then fixes |
 | Any other change to code or docs: a bug, a typo, a rename, a flag, a command, a feature asked for outright | `quick` | the quick track, its states and the request rule |
 
@@ -76,7 +76,7 @@ Take the first row that matches. When the work also needs a later row, load that
 *changing* the state that the other rows *read*.
 
 `strategy`, `quick` and `task` own their states. `task` owns feature planning, delivery and resume.
-`flow` keeps the setup states and explains cursor coordination. `spec` says what a spec holds, and
+`config` owns repository setup and repair. `spec` says what a spec holds, and
 `strategy` decides when its rules change. The verify states call `review`, which can also review a
 change outside a flow.
 

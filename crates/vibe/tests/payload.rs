@@ -414,12 +414,9 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
     for (request, capability) in [
         (
             "About the active flow: continue, approve, abort or where it stands",
-            "the owner of the state that `vibe flow status` prints: `task` for `feature.*`, `quick` for `quick.*`, `strategy` for `strategy.*`, else `flow`",
+            "the owner of the state that `vibe flow status` prints: `task` for `feature.*`, `quick` for `quick.*`, `strategy` for `strategy.*`, `config` for `setup.*`, else `flow`",
         ),
-        (
-            "`/flow`, or set up or repair vibe in a repository",
-            "`flow`",
-        ),
+        ("`/flow`", "`flow`"),
         (
             "Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one",
             "`task`",
@@ -437,7 +434,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`review`",
         ),
         (
-            "Change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions",
+            "Set up or repair a repository, change or check vibe's install, sync, drift, agents, MCP servers, skills or shared instructions",
             "`config`",
         ),
         (

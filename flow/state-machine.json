@@ -28,7 +28,7 @@
     },
 
     "setup.detect": {
-      "skill": "vibe",
+      "skill": "config",
       "delegates": [],
       "reads": ["repo tree", "CLAUDE.md", "AGENTS.md", ".agents/**", "docs/spec/**"],
       "writes": [],
@@ -37,7 +37,7 @@
       "exit": "audit complete: missing/present harness pieces listed, plugin preflight run"
     },
     "setup.apply": {
-      "skill": "vibe",
+      "skill": "config",
       "delegates": ["spec"],
       "reads": [".agents/skills/vibe/state-machine.json"],
       "writes": [".agents/**", "CLAUDE.md#active-rules", "AGENTS.md#active-rules", "docs/spec/lessons.md", "docs/spec/product.md", "docs/spec/tech.md", "docs/spec/design.md", "docs/spec/plan.md"],

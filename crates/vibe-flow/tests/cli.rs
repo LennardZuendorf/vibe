@@ -618,6 +618,7 @@ mod conductor {
         )
         .expect("copy SKILL.md");
         support::seed_skill(&root, "quick");
+        support::seed_skill(&root, "config");
         support::seed_skill(&root, "strategy");
         support::seed_skill(&root, "task");
         root

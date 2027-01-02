@@ -1952,3 +1952,20 @@ fn the_block_goes_under_front_matter_and_the_title() {
         assert_eq!(read(&repo.join("AGENTS.md")), mine, "{name}");
     }
 }
+
+#[test]
+fn setup_repair_preserves_the_active_phase_and_user_instructions() {
+    let (home, kit, repo) = setup("local-setup-repair");
+    write(&repo.join("AGENTS.md"), "Keep local conventions.\n");
+    assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
+    let cursor = repo.join(".vibe/run/flow/state.json");
+    let applying =
+        r#"{"flow":"setup","phase":"apply","feature":null,"updated":"2027-01-02T10:00:00Z"}"#;
+    write(&cursor, applying);
+    let config = read(&repo.join(".vibe/spec.json"));
+    assert_ok(&local(&home, &kit, &repo, &["--opencode"]));
+    assert_eq!(read(&cursor), applying);
+    assert_eq!(read(&repo.join(".vibe/spec.json")), config);
+    assert!(read(&repo.join("AGENTS.md")).contains("Keep local conventions."));
+    assert!(!repo.join("docs/spec").exists());
+}
