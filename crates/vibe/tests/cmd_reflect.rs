@@ -531,10 +531,12 @@ fn a_failed_or_unconfirmed_triage_does_not_prove_triage_first() {
 fn hub_reads_and_config_status_require_a_successful_result() {
     let home = Home::new("reflect-prerequisites");
     let repo = repo(&home);
-    for (result, expected) in [
-        (Some(true), "fail"),
-        (None, "unclear"),
-        (Some(false), "pass"),
+    for (result, grouped, expected) in [
+        (Some(true), false, "fail"),
+        (None, false, "unclear"),
+        (Some(false), false, "pass"),
+        (Some(true), true, "unclear"),
+        (Some(false), true, "unclear"),
     ] {
         let mut replay = Replay {
             home: &home,
@@ -549,12 +551,30 @@ fn hub_reads_and_config_status_require_a_successful_result() {
             json!({"command": "vibe flow state set strategy.brainstorm"}),
         );
         replay.result("strategy", "Entered strategy.brainstorm", false);
-        replay.call(
-            "read",
-            "Read",
-            json!({"file_path": repo.join("docs/spec/product.md")}),
-        );
-        replay.call("status", "Bash", json!({"command": "vibe config status"}));
+        if grouped {
+            let tail = if result == Some(true) {
+                "&& false"
+            } else {
+                "|| true"
+            };
+            replay.call(
+                "read",
+                "Bash",
+                json!({"command": format!("cat docs/spec/product.md {tail}")}),
+            );
+            replay.call(
+                "status",
+                "Bash",
+                json!({"command": format!("vibe config status {tail}")}),
+            );
+        } else {
+            replay.call(
+                "read",
+                "Read",
+                json!({"file_path": repo.join("docs/spec/product.md")}),
+            );
+            replay.call("status", "Bash", json!({"command": "vibe config status"}));
+        }
         if let Some(error) = result {
             replay.result("read", "Read result", error);
             replay.result("status", "Status result", error);
@@ -580,43 +600,48 @@ fn hub_reads_and_config_status_require_a_successful_result() {
 fn an_opening_ledger_entry_only_confirms_the_recorded_move() {
     let home = Home::new("reflect-grouped-move");
     let repo = repo(&home);
-    let mut replay = Replay {
-        home: &home,
-        cwd: &repo,
-        session: "s-one",
-        hour: 10,
-        records: Vec::new(),
-    };
-    replay.call("group", "Bash", json!({
-        "command": "vibe flow state set quick.triage && false && vibe flow state set strategy.spec"
-    }));
-    replay.call(
-        "write",
-        "Write",
-        json!({"file_path": repo.join("docs/spec/product.md")}),
-    );
-    replay.result("write", "Written", false);
-    replay.says("Finished.");
-    replay.save();
-    home.write(
-        "demo/.vibe/run/flow/ledger.jsonl",
-        &line(10, 2, "idle", "quick.triage", "s-one"),
-    );
+    for grouped_result in [None, Some(true), Some(false)] {
+        let mut replay = Replay {
+            home: &home,
+            cwd: &repo,
+            session: "s-one",
+            hour: 10,
+            records: Vec::new(),
+        };
+        replay.call("group", "Bash", json!({
+            "command": "vibe flow state set quick.triage && false && vibe flow state set strategy.spec"
+        }));
+        if let Some(error) = grouped_result {
+            replay.result("group", "combined shell result", error);
+        }
+        replay.call(
+            "write",
+            "Write",
+            json!({"file_path": repo.join("docs/spec/product.md")}),
+        );
+        replay.result("write", "Written", false);
+        replay.says("Finished.");
+        replay.save();
+        home.write(
+            "demo/.vibe/run/flow/ledger.jsonl",
+            &line(10, 2, "idle", "quick.triage", "s-one"),
+        );
 
-    let report = run(&home, &repo, &["reflect"], &[CURRENT]);
-    assert_eq!(
-        check(&report, "quick.triage-first")["outcome"],
-        "pass",
-        "{report:#}"
-    );
-    assert!(
-        report["checks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| { !row["id"].as_str().unwrap().starts_with("strategy.") }),
-        "{report:#}"
-    );
+        let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+        assert_eq!(
+            check(&report, "quick.triage-first")["outcome"],
+            "pass",
+            "{report:#}"
+        );
+        assert!(
+            report["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| { !row["id"].as_str().unwrap().starts_with("strategy.") }),
+            "{report:#}"
+        );
+    }
 }
 
 #[test]
