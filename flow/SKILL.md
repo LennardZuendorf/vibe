@@ -41,7 +41,7 @@ For an explicit move, follow the owner's approval rules and use
 `vibe flow state set <target> [feature] [--confirm]`. Relay any refusal without retrying.
 
 <!-- vibe:doctrine -->
-vibe flow — working model. Sessions are ephemeral. Read the active design and plan, and use `vibe memory for` for lessons. No `.vibe/run/flow/state.json` means idle.
+vibe flow — working model. Sessions are ephemeral. Read the active design and plan, and use `vibe memory for` for lessons from `lessons.md` and topic files. No `.vibe/run/flow/state.json` means idle.
 
 Vibe coordinates the cursor. Resolve the owner's orders with `vibe flow orders`. Never edit `.vibe/run/flow/state.json` by hand. Use `vibe flow state set`.
 
