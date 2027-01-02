@@ -914,7 +914,7 @@ impl<'a> Work<'a> {
             let (position, outcome) = at(item)?;
             (outcome == ToolOutcome::Succeeded).then_some(position)
         });
-        if !confirmed.is_some_and(|(position, _)| position <= then.0)
+        if confirmed.is_none_or(|(position, _)| position > then.0)
             && let Some((position, pending)) = self.earlier(then.1, |item| {
                 let (position, outcome) = at(item)?;
                 (outcome == ToolOutcome::Unverified).then_some(position)
