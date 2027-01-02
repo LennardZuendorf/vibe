@@ -15,6 +15,26 @@ flowchart LR
     flow --> vibe
 ```
 
+## States
+
+The machine uses `idle` and twelve workflow states. Returning to `idle` is always legal. Consult the current owner before abandoning work.
+
+| state | next | gate |
+|---|---|---|
+| `idle` | setup.detect, strategy.brainstorm, feature.design, quick.triage | — |
+| `setup.detect` | setup.apply, idle | — |
+| `setup.apply` | idle | — |
+| `strategy.brainstorm` | strategy.spec, idle | **human approves direction** |
+| `strategy.spec` | strategy.brainstorm, idle | — |
+| `feature.design` | feature.plan, idle | — |
+| `feature.plan` | feature.impl, feature.design, idle | **human approves plan** |
+| `feature.impl` | feature.verify, idle | — |
+| `feature.verify` | feature.compound, feature.impl, feature.plan, idle | **human approves ship** |
+| `feature.compound` | idle | — |
+| `quick.triage` | quick.fix, feature.design, idle | — |
+| `quick.fix` | quick.verify, idle | — |
+| `quick.verify` | quick.fix, idle | — |
+
 ## Injection config (`vibe.json`)
 
 The per-turn orders come from the skill that owns each state. Strategy and Quick hold their orders. Task owns all `feature.*` orders and Config owns

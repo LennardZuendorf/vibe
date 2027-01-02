@@ -137,7 +137,7 @@ In the default (superpowers) layer, with the cursor in `feature.compound` (`vibe
    covers them; no second approval. Never rules (D56).
 2. Settle each `questions/tension-*` note: resolve it in strategy or move it to the PR body; delete it.
 3. Commit the design and the plan, ticks included. Run `vibe flow compound`;
-   [flow](../flow/SKILL.md#compound) has its options.
+   see the `task` skill’s Compound section for options.
 4. Last, with no `task` pull request: invoke `superpowers:finishing-a-development-branch` for the git
    close-out only. The user merges a `task` pull request.
 
