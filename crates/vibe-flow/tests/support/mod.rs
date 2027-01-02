@@ -65,7 +65,8 @@ pub fn root(name: &str) -> vibe_core::testscratch::Scratch {
 pub fn seed_skill(root: &Path, name: &str) {
     let dir = root.join(".agents").join("skills").join(name);
     fs::create_dir_all(&dir).expect("skill dir");
-    let source = manifest().join(format!("../../{name}/SKILL.md"));
+    let source_dir = if name == "task" { "tasks" } else { name };
+    let source = manifest().join(format!("../../{source_dir}/SKILL.md"));
     fs::copy(source, dir.join("SKILL.md")).expect("copy skill");
 }
 

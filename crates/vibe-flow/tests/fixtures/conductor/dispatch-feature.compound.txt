@@ -1,4 +1,4 @@
 orders:
-skill=vibe · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (opus) · accept: cursor idle
-model: opus
+skill=task · declared shape changes only · tensions resolved or in PR · fallback: Spec wrap-up before compound · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (strong) · accept: cursor idle
+model: strong
 write surface: docs/spec/lessons.md, docs/spec/tech.md, CLAUDE.md#active-rules, AGENTS.md#active-rules

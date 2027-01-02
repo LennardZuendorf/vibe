@@ -61,10 +61,10 @@ Take the first row that matches. When the work also needs a later row, load that
 
 | The request | Load | It owns |
 |---|---|---|
-| About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `quick`, `strategy`, else `flow` | that state's orders and moves |
+| About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `task` for `feature.*`, `quick` for `quick.*`, `strategy` for `strategy.*`, else `flow` | that state's orders and moves |
 | `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine and the gates |
 | Change direction, principles, requirements, decisions or an inherited boundary, or settle a tension. The direct Quick requirement exception still applies. | `strategy` | the strategy track and the two `strategy.*` states |
-| Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
+| Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the five `feature.*` states and feature delivery |
 | "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
 | Write or edit a PRD, design, plan or other spec document, or check the spec | `spec` | what a spec holds, lookup and validation |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
@@ -75,11 +75,10 @@ Take the first row that matches. When the work also needs a later row, load that
 `config` appears in both lists on purpose: it is **a workflow whose subject is infra**. Loading it means
 *changing* the state that the other rows *read*.
 
-`strategy` and `quick` are the entry arcs: load them when the work starts from nothing. Each keeps
-its own states once the cursor moves; `flow` keeps the feature and setup states. `spec` says what
-a spec holds, and `strategy` decides when its rules change. `review` is called by the verify
-states, and can also be loaded directly to
-review a change outside a flow. `task` runs a flow from a brief to a pull request; it does not replace it.
+`strategy`, `quick` and `task` own their states. `task` owns feature planning, delivery and resume.
+`flow` keeps the setup states and explains cursor coordination. `spec` says what a spec holds, and
+`strategy` decides when its rules change. The verify states call `review`, which can also review a
+change outside a flow.
 
 Read `vibe flow status` before routing a work request. Resume active work in its current state.
 When idle, an explicit Strategy brief with a spec root starts directly with

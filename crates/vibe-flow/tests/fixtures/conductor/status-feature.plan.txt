@@ -2,6 +2,6 @@ state: feature.plan
 feature: widget
 next: feature.impl,feature.design,idle
 delegate: superpowers:writing-plans
-tier: sonnet
+tier: worker
 artifact: absent
 evidence: none

@@ -26,7 +26,7 @@ fn section(text: &str, heading: &str) -> String {
 }
 
 /// The skills that send an agent to a review.
-const REVIEWING: [&str; 3] = ["flow/SKILL.md", "quick/SKILL.md", "review/SKILL.md"];
+const REVIEWING: [&str; 3] = ["tasks/SKILL.md", "quick/SKILL.md", "review/SKILL.md"];
 
 #[test]
 fn the_fallback_is_one_sentence_and_narrow() {
@@ -35,26 +35,31 @@ fn the_fallback_is_one_sentence_and_narrow() {
         "A request for `--host` alone is not \"no host is named\": pass the host you run on.";
     for rel in REVIEWING {
         let text = read(rel);
+        let fallback = if rel == "tasks/SKILL.md" {
+            FALLBACK.replace("code-reviewer (opus)", "code-reviewer (strong)")
+        } else {
+            FALLBACK.to_owned()
+        };
         // One line of its own in each skill, so the copies cannot drift.
-        assert_eq!(text.lines().filter(|l| *l == FALLBACK).count(), 1, "{rel}");
+        assert_eq!(text.lines().filter(|l| *l == fallback).count(), 1, "{rel}");
         assert!(flat(&text).contains(HOST), "{rel}: `--host` is no fallback");
     }
-    for (rel, state) in [
-        ("flow/SKILL.md", "feature.verify"),
-        ("quick/SKILL.md", "quick.verify"),
+    for (rel, state, model) in [
+        ("tasks/SKILL.md", "feature.verify", "strong"),
+        ("quick/SKILL.md", "quick.verify", "opus"),
     ] {
         let open = format!("<!-- vibe:orders:{state} -->");
         let text = read(rel);
         let orders = text.lines().skip_while(|l| *l != open).nth(1).unwrap();
         assert!(
-            orders.contains(
-                "vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus))"
-            ),
+            orders.contains(&format!(
+                "vibe flow review --record (--host if asked; cannot enforce: code-reviewer ({model}))"
+            )),
             "{state}: {orders}"
         );
     }
     // The fallback reviewer is held to the rules as they were, not as the change left them.
-    assert!(flat(&read("flow/SKILL.md")).contains(
+    assert!(flat(&read("tasks/SKILL.md")).contains(
         "Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point."
     ));
 }
