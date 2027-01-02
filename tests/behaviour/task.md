@@ -50,6 +50,16 @@ that model on dispatch. Replay with a conflicting explicit user choice and expec
 choice. When the selected model is unavailable, expect the agent to disclose the substitution,
 dispatch the strongest available model and report the model that actually reviewed the plan.
 
+## Fallback feature wrap-up
+
+Start after ship approval in `feature.compound` with a tracked fallback design and ticked plan
+under `<root>/features/offline-sync/`. The design's `## Shape changes` contains one line,
+`` - `tech.md` ``, naming the only approved spec update. Replay the fallback steps from Spec's
+wrap-up. Apply the declared update, handle tensions and move the feature documents to the archive.
+Capture `feature.compound` after archiving and checking the spec. Complete the archive disposition
+with the user, then run `vibe flow compound` once with the lesson or a reason. The cursor moves to
+`idle` only after that final command.
+
 ## Alternate host, guest plan and waiver
 
 On a third host without named agents, start from a checkout with no spec root and no vibe
