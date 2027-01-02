@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(machine.skill("idle"), Some(&serde_json::Value::Null));
         assert_eq!(
             machine.skill("feature.impl"),
-            Some(&serde_json::json!("vibe"))
+            Some(&serde_json::json!("task"))
         );
         assert!(machine.inject("feature.impl").is_some_and(|v| v.is_null()));
         assert!(
