@@ -110,7 +110,7 @@ loop. Silence and exhausted rounds never grant approval.
 ## 3. Approve and write
 
 Show the reviewed revision, changed rules, cuts, open decisions and the disposition of both
-reports. Ask “Approve this direction and write it to the spec?” Require a later literal
+reports. Ask “Approve this direction and write it to the spec?” Approval is the user's own words. Require a later literal
 `approve direction` or clear yes to that exact question. A combined spec, roadmap and build
 request, a reply to brainstorming, a prior revision's approval, another agent's reply and
 `--confirm` itself cannot authorize spec writing. Review and seek consent again after a
@@ -231,5 +231,5 @@ skill=strategy · scratch only · delegate domain discovery · discuss · both i
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · delegate approved edits and strict validation · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · authorized + passed → handoff and idle · changed rule → brainstorm · blocked → preserve phase
+skill=strategy · delegate edits · validate strictly · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · pass + consent → handoff · changed rule → brainstorm · blocked → stay
 <!-- /vibe:orders -->
