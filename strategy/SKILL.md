@@ -231,5 +231,5 @@ skill=strategy · scratch only · delegate domain discovery · discuss · both i
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · delegate edits · validate strictly · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · pass + consent → handoff · changed rule → brainstorm · blocked → stay
+skill=strategy · delegate edits · validate strictly · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · passed + consent → handoff · changed rule → brainstorm · blocked → stay
 <!-- /vibe:orders -->
