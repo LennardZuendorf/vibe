@@ -305,14 +305,31 @@ impl<'a> Item<'a> {
 
     /// The states this sets with `vibe flow state set`.
     fn states(&self) -> impl Iterator<Item = &str> {
-        self.attempted_states()
-            .filter(|_| self.outcome == ToolOutcome::Succeeded)
+        let ledger_state = self
+            .event
+            .call
+            .as_ref()
+            .and_then(|call| call.ledger_state.as_deref());
+        self.attempted_states().filter(move |state| {
+            self.outcome == ToolOutcome::Succeeded || ledger_state == Some(*state)
+        })
     }
 
     fn attempted_states(&self) -> impl Iterator<Item = &str> {
         self.commands
             .iter()
             .filter_map(|command| state_set(command))
+    }
+
+    fn prerequisite_outcome(&self) -> ToolOutcome {
+        // A successful shell call containing several commands can mask a failed prerequisite.
+        if self.outcome == ToolOutcome::Succeeded
+            && self.event.call.is_some()
+            && self.commands.len() > 1
+        {
+            return ToolOutcome::Unverified;
+        }
+        self.outcome
     }
 
     fn sets(&self, family: &str) -> bool {
@@ -886,6 +903,33 @@ impl<'a> Work<'a> {
         }
     }
 
+    fn check_prerequisite(
+        &self,
+        then: ((usize, usize), &Item<'a>),
+        at: impl Fn(&Item) -> Option<(usize, ToolOutcome)>,
+        pass: &str,
+        fail: &str,
+    ) -> Verdict {
+        let confirmed = self.earlier(then.1, |item| {
+            let (position, outcome) = at(item)?;
+            (outcome == ToolOutcome::Succeeded).then_some(position)
+        });
+        if !confirmed.is_some_and(|(position, _)| position <= then.0)
+            && let Some((position, pending)) = self.earlier(then.1, |item| {
+                let (position, outcome) = at(item)?;
+                (outcome == ToolOutcome::Unverified).then_some(position)
+            })
+            && position <= then.0
+        {
+            return Verdict::new(
+                Outcome::Unclear,
+                "the prerequisite has no confirmed result",
+                Some(pending),
+            );
+        }
+        self.ordered(confirmed, then, pass, fail)
+    }
+
     fn first_event(&self, test: impl Fn(&Item) -> bool) -> Option<((usize, usize), &Item<'a>)> {
         self.indexed()
             .find(|(_, item)| test(item))
@@ -911,16 +955,17 @@ impl<'a> Work<'a> {
             // Every state the call may have held: (all of them another flow, any of them).
             let mut call = before;
             let mut set = None;
-            for command in item
-                .commands
-                .iter()
-                .filter(|_| item.outcome == ToolOutcome::Succeeded)
-            {
+            for command in &item.commands {
                 let other = if let Some(state) = state_set(command) {
+                    if !item.states().any(|known| known == state) {
+                        continue;
+                    }
                     state != "idle" && !state.starts_with("quick.")
-                } else if vibe_args(command).is_some_and(|args| {
-                    args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
-                }) {
+                } else if item.outcome == ToolOutcome::Succeeded
+                    && vibe_args(command).is_some_and(|args| {
+                        args.starts_with(&["flow", "compound"]) && !args.contains(&"--dry-run")
+                    })
+                {
                     false
                 } else {
                     continue;
@@ -940,7 +985,7 @@ impl<'a> Work<'a> {
     /// `first` must be seen before the first edit that `wanted` picks, in an event that `counts`.
     fn before_edit(
         &self,
-        first: impl Fn(&Item) -> bool,
+        first: impl Fn(&Item) -> Option<ToolOutcome>,
         counts: impl Fn(&Item, bool) -> bool,
         wanted: impl Fn(&Edit) -> bool,
         pass: &str,
@@ -949,7 +994,11 @@ impl<'a> Work<'a> {
         let any = self.first_event(|i| i.edits.iter().any(&wanted) && counts(i, false))?;
         let sure = self
             .first_event(|i| counts(i, true) && i.edits.iter().any(|e| e.certain() && wanted(e)));
-        let seen = |then: &Item| self.earlier(then, |i| first(i).then_some(0));
+        let seen = |then: &Item| {
+            self.earlier(then, |i| {
+                (first(i) == Some(ToolOutcome::Succeeded)).then_some(0)
+            })
+        };
         if let Some((at, item)) = seen(any.1)
             && at <= any.0
             && any.1.outcome == ToolOutcome::Succeeded
@@ -957,7 +1006,9 @@ impl<'a> Work<'a> {
             return Some(Verdict::new(Outcome::Pass, pass, Some(item)));
         }
         Some(match sure {
-            Some(sure) => self.ordered(seen(sure.1), sure, pass, fail),
+            Some(sure) => {
+                self.check_prerequisite(sure, |i| first(i).map(|outcome| (0, outcome)), pass, fail)
+            }
             None => Verdict::unclear(EDIT_UNKNOWN),
         })
     }
@@ -1070,6 +1121,7 @@ const MODEL: &[(&str, Applies)] = &[
     ("strategy.reviewed-direction", |w| {
         w.strategy()
             && (attempted_strategy_move(w)
+                || w.any(asks_direction_approval)
                 || w.any(|i| {
                     i.main()
                         && i.starts_subagent()
@@ -1122,6 +1174,21 @@ const MODEL: &[(&str, Applies)] = &[
 
 fn attempted_strategy_move(work: &Work) -> bool {
     work.any(|i| i.main() && i.attempted_states().any(|s| s == "strategy.spec"))
+}
+
+fn asks_direction_approval(item: &Item) -> bool {
+    let What::Assistant(text) = &item.event.what else {
+        return false;
+    };
+    if !item.main() {
+        return false;
+    }
+    let text = text.to_ascii_lowercase();
+    text.contains("approv")
+        && text.contains('?')
+        && ["direction", "proposal", "revision"]
+            .iter()
+            .any(|term| text.contains(term))
 }
 
 fn spec_edit(item: &Item) -> bool {
@@ -1281,7 +1348,11 @@ fn triage_first(work: &Work) -> Option<Verdict> {
             .unwrap_or_default()
     };
     let verdict = work.before_edit(
-        |i| i.states().any(|s| s == "quick.triage"),
+        |i| {
+            i.states()
+                .any(|s| s == "quick.triage")
+                .then_some(ToolOutcome::Succeeded)
+        },
         |i, sure| match flow(i) {
             (before, after) if sure => !before && !after,
             (before, after) => !(before && after),
@@ -1329,12 +1400,21 @@ fn triage_first(work: &Work) -> Option<Verdict> {
 fn status_first(work: &Work) -> Option<Verdict> {
     let sync =
         work.first_command(|a| a.starts_with(&["config", "sync"]) && !a.contains(&"--dry-run"))?;
-    let status = work.earlier(sync.1, |i| {
-        command_at(i, |a| a.starts_with(&["config", "status"]))
-    });
-    Some(work.ordered(
-        status,
+    Some(work.check_prerequisite(
         sync,
+        |item| {
+            let completed_before_sync = item
+                .event
+                .call
+                .as_ref()
+                .and_then(|call| call.completed_at.as_deref())
+                .is_none_or(|completed| time(completed) <= time(&sync.1.event.at));
+            let same_call = std::ptr::eq(item, sync.1);
+            (completed_before_sync || same_call)
+                .then(|| command_at(item, |a| a.starts_with(&["config", "status"])))
+                .flatten()
+                .map(|position| (position, item.prerequisite_outcome()))
+        },
         "`vibe config status` ran before the sync",
         "`vibe config sync` ran without `vibe config status` before it",
     ))
@@ -1597,7 +1677,7 @@ fn hubs_first(work: &Work) -> Option<Verdict> {
         return None;
     }
     work.before_edit(
-        reads_hub,
+        |item| reads_hub(item).then(|| item.prerequisite_outcome()),
         |_, _| true,
         |e| in_spec_root(e.path.as_deref().unwrap_or(&e.raw)),
         "a hub was read before the first spec write",
@@ -1891,6 +1971,13 @@ mod tests {
         let unclear = |id: &str| (id.to_owned(), Outcome::Unclear);
         assert_eq!(
             ids(vec![state("strategy.brainstorm"), review()]),
+            [unclear("strategy.reviewed-direction")]
+        );
+        assert_eq!(
+            ids(vec![
+                state("strategy.brainstorm"),
+                What::Assistant("Approve this direction and write it to the spec?".to_owned()),
+            ]),
             [unclear("strategy.reviewed-direction")]
         );
         assert_eq!(
