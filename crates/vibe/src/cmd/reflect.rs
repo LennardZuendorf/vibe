@@ -12,7 +12,7 @@ use vibe_flow::paths::{FlowPaths, Process};
 
 use crate::reflect::checks::{self, Opened, Span};
 use crate::reflect::report::{self, Report};
-use crate::reflect::transcript::{self, Session, ToolOutcome};
+use crate::reflect::transcript::{self, Session};
 
 /// The longest encoded folder name Claude Code writes in full.
 const PROJECT_NAME: usize = 200;
@@ -325,8 +325,7 @@ fn opening_call<'a>(session: &'a mut Session, opening: &Opening, stamp: &str) ->
         .max_by_key(|e| checks::time(&e.at))?;
     // The ledger itself observed the opening even if the host omitted the call's result.
     if let Some(call) = &mut event.call {
-        call.outcome = ToolOutcome::Succeeded;
-        call.completed_at = None;
+        call.ledger_state = Some(opening.state.clone());
     }
     Some(&event.at)
 }
