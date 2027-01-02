@@ -36,8 +36,9 @@ any repository writes. In an adopted repository with a spec root, start a new fe
 commit and keep the default branch untouched. During discovery, name the business capability,
 owning context, invariants and interfaces involved in the outcome.
 The design's `## Context` cites rules as Markdown links under `Serves:` and `Constrained-by:`, or
-records `none`. Use a `## Shape changes` section with each declared spec path in backticks,
-relative to the spec root, or `none`. Follow the spec's rules. Record a conflict in
+records `none`. In `## Shape changes`, start each list item with `- ` followed by a backticked
+path relative to the spec root. Write `none` when there are no shape changes. Follow the spec's
+rules. Record a conflict in
 `questions/tension-<slug>.md` as a question for Strategy. If implementation requires an actual rule
 change, preserve the current work, use `vibe flow state set idle`, and return to Strategy. Revisit
 the affected design against the new approved rule. Keep PR and wrap-up instructions out of design and plan tasks.
@@ -182,11 +183,16 @@ as committed at the branch point. Use its independent code review for the whole 
 
 ## Compound
 
-After ship approval, write only the shape changes that the design declared, then run
-`vibe flow compound`. It checks the plan steps, shape changes and open tensions, records the lesson
-or reason, refreshes active rules and returns to `idle`. In the default layer, commit the design,
-plan and ticks before compound removes the files. If the command declines the selected spec store,
-or the fallback layer keeps its documents, follow Spec's [wrap-up](../spec/SKILL.md#wrap-up).
+After ship approval, choose the wrap-up procedure while the cursor is in `feature.compound`.
+In the default layer, write only the shape changes the design declared, commit the design and
+plan with ticks, then run `vibe flow compound`. It checks the plan steps, shape changes and open
+tensions, records the lesson or reason, refreshes active rules, removes the temporary documents
+and returns to `idle`.
+
+For the fallback layer, start Spec's [wrap-up](../spec/SKILL.md#wrap-up) before running compound.
+Follow its fallback steps to archive the feature documents and check the spec. Run compound once
+at the point named in that procedure. If compound refuses the selected spec store or a root
+without Git, follow the manual steps it prints.
 
 After it, run `vibe memory tidy`; when it has findings, say so in one line.
 
@@ -238,5 +244,5 @@ skill=task · delegate verification-before-completion · vibe flow review --reco
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
-skill=task · declared shape changes only · tensions resolved or in PR · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (strong) · accept: cursor idle
+skill=task · declared shape changes only · tensions resolved or in PR · fallback: Spec wrap-up before compound · vibe flow compound --lesson <file> | --no-lesson <why> · reflect → subagent · no task PR: finishing-a-development-branch (strong) · accept: cursor idle
 <!-- /vibe:orders -->
