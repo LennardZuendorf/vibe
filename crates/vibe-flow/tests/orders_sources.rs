@@ -102,3 +102,53 @@ fn doctor_names_a_state_whose_orders_are_gone() {
     let (_, stdout, _) = support::run(&root, &["doctor"]);
     assert!(!stdout.contains("warn orders"), "{stdout}");
 }
+
+#[test]
+fn legacy_builtin_rows_resume_with_the_new_owner_only_after_local_overrides() {
+    for (state, owner) in [("feature.plan", "task"), ("setup.detect", "config")] {
+        let root = scratch(state);
+        let machine = MACHINE
+            .replace("quick.fix", state)
+            .replace("\"quick\"", "\"vibe\"");
+        write(&root, ".agents/flow/state-machine.json", &machine);
+        let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+        let block =
+            |body: &str| format!("<!-- vibe:orders:{state} -->\n{body}\n<!-- /vibe:orders -->\n");
+        let read = || orders_text(&paths, state, &Value::Null);
+        assert_eq!(read(), GENERIC_FALLBACK);
+        write(
+            &root,
+            &format!(".agents/skills/{owner}/SKILL.md"),
+            &block(owner),
+        );
+        assert_eq!(read(), owner);
+        write(&root, ".agents/skills/vibe/SKILL.md", &block("local"));
+        assert_eq!(read(), "local");
+        write(&root, ".agents/flow/SKILL.md", &block("custom"));
+        assert_eq!(read(), "custom");
+    }
+}
+
+#[test]
+fn legacy_setup_can_resume_from_embedded_orders_unless_pinned_or_customized() {
+    fn config(rel: &str) -> Option<&'static [u8]> {
+        (rel == "config/SKILL.md")
+            .then_some(b"<!-- vibe:orders:setup.apply -->\nembedded setup\n<!-- /vibe:orders -->\n")
+    }
+    let root = scratch("orders-setup");
+    let machine = MACHINE
+        .replace("quick.fix", "setup.apply")
+        .replace("\"quick\"", "\"vibe\"");
+    let dir = root.join(".agents/flow");
+    let file = ".agents/flow/state-machine.json";
+    write(&root, file, &machine);
+    let read = |pinned| {
+        let paths =
+            FlowPaths::resolve(Some(&root), pinned, &root, &NoEnv).with_embedded(Embedded(config));
+        orders_text(&paths, "setup.apply", &Value::Null)
+    };
+    assert_eq!(read(None), "embedded setup");
+    assert_eq!(read(Some(&dir)), GENERIC_FALLBACK);
+    write(&root, file, &machine.replace("null", "\"custom inline\""));
+    assert_eq!(read(None), "custom inline");
+}

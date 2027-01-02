@@ -140,11 +140,31 @@ pub fn block(paths: &FlowPaths, skill: &str, state: &str) -> Option<String> {
     } else {
         [disk(skill), paths.embedded_skill(skill)]
     };
-    copies.into_iter().flatten().find_map(|text| {
+    let found = copies.into_iter().flatten().find_map(|text| {
         let block = extract(&text, &format!("vibe:orders:{state}"))?;
         let block = strip_trailing_newlines(&block);
         (!block.is_empty()).then(|| block.to_string())
-    })
+    });
+    // Old machines called Flow "vibe". Keep local procedures first, including
+    // custom inline orders. Only the seven transferred states have successors.
+    if found.is_some() || skill != "vibe" {
+        return found;
+    }
+    let owner = match state {
+        "feature.design" | "feature.plan" | "feature.impl" | "feature.verify"
+        | "feature.compound" => "task",
+        "setup.detect" | "setup.apply" => "config",
+        _ => return None,
+    };
+    let machine = Machine::load_paths(paths).ok()?;
+    if machine
+        .inject(state)
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        return None;
+    }
+    block(paths, owner, state)
 }
 
 /// The resolved orders text for `state`, without a trailing newline.
