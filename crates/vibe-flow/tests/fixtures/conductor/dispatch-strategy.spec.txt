@@ -1,4 +1,4 @@
 orders:
 skill=strategy · delegate approved edits and strict validation · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · authorized + passed → handoff and idle · changed rule → brainstorm · blocked → preserve phase
-model: sonnet
+model: none
 write surface: docs/spec/product.md, docs/spec/tech.md, docs/spec/design.md, docs/spec/plan.md, docs/spec/lessons.md, docs/spec/contexts/**, docs/spec/concepts/**, docs/spec/decisions/**, docs/spec/tech/**, docs/spec/questions/**, docs/spec/areas/**, docs/spec/flows/**, docs/spec/platform/**, docs/spec/parts/**
