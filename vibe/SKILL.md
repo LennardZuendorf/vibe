@@ -29,7 +29,11 @@ holds your orders.
 
 1. Invoke this skill before you read files, plan, answer "how should X be built", or write code —
    in any permission mode, including for a one-line fix or a typo.
-2. Classify the work with the table below and announce the route in one line.
+2. Read `vibe flow status` and `vibe flow orders` first. On resume follow the resolved
+   local procedure, including custom overrides. A legacy machine can point to `vibe`
+   while its orders name a successor. Load only that owner. If orders are missing,
+   use Flow recovery before proceeding. Classify idle work with the table below and
+   announce the route in one line.
 3. Load that capability skill and follow it. This skill does not restate its rules.
 4. With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists.
 5. If the work needs two skills, load both: `spec` before `flow`, `flow` before `review`.
