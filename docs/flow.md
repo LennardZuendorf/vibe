@@ -8,11 +8,11 @@ then points to the active owner. See the [flow guide](../flow/README.md) for the
 
 ```mermaid
 flowchart LR
-    request[Request or active cursor] --> vibe[Vibe: route and coordinate]
-    vibe --> owner[Workflow owner: procedure and orders]
-    owner --> vibe
-    vibe --> flow[Flow: state, gates and evidence]
-    flow --> vibe
+    request[Request or active cursor] --> router[Vibe: route and coordinate]
+    router --> owner[Workflow owner: procedure and orders]
+    owner --> router
+    router --> flow[Flow: state, gates and evidence]
+    flow --> router
 ```
 
 ## States
