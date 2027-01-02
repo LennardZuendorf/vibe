@@ -617,10 +617,11 @@ mod tests {
             "plan approved: yes|no",
             "cross them only after explicit approval with the `confirm` token or `--confirm` flag",
             "vibe flow policy decide",
-            "never create a spec root unasked",
         ] {
             assert!(flow.contains(rule), "flow skill is missing: {rule}");
         }
+        let config = include_str!("../../../config/SKILL.md");
+        assert!(config.contains("initialize a missing spec root only when explicitly requested"));
     }
 
     /// D59: what a direct request needs, and when to stop, is written once, in the
