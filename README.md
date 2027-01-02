@@ -90,6 +90,31 @@ requirement about which rows are visible. An agent editing the export can look u
 with `vibe spec for src/billing/export.rs`. The product hub records the problem and principles,
 the technical hub records boundaries and contracts, and decision notes explain durable choices.
 
+Strategy keeps the discussion in your session. Scouts trace the affected domains and
+workers explore options. You can ask questions or change a constraint. Your answers help
+shape the proposal. The agent asks separately before it changes the rules.
+
+```mermaid
+flowchart TD
+    Start["Goal or change to a rule"] --> Discover["Map terms, owners and contracts"]
+    Discover --> Discuss["Discuss options with you"]
+    Discuss -->|New constraint| Discover
+    Discuss --> Challenge["Independent delivery and simplicity reviews"]
+    Challenge -->|Revise| Discuss
+    Challenge --> Decide{"Approve this direction?"}
+    Decide -->|Change it| Discuss
+    Decide -->|Yes| Write["Write and validate the spec"]
+    Write --> Check{"Independent Spec Review"}
+    Check -->|Fix within scope| Write
+    Check -->|New direction| Discuss
+    Check -->|Blocked| Wait["Preserve progress and wait"]
+    Check -->|Passed| Spec["Reviewed spec"]
+    Spec -->|Delivery requested| Task["Plan one feature in a separate PR"]
+```
+
+A combined request to update the rules and build a feature can stay in one session.
+Keep the spec PR separate. Prefer one bounded context per implementation PR.
+
 [Strategy guide](docs/strategy.md)
 
 ### Task
