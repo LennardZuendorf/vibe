@@ -355,7 +355,11 @@ impl Session {
             return Err(fail(file, "not a file"));
         }
         let root = fs::canonicalize(&self.root).map_err(|e| fail(&self.root, e))?;
-        let name = full.strip_prefix(&root).unwrap_or(&full);
+        // A probe only ever names a file of the project: a path that resolves
+        // outside it is refused, as `vibe memory` refuses one (`invalid_lookup_path`).
+        let name = full
+            .strip_prefix(&root)
+            .map_err(|_| format!("'{}' is outside the project", full.display()))?;
         let name = name
             .to_str()
             .ok_or_else(|| fail(file, "the name is not UTF-8"))?

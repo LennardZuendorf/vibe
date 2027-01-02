@@ -87,11 +87,24 @@ fn replace(file: &Path, bytes: &[u8]) -> Result<(), String> {
 /// first: nothing is written unless all of them are whole.
 pub fn remove(paths: &FlowPaths) -> Result<String, String> {
     let session = session::current(paths)?;
-    let files: BTreeSet<PathBuf> = markers::all(paths, &[], &[])?
+    let found: BTreeSet<PathBuf> = markers::all(paths, &[], &[])?
         .into_iter()
         .map(|marker| fs::canonicalize(&marker.file).map_err(|e| fail(paths, &marker.file, e)))
         .collect::<Result<_, _>>()?;
     let root = fs::canonicalize(paths.root()).map_err(|e| e.to_string())?;
+    // A session written before a probe outside the project was refused can still
+    // name such a file, and `markers::all` folds the probed files in. This
+    // function writes, so it is the one that must not trust them: a file outside
+    // the project is reported, never rewritten.
+    let mut files: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut outside: Vec<PathBuf> = Vec::new();
+    for file in found {
+        if file.starts_with(&root) {
+            files.insert(file);
+        } else {
+            outside.push(file);
+        }
+    }
     let shown = |file: &Path| {
         let file = file.strip_prefix(&root).unwrap_or(file);
         diagnostic_value(&file.display().to_string())
@@ -115,6 +128,12 @@ pub fn remove(paths: &FlowPaths) -> Result<String, String> {
     for (file, kept) in writes {
         replace(&file, &kept).map_err(|e| format!("{}: {e}\n{out}", shown(&file)))?;
         out.push_str(&format!("removed the probes from {}\n", shown(&file)));
+    }
+    for file in &outside {
+        out.push_str(&format!(
+            "left {} alone: outside the project\n",
+            diagnostic_value(&file.display().to_string())
+        ));
     }
     if out.is_empty() {
         out.push_str("no probe block found\n");

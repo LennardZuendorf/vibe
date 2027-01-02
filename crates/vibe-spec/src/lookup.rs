@@ -53,13 +53,13 @@ pub(crate) fn relative(base: &Path, project: &Path, arg: &str) -> Result<String,
         return Err(invalid("a path is empty".into()));
     }
     let joined = lexical(&base.join(&path));
-    let inside = match joined.strip_prefix(project) {
-        Ok(inside) => Some(inside.to_owned()),
-        // An absolute path may reach the project through a symlink.
-        Err(_) => crate::storage::future_physical(&joined)
-            .ok()
-            .and_then(|p| p.strip_prefix(project).ok().map(Path::to_owned)),
-    };
+    // Resolve symlinks before deciding what is inside the project. A link
+    // inside the project (`src/link -> src/billing`) must be looked up as its
+    // target, and a link that leaves the project must be refused. A path that
+    // does not exist yet keeps its lexical form: `future_physical` canonicalises
+    // the nearest existing ancestor and re-appends the rest.
+    let physical = crate::storage::future_physical(&joined).unwrap_or_else(|_| joined.clone());
+    let inside = physical.strip_prefix(project).ok().map(Path::to_owned);
     let Some(inside) = inside else {
         return Err(invalid(format!("'{arg}' is outside the project")));
     };

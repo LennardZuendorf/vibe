@@ -596,6 +596,100 @@ fn a_probe_block_parses_as_one_marker_pair_and_runs() {
 }
 
 #[test]
+fn a_probe_outside_the_project_is_refused() {
+    let root = adopted("debug-probe-outside");
+    ok(debug(&root, &["start", "outside"]));
+    let outside = support::scratch("debug-probe-outside-file");
+    put(&outside, "note.sh", "echo hi\n");
+    let outside_file = outside.join("note.sh");
+    let (code, _, err) = debug(
+        &root,
+        &[
+            "probe",
+            "--lang",
+            "sh",
+            "--hypothesis",
+            "H1",
+            "--file",
+            outside_file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("is outside the project"), "{err}");
+    let session = session::current(&paths(&root)).unwrap().unwrap();
+    assert!(session.probe_files().is_empty(), "the file was recorded");
+
+    // A file inside the project still works, also below a symlinked directory.
+    std::os::unix::fs::symlink("src", root.join("link")).unwrap();
+    put(&root, "src/other.rs", "fn other() {}\n");
+    for file in ["src/lib.rs", "link/other.rs"] {
+        let text = block(&root, "sh", file);
+        assert!(text.contains("VIBE_DEBUG_EVENTS"), "{file}: {text}");
+    }
+    let session = session::current(&paths(&root)).unwrap().unwrap();
+    assert_eq!(
+        session.probe_files(),
+        [PathBuf::from("src/lib.rs"), PathBuf::from("src/other.rs")]
+    );
+}
+
+#[test]
+fn clean_leaves_a_marked_file_outside_the_project_alone() {
+    let root = adopted("debug-clean-outside");
+    ok(debug(&root, &["start", "outside"]));
+    let outside = support::scratch("debug-clean-outside-file");
+    put(&outside, "note.sh", &probed("#"));
+    let outside_file = outside.join("note.sh");
+    let (code, _, err) = debug(
+        &root,
+        &[
+            "probe",
+            "--lang",
+            "sh",
+            "--hypothesis",
+            "H1",
+            "--file",
+            outside_file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 1, "{err}");
+    let before = fs::read_to_string(&outside_file).unwrap();
+    let out = ok(debug(&root, &["clean"]));
+    assert!(!out.contains("note.sh"), "{out}");
+    assert_eq!(fs::read_to_string(&outside_file).unwrap(), before);
+}
+
+#[test]
+fn clean_leaves_a_file_a_legacy_session_names_outside_the_project_alone() {
+    let root = adopted("debug-clean-legacy-outside");
+    ok(debug(&root, &["start", "legacy"]));
+    let text = block(&root, "sh", "src/lib.rs");
+    put(&root, "src/lib.rs", &text);
+    // A session written before an out-of-project probe was refused: the old
+    // `add_probe` stored an absolute path, and `markers::all` folds the probed
+    // files in, so `clean` would have rewritten it.
+    let outside = support::scratch("debug-clean-legacy-file");
+    put(&outside, "note.sh", &probed("#"));
+    let outside_file = outside.join("note.sh");
+    let file = root.join(".vibe/run/debug/session.json");
+    let json = fs::read_to_string(&file).unwrap();
+    let patched = json.replace("\"src/lib.rs\"", &format!("\"{}\"", outside_file.display()));
+    assert_ne!(patched, json, "the session did not name the probe");
+    fs::write(&file, patched).unwrap();
+
+    let before = fs::read_to_string(&outside_file).unwrap();
+    let out = ok(debug(&root, &["clean"]));
+    assert!(out.contains("outside the project"), "{out}");
+    assert_eq!(fs::read_to_string(&outside_file).unwrap(), before);
+    // The file inside the project was cleaned as usual.
+    assert!(
+        !fs::read_to_string(root.join("src/lib.rs"))
+            .unwrap()
+            .contains("dbg-0a1b2c")
+    );
+}
+
+#[test]
 fn simplify_done_refuses_a_probe_in_a_probed_ignored_file() {
     let root = adopted("debug-probed");
     put(&root, "local/skipped.py", "pass\n");
