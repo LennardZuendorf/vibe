@@ -30,8 +30,11 @@ repository. When unsure, use vibe.
 - *`instruct` is shared.* It is Steering ([D52](d52-one-product-four-concerns.md)) and owns injection
   points, detection, delivery and registration. Only workflows register. The first is `config`, and no
   other registers yet. `vibe config` later scopes instructions, MCP servers and skills in one model.
-- *Core and case.* A block in each global file carries the core, so it loads in every session. A hook
-  adds the block for the detected case and writes nothing into a repository. No text appears in both.
+- *Core and case.* A block in each global file carries the core, so it loads in every session and
+  works without any hook. The core holds the full boundary rule: what goes through vibe, what does not,
+  and that when unsure the session uses vibe. A hook adds the block for the detected case, with only
+  what differs per folder, and writes nothing into a repository. No text appears in both. The case
+  table describes behaviour, not block text.
 - *Timing and proof.* The rules of [D58](d58-present-everywhere.md) stay. A hook makes no network
   call and starts no process. The prompt hook must stay silent at `idle`; today it still prints there.
   The captured first request is the proof. A failing hook does not stop the session.
@@ -58,4 +61,8 @@ and scope an item, apply, check drift, review). Today the running binary replace
 whatever its version, and the guest case still needs the `.vibe/run/` fix of D61.
 
 **Open:** who registers lesson injection, because memory is not a workflow. Who owns the spec router of
-[D47](d47-router-tooth.md) at session start.
+[D47](d47-router-tooth.md) at session start. Whether "vibe set up without a spec" counts as adopted,
+and so whether the no-footprint rule of [D61](d61-a-guest-leaves-no-trace.md) covers it (the
+global-spec case raises the same point). For a session that starts in a parent folder with several
+repositories, which event delivers the case block and how differing cases fit the budget
+([D57](d57-claude-code-cloud-install.md)).
