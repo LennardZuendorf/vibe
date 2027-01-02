@@ -28,6 +28,7 @@ fn flow_root(name: &str) -> vibe_core::testscratch::Scratch {
     }
     support::seed_skill(&root, "quick");
     support::seed_skill(&root, "strategy");
+    support::seed_skill(&root, "task");
     root
 }
 
@@ -151,7 +152,7 @@ fn prompt_feature_is_part_of_the_edge_key() {
     cursor(&root, "feature.design", None);
     let _ = turn(&root);
     // A feature-less cursor must match its own recorded key: no re-emit.
-    assert!(!turn(&root).contains("skill=vibe"));
+    assert!(!turn(&root).contains("skill=task"));
 }
 
 #[test]
@@ -164,12 +165,12 @@ fn prompt_missing_or_corrupt_marker_reads_as_moved() {
         "marker recorded"
     );
     fs::write(root.join(".vibe/run/last-inject"), "").unwrap();
-    assert!(turn(&root).contains("skill=vibe"), "empty marker re-emits");
+    assert!(turn(&root).contains("skill=task"), "empty marker re-emits");
     fs::remove_file(root.join(".vibe/run/last-inject")).unwrap();
-    assert!(turn(&root).contains("skill=vibe"), "absent marker re-emits");
+    assert!(turn(&root).contains("skill=task"), "absent marker re-emits");
     fs::write(root.join(".vibe/run/last-inject"), [0xff, 0xfe, b'\n']).unwrap();
     assert!(
-        turn(&root).contains("skill=vibe"),
+        turn(&root).contains("skill=task"),
         "corrupt marker re-emits"
     );
 }
@@ -585,8 +586,8 @@ fn session_start_survives_junk_stdin() {
 fn session_start_startup_resets_edge_marker() {
     let root = flow_root("session-reset");
     cursor(&root, "feature.design", Some("auth"));
-    assert!(turn(&root).contains("skill=vibe"), "edge on the first turn");
-    assert!(!turn(&root).contains("skill=vibe"), "consumed");
+    assert!(turn(&root).contains("skill=task"), "edge on the first turn");
+    assert!(!turn(&root).contains("skill=task"), "consumed");
     assert!(root.join(".vibe/run/last-inject").is_file());
 
     // A new session (startup, clear or compact) at the unchanged cursor.
@@ -608,7 +609,7 @@ fn session_start_startup_resets_edge_marker() {
             first.contains("write docs/superpowers/specs/*-auth-design.md"),
             "{source}: {first}"
         );
-        assert!(!turn(&root).contains("skill=vibe"), "{source}: repeated");
+        assert!(!turn(&root).contains("skill=task"), "{source}: repeated");
     }
 
     // An absent or unreadable source is not a resume: it resets too.
@@ -630,7 +631,7 @@ fn session_start_resume_keeps_edge_marker() {
         before
     );
     assert!(
-        !turn(&root).contains("skill=vibe"),
+        !turn(&root).contains("skill=task"),
         "resume must not re-emit"
     );
 }

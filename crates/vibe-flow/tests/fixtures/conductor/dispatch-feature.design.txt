@@ -1,4 +1,4 @@
 orders:
-skill=vibe · delegate superpowers:brainstorming (opus, topic=widget) · vibe memory for <path>, hubs, vibe spec for · write docs/superpowers/specs/*-widget-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
-model: opus
+skill=task · delegate superpowers:brainstorming (strong, topic=widget) · vibe memory for <path>, hubs, vibe spec for · write docs/superpowers/specs/*-widget-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
+model: strong
 write surface: docs/superpowers/specs/*-widget-design.md, docs/spec/questions/tension-*.md

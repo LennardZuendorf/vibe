@@ -1,4 +1,4 @@
 orders:
-skill=vibe · delegate superpowers:writing-plans (sonnet) · write docs/superpowers/plans/*-widget.md (**Spec:** `<design>`) · accept: Spec: links design, each task: Notes: + check · human gate: show Context + tension notes · approval → vibe flow state set feature.impl --confirm
-model: sonnet
+skill=task · delegate superpowers:writing-plans (worker) · write docs/superpowers/plans/*-widget.md (**Spec:** `<design>`) · accept: Spec: links design, each task: Notes: + check, independent product and technical review on current plan · show Context and tensions · approval → vibe flow state set feature.impl --confirm
+model: worker
 write surface: docs/superpowers/plans/*-widget.md

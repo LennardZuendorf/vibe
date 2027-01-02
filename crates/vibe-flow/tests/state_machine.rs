@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
+mod support;
+
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -58,6 +60,7 @@ fn block(text: &str, open: &str, close: &str) -> String {
 fn skill_text(machine: &Value, state: &str) -> String {
     match machine["states"][state]["skill"].as_str() {
         None | Some("vibe") => read("flow/SKILL.md"),
+        Some("task") => read("tasks/SKILL.md"),
         Some(name) => read(&format!("{name}/SKILL.md")),
     }
 }
@@ -111,6 +114,46 @@ fn every_flow_state_can_abort_to_idle() {
             next(&m, state).contains(&"idle"),
             "{state} has no edge to idle"
         );
+    }
+}
+
+#[test]
+fn task_owns_all_feature_states() {
+    let m = machine();
+    let feature_states: Vec<_> = states(&m)
+        .into_iter()
+        .filter(|state| state.starts_with("feature."))
+        .collect();
+    assert_eq!(feature_states.len(), 5);
+    for state in feature_states {
+        assert_eq!(m["states"][state]["skill"], "task", "{state}");
+        assert!(orders(&m, state).starts_with("skill=task"), "{state}");
+    }
+}
+
+#[test]
+fn resuming_a_feature_after_review_keeps_its_task_owner() {
+    for (state, expected) in [
+        ("feature.plan", "*-offline-sync.md"),
+        ("feature.impl", "builder ticks its steps"),
+    ] {
+        let root = support::root(state);
+        support::seed_skill(&root, "task");
+        support::write_cursor(
+            &root,
+            r#"{"flow":"feature","phase":"verify","feature":"offline-sync","updated":"2026-01-01T00:00:00Z"}"#,
+        );
+        let (code, verify, stderr) = support::run(&root, &["orders"]);
+        assert_eq!(code, 0, "{stderr}");
+        assert!(verify.starts_with("skill=task"), "{verify}");
+        assert!(verify.contains("feature-offline-sync.md"), "{verify}");
+
+        let (code, _, stderr) = support::run(&root, &["state", "set", state]);
+        assert_eq!(code, 0, "{stderr}");
+        let (code, resumed, stderr) = support::run(&root, &["orders"]);
+        assert_eq!(code, 0, "{stderr}");
+        assert!(resumed.starts_with("skill=task"), "{resumed}");
+        assert!(resumed.contains(expected), "{resumed}");
     }
 }
 
@@ -179,7 +222,11 @@ fn every_state_has_orders_that_follow_the_machine() {
     for dir in [
         "flow", "vibe", "strategy", "quick", "spec", "review", "tasks", "config", "debug", "memory",
     ] {
-        let owner = if dir == "flow" { "vibe" } else { dir };
+        let owner = match dir {
+            "flow" => "vibe",
+            "tasks" => "task",
+            _ => dir,
+        };
         for line in read(&format!("{dir}/SKILL.md")).lines() {
             if let Some(rest) = line.strip_prefix("<!-- vibe:orders:") {
                 let state = rest.trim_end_matches(" -->");
@@ -198,7 +245,21 @@ fn a_workflow_skill_is_complete_without_its_orders() {
     let m = machine();
     // State moves along an edge come from the machine; these are the other commands,
     // among them the entry moves and the ways out that go through `idle`.
-    let workflows: [(&str, &[&str]); 2] = [
+    let workflows: [(&str, &[&str]); 3] = [
+        (
+            "task",
+            &[
+                "vibe flow state set feature.design <feature>",
+                "vibe spec validate --strict",
+                "vibe flow simplify",
+                "vibe flow review --record",
+                "vibe flow compound --lesson <file>",
+                "vibe memory tidy",
+                "vibe reflect answer",
+                "vibe flow status",
+                "vibe flow orders",
+            ],
+        ),
         (
             "quick",
             &[
@@ -231,7 +292,7 @@ fn a_workflow_skill_is_complete_without_its_orders() {
         ),
     ];
     for (name, commands) in workflows {
-        let text = prose(name);
+        let text = prose(if name == "task" { "tasks" } else { name });
         for command in commands {
             assert!(text.contains(command), "{name} omits `{command}`");
         }

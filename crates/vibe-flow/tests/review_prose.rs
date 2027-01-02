@@ -26,7 +26,7 @@ fn section(text: &str, heading: &str) -> String {
 }
 
 /// The skills that send an agent to a review.
-const REVIEWING: [&str; 3] = ["flow/SKILL.md", "quick/SKILL.md", "review/SKILL.md"];
+const REVIEWING: [&str; 3] = ["tasks/SKILL.md", "quick/SKILL.md", "review/SKILL.md"];
 
 #[test]
 fn the_fallback_is_one_sentence_and_narrow() {
@@ -40,7 +40,7 @@ fn the_fallback_is_one_sentence_and_narrow() {
         assert!(flat(&text).contains(HOST), "{rel}: `--host` is no fallback");
     }
     for (rel, state) in [
-        ("flow/SKILL.md", "feature.verify"),
+        ("tasks/SKILL.md", "feature.verify"),
         ("quick/SKILL.md", "quick.verify"),
     ] {
         let open = format!("<!-- vibe:orders:{state} -->");
@@ -54,7 +54,7 @@ fn the_fallback_is_one_sentence_and_narrow() {
         );
     }
     // The fallback reviewer is held to the rules as they were, not as the change left them.
-    assert!(flat(&read("flow/SKILL.md")).contains(
+    assert!(flat(&read("tasks/SKILL.md")).contains(
         "Give that reviewer the requirement and the rules its `## Context` cites, as committed at the branch point."
     ));
 }

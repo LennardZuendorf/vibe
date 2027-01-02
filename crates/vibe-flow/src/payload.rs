@@ -319,6 +319,7 @@ mod tests {
             &root.join(".agents/skills/vibe/state-machine.json"),
         );
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
+        copy("tasks/SKILL.md", &root.join(".agents/skills/task/SKILL.md"));
         copy(
             "quick/SKILL.md",
             &root.join(".agents/skills/quick/SKILL.md"),
@@ -384,7 +385,7 @@ mod tests {
         assert_eq!(second.seq, 2);
         assert!(second.level.contains("feature.impl"), "{}", second.level);
         assert!(second.level.contains("auth"), "{}", second.level);
-        assert!(second.edge.starts_with("skill=vibe"), "{}", second.edge);
+        assert!(second.edge.starts_with("skill=task"), "{}", second.edge);
         assert_eq!(read(&paths), second);
     }
 

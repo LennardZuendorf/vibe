@@ -382,6 +382,7 @@ mod tests {
             "quick/SKILL.md",
             &root.join(".agents/skills/quick/SKILL.md"),
         );
+        copy("tasks/SKILL.md", &root.join(".agents/skills/task/SKILL.md"));
         let content = root.join(".agents/skills/vibe/content");
         fs::create_dir_all(&content).expect("content dir");
         fs::write(
@@ -421,7 +422,7 @@ mod tests {
         copy("flow/SKILL.md", &root.join(".agents/flow/SKILL.md"));
         copy("vibe/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
         let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
-        let out = run(&paths, Some("feature.verify"));
+        let out = run(&paths, Some("setup.detect"));
         assert!(out.stdout.starts_with("skill=vibe"), "{}", out.stdout);
         assert_ne!(out.stdout.trim(), GENERIC_FALLBACK);
     }
@@ -445,7 +446,7 @@ mod tests {
         write_cursor(&root, "feature.verify", "auth");
         let out = run(&paths, None);
         assert_eq!(out.code, 0);
-        assert!(out.stdout.starts_with("skill=vibe"), "{}", out.stdout);
+        assert!(out.stdout.starts_with("skill=task"), "{}", out.stdout);
         assert!(out.stdout.contains("feature-auth.md"), "{}", out.stdout);
         assert!(!out.stdout.contains("<feature>"), "{}", out.stdout);
     }
@@ -482,7 +483,7 @@ mod tests {
     fn a_missing_closer_never_leaks_the_file_tail() {
         let (root, paths) = installed("unclosed");
         fs::write(
-            root.join(".agents/skills/vibe/SKILL.md"),
+            root.join(".agents/skills/task/SKILL.md"),
             "<!-- vibe:orders:feature.verify -->\nsecret tail\n",
         )
         .expect("skill");

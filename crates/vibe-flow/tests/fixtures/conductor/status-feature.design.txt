@@ -2,6 +2,6 @@ state: feature.design
 feature: widget
 next: feature.plan,idle
 delegate: superpowers:brainstorming
-tier: opus
+tier: strong
 artifact: absent
 evidence: none
