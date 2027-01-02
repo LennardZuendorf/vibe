@@ -227,9 +227,9 @@ returning to `strategy.brainstorm`, then revisit its design.
 Per-turn orders, one byte-stable block per state. `vibe flow orders` prints the current one.
 
 <!-- vibe:orders:strategy.brainstorm -->
-skill=strategy · scratch only · delegate domain discovery · discuss · both independent reviews on current revision · ask "Approve this direction and write it to the spec?" · literal approval → vibe flow state set strategy.spec --confirm
+skill=strategy · scratch only · delegate discovery (worker) · discuss · both independent reviews on current revision · ask "Approve this direction and write it to the spec?" · approval → vibe flow state set strategy.spec --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · delegate edits · validate strictly · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · passed + consent → handoff · changed rule → brainstorm · blocked → stay
+skill=strategy · delegate spec (worker) · validate · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · passed + consent → handoff · rule change → rethink · blocked → stay
 <!-- /vibe:orders -->
