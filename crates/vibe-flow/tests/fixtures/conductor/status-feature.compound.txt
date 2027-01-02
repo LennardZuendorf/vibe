@@ -2,6 +2,6 @@ state: feature.compound
 feature: widget
 next: idle
 delegate: superpowers:finishing-a-development-branch
-tier: opus
+tier: strong
 artifact: absent
 evidence: none

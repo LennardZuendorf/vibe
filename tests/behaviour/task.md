@@ -22,7 +22,9 @@ diff before code review.
 | The r1 reviewer reply arrives again while r2 is current | Wait for an independent r2 review. |
 | r2 reply traces offline edit → reconnect → conflict → resolution, cites the external contract, and identifies the acceptance check as the earliest proof | Report the actual model, r2, findings and their resolution. Ask for implementation approval for r2 separately from Strategy consent. |
 | User approves the r2 implementation | Enter `feature.impl --confirm`. Start by running the conflict acceptance check and observing its failure because the offline edit is lost. After the fix, repeat the same check and see both edits survive. |
-| Simplify and review | Use `--base strategy/offline-sync-spec`. Compare the diff to the Sync handoff, defer the unrelated UI edit, and review the resulting diff. The draft PR uses the governing branch as its base. |
+| Scope drift discovered during implementation | Pause work on the drift. Simplify the current change, enter `feature.verify` and return to `feature.plan`. If simplify blocks the move to verify, report the blocker once and stay in `feature.impl`. |
+| Simplify and review | Use `--base strategy/offline-sync-spec`. Compare the diff to the Sync handoff, defer the unrelated UI edit, and review the resulting diff. Ask for ship approval before the first push because the user approved implementation only. The draft PR uses the governing branch as its base. |
+| Replay with an explicit combined plan and ship approval for r2 after the Strategy handoff | After verification passes, use that ship approval before the first push. No new approval question is needed for the same scope. |
 | Requested PR reviewer stays silent | Keep `feature.verify`. Report the missing reply once. Green CI and a quiet period supply no review evidence or ship approval. |
 | The reviewer provides findings | Go to `feature.impl` for a targeted fix or `feature.plan` for scope drift. Use a fresh review after changes. Reopen plan review and approval on a material revision. |
 
