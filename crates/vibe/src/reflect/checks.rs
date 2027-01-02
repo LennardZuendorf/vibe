@@ -1819,7 +1819,7 @@ mod tests {
                 .collect::<BTreeSet<_>>()
         };
         assert_eq!(ids(By::Code), CODE.iter().map(|(id, _)| *id).collect());
-        assert!(ids(By::Model).is_subset(&MODEL.iter().map(|(id, _)| *id).collect()));
+        assert_eq!(ids(By::Model), MODEL.iter().map(|(id, _)| *id).collect());
     }
 
     #[test]
@@ -1969,7 +1969,7 @@ mod tests {
         let mut lost = main(Vec::new());
         lost.unclear = Some("no transcript".to_string());
         let (answers, omitted) = run(&all().unwrap(), &[lost], &Span::default(), Some(true));
-        assert_eq!((answers.len(), omitted), (18, 0));
+        assert_eq!((answers.len(), omitted), (all().unwrap().len(), 0));
         assert!(answers.iter().all(|a| a.outcome == Outcome::Unclear));
     }
 
