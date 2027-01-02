@@ -11,11 +11,12 @@ For a bounded change you want done directly, ask [Quick](quick-debug.md).
 The agent explores the relevant code and spec, writes a design in `docs/superpowers/specs/`,
 then prepares a plan in `docs/superpowers/plans/`. The design links the rules it must conform to.
 Each plan task points to notes found by `vibe spec for` for the files in scope. Independent product
-and technical reviews check the current plan. Product review uses Astra 6.3 on Codex, Opus 5.6 on
-Claude Code, or the strongest available model on other hosts. If the named model is unavailable,
-the agent discloses the substitution. The agent reports findings and their disposition. Material
-changes are reviewed again. This applies to plan-only and guest plans and to approval waivers.
-A plan-only request ends with the reviewed plan.
+and technical reviews check the current plan. For product review, the agent follows your explicit
+model choice, then repository instructions, then [Task's host defaults](../tasks/SKILL.md#plan-review).
+If the selected model is unavailable, the agent discloses the substitution. The agent reports the
+model used, plan revision, findings and their disposition. Material changes are reviewed again.
+This applies to plan-only and guest plans and to approval waivers. A plan-only request ends with
+the reviewed plan.
 
 ```mermaid
 flowchart LR

@@ -57,19 +57,20 @@ and omissions, and name the earliest observable proof of value. An existing revi
 both perspectives if qualified and explicitly briefed. For large cross-feature plans, add a
 simplicity perspective.
 
-Set the product-review role on each dispatch using the host's available model preferences.
+For each product-review dispatch, use the user's explicit model choice, then the repository's
+instructions for the product-review role. When neither specifies a model, use these defaults.
 
-| Host | Product-review role |
+| Host | Default product-review model |
 |---|---|
 | Codex | Astra 6.3 |
 | Claude Code | Opus 5.6 |
-| Other hosts | Highest-performing available model |
+| Other hosts | Strongest available model |
 
-Choose the specified model through the host's model picker or role configuration. If the named
+Set the selected model explicitly through the host's model picker or role configuration. If that
 model is unavailable, disclose the substitution and use the strongest available model. When the
 host has no named agents, dispatch a general subagent with the text of
-[agents/plan-reviewer.md](agents/plan-reviewer.md). The Claude Code agent's `opus` tier is a default.
-Apply the explicit host selection above when starting the review.
+[agents/plan-reviewer.md](agents/plan-reviewer.md). Apply the same model selection when starting
+the Claude Code agent, whose `opus` tier is a default.
 
 Resolve findings and re-review material revisions. Before seeking approval, report the actual model,
 plan revision, user impact, findings and their disposition. A dispatch start, an unreturned report,
