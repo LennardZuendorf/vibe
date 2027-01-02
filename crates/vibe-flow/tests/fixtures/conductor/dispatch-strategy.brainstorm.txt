@@ -1,4 +1,4 @@
 orders:
-skill=strategy · align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
-model: sonnet
+skill=strategy · scratch only · delegate discovery (worker) · discuss · both independent reviews on current revision · ask "Approve this direction and write it to the spec?" · approval → vibe flow state set strategy.spec --confirm
+model: worker
 write surface: none

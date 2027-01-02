@@ -32,92 +32,114 @@ built: when you find no code for one, say so, then check Git history or ask. Do 
 
 ## Entry
 
-Enter when the work starts from nothing and changes the rules, not the code:
+Enter for a direction, product principle, requirement or decision, a root spec wording fix,
+an open tension, or a review that distils lessons into rules. Use Strategy for a change to an
+inherited boundary even if one feature will implement it. A feature that follows approved
+boundaries goes to Task. Preserve the direct-request exception above. Strategy also reconciles
+architecture descriptions with merged code when no feature declared the shape change.
 
-- a new direction, product principle, requirement or decision;
-- a wording fix in a root spec document (a hub or a decision);
-- a `questions/tension-<slug>.md` note that waits for a ruling;
-- a periodic review that distils lessons into rules;
-- a spec root that exists but no longer states the direction.
-
-Change the description of the code here when merged code changed the shape and no feature
-declared it, or when `vibe spec check-drift` reports drift.
-
-Not for one feature, however large: planning or delivering it is `task`, and its design conforms
-to these rules. Not for a bounded repair outside the root spec documents: that is `quick`.
-
-This track needs a spec root. `vibe spec root` prints it. A spec-less repo has no strategy
-track: offer `vibe spec init` once, never create a root unasked, and route a bounded
-change to `quick`. If the direction narrows to one feature, hand it to `task`.
+Check `vibe spec root`. If no spec root exists, offer `vibe spec init` once. A bounded request can
+still go to Quick. If this is a fresh Strategy brief, enter `strategy.brainstorm` directly from
+idle. If the intent is undecided, discuss it while idle. On resume, start with
+`vibe flow status` and `vibe flow orders` and continue the current revision and phase.
 
 ## Moves
 
 | From | To | Command |
 |---|---|---|
 | `idle` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` |
-| `strategy.brainstorm` | `strategy.spec` | `vibe flow state set strategy.spec --confirm`, after approval |
-| `strategy.spec` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` |
-| either | `idle` | `vibe flow state set idle`: finish after the exit checks, or explicitly abandon |
+| `strategy.brainstorm` | `strategy.spec` | `vibe flow state set strategy.spec --confirm` after literal approval |
+| `strategy.spec` | `strategy.brainstorm` | `vibe flow state set strategy.brainstorm` to reconsider a changed rule |
+| either | `idle` | `vibe flow state set idle` after the exit checks or on explicit abandonment |
 
-To resume, `vibe flow status` prints where the work is and `vibe flow orders` prints what the current state asks
-for. Never hand-edit `.vibe/run/flow/state.json`.
+## Conduct the work
 
-If an authoring or alignment delegate is unavailable, say so and do that step inline, once. Doing it yourself by choice needs the
-user's explicit word. Set the model on every dispatch; the repository's instructions name it.
+Only the main session interviews the user, accepts results, presents decisions and moves
+the cursor. Use the host's agent tool for discovery, brainstorming, review, writing, validation
+and handoff. `vibe flow dispatch` prints a packet for the host. Resolve roles and models from host
+and repository preferences (D66), even if status or dispatch shows a bundled default.
+Use the configured worker tier for routine passes and set the model explicitly on each dispatch. Use separate fresh review sessions if the host
+cannot delegate. Inline review is advisory. If no independent reviewer is available, pause
+before seeking semantic approval.
 
-## 1. Align
+Send each worker the outcome, original request and latest user corrections, relevant paths or
+external sources, current revision, allowed work and expected evidence. Instruct workers to
+return findings, sources, uncertainties and any changed files. Workers never approve, move
+the cursor, interview the user or dispatch further work. Check coverage and return incomplete
+work for correction.
 
-Run `vibe flow state set strategy.brainstorm`, then delegate
-`superpowers:brainstorming` (sonnet). This state writes nothing: scratch only.
+## 1. Discover and discuss
 
-- Read the hubs (`product.md`, `tech.md`, `design.md`, `plan.md`), the contexts in scope, the
-  decisions, every open `questions/tension-*.md`, and the lessons added since the last strategy
-  session. `vibe memory for <path>...` prints the lessons for some paths.
-- Settle the domain first: terms, contexts and their boundaries. Then the requirements and the
-  direction.
-- For a large spec, `spec-scout` finds what applies.
+Keep `strategy.brainstorm` scratch-only. Dispatch `spec-scout` for known paths and a general
+domain worker for ideas without paths. Give them the user's terms and links. Read
+`product.md`, `tech.md`, `design.md`, `plan.md`, in-scope domain notes, decisions, open
+`questions/tension-*.md` and recent lessons (`vibe memory for <path>...`).
 
-A wording fix changes no meaning and skips this step's dialogue.
+For every outcome, trace the context and capability to their requirements, decisions, code
+and upstream and downstream contracts. Use `vibe spec for <path>...`, context README coverage
+and inherited capability links. Path lookup follows selected direct links. Verify hub
+references and contracts separately. A hub match alone establishes no owner. Preserve
+shared owners, unowned paths, stale links and legacy notes. For a new capability, start with
+its vocabulary, invariants and scenarios. When terms have different meanings across
+contexts, compare reuse, an extension and a split.
 
-## 2. Approve
+Dispatch a worker to explore alternatives with `superpowers:brainstorming` when available.
+The main session discusses alternatives and trade-offs with the user. Ask a focused question
+when the answer changes the outcome. Send new constraints back to discovery as needed.
+For example, “Yes, but offline folders must never lose a local edit” settles a brainstorming
+question. Trace the offline ownership and dependency, revise the direction with a no-loss
+scenario, and include that scenario in review and in the Task handoff.
 
-State the direction in one paragraph, then ask: "Approve this direction and write it to the spec?"
-Name each requirement or decision that changes or goes.
+## 2. Challenge the proposal
 
-A wording fix needs no second question: the request is the approval.
+Give the proposal a revision label. Include ordered requests and corrections, the domain
+map, assumptions, alternatives, trade-offs, changed rules, excluded scope and sequencing.
+Send the same revision, user's words and relevant external specs in parallel to two fresh
+reviewers who did not author it. Use [delivery](reference/delivery.md) to trace outcomes and
+evidence and [simplicity](reference/simplicity.md) to challenge scope and sequencing.
 
-Approval is the user's own words: a literal reply naming the gate (`approve direction`) or a clear yes to the
-question above. Silence, another gate, another agent, a standing instruction not to ask, or your own judgement
-is not approval.
+Check that both reports came back for the current revision. Fix evidence gaps and other
+in-scope findings with the workers. Return product choices to the user and revisit discovery
+when a choice changes the domain. Re-review material revisions. If a reviewer is missing,
+use an independent replacement on the same revision. If none returns, a blocking issue
+survives the existing review budget or progress requires a human choice, report the specific
+blocker once or ask one actionable question. Keep the revision and cursor resumable and wait
+quietly for new input. On resume, cite the reports already returned and continue the affected
+loop. Silence and exhausted rounds never grant approval.
 
-The `strategy.brainstorm>strategy.spec` gate is human. Cross it only after that approval, with
-`vibe flow state set strategy.spec --confirm`.
+## 3. Approve and write
 
-## 3. Write
+Show the reviewed revision, changed rules, cuts, open decisions and the disposition of both
+reports. Ask “Approve this direction and write it to the spec?” Approval is the user's own words. Require a later literal
+`approve direction` or clear yes to that exact question. A combined spec, roadmap and build
+request, a reply to brainstorming, a prior revision's approval, another agent's reply and
+`--confirm` itself cannot authorize spec writing. Review and seek consent again after a
+material revision. Separate PR feedback from direction approval.
 
-In `strategy.spec`, delegate `spec` (sonnet).
+For a literal wording-only fix, the exact request supplies approval and the semantic
+proposal loop can be skipped. Final independent Spec Review still applies. Cross the human
+gate only with the applicable approval using `vibe flow state set strategy.spec --confirm`.
 
-1. Follow the guide of each home ([`spec` § Layers](../spec/SKILL.md#layers)). Write the hubs
-   first (`product.md`, `tech.md`, `design.md`), because they constrain the rest; then the typed
-   notes, only for a real concern, never an expected one; then `plan.md`.
-2. Settle each tension note: resolve it, or carry it with a named owner. Delete a resolved note.
-3. Bump `updated:` on every file written. Run `vibe spec format -- <path>` on explicitly
-   selected eligible local files, then run `vibe spec validate --strict`. Examine any skips
-   and validation findings before review.
-4. Name what is agreed but not built.
-5. Save a lesson with `vibe memory learn "<rule>"` when a durable one surfaced. Then run
-   `vibe memory tidy`; when it has findings, say so in one line. Refresh the rules digest with
-   `vibe flow render active-rules --write`.
+In `strategy.spec`, delegate a single scoped writer the approved changes and relevant
+[Spec guides](../spec/SKILL.md#layers).
 
-Which state may write which file is in the rendered `vibe:rules` block of `AGENTS.md`.
+1. Write affected hubs first (`product.md`, `tech.md`, `design.md`), then context language,
+   capability requirements and scenarios, contracts and decisions. Write `plan.md` last for
+   direction and order. Identify agreements awaiting implementation.
+2. Resolve or carry each tension with a named owner. Use the existing tension rules below.
+3. Use read-only `spec-validator` for changed requirements or decisions, drift and
+   [checklist findings](../spec/reference/review-checklist.md). Use `spec-consolidator` only if
+   cleanup is relevant. Ask for proposals first and send the exact approved selections back
+   separately to apply in `strategy.spec`. Reserve `spec-promoter` for feature wrap-up.
+4. Save a durable lesson with `vibe memory learn "<rule>"` if one surfaced. Run
+   `vibe memory tidy` and mention any findings. The main session refreshes the rules digest
+   with `vibe flow render active-rules --write`.
+5. Bump `updated:` on written spec files. Delegate `vibe spec format -- <path>` for selected
+   eligible files and `vibe spec validate --strict`. Fix findings and recheck until there are
+   zero warnings and errors. If a finding would change a rule, return to brainstorming with
+   `vibe flow state set strategy.brainstorm`.
 
-Only when they help:
-
-- two fresh reviewers, for a new or split context or a direction across features: one checks
-  against the user's words, one asks what can go or come later;
-- `spec-validator` with the [checklist](../spec/reference/review-checklist.md), when
-  requirements or decisions changed;
-- a pull request or issues, when the user asks.
+The rendered `vibe:rules` in `AGENTS.md` covers the write surface.
 
 ## 4. Review the final change
 
@@ -167,19 +189,47 @@ The arc is done only when all of these hold:
 - the root hubs state the direction, and no feature detail or backlog leaked into them;
 - a durable lesson is recorded if one surfaced.
 
-Report the verdict and any review receipt, then `vibe flow state set idle`. Then run `vibe reflect`, give its open questions to one
-small subagent, and store its answers with `vibe reflect answer <report> --file <answers.json>`. If the direction needs another pass,
-go back to `strategy.brainstorm`. Blocked or unresolved reviews stay in `strategy.spec` for
-resumption. Moving to idle by explicit abandonment does not complete Strategy.
+Delegate handoff preparation and report the approved revision, affected contexts,
+carried tensions, spec location, verdict, base, candidate and run ID. Blocked work stays
+in its current state. An explicit abandonment allows idle and carries no passing verdict.
+
+### Hand off delivery
+
+After a passing current receipt, pass Task the approved revision, external requirements
+and one ordered row per independently reviewable slice.
+
+| Slice and expected behavior | Owning context | Invariant | Contract | Dependency | Target branch | Observable proof |
+|---|---|---|---|---|---|---|
+| Compatible provider change | Local sync | Offline edits survive conflict | Sync result carries both edits | Verified spec commit | Strategy branch while pending | Old consumer still works and conflict retains local edit |
+| Adopt the result in repo sync | Repository sync | The user can recover both edits | Sync result consumer | Compatible provider | Provider branch while pending | Conflicting offline edit survives a full sync |
+
+Split unrelated work that shares a folder. Preserve unknown ownership until it can be
+resolved. If splitting breaks an invariant, document the affected contexts, the intermediate
+failure and compatibility evidence in the single atomic PR. For staged changes, publish
+the compatible provider, migrate consumers separately, then retire the old shape.
+
+Keep governing spec and delivery in separate PRs. Open PRs only when asked. Branch delivery
+from the verified spec commit. If the spec is uncommitted, discuss design while waiting for a
+stable commit. While the Strategy PR is pending, target delivery against its branch and check
+the actual diff. The user merges Strategy first. Rebase as needed, retarget and recheck against
+the actual governing base. Preserve a blocked slice for resumption.
+
+Return to idle with `vibe flow state set idle` after success. Run `vibe reflect`, delegate its
+open questions, and store answers with `vibe reflect answer <report> --file <answers.json>`.
+When delivery was requested, hand the `task` skill one feature at a time. Strategy
+approval authorizes the spec only. Task gets an independently reviewed plan and a separate
+implementation approval for delivery requested through Strategy. If delivery exposes a rule
+conflict, record the tension and preserve the task. Use its owner’s exit through idle before
+returning to `strategy.brainstorm`, then revisit its design.
 
 ## Orders (D12)
 
 Per-turn orders, one byte-stable block per state. `vibe flow orders` prints the current one.
 
 <!-- vibe:orders:strategy.brainstorm -->
-skill=strategy · align, write nothing · delegate superpowers:brainstorming (sonnet) · read hubs, decisions, tensions, lessons · ask "Approve this direction and write it to the spec?" · yes → vibe flow state set strategy.spec --confirm
+skill=strategy · scratch only · delegate discovery (worker) · discuss · both independent reviews on current revision · ask "Approve this direction and write it to the spec?" · approval → vibe flow state set strategy.spec --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:strategy.spec -->
-skill=strategy · delegate spec (sonnet) · validate · vibe spec review --strategy --base <ref> after writes · repeat with --check-run <id> on resume/finish/PR · authorized + passed → idle · else blocked · idle to abandon
+skill=strategy · delegate spec (worker) · validate · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · passed + consent → handoff · rule change → rethink · blocked → stay
 <!-- /vibe:orders -->

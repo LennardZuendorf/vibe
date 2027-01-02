@@ -669,10 +669,11 @@ mod conductor {
         support::seed_skill(&root, "strategy");
         let orders = || run(&root, &["orders"]).1;
         assert_eq!(run(&root, &["state", "set", "strategy.brainstorm"]).0, 0);
+        let brainstorm = orders();
+        assert!(brainstorm.starts_with("skill=strategy"), "{brainstorm}");
         assert!(
-            orders().starts_with("skill=strategy · align"),
-            "{}",
-            orders()
+            brainstorm.contains("both independent reviews on current revision"),
+            "{brainstorm}"
         );
         assert_ne!(
             run(&root, &["state", "set", "strategy.spec"]).0,

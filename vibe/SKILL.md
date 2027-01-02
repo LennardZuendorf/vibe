@@ -29,7 +29,11 @@ holds your orders.
 
 1. Invoke this skill before you read files, plan, answer "how should X be built", or write code —
    in any permission mode, including for a one-line fix or a typo.
-2. Classify the work with the table below and announce the route in one line.
+2. Read `vibe flow status` and `vibe flow orders` first. On resume follow the resolved
+   local procedure, including custom overrides. A legacy machine can point to `vibe`
+   while its orders name a successor. Load only that owner. If orders are missing,
+   use Flow recovery before proceeding. Classify idle work with the table below and
+   announce the route in one line.
 3. Load that capability skill and follow it. This skill does not restate its rules.
 4. With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists.
 5. If the work needs two skills, load both: `spec` before `flow`, `flow` before `review`.
@@ -59,8 +63,8 @@ Take the first row that matches. When the work also needs a later row, load that
 |---|---|---|
 | About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `quick`, `strategy`, else `flow` | that state's orders and moves |
 | `/flow`, or set up or repair vibe in a repository | `flow` | the cursor, the state machine and the gates |
+| Change direction, principles, requirements, decisions or an inherited boundary, or settle a tension. The direct Quick requirement exception still applies. | `strategy` | the strategy track and the two `strategy.*` states |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the path from a brief to a pull request |
-| Change direction, principles, requirements, decisions or other spec rules, or settle a tension note. A request that states new behaviour is `quick`, which may update that requirement. | `strategy` | the strategy track and the two `strategy.*` states |
 | "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
 | Write or edit a PRD, design, plan or other spec document, or check the spec | `spec` | what a spec holds, lookup and validation |
 | Review or verify a change, branch or pull request | `review` | the review contract, severity and the evidence rule |
@@ -77,9 +81,17 @@ a spec holds, and `strategy` decides when its rules change. `review` is called b
 states, and can also be loaded directly to
 review a change outside a flow. `task` runs a flow from a brief to a pull request; it does not replace it.
 
+Read `vibe flow status` before routing a work request. Resume active work in its current state.
+When idle, an explicit Strategy brief with a spec root starts directly with
+`vibe flow state set strategy.brainstorm` under the Strategy skill. An explicit feature brief
+within approved boundaries uses the ordinary `feature.design` entry. An undecided brief can stay idle
+while you clarify its intent. Announce the chosen entry and preserve the current phase on
+resume.
+
 **If two rows seem to fit, ask:**
 
 - `quick` or `task`? Did they ask for the change, or for a feature to be planned first or taken to a pull request? The change is `quick`, whatever its size. A feature to plan first or to deliver as a pull request is `task`.
+- `strategy` or `task`? An inherited boundary change goes to Strategy even for one feature, including a combined direction, roadmap and delivery brief. Work within approved boundaries goes to Task.
 - `strategy` or `spec`? Does it change a requirement or direction, or how a document is written? A requirement or direction is `strategy`.
 - `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering takes the first row; the rest is `task`.
 
