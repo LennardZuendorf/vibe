@@ -1196,6 +1196,7 @@ dependencies = [
  "ratatui-core",
  "ratatui-crossterm",
  "saphyr-parser",
+ "serde",
  "serde_json",
  "vibe-core",
  "vibe-flow",
@@ -1225,6 +1226,7 @@ version = "0.10.0"
 dependencies = [
  "clap",
  "rmcp",
+ "serde",
  "serde_json",
  "tokio",
  "vibe-core",

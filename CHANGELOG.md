@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Spec quality commands format explicit Markdown files, combine deterministic validation and drift
+  in `validate --pre-merge`, and offer independent review and separately approved repair proposals.
+- Strategy requires a current independent Spec Review after the final write, including wording fixes.
 - This repository's lessons are split into eight topic files under `docs/spec/lessons/`; `lessons.md` keeps
   the ones that apply everywhere.
 - A tenth skill, `memory`, owns the lessons: their format, lookup, capture and cleanup. The lesson

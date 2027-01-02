@@ -18,7 +18,7 @@ const COMPAT: &str = "additive-within-major; readers-ignore-unknown-fields";
 
 /// Required fields per def. They are part of the v1 contract: dropping one breaks readers.
 /// `*` marks a def with goldens: `v` is const 1 (but for `mcp`, the user's own mcp.json).
-const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
+const REQUIRED: [(&str, &[(&str, &str)]); 4] = [
     (
         "spec-json",
         &[
@@ -65,6 +65,10 @@ const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
         ],
     ),
     (
+        "spec-validate-pre-merge",
+        &[("*pre-merge", "diagnostics drift outcome profile v validate")],
+    ),
+    (
         "vibe-store",
         &[
             ("*store", "v"),
@@ -92,11 +96,16 @@ const REQUIRED: [(&str, &[(&str, &str)]); 3] = [
 ];
 
 /// Enums whose members, and for the discovery order their sequence, are the contract.
-const ENUMS: [(&str, &str, &str); 3] = [
+const ENUMS: [(&str, &str, &str); 4] = [
     (
         "spec-json",
         "/$defs/root/properties/source/enum",
         "flag env config docs-spec dot-spec",
+    ),
+    (
+        "spec-validate-pre-merge",
+        "/$defs/pre-merge/properties/outcome/enum",
+        "passed failed incomplete",
     ),
     (
         "review",
@@ -268,6 +277,21 @@ fn check_goldens(
     if !unknown {
         errors.push(format!("{path}: holds no field outside the schema"));
     }
+}
+
+#[test]
+fn the_repair_proposal_fixture_uses_the_additive_shape() {
+    let files = load();
+    let schema = &files["spec-repair-proposal.schema.json"];
+    let mut proposal = files["fixtures/spec-repair-proposal/paragraph-reflow.json"].clone();
+    assert!(validate(schema, schema, &proposal).is_empty());
+    proposal["proposal"]["future"] = json!(true);
+    assert!(validate(schema, schema, &proposal).is_empty());
+    let mut bad = proposal.clone();
+    bad["proposal"]["review"] = json!("spec-abc");
+    assert!(!validate(schema, schema, &bad).is_empty());
+    proposal["proposal"]["findings"] = json!(vec![json!({}); 9]);
+    assert!(!validate(schema, schema, &proposal).is_empty());
 }
 
 #[test]

@@ -85,6 +85,7 @@ pub struct Shared<'a> {
     pub cited_rules: OnceLock<String>,
     /// Each worktree's notes section, looked up when a brief first needs it.
     pub notes: Vec<OnceLock<String>>,
+    pub(crate) spec_brief: Option<&'a str>,
 }
 
 /// A raised finding and the worktrees (indexes) it was found in.
@@ -290,6 +291,7 @@ struct Parsed {
     worse: BTreeSet<String>,
     dropped_no_evidence: usize,
     human_checks: Vec<String>,
+    authorization_verified: bool,
     summary: Option<Summary>,
     unrelated: Option<Vec<String>>,
 }
@@ -338,7 +340,12 @@ fn name_originals(sh: &Shared, idxs: &[usize], v: &Value) -> Value {
     out
 }
 
-fn parse_reviewer(v: &Value, stage: StageId, prefix: Option<&str>) -> Result<Parsed, Vec<String>> {
+fn parse_reviewer(
+    v: &Value,
+    stage: StageId,
+    prefix: Option<&str>,
+    spec: bool,
+) -> Result<Parsed, Vec<String>> {
     let Some(list) = v.get("findings").and_then(Value::as_array) else {
         return Err(vec!["findings must be a JSON array".into()]);
     };
@@ -370,7 +377,7 @@ fn parse_reviewer(v: &Value, stage: StageId, prefix: Option<&str>) -> Result<Par
             Err(Rejection::Invalid(m)) => errors.push(format!("findings[{i}]: {m}")),
         }
     }
-    if stage == StageId::S1
+    if (stage == StageId::S1 || spec)
         && let Some(checks) = v.get("human_checks").filter(|c| !c.is_null())
     {
         match checks.as_array() {
@@ -383,6 +390,15 @@ fn parse_reviewer(v: &Value, stage: StageId, prefix: Option<&str>) -> Result<Par
                 }
             }
             None => errors.push("human_checks must be a list of strings".into()),
+        }
+    }
+    if spec {
+        match v["authorization"].as_str() {
+            Some("not_needed") => {}
+            Some("verified") => parsed.authorization_verified = true,
+            Some("human_needed") if !parsed.human_checks.is_empty() => {}
+            Some("human_needed") => errors.push("authorization needs a human_checks entry".into()),
+            _ => errors.push("authorization must be not_needed, verified, or human_needed".into()),
         }
     }
     // Optional and never an error: they must not change what a stage finds.
@@ -826,7 +842,11 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
     if r.stage == StageId::S1 {
         prompt.push_str(sh.cited_rules.get().map_or("", String::as_str));
     }
-    prompt.push_str(&notes_for(sh, &r.idxs));
+    if let Some(spec) = sh.spec_brief {
+        prompt.push_str(spec);
+    } else {
+        prompt.push_str(&notes_for(sh, &r.idxs));
+    }
     prompt.push_str("\n## Your task\n");
     if !ws.layout.is_empty() {
         prompt.push_str(&ws.layout);
@@ -846,7 +866,12 @@ fn review_once(sh: &Shared, r: &Review) -> Result<Reviewed, String> {
         deadline: None,
     };
     let (mut parsed, retried) = ask(sh, &ws, &prompt, &opts, &|v| {
-        parse_reviewer(&name_originals(sh, &r.idxs, v), stage, prefix)
+        parse_reviewer(
+            &name_originals(sh, &r.idxs, v),
+            stage,
+            prefix,
+            sh.spec_brief.is_some(),
+        )
     })?;
     let skip = dismissed(sh);
     let before = parsed.findings.len();
@@ -1028,6 +1053,42 @@ pub fn s1(sh: &Shared, req: &Requirements) -> StageResult {
             Vec::new(),
         ),
     }
+}
+
+pub(crate) fn spec_review(
+    sh: &Shared,
+    has_attestation: bool,
+    strategy: bool,
+) -> Result<(Vec<Raised>, Vec<String>, bool), String> {
+    let review = Review {
+        stage: StageId::S2,
+        idxs: vec![0],
+        tag: "spec",
+        requirement: None,
+        task: "Apply the Spec Review checklist and the Spec Review evidence rules above. Return semantic findings and a top-level authorization value of not_needed, verified, or human_needed. Use human_needed for missing, conflicting or inconclusive approval and include a nonempty human_checks array naming the question. Do not duplicate deterministic findings.".into(),
+        reports: Vec::new(),
+        prefix: None,
+    };
+    let mut parsed = review_once(sh, &review)?.parsed;
+    let verified = parsed.authorization_verified && has_attestation;
+    if (strategy || parsed.authorization_verified) && !verified && parsed.human_checks.is_empty() {
+        parsed
+            .human_checks
+            .push("Supply operator-attested user authorization for the spec change.".into());
+    }
+    if parsed.dropped_no_evidence > 0 {
+        return Err("a semantic finding did not cite any evidence".into());
+    }
+    let findings = parsed
+        .findings
+        .into_iter()
+        .map(|finding| Raised {
+            finding,
+            wts: vec![0],
+            reraised: false,
+        })
+        .collect();
+    Ok((findings, parsed.human_checks, verified))
 }
 
 pub fn s2(sh: &Shared) -> StageResult {

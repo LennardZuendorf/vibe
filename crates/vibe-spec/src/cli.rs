@@ -34,6 +34,27 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Format explicit spec Markdown without reserializing it.
+    Format {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(last = true, required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+    },
+    /// Repair a single proven local-link rename.
+    #[command(
+        after_help = "The unified vibe CLI also supports agent proposals and explicit application:\n  vibe spec fix --agent --base <REF> --review <RUN_ID> [--host <ID>] --proposal-out <FILE> [--json] -- <PATH>\n  vibe spec fix --apply-plan <FILE> --approve <ID> [--json]"
+    )]
+    Fix {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(last = true, required = true, value_name = "PATH")]
+        path: PathBuf,
+    },
     /// Save and read lessons, also in a repository without a spec.
     Memory {
         #[command(subcommand)]
@@ -135,8 +156,17 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Independently review an exact Spec candidate (requires the unified vibe CLI).
+    #[command(disable_help_flag = true)]
+    Review {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<OsString>,
+    },
     /// Validate the spec tree (structure, links, frontmatter, strictness).
     Validate {
+        /// Check the whole selected candidate with Validate and Check-drift.
+        #[arg(long, conflicts_with_all = ["spec_only", "file", "changed", "event"])]
+        pre_merge: bool,
         #[arg(long)]
         spec_only: bool,
         /// Promote every non-off check to error; refuse a run that examined nothing.
@@ -440,7 +470,7 @@ pub fn run_cli(
     input: &mut dyn std::io::Read,
 ) -> crate::CommandOutput {
     match parse(argv) {
-        Ok(cli) => execute(cli, argv, runtime, input),
+        Ok(cli) => execute(cli, argv, runtime, input, None),
         Err(output) => output,
     }
 }
@@ -1138,6 +1168,14 @@ pub fn run_cli_from_process(
     argv: &[OsString],
     input: &mut dyn std::io::Read,
 ) -> crate::CommandOutput {
+    process_output(argv, input, None)
+}
+
+fn process_output(
+    argv: &[OsString],
+    input: &mut dyn std::io::Read,
+    policy: Option<&crate::SpecWritePolicy>,
+) -> crate::CommandOutput {
     let cli = match parse(argv) {
         Ok(cli) => cli,
         Err(output) => return output,
@@ -1155,7 +1193,7 @@ pub fn run_cli_from_process(
             };
         }
     };
-    execute(cli, argv, &runtime, input)
+    execute(cli, argv, &runtime, input, policy)
 }
 
 fn parse(argv: &[OsString]) -> Result<Cli, crate::CommandOutput> {
@@ -1179,6 +1217,7 @@ fn execute(
     argv: &[OsString],
     runtime: &crate::Runtime,
     input: &mut dyn std::io::Read,
+    policy: Option<&crate::SpecWritePolicy>,
 ) -> crate::CommandOutput {
     if matches!(cli.command, Command::Mcp { .. }) {
         return crate::CommandOutput {
@@ -1264,6 +1303,13 @@ fn execute(
         );
         return cx.finish(exit::FINDINGS, Vec::new());
     }
+    if matches!(cli.command, Command::Review { .. }) {
+        diag!(
+            &cx,
+            "Spec Review requires the unified CLI: vibe spec review --help"
+        );
+        return cx.finish(exit::USAGE, Vec::new());
+    }
     if let Command::Memory { command } = &cli.command {
         return match memory(&cx, command, &domain_runtime) {
             Ok(stdout) => cx.finish(exit::OK, stdout),
@@ -1287,6 +1333,52 @@ fn execute(
         checkout: cli.checkout.clone(),
         branch: cli.branch.clone(),
     };
+    let edit = match &cli.command {
+        Command::Format {
+            dry_run,
+            json,
+            paths,
+        } => Some(crate::format::Edit {
+            fix: false,
+            dry_run: *dry_run,
+            json: *json,
+            paths,
+        }),
+        Command::Fix {
+            dry_run,
+            json,
+            path,
+        } => Some(crate::format::Edit {
+            fix: true,
+            dry_run: *dry_run,
+            json: *json,
+            paths: std::slice::from_ref(path),
+        }),
+        _ => None,
+    };
+    if let Some(edit) = edit {
+        return crate::format::run(&domain_runtime, &selector, edit, policy);
+    }
+    if let Command::Validate {
+        pre_merge: true,
+        strict,
+        json,
+        format,
+        ..
+    } = &cli.command
+    {
+        if *format == validate::Format::Hook {
+            diag!(&cx, "validate: --pre-merge does not support --format hook");
+            return cx.finish(exit::USAGE, Vec::new());
+        }
+        let (code, out) = validate::pre_merge(
+            &domain_runtime,
+            &selector,
+            *strict,
+            *json || *format == validate::Format::Json,
+        );
+        return cx.finish(code, out);
+    }
     let registered = crate::registry::store_root(&domain_runtime)
         .map(|root| {
             !std::fs::symlink_metadata(root.join("spec/registry.json"))
@@ -1457,6 +1549,7 @@ fn execute(
             changed,
             file,
             event,
+            ..
         } => validate::run(
             &cx,
             &found,
@@ -1470,6 +1563,9 @@ fn execute(
             },
         ),
         Command::Plan { feature, json } => query::plan(&cx, &found, &feature, json),
+        Command::Format { .. } | Command::Fix { .. } | Command::Review { .. } => {
+            unreachable!("quality handled above")
+        }
         Command::CheckDrift {
             pre_merge,
             json,
@@ -1707,6 +1803,7 @@ fn managed_legacy(
             file,
             event,
             spec_only,
+            ..
         } => {
             let result = read_contextual(&api, selector, cx, |context| {
                 crate::validate::legacy_context_result(
@@ -1917,6 +2014,7 @@ fn repo_legacy(
             file,
             event,
             spec_only: false,
+            ..
         } => read(&|| {
             validate::run_registered(
                 cx,
@@ -2333,6 +2431,11 @@ fn op_render(
 /// Streaming binary boundary shared by the central and compatibility executables.
 /// Parsing precedes cwd capture; buffered library APIs never claim process stdio.
 pub fn run_process(argv: &[OsString]) -> u8 {
+    run_process_with_policy(argv, None)
+}
+
+/// Use the unified CLI's policy adapter for authoring.
+pub fn run_process_with_policy(argv: &[OsString], policy: Option<&crate::SpecWritePolicy>) -> u8 {
     use std::io::Write;
     let out = match parse(argv) {
         Err(out) => out,
@@ -2370,7 +2473,7 @@ pub fn run_process(argv: &[OsString]) -> u8 {
                 }
             };
         }
-        Ok(_) => run_cli_from_process(argv, &mut std::io::stdin()),
+        Ok(_) => process_output(argv, &mut std::io::stdin(), policy),
     };
     let _ = std::io::stdout().lock().write_all(&out.stdout);
     let _ = std::io::stderr().lock().write_all(&out.stderr);

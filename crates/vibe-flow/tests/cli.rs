@@ -683,11 +683,9 @@ mod conductor {
             run(&root, &["state", "set", "strategy.spec", "--confirm"]).0,
             0
         );
-        assert!(
-            orders().starts_with("skill=strategy · write"),
-            "{}",
-            orders()
-        );
+        let writer = orders();
+        assert!(writer.contains("vibe spec review --strategy"), "{writer}");
+        assert!(writer.contains("--check-run"), "{writer}");
         assert_eq!(run(&root, &["state", "set", "idle"]).0, 0);
         assert!(orders().starts_with("state=idle"), "{}", orders());
     }

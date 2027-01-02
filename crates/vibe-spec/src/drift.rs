@@ -31,12 +31,13 @@ enum Sev {
 
 struct Event {
     sev: Sev,
+    id: &'static str,
     msg: Vec<u8>,
     file: Option<String>,
 }
 
-fn event(sev: Sev, msg: Vec<u8>, file: Option<String>) -> Event {
-    Event { sev, msg, file }
+fn event(sev: Sev, id: &'static str, msg: Vec<u8>, file: Option<String>) -> Event {
+    Event { sev, id, msg, file }
 }
 
 /// The original's `find_repo_root`, from the cwd: the nearest ancestor (not
@@ -140,6 +141,7 @@ fn read_closed(path: &Path, shown: &str, ev: &mut Vec<Event>) -> Option<Vec<u8>>
 fn unreadable(shown: &str, e: &std::io::Error) -> Event {
     event(
         Sev::Error,
+        "unreadable_input",
         cat!("cannot read ", shown, ": ", e.to_string()),
         Some(shown.to_string()),
     )
@@ -355,6 +357,7 @@ fn produce(
             if find(line, b"NOT STARTED").is_some() {
                 ev.push(event(
                     Sev::Warning,
+                    "unstarted_unit",
                     cat!(
                         "NOT STARTED unit in ",
                         rel,
@@ -392,6 +395,7 @@ fn produce(
             if hand_count(line) {
                 ev.push(event(
                     Sev::Error,
+                    "test_count",
                     cat!(
                         "hand-written test count in ",
                         shown,
@@ -422,6 +426,7 @@ fn produce(
         let shown = format!("{d}/{note}");
         ev.push(event(
             Sev::Warning,
+            "dead_path",
             cat!(
                 "dead path in ",
                 shown,
@@ -437,6 +442,7 @@ fn produce(
     if skipped {
         ev.push(event(
             Sev::Note,
+            "dead_paths_skipped",
             cat!("check-drift: note: dead path check skipped — tracked files are not available"),
             None,
         ));
@@ -463,6 +469,7 @@ fn produce(
                             Ok(_) => {}
                             Err(e) => ev.push(event(
                                 sev,
+                                "unreadable_input",
                                 cat!("cannot read ", d, "/questions: ", e.to_string()),
                                 Some(format!("{d}/questions")),
                             )),
@@ -470,6 +477,7 @@ fn produce(
                     }
                     Err(e) => ev.push(event(
                         sev,
+                        "unreadable_input",
                         cat!("cannot read ", d, "/questions: ", e.to_string()),
                         Some(format!("{d}/questions")),
                     )),
@@ -487,12 +495,13 @@ fn produce(
                         " — resolve it in strategy, or move it to the PR description or an issue, then delete it"
                     )
                 };
-                ev.push(event(sev, msg, Some(shown.clone())));
+                ev.push(event(sev, "tension", msg, Some(shown.clone())));
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => ev.push(event(
             sev,
+            "unreadable_input",
             cat!("cannot read ", d, "/questions: ", e.to_string()),
             Some(format!("{d}/questions")),
         )),
@@ -506,6 +515,7 @@ fn produce(
                 let shown = format!("{artifact_display}/{rel}");
                 ev.push(event(
                     sev,
+                    "artifact",
                     cat!(
                         "superpowers artifact remains: ",
                         shown,
@@ -519,6 +529,7 @@ fn produce(
                 let shown = format!("{artifact_display}/{rel}");
                 ev.push(event(
                     sev,
+                    "artifact",
                     cat!("superpowers artifact is a symlink: ", shown),
                     Some(shown.clone()),
                 ));
@@ -526,6 +537,7 @@ fn produce(
         }
         Err(e) => ev.push(event(
             sev,
+            "unreadable_input",
             cat!("cannot read docs/superpowers: ", e.to_string()),
             Some("docs/superpowers".to_string()),
         )),
@@ -533,6 +545,53 @@ fn produce(
 
     (ev, skipped)
 }
+/// The combined CLI profile retains legacy drift severity and assigns source IDs.
+pub(crate) fn pre_merge(
+    cx: &crate::api::Execution<'_>,
+    context: &crate::SpecContext,
+    project: &Path,
+) -> (Value, bool) {
+    let (events, skipped) = produce(
+        cx,
+        &context.spec_root,
+        Some(project),
+        &context.artifact_root,
+        ("spec", "superpowers"),
+        true,
+        true,
+    );
+    let incomplete = skipped || events.iter().any(|event| event.id == "unreadable_input");
+    let errors = events
+        .iter()
+        .filter(|event| event.sev == Sev::Error)
+        .count();
+    let warnings = events
+        .iter()
+        .filter(|event| event.sev == Sev::Warning)
+        .count();
+    let findings: Vec<_> = events
+        .iter()
+        .filter(|event| event.sev != Sev::Note)
+        .map(|event| {
+            json!({
+                "id": event.id,
+                "severity": if event.sev == Sev::Error { "error" } else { "warning" },
+                "message": lossy(&event.msg),
+                "file": event.file,
+            })
+        })
+        .collect();
+    let diagnostics = if skipped {
+        vec![dead_skipped()]
+    } else {
+        Vec::new()
+    };
+    (
+        json!({"errors": errors, "warnings": warnings, "findings": findings, "diagnostics": diagnostics}),
+        incomplete,
+    )
+}
+
 #[derive(Clone, Debug)]
 pub struct DriftRequest {
     pub selector: crate::ContextSelector,

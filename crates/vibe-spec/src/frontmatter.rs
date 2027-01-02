@@ -158,6 +158,100 @@ fn split_items(s: &[u8]) -> Vec<&[u8]> {
     out
 }
 
+/// Edits intentionally accept a smaller subset than the compatibility reader.
+pub(crate) fn check_edit_subset(contents: &[u8]) -> Result<(), String> {
+    use std::collections::BTreeSet;
+
+    let invalid = || "frontmatter is outside the editable scalar and list grammar".to_string();
+    let mut keys = BTreeSet::new();
+    let mut block: Option<Option<usize>> = None;
+    for raw in lines(contents) {
+        let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+        if raw.iter().any(u8::is_ascii_control) {
+            return Err(invalid());
+        }
+        let line = trim_space(raw);
+        if line.is_empty() || line.starts_with(b"#") {
+            continue;
+        }
+        if let Some(item) = line.strip_prefix(b"- ") {
+            let indent = raw.len() - trim_start_space(raw).len();
+            let previous = block.as_mut().ok_or_else(invalid)?;
+            if *previous.get_or_insert(indent) != indent || !editable_scalar(cut_comment(item)) {
+                return Err(invalid());
+            }
+            continue;
+        }
+        if trim_start_space(raw) != raw {
+            return Err(invalid());
+        }
+        let colon = raw.iter().position(|&b| b == b':').ok_or_else(invalid)?;
+        let key = &raw[..colon];
+        let value = &raw[colon + 1..];
+        if !key.first().is_some_and(|b| b.is_ascii_alphabetic())
+            || !key
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            || (!value.is_empty() && !value.starts_with(b" "))
+        {
+            return Err(invalid());
+        }
+        if !keys.insert(key) {
+            return Err("duplicate frontmatter key".into());
+        }
+
+        let value = trim_space(value);
+        let value = if value.starts_with(b"#") {
+            b""
+        } else {
+            trim_space(cut_comment(value))
+        };
+        block = value.is_empty().then_some(None);
+        if let Some(inner) = value
+            .strip_prefix(b"[")
+            .and_then(|value| value.strip_suffix(b"]"))
+        {
+            let mut items = split_items(inner);
+            if items.last().is_some_and(|item| trim_space(item).is_empty()) {
+                items.pop();
+            }
+            if !items.into_iter().all(editable_scalar) {
+                return Err(invalid());
+            }
+        } else if block.is_none() && !editable_scalar(value) {
+            return Err(invalid());
+        }
+    }
+    if keys.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn editable_scalar(bytes: &[u8]) -> bool {
+    let bytes = trim_space(bytes);
+    let Some((&first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    if matches!(first, b'\'' | b'"') {
+        return rest.strip_suffix(&[first]).is_some_and(|inner| {
+            !inner.iter().any(|b| *b == first || b.is_ascii_control())
+                && (first == b'\'' || !inner.contains(&b'\\'))
+        });
+    }
+    let reserved_start = b"[]{}&*!|>@`%#,".contains(&first)
+        || (matches!(first, b':' | b'?' | b'-')
+            && rest.first().is_none_or(u8::is_ascii_whitespace));
+    let mapping_separator = bytes.ends_with(b":")
+        || bytes
+            .windows(2)
+            .any(|pair| pair[0] == b':' && pair[1].is_ascii_whitespace());
+    let collection_or_control = bytes
+        .iter()
+        .any(|b| b"[]{}".contains(b) || b.is_ascii_control());
+    !(reserved_start || mapping_separator || collection_or_control)
+}
+
 /// The frontmatter between a first line `---` and the next `---` line
 /// (`\r` and blanks around the dashes ignored). `None` without one, or when
 /// it never closes.

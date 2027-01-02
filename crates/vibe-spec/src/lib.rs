@@ -26,6 +26,8 @@ mod documents;
 mod drift;
 mod execution;
 mod feature_ops;
+mod format;
+pub use format::{AgentEdit, agent_repair_source, apply_agent_edit, preview_agent_edit};
 mod frontmatter;
 mod git;
 mod hook;
@@ -49,10 +51,12 @@ mod query;
 pub mod reconcile;
 pub mod refresh;
 mod registry;
+mod repair;
 mod report;
 mod root;
 pub use root::{
-    Miss as RootMiss, SPEC_LESS, SPEC_MODE_KEY, discover as discover_root, is_spec_less,
+    Miss as RootMiss, Root as SpecRoot, SPEC_LESS, SPEC_MODE_KEY, discover as discover_root,
+    is_spec_less,
 };
 mod scan_merges;
 mod setup;
@@ -74,7 +78,10 @@ pub use api::{
     WriteDocumentRequest,
 };
 use cli::wants_help;
-pub use cli::{run_cli, run_cli_from_process, run_process};
+pub use cli::{run_cli, run_cli_from_process, run_process, run_process_with_policy};
+
+/// Checks the current project policy for a repo-relative write.
+pub type SpecWritePolicy = dyn Fn(&std::path::Path, &str) -> Result<Option<String>, String>;
 
 /// Runs the guard for the in-process Codex host adapter. The ordinary CLI never selects
 /// this path from environment variables or hook payload fields.
@@ -95,7 +102,8 @@ pub fn run_codex_guard(
 }
 
 pub use context::{
-    BranchId, ContextSelector, ProjectId, RecordId, SpecContext, StorageMode, resolve,
+    BranchId, ContextSelector, ProjectId, RecordId, SpecContext, StorageMode, registered_identity,
+    resolve,
 };
 pub use documents::{DocumentContent, DocumentList, DocumentMetadata, DocumentRead};
 

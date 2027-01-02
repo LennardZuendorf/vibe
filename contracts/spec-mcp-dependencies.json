@@ -3994,6 +3994,16 @@
         ]
       },
       {
+        "package": "serde@1.0.230",
+        "name": "serde",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
         "package": "serde_json@1.0.157",
         "name": "serde_json",
         "kinds": [
@@ -4120,6 +4130,16 @@
       {
         "package": "rmcp@3.9.0",
         "name": "rmcp",
+        "kinds": [
+          {
+            "kind": null,
+            "target": null
+          }
+        ]
+      },
+      {
+        "package": "serde@1.0.230",
+        "name": "serde",
         "kinds": [
           {
             "kind": null,

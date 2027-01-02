@@ -1398,3 +1398,172 @@ mod completed_tree_tests {
         assert_eq!(result.errors, 0, "{result:?}");
     }
 }
+
+/// Whole-candidate CLI validation. The normal preview lock admits the selected
+/// roots and rejects pending recovery without refreshing global storage.
+pub(crate) fn pre_merge(
+    runtime: &crate::Runtime,
+    selector: &crate::ContextSelector,
+    strict: bool,
+    json: bool,
+) -> (u8, Vec<u8>) {
+    use serde_json::{Value, json};
+
+    let result = crate::SpecApi::new(runtime.clone()).and_then(|api| {
+        let git_runtime = crate::git::context_runtime(runtime);
+        let cx = crate::api::Execution::new(&git_runtime);
+        crate::transaction::preview_locked(&api, selector, |context, locked| {
+            let checkout = context.require_code()?;
+            let project = context.require_project()?;
+            let before = pre_merge_inputs(&cx, context, checkout, &project)?;
+            crate::transaction::require_pre_merge_observation(&api, context, locked)?;
+            let validation =
+                context_result(&git_runtime, context, ValidationScope::WithCode, strict)?;
+            let (drift, incomplete) = crate::drift::pre_merge(&cx, context, &project);
+            if before != pre_merge_inputs(&cx, context, checkout, &project)? {
+                return Err(crate::SpecError::new(
+                    "candidate_changed",
+                    "checkout evidence changed while validating; run pre-merge again",
+                ));
+            }
+            Ok((validation, drift, incomplete))
+        })
+    });
+    let (outcome, validation, drift, diagnostics) = match result {
+        Ok((validation, drift, incomplete)) => {
+            let outcome = if incomplete {
+                "incomplete"
+            } else if validation.errors > 0 || drift["errors"].as_u64().unwrap_or_default() > 0 {
+                "failed"
+            } else {
+                "passed"
+            };
+            (outcome, validation.value(), drift, Vec::new())
+        }
+        Err(error) => (
+            "incomplete",
+            Value::Null,
+            Value::Null,
+            vec![json!({"code": error.code, "message": error.message})],
+        ),
+    };
+    let code = if outcome == "passed" {
+        exit::OK
+    } else {
+        exit::FINDINGS
+    };
+    let output = if json {
+        format!(
+            "{}\n",
+            json!({
+                "v": 1,
+                "profile": "pre-merge",
+                "outcome": outcome,
+                "validate": validation,
+                "drift": drift,
+                "diagnostics": diagnostics,
+            })
+        )
+    } else {
+        let mut text = String::new();
+        render_pre_merge_section(&mut text, "Validate", &validation, "check");
+        render_pre_merge_section(&mut text, "Check-drift", &drift, "id");
+        for diag in &diagnostics {
+            text.push_str(&format!(
+                "{}: {}\n",
+                diag["code"].as_str().unwrap_or_default(),
+                diag["message"].as_str().unwrap_or_default()
+            ));
+        }
+        text.push_str(&format!("pre-merge: {outcome}\n"));
+        text
+    };
+    (code, output.into_bytes())
+}
+
+fn render_pre_merge_section(
+    text: &mut String,
+    heading: &str,
+    section: &serde_json::Value,
+    id: &str,
+) {
+    use std::fmt::Write as _;
+
+    let _ = writeln!(text, "{heading}");
+    if section.is_null() {
+        let _ = writeln!(text, "Unavailable");
+        return;
+    }
+    for finding in section["findings"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            text,
+            "{} {} {}: {}",
+            finding[id].as_str().unwrap_or_default(),
+            finding["severity"].as_str().unwrap_or_default(),
+            finding["file"].as_str().unwrap_or_default(),
+            finding["message"].as_str().unwrap_or_default()
+        );
+    }
+    for diagnostic in section["diagnostics"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            text,
+            "{}: {}",
+            diagnostic["code"].as_str().unwrap_or_default(),
+            diagnostic["message"].as_str().unwrap_or_default()
+        );
+    }
+    let _ = writeln!(
+        text,
+        "{} error(s), {} warning(s)",
+        section["errors"], section["warnings"]
+    );
+}
+
+#[derive(PartialEq, Eq)]
+struct PreMergeInputs {
+    index: Vec<u8>,
+    readme: Option<Vec<u8>>,
+    claude: Option<Vec<u8>>,
+    config: Option<Vec<u8>>,
+}
+
+/// Document bytes, selected HEAD and registry identity are rechecked by the
+/// preview transaction. Capture the additional checkout inputs here.
+fn pre_merge_inputs(
+    cx: &crate::api::Execution<'_>,
+    context: &crate::SpecContext,
+    checkout: &Path,
+    project: &Path,
+) -> Result<PreMergeInputs, crate::SpecError> {
+    let absent = || {
+        crate::SpecError::new(
+            "git_evidence_unavailable",
+            "pre-merge requires a matching Git checkout with a commit and readable index",
+        )
+    };
+    let head = context.code_head.as_ref().ok_or_else(absent)?;
+    if crate::context::current_ref(cx, checkout) != context.code_ref
+        || crate::context::head(cx, checkout).as_ref() != Some(head)
+        || crate::context::checkout_top(cx, project)?.as_deref() != Some(checkout)
+    {
+        return Err(absent());
+    }
+    let index = crate::git::git(cx, checkout, &["ls-files", "--stage", "-z"]).ok_or_else(absent)?;
+    Ok(PreMergeInputs {
+        index,
+        readme: pre_merge_read(&project.join("README.md"))?,
+        claude: pre_merge_read(&project.join("CLAUDE.md"))?,
+        config: pre_merge_read(&checkout.join(".vibe/spec.json"))?,
+    })
+}
+
+fn pre_merge_read(path: &Path) -> Result<Option<Vec<u8>>, crate::SpecError> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(crate::SpecError::new(
+            "unreadable_input",
+            format!("cannot read {}: {error}", path.display()),
+        )),
+    }
+}

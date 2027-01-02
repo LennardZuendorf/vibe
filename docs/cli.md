@@ -1,6 +1,7 @@
 # CLI reference
 
-The full command guide for Vibe Kit. The [README](../README.md) is the short version.
+The full command guide for Vibe Kit. For workflow examples, start with [Strategy](strategy.md),
+[Task](task.md) or [Quick / Debug](quick-debug.md).
 
 ## Four concerns, one binary
 
@@ -32,6 +33,43 @@ vibe memory move <id> <topic>              # move into a topic file
 vibe memory merge <id> <into>              # fold one lesson into another
 vibe memory retire <id>                    # remove a lesson
 ```
+
+#### Spec quality commands
+
+| Command | Behavior |
+|---|---|
+| `vibe spec format -- <path>` | Apply two fixed Markdown formatting rules to explicit local paths. Add `--dry-run` for preview, including on global-first. |
+| `vibe spec validate --strict --pre-merge` | Run structure checks and drift against the whole spec and matching checkout. Findings or incomplete evidence give a nonzero result. `--json` returns the combined profile with separate results. |
+| `vibe spec review --base <ref>` | Independently review a repo-first Git candidate, with a reviewer and verifier. See [Strategy review](strategy.md#align-approve-and-write). |
+| `vibe spec fix -- <path>` | Apply a mechanically proven local link repair to one file. Use `--dry-run` to preview. |
+
+`validate --pre-merge` rejects file filters, spec-only mode and hook output. Existing
+`validate` and `check-drift` keep their established scopes, outputs and exit codes.
+Validation and mechanical Fix run without a model. Format and Fix skip frontmatter outside
+the supported scalar and list grammar, including nested mappings and aliases.
+
+For Strategy, use `vibe spec review --strategy --base <ref> --approval-file <path>` to attach the
+proposal shown, the affected rules and the user's exact approval. Use
+`vibe spec review --strategy --base <ref> --request-file <path>` for the original wording-only request.
+Supply these files from outside the checkout only when the operator or trusted workflow
+can attest to the original words. To check a private review result without starting a
+reviewer, use `vibe spec review --strategy --base <ref> --check-run <id> --json`. Run the check
+from the same checkout-relative directory with the same spec root selection.
+A Strategy receipt requires affirmative authorization. Spec Review reports exact unchanged
+inherited plan and design artifacts separately and checks distinct staged and working snapshots.
+The absolute `validate --strict --pre-merge` check still treats artifacts as errors.
+
+Agent Fix has a distinct proposal and apply sequence:
+
+```bash
+vibe spec fix --agent --base <ref> --review <run-id> --proposal-out <private-path> -- <path>
+vibe spec fix --apply-plan <private-path> --approve <id>
+```
+
+The first command requires a current, completed review and writes the proposal outside
+the checkout. Use `vibe spec fix --agent --help` for proposal options. Inspect the displayed
+patch before invoking the second. Application refuses
+changed bytes, stale candidates, and edits outside the authorized file or change class.
 
 ### Flow — `vibe flow`
 

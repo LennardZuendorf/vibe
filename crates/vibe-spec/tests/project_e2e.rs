@@ -1720,3 +1720,63 @@ fn global_first_clone_tree_squash_saved_plan_conflict_and_reopen() {
     assert!(!f.code.join("docs").exists());
     assert!(!clone.join("docs").exists());
 }
+
+#[test]
+fn pre_merge_previews_global_storage_without_refresh_or_recovery() {
+    // spec-quality-cli Task 2
+    let f = Fixture::new("pre-merge-global-read-only", "main");
+    let initialized = f.cli(&f.code, &["project", "init", "--mode", "global-first"]);
+    let project = initialized["project"]["id"].as_str().unwrap();
+    let context = f.context(&f.code);
+    let branch = Path::new(context["spec_root"].as_str().unwrap())
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let report = |cwd: &Path, args: &[&str]| {
+        let out = clean_command(env!("CARGO_BIN_EXE_vibe-spec"), cwd, &f.owner, &f.store)
+            .args(args)
+            .args(["validate", "--pre-merge", "--json"])
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stderr)));
+        (out.status.code(), value)
+    };
+    let current_store = snapshot(&f.store);
+    let (exit, current) = report(&f.code, &[]);
+    assert_eq!(exit, Some(0), "{current}");
+    assert_eq!(current["outcome"], "passed");
+    assert_eq!(snapshot(&f.store), current_store);
+
+    // A code change gives ordinary context reads something new to observe.
+    git(&f.code, &["commit", "--allow-empty", "-m", "advance code"]);
+    let code_before = CodeState::capture(&f.code);
+    let before = snapshot(&f.store);
+    let (exit, value) = report(&f.code, &[]);
+    assert_eq!(exit, Some(1), "{value}");
+    assert_eq!(value["outcome"], "incomplete");
+    assert_eq!(value["diagnostics"][0]["code"], "stale_branch_evidence");
+    assert_eq!(snapshot(&f.store), before);
+
+    let (_, mismatch) = report(
+        &f.code,
+        &["--project", project, "--root", f.neutral.to_str().unwrap()],
+    );
+    assert_eq!(mismatch["outcome"], "incomplete");
+    assert_eq!(mismatch["diagnostics"][0]["code"], "context_mismatch");
+    assert_eq!(snapshot(&f.store), before);
+
+    let journal = f
+        .store
+        .join(format!("spec/projects/{project}/transaction-{branch}.json"));
+    fs::write(&journal, "{}").unwrap();
+    let with_journal = snapshot(&f.store);
+    let (_, pending) = report(&f.code, &[]);
+    assert_eq!(pending["outcome"], "incomplete");
+    assert_eq!(pending["diagnostics"][0]["code"], "recovery_required");
+    assert_eq!(snapshot(&f.store), with_journal);
+    assert_eq!(CodeState::capture(&f.code), code_before);
+}
