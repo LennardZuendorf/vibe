@@ -210,11 +210,11 @@ repository. `vibe flow compound` refuses there and prints the steps to do by han
 ## Orders (D12)
 
 <!-- vibe:orders:feature.design -->
-skill=task · delegate superpowers:brainstorming (strong, topic=<feature>) · vibe memory for <path>, hubs, vibe spec for · write docs/superpowers/specs/*-<feature>-design.md + ## Context (Serves, Constrained-by), link notes · rule conflict → conform or questions/tension-<slug>.md · done → vibe flow state set feature.plan
+skill=task · delegate superpowers:brainstorming (strong, topic=<feature>) · read hubs, vibe memory for and vibe spec for · write docs/superpowers/specs/*-<feature>-design.md + ## Context links · tensions → questions/tension-<slug>.md · done → vibe flow state set feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.plan -->
-skill=task · delegate superpowers:writing-plans (worker) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · accept: Spec: links design, each task: Notes: + check, independent product and technical review on current plan · show Context and tensions · approval → vibe flow state set feature.impl --confirm
+skill=task · delegate superpowers:writing-plans (worker) · write docs/superpowers/plans/*-<feature>.md (**Spec:** `<design>`) · accept: design link, each task: Notes: + check, current independent product and technical review · approval → vibe flow state set feature.impl --confirm
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.impl -->
@@ -222,7 +222,7 @@ skill=task · delegate executing-plans | subagent-driven-development (worker) + 
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.verify -->
-skill=task · delegate verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · accept: verdict set · human gate · ship → vibe flow state set feature.compound --confirm | fix → vibe flow state set feature.impl | drift → vibe flow state set feature.plan
+skill=task · delegate verification-before-completion · vibe flow review --record (--host if asked; cannot enforce: code-reviewer (opus)) · evidence → .vibe/run/flow/evidence/feature-<feature>.md · ship → vibe flow state set feature.compound --confirm | fix → vibe flow state set feature.impl | drift → vibe flow state set feature.plan
 <!-- /vibe:orders -->
 
 <!-- vibe:orders:feature.compound -->
