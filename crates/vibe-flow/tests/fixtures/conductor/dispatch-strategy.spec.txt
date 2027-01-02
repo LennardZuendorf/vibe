@@ -1,4 +1,4 @@
 orders:
-skill=strategy · delegate edits · validate strictly · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · passed + consent → handoff · changed rule → brainstorm · blocked → stay
-model: none
+skill=strategy · delegate spec (worker) · validate · vibe spec review --strategy --base <ref> after writes · --check-run <id> on resume/finish/PR · passed + consent → handoff · rule change → rethink · blocked → stay
+model: worker
 write surface: docs/spec/product.md, docs/spec/tech.md, docs/spec/design.md, docs/spec/plan.md, docs/spec/lessons.md, docs/spec/contexts/**, docs/spec/concepts/**, docs/spec/decisions/**, docs/spec/tech/**, docs/spec/questions/**, docs/spec/areas/**, docs/spec/flows/**, docs/spec/platform/**, docs/spec/parts/**
