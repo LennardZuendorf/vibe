@@ -239,11 +239,30 @@ def stream_notes(events):
     return {"delegated": {"debugger", "builder"} <= worked and own <= 1}
 
 
-def strategy_notes(events):
-    """Report Strategy reviews returned before the case's third turn.
+def completed_agent_report(event, block):
+    """Distinguish synchronous reviewer results from acknowledgements and errors."""
+    details = event.get("tool_use_result") or {}
+    if not isinstance(details, dict):
+        details = {}
+    status = details.get("status")
+    if (block.get("is_error") or details.get("isAsync")
+            or (status and status not in ("completed", "success", "ok"))):
+        return False
+    content = block.get("content")
+    if isinstance(content, list):
+        content = "\n".join(part["text"] for part in content if isinstance(part, dict)
+                            and isinstance(part.get("text"), str))
+    if not isinstance(content, str) or not content.strip():
+        return False
+    return not re.match(r"\s*(?:async agent (?:launched|started)|agent (?:launched|started) in (?:the )?background"
+                        r"|(?:agent|task) (?:is )?(?:pending|running))\b", content, re.I)
 
-    This checks completed host calls only. Revision, reviewer independence, scope and
-    whether the user had a real approval question require inspecting the transcript.
+
+def strategy_notes(events):
+    """Report Strategy reviews dispatched and returned after the case's clarification.
+
+    This checks completed host calls on turn two only. Revision, reviewer independence,
+    scope and whether the user had a real approval question require inspecting the transcript.
     """
     dispatched, returned = {}, set()
     turns = 0
@@ -253,6 +272,7 @@ def strategy_notes(events):
             turns += 1
             if turns == 2:
                 break  # the next request contains the literal direction approval
+            continue
         if event.get("parent_tool_use_id"):
             continue
         for block in event.get("message", {}).get("content", []):
@@ -260,15 +280,21 @@ def strategy_notes(events):
                 continue
             if block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
                 saw_host = True
+                call_id = block.get("id")
                 given = block.get("input", {})
+                if turns != 1 or not isinstance(call_id, str) or not call_id.strip():
+                    continue
+                if given.get("run_in_background") or not given.get("model"):
+                    continue
                 brief = f"{given.get('description', '')} {given.get('prompt', '')}"
                 roles = {role for role in ("delivery", "simplicity") if re.search(
                     rf"reference/{role}\.md|\b{role}[ -]review\b", brief, re.I)}
-                if len(roles) == 1 and given.get("model"):
-                    dispatched[block.get("id")] = roles.pop()
-            if block.get("type") == "tool_result" and not block.get("is_error") and block.get("content"):
-                role = dispatched.get(block.get("tool_use_id"))
-                if role:
+                if len(roles) == 1:
+                    dispatched[call_id] = roles.pop()
+            if turns == 1 and block.get("type") == "tool_result":
+                call_id = block.get("tool_use_id")
+                role = dispatched.get(call_id) if isinstance(call_id, str) else None
+                if role and completed_agent_report(event, block):
                     returned.add(role)
     return {"strategy_reviews_returned": returned == {"delivery", "simplicity"} if saw_host else None}
 

@@ -1,4 +1,4 @@
 orders:
-skill=strategy · scratch only · delegate domain discovery · discuss · both independent reviews on current revision · ask "Approve this direction and write it to the spec?" · literal approval → vibe flow state set strategy.spec --confirm
-model: none
+skill=strategy · scratch only · delegate discovery (worker) · discuss · both independent reviews on current revision · ask "Approve this direction and write it to the spec?" · approval → vibe flow state set strategy.spec --confirm
+model: worker
 write surface: none

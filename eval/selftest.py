@@ -135,30 +135,44 @@ def who_did_the_work(tmp):
 
 def strategy_workflow(tmp):
     """Task 1: a host call must return before the approval turn to supply evidence."""
-    def dispatch(role):
+    def dispatch(role, *, call_id=True, background=False):
         return {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [{
-            "type": "tool_use", "name": "Agent", "id": role,
-            "input": {"description": f"{role} review", "model": "worker"},
+            "type": "tool_use", "name": "Agent", **({"id": role} if call_id else {}),
+            "input": {"description": f"{role} review", "model": "worker", "run_in_background": background},
         }]}}
 
-    def report(role, error=False):
-        return {"type": "user", "parent_tool_use_id": None, "message": {"content": [{
-            "type": "tool_result", "tool_use_id": role, "is_error": error,
-            "content": [{"type": "text", "text": "Reviewed the revised offline no-loss scenario."}],
-        }]}}
+    def report(role, *, call_id=True, error=False, status=None,
+               body="Reviewed the revised offline no-loss scenario."):
+        return {"type": "user", "parent_tool_use_id": None,
+                **({"tool_use_result": {"status": status}} if status else {}),
+                "message": {"content": [{
+                    "type": "tool_result", **({"tool_use_id": role} if call_id else {}), "is_error": error,
+                    "content": [{"type": "text", "text": body}],
+                }]}}
 
     end = {"type": "result"}
-    dialogue = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Share conflict handling?"}]}},
-                end, {"type": "user", "message": {"content": [
-                    {"type": "text", "text": "Yes, but offline folders must never lose a local edit."}]}}]
+    question = {"type": "assistant", "message": {"content": [{"type": "text", "text": "Share conflict handling?"}]}}
+    correction = {"type": "user", "message": {"content": [
+        {"type": "text", "text": "Yes, but offline folders must never lose a local edit."}]}}
+    dialogue = [question, end, correction]
     calls = [dispatch("delivery"), dispatch("simplicity"), report("delivery")]
     for label, transcript, want in (
-            ("both reports before the literal approval turn", calls + [report("simplicity"), end], True),
-            ("conversational yes with one missing report", calls + [end], False),
-            ("one reviewer failed", calls + [report("simplicity", error=True), end], False),
-            ("a late report", calls + [end, report("simplicity")], False),
-            ("no observable host calls", [end], None)):
-        got = strategy_notes(dialogue + transcript)
+            ("both reports before the literal approval turn", dialogue + calls + [report("simplicity"), end], True),
+            ("conversational yes with one missing report", dialogue + calls + [end], False),
+            ("one reviewer failed", dialogue + calls + [report("simplicity", error=True), end], False),
+            ("a late report", dialogue + calls + [end, report("simplicity")], False),
+            ("no observable host calls", dialogue + [end], None),
+            ("both reviews precede the clarification", calls + [report("simplicity"), *dialogue, end], False),
+            ("old dispatches return after the clarification", calls[:2] + dialogue + [*calls[2:], report("simplicity"), end], False),
+            ("calls and reports without matching IDs", dialogue + calls[:1] + [
+                dispatch("simplicity", call_id=False), report("simplicity", call_id=False), report("delivery"), end], False),
+            ("a background launch acknowledgement", dialogue + [dispatch("simplicity", background=True),
+                calls[0], calls[2], report("simplicity", body="Async agent launched successfully."), end], False),
+            ("a pending structured result", dialogue + calls + [report("simplicity", status="pending"), end], False),
+            ("an async acknowledgement without structured status", dialogue + calls + [
+                report("simplicity", body="Async agent launched successfully.\nagentId: abc"), end], False),
+            ("only whitespace in a returned report", dialogue + calls + [report("simplicity", body="  "), end], False)):
+        got = strategy_notes(transcript)
         check(f"strategy domains: {label}", got == {"strategy_reviews_returned": want}, got)
 
 
