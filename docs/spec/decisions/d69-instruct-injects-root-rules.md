@@ -6,24 +6,24 @@ updated: 2027-01-02
 # D69 — instruct injects root rules
 
 **Decision:** every agent session gets root rules that fit its folder, also in a repository you may
-not edit. A change to a repository file goes through vibe. A session that changes none does not.
-The boundary is an effect, not a judgement.
+not edit. Changing any repository file goes through vibe, and so does investigating, reviewing or
+continuing work on a repository. A plain question does not, and neither does a task outside any
+repository. When unsure, use vibe.
 
 - *Five cases.* Each folder is one of these:
 
 | Case | What the session must do |
 |---|---|
-| Spec in the repository | Use vibe for a change. Read the spec that covers the files. |
-| Global spec outside the repository (local sessions only) | Use vibe for a change. Read that spec. Write none of it into the repository. |
-| vibe set up without a spec | Use vibe for a change. Work without a spec and create none unasked. |
-| Guest: no vibe, no spec | Use vibe for a change. The repository gets no vibe files and no setup offer ([D61](d61-a-guest-leaves-no-trace.md), with the local design and plan of [D65](d65-task-runs-end-to-end.md)). |
+| Spec in the repository | Use vibe for this work. Read the spec that covers the files. |
+| Global spec outside the repository (local sessions only) | Use vibe for this work. Read that spec. Write none of it into the repository. |
+| vibe set up without a spec | Use vibe for this work. Work without a spec and create none unasked. |
+| Guest: no vibe, no spec | Use vibe for this work. The repository gets no vibe files and no setup offer ([D61](d61-a-guest-leaves-no-trace.md), with the local design and plan of [D65](d65-task-runs-end-to-end.md)). |
 | Not a repository | Nothing more: the case block is one short line. |
 
-  In this table, the global-spec and no-spec cases are distinct from the guest case. The no-footprint
-  rule of [D61](d61-a-guest-leaves-no-trace.md) still holds in every repository that has not adopted
-  vibe, the global-spec case included.
-- *Which folder.* The case follows the repository that holds the file being changed, also when the
-  session starts in a parent folder.
+  The global-spec and no-spec cases are not the guest case. The no-footprint rule of
+  [D61](d61-a-guest-leaves-no-trace.md) still holds in every repository that has not adopted vibe.
+- *Which folder.* The case follows the repository being worked on, also when the session
+  starts in a parent folder.
 - *What "use vibe" means.* The request is routed through vibe. Loading a skill is not a precondition
   for an edit ([D60](d60-workflows-not-tools.md)), and no cursor is needed
   ([D59](d59-the-request-is-the-approval.md)).
@@ -45,11 +45,11 @@ The boundary is an effect, not a judgement.
 **Why:** most repositories are not yours to change, and rules that need a setup in each of them are
 absent where you need them.
 
-**Instead of:** rules written into each repository, and asking the agent to judge whether a session
-needs vibe.
+**Instead of:** rules written into each repository.
 
 Amends [D22](d22-provider-payload-contract.md), [D48](d48-global-store-and-projection.md),
-[D58](d58-present-everywhere.md) and [D68](d68-flow-is-infrastructure.md).
+[D58](d58-present-everywhere.md), [D61](d61-a-guest-leaves-no-trace.md) and
+[D68](d68-flow-is-infrastructure.md).
 
 **Status:** approved as direction, not built: `instruct`, path scopes for folders set by the CLI,
 non-persistent rules scoped to a project, an optional headless review of a global file, scopes for

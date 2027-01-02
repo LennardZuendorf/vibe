@@ -23,7 +23,7 @@ Your request is the approval. The agent stops only for the four reasons in [D59]
 
 ## Three ways to be present
 
-- **Guest (M2).** The default in any repository. vibe reads the repository's rules, writes nothing of its own, and keeps its notes in your store ([D61](../decisions/d61-a-guest-leaves-no-trace.md)). A guest uses vibe to run changes ([D69](../decisions/d69-instruct-injects-root-rules.md), not built).
+- **Guest (M2).** The default in any repository. vibe reads the repository's rules, writes nothing of its own, and keeps its notes in your store ([D61](../decisions/d61-a-guest-leaves-no-trace.md)). A guest uses vibe for changing files and for investigating, reviewing or continuing work ([D69](../decisions/d69-instruct-injects-root-rules.md), not built).
 - **Adopted (today).** The repository holds a spec root. It owns the durable facts, and vibe reads and checks them.
 - **Autopilot (M4).** You brief a task and leave. vibe drives the host in its own worktree until the work is checked, or parks it with one question ([autopilot](../parts/cli/concepts/task-to-pr.md)).
 
