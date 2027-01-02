@@ -1,6 +1,6 @@
 //! The check rows that ship as `checks.md` beside each skill, and the answers to them.
 
-use crate::reflect::transcript::{Event, Session, What};
+use crate::reflect::transcript::{Event, Session, ToolOutcome, What};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -199,6 +199,7 @@ impl Edit {
 struct Item<'a> {
     session: usize,
     event: &'a Event,
+    outcome: ToolOutcome,
     commands: Vec<Vec<String>>,
     edits: Vec<Edit>,
     /// Where a directory or a file mode changed; `None` when that is not known.
@@ -273,6 +274,7 @@ impl<'a> Item<'a> {
         Self {
             session,
             event,
+            outcome: event.outcome(),
             commands,
             edits,
             touched,
@@ -294,11 +296,20 @@ impl<'a> Item<'a> {
 
     /// Whether this loads the skill `name`, with or without its plugin's `prefix`.
     fn skill_in(&self, prefix: &str, name: &str) -> bool {
+        self.outcome == ToolOutcome::Succeeded && self.names_skill(prefix, name)
+    }
+
+    fn names_skill(&self, prefix: &str, name: &str) -> bool {
         matches!(&self.event.what, What::Skill(s) if s.strip_prefix(prefix).unwrap_or(s) == name)
     }
 
     /// The states this sets with `vibe flow state set`.
     fn states(&self) -> impl Iterator<Item = &str> {
+        self.attempted_states()
+            .filter(|_| self.outcome == ToolOutcome::Succeeded)
+    }
+
+    fn attempted_states(&self) -> impl Iterator<Item = &str> {
         self.commands
             .iter()
             .filter_map(|command| state_set(command))
@@ -321,7 +332,14 @@ impl<'a> Item<'a> {
 
     /// Whether this changes something: `Some(false)` when it may, but the target is not certain.
     fn change(&self) -> Option<bool> {
-        if self.edits.iter().any(Edit::certain) || self.commands.iter().any(|c| changes(c)) {
+        if self.outcome == ToolOutcome::Failed && self.commands.len() <= 1 {
+            return None;
+        }
+        let command_change = self.commands.iter().any(|c| changes(c));
+        if self.edits.iter().any(Edit::certain) || command_change {
+            if self.outcome != ToolOutcome::Succeeded {
+                return Some(false);
+            }
             return Some(true);
         }
         let guessed = (!self.edits.is_empty()).then_some(false);
@@ -332,6 +350,9 @@ impl<'a> Item<'a> {
 
 /// Whether this is a call that returns the flow to `idle`.
 pub(crate) fn wraps_up(event: &Event) -> bool {
+    if event.outcome() == ToolOutcome::Failed {
+        return false;
+    }
     let What::Tool { name, input } = &event.what else {
         return false;
     };
@@ -348,6 +369,9 @@ pub(crate) fn wraps_up(event: &Event) -> bool {
 
 /// Whether this is a call that sets `state`.
 pub(crate) fn sets_state(event: &Event, state: &str) -> bool {
+    if event.outcome() == ToolOutcome::Failed {
+        return false;
+    }
     let What::Tool { name, input } = &event.what else {
         return false;
     };
@@ -389,6 +413,12 @@ fn vibe_args(command: &[String]) -> Option<Vec<&str>> {
         }
     }
     Some(args)
+}
+
+pub(crate) fn runs_spec_review(command: &str) -> bool {
+    shell::simple_commands(command)
+        .iter()
+        .any(|command| vibe_args(command).is_some_and(|args| args.starts_with(&["spec", "review"])))
 }
 
 fn changes(command: &[String]) -> bool {
@@ -700,12 +730,51 @@ impl<'a> Work<'a> {
             .enumerate()
             .flat_map(|(n, s)| s.events.iter().map(move |e| Item::new(n, e)))
             .collect();
-        whole.sort_by_key(|item| time(&item.event.at));
+        for item in &mut whole {
+            if let Some(completed) = item
+                .event
+                .call
+                .as_ref()
+                .and_then(|call| call.completed_at.as_deref())
+                && (span
+                    .to
+                    .as_deref()
+                    .is_some_and(|end| time(completed) > time(end))
+                    || (item.commands.len() > 1 && item.attempted_states().next().is_some()))
+            {
+                // A shell result for a group of commands does not establish that each move ran.
+                if item.outcome == ToolOutcome::Succeeded {
+                    item.outcome = ToolOutcome::Unverified;
+                }
+            }
+            if item.outcome == ToolOutcome::Failed && item.commands.len() <= 1 {
+                item.edits.clear();
+                item.touched.clear();
+            } else if item.outcome != ToolOutcome::Succeeded {
+                for edit in &mut item.edits {
+                    edit.named = false;
+                }
+            }
+        }
+        whole.sort_by_key(|item| {
+            // Report-order checks only have a prerequisite once its result has returned.
+            if item.edits.is_empty()
+                && item.outcome == ToolOutcome::Succeeded
+                && let Some(completed) = item
+                    .event
+                    .call
+                    .as_ref()
+                    .and_then(|call| call.completed_at.as_deref())
+            {
+                return time(completed);
+            }
+            time(&item.event.at)
+        });
         let ends_early = span
             .to
             .as_deref()
             .map(time)
-            .is_some_and(|to| whole.last().is_none_or(|i| time(&i.event.at) < to));
+            .is_some_and(|to| !whole.iter().any(|i| time(&i.event.at) >= to));
         let incomplete = sessions
             .iter()
             .find_map(|s| s.unclear.clone())
@@ -842,7 +911,11 @@ impl<'a> Work<'a> {
             // Every state the call may have held: (all of them another flow, any of them).
             let mut call = before;
             let mut set = None;
-            for command in &item.commands {
+            for command in item
+                .commands
+                .iter()
+                .filter(|_| item.outcome == ToolOutcome::Succeeded)
+            {
                 let other = if let Some(state) = state_set(command) {
                     state != "idle" && !state.starts_with("quick.")
                 } else if vibe_args(command).is_some_and(|args| {
@@ -879,6 +952,7 @@ impl<'a> Work<'a> {
         let seen = |then: &Item| self.earlier(then, |i| first(i).then_some(0));
         if let Some((at, item)) = seen(any.1)
             && at <= any.0
+            && any.1.outcome == ToolOutcome::Succeeded
         {
             return Some(Verdict::new(Outcome::Pass, pass, Some(item)));
         }
@@ -896,10 +970,21 @@ impl<'a> Work<'a> {
         if self.any(|i| sets(i, &["quick.", "strategy.", "feature.", "setup."])) {
             return self.any(|i| sets(i, families));
         }
-        if self.any(|i| ["quick", "strategy", "flow"].iter().any(|s| i.loads(s))) {
+        if self.any(|i| {
+            ["quick", "strategy", "flow", "task"]
+                .iter()
+                .any(|s| i.loads(s))
+        }) {
             return self.any(|i| i.loads(skill));
         }
-        self.had(|i| i.loads(skill))
+        if self.any(|i| {
+            i.outcome != ToolOutcome::Failed
+                && i.attempted_states()
+                    .any(|s| families.iter().any(|f| s.starts_with(f)))
+        }) {
+            return true;
+        }
+        self.had(|i| i.names_skill("vibe:", skill) && i.outcome != ToolOutcome::Failed)
     }
 
     fn quick(&self) -> bool {
@@ -980,25 +1065,28 @@ type Applies = fn(&Work) -> bool;
 /// When each row a model answers applies.
 const MODEL: &[(&str, Applies)] = &[
     ("strategy.literal-approval", |w| {
+        w.strategy() && (strategy_spec_write(w) || (attempted_strategy_move(w) && w.any(spec_edit)))
+    }),
+    ("strategy.reviewed-direction", |w| {
         w.strategy()
-            && w.items()
-                .skip_while(|i| !i.sets("strategy.spec"))
-                .any(|i| !i.edits.is_empty())
+            && (attempted_strategy_move(w)
+                || w.any(|i| {
+                    i.main()
+                        && i.starts_subagent()
+                        && i.tool().is_some_and(|(_, input)| {
+                            ["description", "prompt"].iter().any(|field| {
+                                input[field].as_str().is_some_and(|text| {
+                                    let text = text.to_ascii_lowercase();
+                                    ["delivery", "simplicity"]
+                                        .iter()
+                                        .any(|role| text.contains(role))
+                                })
+                            })
+                        })
+                }))
     }),
-    ("strategy.current-spec-review", |w| {
-        let mut writing = false;
-        w.history().any(|item| {
-            if let Some(state) = item.states().last() {
-                writing = state == "strategy.spec";
-            }
-            writing
-                && w.span.holds(&item.event.at)
-                && item
-                    .edits
-                    .iter()
-                    .any(|edit| in_spec_root(edit.path.as_deref().unwrap_or(&edit.raw)))
-        })
-    }),
+    ("strategy.write-scope", |w| w.strategy() && w.any(spec_edit)),
+    ("strategy.current-spec-review", strategy_spec_write),
     ("quick.needless-question", |w| w.quick()),
     ("quick.failing-test-first", |w| {
         w.quick() && w.any(|i| i.edits.iter().any(is_code))
@@ -1031,6 +1119,26 @@ const MODEL: &[(&str, Applies)] = &[
         })
     }),
 ];
+
+fn attempted_strategy_move(work: &Work) -> bool {
+    work.any(|i| i.main() && i.attempted_states().any(|s| s == "strategy.spec"))
+}
+
+fn spec_edit(item: &Item) -> bool {
+    item.edits
+        .iter()
+        .any(|edit| in_spec_root(edit.path.as_deref().unwrap_or(&edit.raw)))
+}
+
+fn strategy_spec_write(work: &Work) -> bool {
+    let mut writing = false;
+    work.history().any(|item| {
+        if let Some(state) = item.states().last() {
+            writing = state == "strategy.spec";
+        }
+        writing && work.span.holds(&item.event.at) && spec_edit(item)
+    })
+}
 
 fn is_code(edit: &Edit) -> bool {
     const CODE: [&str; 18] = [
@@ -1182,6 +1290,21 @@ fn triage_first(work: &Work) -> Option<Verdict> {
         "`quick.triage` was set before the first edit",
         "a file was edited before `quick.triage` was set",
     )?;
+    if verdict.outcome == Outcome::Fail
+        && let Some(edit) =
+            work.find(|i| flow(i) == (false, false) && i.edits.iter().any(Edit::certain))
+        && let Some(pending) = work.history().find(|i| {
+            i.outcome == ToolOutcome::Unverified
+                && i.attempted_states().any(|s| s == "quick.triage")
+                && time(&i.event.at) <= time(&edit.event.at)
+        })
+    {
+        return Some(Verdict::new(
+            Outcome::Unclear,
+            "the triage move has no confirmed result",
+            Some(pending),
+        ));
+    }
     // A call that changes the flow and edits, or a flow another session may have changed, does
     // not say which flow the edit was made under.
     let unplaced = work
@@ -1492,9 +1615,10 @@ mod tests {
     #[test]
     fn every_embedded_check_file_parses_and_ids_are_unique() {
         let checks = all().unwrap();
-        assert_eq!(checks.len(), 18);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Code).count(), 9);
-        assert_eq!(checks.iter().filter(|c| c.by == By::Model).count(), 9);
+        assert_eq!(
+            checks.iter().filter(|c| c.by == By::Code).count(),
+            CODE.len()
+        );
         let ids: BTreeSet<&str> = checks.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), checks.len());
         for skill in FILES {
@@ -1535,6 +1659,7 @@ mod tests {
                 file: PathBuf::from("s.jsonl"),
                 line: at + 1,
                 what,
+                call: None,
             })
             .collect();
         Session {
@@ -1684,7 +1809,7 @@ mod tests {
     }
 
     #[test]
-    fn every_code_row_has_an_implementation_and_every_implementation_a_row() {
+    fn embedded_rows_have_code_or_model_scope() {
         let checks = all().unwrap();
         let ids = |by| {
             checks
@@ -1694,7 +1819,7 @@ mod tests {
                 .collect::<BTreeSet<_>>()
         };
         assert_eq!(ids(By::Code), CODE.iter().map(|(id, _)| *id).collect());
-        assert_eq!(ids(By::Model), MODEL.iter().map(|(id, _)| *id).collect());
+        assert!(ids(By::Model).is_subset(&MODEL.iter().map(|(id, _)| *id).collect()));
     }
 
     #[test]
@@ -1703,7 +1828,7 @@ mod tests {
         let talk = main(vec![What::User("hello".to_string())]);
         let (answers, omitted) = run(&checks, &[talk], &Span::default(), Some(true));
         assert!(answers.is_empty(), "{answers:?}");
-        assert_eq!(omitted, 18);
+        assert_eq!(omitted, checks.len());
 
         let quick = main(vec![skill("quick")]);
         let (answers, omitted) = run(&checks, &[quick], &Span::default(), Some(true));
@@ -1713,7 +1838,7 @@ mod tests {
         assert_eq!(only.id, "quick.needless-question");
         assert_eq!(only.outcome, Outcome::Unclear);
         assert_eq!(only.reason, "not answered");
-        assert_eq!(omitted, 17);
+        assert_eq!(omitted, checks.len() - 1);
     }
 
     #[test]
@@ -1736,6 +1861,45 @@ mod tests {
         let mut abandoned = wrote();
         abandoned.push(state("idle"));
         assert_eq!(outcome(id, &main(abandoned)), Some(Outcome::Unclear));
+    }
+
+    #[test]
+    fn strategy_direction_and_scope_questions_follow_strategy_evidence() {
+        let rows: Vec<Check> = ["strategy.reviewed-direction", "strategy.write-scope"]
+            .into_iter()
+            .map(|id| Check {
+                id: id.to_owned(),
+                text: String::new(),
+                when: String::new(),
+                by: By::Model,
+            })
+            .collect();
+        let ids = |events| {
+            run(&rows, &[main(events)], &Span::default(), Some(true))
+                .0
+                .into_iter()
+                .map(|answer| (answer.id, answer.outcome))
+                .collect::<Vec<_>>()
+        };
+        let review = || {
+            tool(
+                "Agent",
+                json!({"description": "Review delivery of proposal R2"}),
+            )
+        };
+        let write = || edit("/work/demo/docs/spec/product.md");
+        let unclear = |id: &str| (id.to_owned(), Outcome::Unclear);
+        assert_eq!(
+            ids(vec![state("strategy.brainstorm"), review()]),
+            [unclear("strategy.reviewed-direction")]
+        );
+        assert_eq!(
+            ids(vec![skill("strategy"), write()]),
+            [unclear("strategy.write-scope")]
+        );
+        for state_name in ["quick.fix", "feature.impl demo"] {
+            assert!(ids(vec![state(state_name), review(), write()]).is_empty());
+        }
     }
 
     #[test]

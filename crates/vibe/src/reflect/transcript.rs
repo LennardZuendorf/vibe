@@ -3,6 +3,7 @@
 //! The transcript format is internal to Claude Code, so anything this reader
 //! does not recognise marks the session `unclear`; a caller must not read the
 //! absence of an event in such a session as proof that it did not happen.
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -29,14 +30,50 @@ pub struct Event {
     pub file: PathBuf,
     pub line: usize,
     pub what: What,
+    pub call: Option<Call>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     Skill(String),
     Tool { name: String, input: Value },
+    Result(ToolResult),
     User(String),
     Assistant(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    pub id: Option<String>,
+    name: String,
+    command: Option<String>,
+    pub outcome: ToolOutcome,
+    pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolOutcome {
+    Unverified,
+    Failed,
+    Succeeded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolResult {
+    pub id: String,
+    pub name: Option<String>,
+    pub command: Option<String>,
+    pub agent_id: Option<String>,
+    pub outcome: ToolOutcome,
+    pub text: String,
+}
+
+impl Event {
+    pub(crate) fn outcome(&self) -> ToolOutcome {
+        self.call
+            .as_ref()
+            .map_or(ToolOutcome::Succeeded, |call| call.outcome)
+    }
 }
 
 /// Record types that carry no message.
@@ -140,6 +177,7 @@ impl Reader {
     fn finish(mut self) -> Session {
         // Stable, so records of one file that share a time keep their order.
         self.session.events.sort_by(|a, b| a.at.cmp(&b.at));
+        correlate(&mut self.session.events);
         self.session
     }
 
@@ -259,7 +297,10 @@ impl Reader {
                 }
                 user(record, agent.is_some())?
             }
-            "attachment" => queued_prompt(record)?,
+            "attachment" => queued_prompt(record)?
+                .into_iter()
+                .map(without_call)
+                .collect(),
             _ if NOT_MESSAGES.contains(&kind) => return Ok(()),
             _ => return Err(format!("unknown record type `{}`", label(kind))),
         };
@@ -284,7 +325,7 @@ impl Reader {
                 record["agentId"].as_str().filter(|_| inline)
             })
             .map(str::to_owned);
-        for what in whats {
+        for (what, call) in whats {
             self.session.events.push(Event {
                 at: at.to_owned(),
                 agent: agent.clone(),
@@ -292,10 +333,54 @@ impl Reader {
                 file: path.to_path_buf(),
                 line,
                 what,
+                call,
             });
         }
         Ok(())
     }
+}
+
+/// Match a result only to a unique, earlier call in the same transcript and thread.
+fn correlate(events: &mut [Event]) {
+    let key = |event: &Event, id: &str| (event.file.clone(), event.agent.clone(), id.to_owned());
+    let mut calls = HashMap::new();
+    for (index, event) in events.iter().enumerate() {
+        if let Some(id) = event.call.as_ref().and_then(|call| call.id.as_deref()) {
+            calls
+                .entry(key(event, id))
+                .and_modify(|index| *index = None)
+                .or_insert(Some(index));
+        }
+    }
+    for index in 0..events.len() {
+        let (before, after) = events.split_at_mut(index);
+        let event = &mut after[0];
+        let What::Result(result) = &event.what else {
+            continue;
+        };
+        let Some(call_index) = calls.get(&key(event, &result.id)).copied().flatten() else {
+            continue;
+        };
+        let Some(call) = before
+            .get_mut(call_index)
+            .and_then(|earlier| earlier.call.as_mut())
+        else {
+            continue;
+        };
+        let What::Result(result) = &mut event.what else {
+            continue;
+        };
+        result.name = Some(call.name.clone());
+        result.command.clone_from(&call.command);
+        call.outcome = result.outcome;
+        call.completed_at = Some(event.at.clone());
+    }
+}
+
+type Message = (What, Option<Call>);
+
+fn without_call(what: What) -> Message {
+    (what, None)
 }
 
 /// A record type or block type, safe to repeat in a report.
@@ -306,14 +391,14 @@ fn label(kind: &str) -> String {
         .collect()
 }
 
-fn assistant(record: &Value) -> Result<Vec<What>, String> {
+fn assistant(record: &Value) -> Result<Vec<Message>, String> {
     let blocks = record["message"]["content"]
         .as_array()
         .ok_or("unknown message record shape")?;
     let mut whats = Vec::new();
     for block in blocks {
         match block["type"].as_str().unwrap_or_default() {
-            "text" => whats.push(What::Assistant(text_of(block)?)),
+            "text" => whats.push(without_call(What::Assistant(text_of(block)?))),
             "tool_use" | "server_tool_use" | "mcp_tool_use" => whats.push(tool(record, block)?),
             "thinking" | "redacted_thinking" | "fallback" | "connector_text" => {}
             other if other.ends_with("_tool_result") => {}
@@ -330,28 +415,57 @@ fn text_of(block: &Value) -> Result<String, String> {
         .ok_or_else(|| "a text block has no text".to_owned())
 }
 
-fn tool(record: &Value, block: &Value) -> Result<What, String> {
+fn tool(record: &Value, block: &Value) -> Result<Message, String> {
     let name = block["name"].as_str().ok_or("a tool call has no name")?;
     let alone = serde_json::json!({"type": record["type"], "message": {"content": [block]}});
-    Ok(match loads_in(&alone).pop() {
+    let what = match loads_in(&alone).pop() {
         Some(skill) => What::Skill(skill),
         None => What::Tool {
             name: name.to_owned(),
             input: block["input"].clone(),
         },
-    })
+    };
+    Ok((
+        what,
+        Some(Call {
+            id: block["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+            name: name.to_owned(),
+            command: block["input"]["command"]
+                .as_str()
+                .filter(|_| name == "Bash")
+                .map(str::to_owned),
+            outcome: ToolOutcome::Unverified,
+            completed_at: None,
+        }),
+    ))
 }
 
 /// Skills a slash command loads, then the words the user typed. Text the host
 /// or another agent put in a user record is neither.
-fn user(record: &Value, subagent: bool) -> Result<Vec<What>, String> {
+fn user(record: &Value, subagent: bool) -> Result<Vec<Message>, String> {
     let content = &record["message"]["content"];
     let texts = match content {
         Value::String(text) => vec![text.clone()],
         Value::Array(blocks) => texts_of(blocks)?,
         _ => return Err("unknown message record shape".to_owned()),
     };
-    if record["isMeta"] == true || record["isCompactSummary"] == true || !from_person(record) {
+    if let Some(blocks) = content.as_array()
+        && blocks.iter().any(|block| block["type"] == "tool_result")
+    {
+        return Ok(blocks
+            .iter()
+            .filter_map(|block| result(record, block))
+            .map(without_call)
+            .collect());
+    }
+    if record["isMeta"] == true
+        || record["isCompactSummary"] == true
+        || (!subagent && record["isSidechain"] == true)
+        || !from_person(record)
+    {
         return Ok(Vec::new());
     }
     let mut whats = Vec::new();
@@ -360,7 +474,53 @@ fn user(record: &Value, subagent: bool) -> Result<Vec<What>, String> {
         whats.extend(loads_in(record).into_iter().map(What::Skill));
     }
     whats.extend(prompts(texts));
-    Ok(whats)
+    Ok(whats.into_iter().map(without_call).collect())
+}
+
+fn result(record: &Value, block: &Value) -> Option<What> {
+    if block["type"] != "tool_result" {
+        return None;
+    }
+    let id = block["tool_use_id"].as_str()?.to_owned();
+    let metadata = &record["toolUseResult"];
+    let status = metadata["status"].as_str();
+    let outcome = if block["is_error"] == true
+        || metadata["interrupted"] == true
+        || metadata["exitCode"].as_i64().is_some_and(|code| code != 0)
+        || matches!(
+            status,
+            Some("failed" | "error" | "cancelled" | "killed" | "timed_out")
+        ) {
+        ToolOutcome::Failed
+    } else if metadata["backgroundTaskId"].is_string()
+        || matches!(status, Some("async_launched" | "running" | "pending"))
+        || (block["content"].is_null() && block["is_error"] != false && status != Some("completed"))
+    {
+        ToolOutcome::Unverified
+    } else {
+        ToolOutcome::Succeeded
+    };
+    let content = &block["content"];
+    let text = if let Some(text) = content.as_str() {
+        text.to_owned()
+    } else {
+        content
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|part| part["type"] == "text")
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    Some(What::Result(ToolResult {
+        id,
+        name: None,
+        command: None,
+        agent_id: metadata["agentId"].as_str().map(str::to_owned),
+        outcome,
+        text,
+    }))
 }
 
 /// The text blocks of a user message.
@@ -399,16 +559,21 @@ fn queued_prompt(record: &Value) -> Result<Vec<What>, String> {
     }
     let texts = match &queued["prompt"] {
         Value::String(text) => vec![text.clone()],
-        Value::Array(blocks) => texts_of(blocks)?,
+        Value::Array(blocks) if !blocks.iter().any(|block| block["type"] == "tool_result") => {
+            texts_of(blocks)?
+        }
+        Value::Array(_) => return Ok(Vec::new()),
         _ => return Err("unknown queued prompt shape".to_owned()),
     };
     Ok(prompts(texts).collect())
 }
 
 fn from_person(value: &Value) -> bool {
-    value["origin"]["kind"]
-        .as_str()
-        .is_none_or(|kind| kind == "human")
+    value["isSynthetic"] != true
+        && value["sourceToolAssistantUUID"].is_null()
+        && value["origin"]["kind"]
+            .as_str()
+            .is_none_or(|kind| kind == "human")
 }
 
 fn host_text(text: &str) -> bool {
@@ -416,6 +581,8 @@ fn host_text(text: &str) -> bool {
         "<local-command-",
         "<bash-",
         "<user-memory-input>",
+        "<teammate-message",
+        "<task-notification",
         "[Request interrupted",
     ]
     .iter()
@@ -465,6 +632,7 @@ mod tests {
             .events
             .iter()
             .filter(|e| e.agent.as_deref() == agent)
+            .filter(|e| !matches!(e.what, What::Result(_)))
             .map(|e| e.what.clone())
             .collect()
     }

@@ -12,7 +12,7 @@ use vibe_flow::paths::{FlowPaths, Process};
 
 use crate::reflect::checks::{self, Opened, Span};
 use crate::reflect::report::{self, Report};
-use crate::reflect::transcript::{self, Session};
+use crate::reflect::transcript::{self, Session, ToolOutcome};
 
 /// The longest encoded folder name Claude Code writes in full.
 const PROJECT_NAME: usize = 200;
@@ -311,20 +311,24 @@ fn second(at: &str) -> String {
 
 /// The time of the call that left `idle`. The ledger is stamped when the move is made, which can
 /// be seconds after the transcript stamped the call.
-fn opening_call(sessions: &[Session], opening: &Opening, stamp: &str) -> Option<String> {
+fn opening_call<'a>(session: &'a mut Session, opening: &Opening, stamp: &str) -> Option<&'a str> {
     let after = opening.after.as_deref().map(second);
-    sessions
-        .iter()
-        .filter(|s| s.id == opening.session)
-        .flat_map(|s| &s.events)
+    let event = session
+        .events
+        .iter_mut()
         .filter(|e| {
             let at = second(&e.at);
             at <= second(stamp)
                 && after.as_ref().is_none_or(|after| at >= *after)
                 && checks::sets_state(e, &opening.state)
         })
-        .max_by_key(|e| checks::time(&e.at))
-        .map(|e| e.at.clone())
+        .max_by_key(|e| checks::time(&e.at))?;
+    // The ledger itself observed the opening even if the host omitted the call's result.
+    if let Some(call) = &mut event.call {
+        call.outcome = ToolOutcome::Succeeded;
+        call.completed_at = None;
+    }
+    Some(&event.at)
 }
 
 /// The time of the call that is returning the flow to `idle`, when it is the last thing any
@@ -387,9 +391,10 @@ fn latest(env: &Env, root: &Path) -> Result<(Vec<Session>, Span), Failure> {
     let config = config_dir(env)?;
     let mut sessions: Vec<Session> = ids.iter().map(|id| transcript::read(&config, id)).collect();
     if let (Some(opening), Some(stamp)) = (&opening, span.from.as_deref())
-        && let Some(at) = opening_call(&sessions, opening, stamp)
+        && let Some(session) = sessions.iter_mut().find(|s| s.id == opening.session)
+        && let Some(at) = opening_call(session, opening, stamp)
     {
-        span.from = Some(at);
+        span.from = Some(at.to_owned());
     }
     if let Some(at) = running_wrap_up(env, &sessions, &span) {
         span.to = Some(at);

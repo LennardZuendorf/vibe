@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::checks::{self, Answer, By, Check, Outcome, Span};
-use super::transcript::{Event, Session, What};
+use super::transcript::{Event, Session, ToolOutcome, What};
 
 const MAX_EXCERPTS: usize = 80;
 const MAX_EXCERPT_CHARS: usize = 160;
@@ -47,17 +47,48 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 fn excerpt(event: &Event) -> Option<Excerpt> {
+    let reference = |id: &str| clip(id, 36);
     let text = match &event.what {
         What::User(text) => format!("user: {text}"),
         What::Assistant(text) => format!("assistant: {text}"),
         What::Skill(name) => format!("skill: {name}"),
+        What::Result(result) => {
+            let name = result.name.as_deref()?;
+            if !matches!(name, "Agent" | "Task" | "Workflow" | "Bash" | "TaskOutput") {
+                return None;
+            }
+            let status = match result.outcome {
+                ToolOutcome::Succeeded => "returned",
+                ToolOutcome::Failed => "failed",
+                ToolOutcome::Unverified => "unverified",
+            };
+            if name == "Bash"
+                && status == "returned"
+                && !result
+                    .command
+                    .as_deref()
+                    .is_some_and(checks::runs_spec_review)
+            {
+                return None;
+            }
+            let actor = result
+                .agent_id
+                .as_deref()
+                .map_or_else(String::new, |id| format!(" agent {}", reference(id)));
+            format!(
+                "{name} [{id}]{actor} {status}: {text}",
+                id = reference(&result.id),
+                text = result.text
+            )
+        }
         What::Tool { name, input } => {
             let key = match name.as_str() {
                 "Bash" => "command",
                 "Edit" | "Write" | "MultiEdit" => "file_path",
                 "NotebookEdit" => "notebook_path",
                 "Skill" => "skill",
-                "Agent" | "Task" => "description",
+                "Agent" | "Task" | "Workflow" => "description",
+                "TaskOutput" => "task_id",
                 "AskUserQuestion" => "questions",
                 _ => return None,
             };
@@ -65,7 +96,21 @@ fn excerpt(event: &Event) -> Option<Excerpt> {
             let value = value
                 .as_str()
                 .map_or_else(|| value.to_string(), str::to_owned);
-            format!("{name}: {value}")
+            match event.call.as_ref() {
+                Some(call) => {
+                    let id = call.id.as_deref().map_or_else(|| "?".to_owned(), reference);
+                    let status = match call.outcome {
+                        ToolOutcome::Succeeded => "",
+                        ToolOutcome::Failed => " failed",
+                        ToolOutcome::Unverified => " unverified",
+                    };
+                    let resume = input["resume"].as_str().map_or_else(String::new, |agent| {
+                        format!(" resuming agent {}", reference(agent))
+                    });
+                    format!("{name} [{id}]{status}{resume}: {value}")
+                }
+                None => format!("{name}: {value}"),
+            }
         }
     };
     let who = event.agent.as_ref().map_or("", |_| "subagent ");
@@ -104,7 +149,15 @@ fn excerpts(sessions: &[Session], span: &Span, answers: &[Answer]) -> (Vec<Excer
             }
             let rank = match (cited, &event.what) {
                 (true, _) => 0,
-                (false, What::User(_)) => 1,
+                (false, What::User(_)) if event.agent.is_none() => 1,
+                (false, What::Result(result))
+                    if matches!(
+                        result.name.as_deref(),
+                        Some("Agent" | "Task" | "Workflow" | "TaskOutput")
+                    ) =>
+                {
+                    1
+                }
                 _ => 2,
             };
             Some((rank, at, excerpt(event)?))
@@ -232,7 +285,8 @@ impl Report {
         }
         if !questions.is_empty() {
             out += &format!(
-                "Give the open questions and excerpts to one small subagent. Save its answers as \
+                "Give the open questions and excerpts to one small subagent. Keep answers unclear \
+                 when the relevant result, revision, or literal human reply cannot be verified. Save its answers as \
                  [{{\"id\",\"outcome\",\"excerpt\",\"reason\"}}], then run:\n  \
                  vibe reflect answer {} --file <answers.json>\n  \
                  (add --self if you answered them yourself)\n",

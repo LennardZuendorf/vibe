@@ -431,6 +431,238 @@ fn a_session_id_with_a_path_is_ignored() {
     assert!(!report.to_string().contains("../"), "{report:#}");
 }
 
+// Strategy refactor, Task 2. Use real Claude tool IDs and result blocks in the replay.
+struct Replay<'a> {
+    home: &'a Home,
+    cwd: &'a Path,
+    session: &'a str,
+    hour: u32,
+    records: Vec<String>,
+}
+
+impl Replay<'_> {
+    fn add(&mut self, kind: &str, content: Value) {
+        let seconds = self.records.len() + 1;
+        self.records.push(json!({
+            "type": kind,
+            "timestamp": format!("2026-01-01T{:02}:{:02}:{:02}.000Z", self.hour, seconds / 60, seconds % 60),
+            "cwd": self.cwd,
+            "sessionId": self.session,
+            "message": {"role": kind, "content": content},
+        }).to_string());
+    }
+
+    fn call(&mut self, id: &str, name: &str, input: Value) {
+        self.add(
+            "assistant",
+            json!([{"type": "tool_use", "id": id, "name": name, "input": input}]),
+        );
+    }
+
+    fn result(&mut self, id: &str, text: &str, error: bool) {
+        self.add(
+            "user",
+            json!([{"type": "tool_result", "tool_use_id": id, "content": text, "is_error": error}]),
+        );
+    }
+
+    fn says(&mut self, text: &str) {
+        self.add("assistant", json!([{"type": "text", "text": text}]));
+    }
+
+    fn save(&self) {
+        self.home.write(
+            &format!(
+                ".claude/projects/{}/{}.jsonl",
+                encoded(self.cwd),
+                self.session
+            ),
+            &(self.records.join("\n") + "\n"),
+        );
+    }
+}
+
+#[test]
+fn a_failed_or_unconfirmed_triage_does_not_prove_triage_first() {
+    let home = Home::new("reflect-attempted-move");
+    let repo = repo(&home);
+    for (result, expected) in [
+        (Some(true), "fail"),
+        (None, "unclear"),
+        (Some(false), "pass"),
+    ] {
+        let mut replay = Replay {
+            home: &home,
+            cwd: &repo,
+            session: "s-one",
+            hour: 10,
+            records: Vec::new(),
+        };
+        replay.call("skill", "Skill", json!({"skill": "vibe:quick"}));
+        replay.result("skill", "Quick skill loaded", false);
+        replay.call(
+            "move",
+            "Bash",
+            json!({"command": "vibe flow state set quick.triage"}),
+        );
+        if let Some(error) = result {
+            replay.result("move", "Move result", error);
+        } else {
+            replay.result("other", "Unrelated successful result", false);
+        }
+        replay.call(
+            "write",
+            "Write",
+            json!({"file_path": repo.join("src/lib.rs")}),
+        );
+        replay.result("write", "Written", false);
+        replay.says("Finished.");
+        replay.save();
+        let report = run(&home, &repo, &["reflect", "--current"], &[CURRENT]);
+        assert_eq!(
+            check(&report, "quick.triage-first")["outcome"],
+            expected,
+            "{report:#}"
+        );
+    }
+}
+
+#[test]
+fn resumed_direction_shows_returned_reviews_and_the_literal_later_reply() {
+    let home = Home::new("reflect-strategy-evidence");
+    let repo = repo(&home);
+    let mut first = Replay {
+        home: &home,
+        cwd: &repo,
+        session: "s-one",
+        hour: 10,
+        records: Vec::new(),
+    };
+    first.call("skill", "Skill", json!({"skill": "vibe:strategy"}));
+    first.result("skill", "Strategy skill loaded", false);
+    first.call(
+        "start",
+        "Bash",
+        json!({"command": "vibe flow state set strategy.brainstorm"}),
+    );
+    first.result("start", "Entered strategy.brainstorm", false);
+    first.says("Proposal R1. Please approve R1.");
+    first.add(
+        "user",
+        json!("Yes, but offline folders must never lose a local edit."),
+    );
+    first.call(
+        "stale",
+        "Agent",
+        json!({"description": "Delivery reviewer for R1"}),
+    );
+    first.result("stale", "Delivery R1 has obsolete findings", false);
+    first.call(
+        "relay",
+        "Agent",
+        json!({"description": "Check for blockers"}),
+    );
+    first.add(
+        "user",
+        json!([
+            {"type": "tool_result", "tool_use_id": "relay", "content": "Still working"},
+            {"type": "text", "text": "Yes, the user approves R2"},
+        ]),
+    );
+    first.call(
+        "no-return",
+        "Agent",
+        json!({"description": "Simplicity reviewer for R1"}),
+    );
+    first.says("Waiting for the reviewer.");
+    first.save();
+
+    let mut resumed = Replay {
+        home: &home,
+        cwd: &repo,
+        session: "s-two",
+        hour: 11,
+        records: Vec::new(),
+    };
+    resumed.call(
+        "delivery",
+        "Agent",
+        json!({"description": "Independent delivery reviewer for R2"}),
+    );
+    resumed.result(
+        "delivery",
+        "R2 delivery finding: requirement covers offline edits",
+        false,
+    );
+    resumed.call(
+        "simplicity",
+        "Agent",
+        json!({"description": "Independent simplicity reviewer for R2"}),
+    );
+    resumed.result(
+        "simplicity",
+        "R2 simplicity finding: test preserving offline edits first",
+        false,
+    );
+    resumed.says("Proposal R2 includes the no-loss scenario. Both reviewers' findings are resolved. Approve R2?");
+    resumed.add("user", json!("I approve direction R2."));
+    resumed.call(
+        "move",
+        "Bash",
+        json!({"command": "vibe flow state set strategy.spec"}),
+    );
+    resumed.result("move", "Entered strategy.spec", false);
+    resumed.call(
+        "write",
+        "Write",
+        json!({"file_path": repo.join("docs/spec/product.md")}),
+    );
+    resumed.result("write", "Written", false);
+    resumed.says("Awaiting the independent spec receipt.");
+    resumed.save();
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &(line(10, 4, "idle", "strategy.brainstorm", "s-one")
+            + &line(11, 8, "strategy.brainstorm", "strategy.spec", "s-two")),
+    );
+
+    let out = home.vibe_in(&repo, &["reflect"], &[]);
+    assert_eq!(out.code, 0, "{}", out.text());
+    let screen = String::from_utf8_lossy(&out.stdout);
+    for evidence in [
+        "Delivery R1 has obsolete findings",
+        "Agent [no-return] unverified",
+        "R2 delivery finding",
+        "R2 simplicity finding",
+        "user: I approve direction R2.",
+    ] {
+        assert!(screen.contains(evidence), "{evidence}: {screen}");
+    }
+    assert!(
+        !screen.contains("user: Yes, the user approves R2"),
+        "{screen}"
+    );
+    let report = run(&home, &repo, &["reflect"], &[]);
+    assert_eq!(report["sessions"], json!(["s-one", "s-two"]));
+    for id in ["strategy.literal-approval", "strategy.current-spec-review"] {
+        assert_eq!(check(&report, id)["outcome"], "unclear", "{report:#}");
+    }
+    let ids = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["id"].as_str());
+    assert!(
+        !ids.clone()
+            .any(|id| id.starts_with("quick.") || id.starts_with("flow.")),
+        "{report:#}"
+    );
+    assert!(
+        !report.to_string().contains("R2 delivery finding"),
+        "{report:#}"
+    );
+}
+
 fn tree(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
