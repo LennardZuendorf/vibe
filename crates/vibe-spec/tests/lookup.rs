@@ -310,3 +310,41 @@ fn a_folder_is_owned_by_a_glob_over_its_contents() {
     assert_eq!(paths_of(&v), ["docs/spec/contexts/billing/README.md"]);
     assert_eq!(v["unowned"], json!([]));
 }
+
+#[cfg(unix)]
+#[test]
+fn an_in_project_symlink_is_looked_up_as_its_target() {
+    let p = fixture("lookup-symlink");
+    write(&p, "src/billing/a.rs", "\n");
+    std::os::unix::fs::symlink("billing", p.join("src/link")).unwrap();
+    let target = lookup(&p, &["src/billing/a.rs"]);
+    assert!(
+        paths_of(&target).contains(&"docs/spec/contexts/billing/README.md"),
+        "{target}"
+    );
+    let linked = lookup(&p, &["src/link/a.rs"]);
+    assert_eq!(
+        linked, target,
+        "a link inside the project resolves to its target"
+    );
+    assert_eq!(linked["unowned"], json!([]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_that_leaves_the_project_is_refused() {
+    let p = fixture("lookup-symlink-out");
+    let outside = vibe_core::testscratch::scratch("vibe-spec-test", "lookup-outside");
+    write(&outside, "a.rs", "\n");
+    write(&p, "src/keep.rs", "\n");
+    std::os::unix::fs::symlink(&outside, p.join("src/out")).unwrap();
+    for path in ["src/out/a.rs", "../x.rs"] {
+        let out = spec(&p, &["for", path], &[]);
+        assert_eq!(out.code, 2, "{path}: {}", out.text());
+        assert!(
+            out.stderr.contains("outside the project"),
+            "{path}: {}",
+            out.stderr
+        );
+    }
+}
