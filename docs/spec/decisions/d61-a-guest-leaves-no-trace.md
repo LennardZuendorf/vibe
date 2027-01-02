@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # D61 — A guest leaves no trace
@@ -33,3 +33,5 @@ Amends [D56](d56-the-spec-is-context.md): a missing spec root means guest mode.
 still write `.vibe/run/` into the repository.
 
 **Amended by [D65](d65-task-runs-end-to-end.md):** one exception, decided by the maintainer: the design and plan of a task are local files in `docs/superpowers/`. The agent adds that folder to the clone's own `.git/info/exclude`. They are never committed there, and shared ignore files stay untouched.
+
+**Amended by [D69](d69-instruct-injects-root-rules.md):** D69 separates "vibe set up without a spec" and "global spec outside the repository" from guest. This no-footprint rule still covers every repository that has not adopted vibe.

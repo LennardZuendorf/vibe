@@ -19,3 +19,6 @@ updated: 2027-01-02
 **Status.** The workflow ownership principle is built for Quick and Strategy. Task and Config ownership, expanded Strategy orchestration, Vibe coordination and the narrower `flow` skill are planned. Until their transfers ship, `feature.*` and `setup.*` still get their orders from `flow`.
 
 The [Workflow Surface](../parts/flow/flows/workflow-surface.md) shows routing, reviews and handoff. This decision amends [D12](d12-orders-in-the-skill.md) so the linked skill is the state's workflow.
+
+**Amended by [D69](d69-instruct-injects-root-rules.md):** `instruct` is shared infrastructure too. Injection hooks are its
+domain; guard and gate hooks stay with Flow. Not built.

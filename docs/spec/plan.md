@@ -12,6 +12,8 @@ vibe stays a thin layer around the agents you already use. The host does the wor
 
 Memory comes first. A repository keeps its durable knowledge in one place, in domain terms, and an agent finds the part that covers the code it edits. The spec holds facts and agreements; tasks and status stay outside it.
 
+Rules reach every session. Each agent session will get root rules that fit its folder, also in a repository you may not edit ([D69](decisions/d69-instruct-injects-root-rules.md), not built).
+
 Work runs end to end. In your session, one approval takes a feature from a brief to a pull request. Later you can brief it, leave, and come back to checked work or one clear question.
 
 Trust comes from proof. Checks run, something that did not write the change reviews it, and evals measure whether vibe helps more than a plain agent.

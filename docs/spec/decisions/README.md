@@ -1,6 +1,6 @@
 ---
 type: hub
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Decisions
@@ -52,6 +52,7 @@ Index of the live decisions; each is its own note in this folder. A replaced dec
 - [D66 — Orchestrator first, roles from instructions](d66-orchestrator-first.md)
 - [D67 — Debug is diagnosis only](d67-debug-is-diagnosis.md)
 - [D68 — Flow is infrastructure, workflows are the skills](d68-flow-is-infrastructure.md)
+- [D69 — instruct injects root rules](d69-instruct-injects-root-rules.md)
 
 ## Retired
 

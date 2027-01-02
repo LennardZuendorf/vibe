@@ -1,6 +1,6 @@
 ---
 type: question
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Open — what still keeps agents off vibe
@@ -17,11 +17,7 @@ has `--local` import `AGENTS.md` from `CLAUDE.md`.
 
 - At `idle` the per-turn text says to pick a flow state and warns of drift. It never names the skill.
 - A hook cannot change your first message. It can only add context.
-- Codex runs no hook until you trust it in `/hooks`. So the files carry the rule; hooks repeat it.
-
-Recommended: send the `vibe:route` block at session start in every adopted repo, and replace the
-idle text with one line that says to invoke `vibe`. The second changes
-[D58](../decisions/d58-present-everywhere.md), which wants the prompt hook silent at `idle`.
+- Codex runs no hook until you trust it in `/hooks`. So the files carry the rule. A hook adds the case block and repeats none of it ([D69](../decisions/d69-instruct-injects-root-rules.md), not built).
 
 ## Other
 
