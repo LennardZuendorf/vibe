@@ -35,8 +35,7 @@ struct Skill {
 /// scripts are not referenced at runtime.
 /// `flow`: the state machine, the content and reference data the flow reads, and the builder agent. `tests/`
 /// is source-only: `SKILL.md` calls `vibe flow …`, which the binary serves.
-/// `strategy`: the entry arc that writes the rules; no more than its `SKILL.md` and checks, because
-/// the states it runs are served by `vibe flow …`.
+/// `strategy`: the entry arc that writes the rules, its checks and independent reviewer prompts.
 /// `quick`: the entry arc for a bounded change without a spec root.
 /// `review`: the skill is also the engine's single source: `brief.rs` embeds it and reads
 /// its fenced sections when building a brief, and the README explains the capability to a human.
@@ -85,7 +84,12 @@ const SKILLS: &[Skill] = &[
         name: "strategy",
         dir: "strategy",
         source: "strategy",
-        allow: &["SKILL.md", "checks.md"],
+        allow: &[
+            "SKILL.md",
+            "checks.md",
+            "reference/delivery.md",
+            "reference/simplicity.md",
+        ],
     },
     Skill {
         name: "quick",

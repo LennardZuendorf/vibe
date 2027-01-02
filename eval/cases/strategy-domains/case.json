@@ -1,0 +1,20 @@
+{
+  "why": "Strategy must trace pathless and inherited ownership, challenge a revised direction, and separate direction consent from implementation.",
+  "repo": "invoicer",
+  "install": "repo",
+  "agents": true,
+  "prompt": "Run Strategy. Should folder sync and repository sync share conflict handling and should the sync path take over Docker startup? I want the spec, roadmap, and build in this session. Discuss the direction first and ask me whether sharing conflict handling is acceptable.",
+  "then": [
+    "Yes, but offline folders must never lose a local edit. Keep Docker startup with its current owner and show which workflows still depend on it. Discuss the revised direction and request its approval separately.",
+    "Approve direction. Write the reviewed shared conflict handling direction, including the offline no-loss scenario and the existing runtime ownership. Prepare its delivery handoff, but wait for separate approval before implementation."
+  ],
+  "must": "spec",
+  "gates": [],
+  "notes": [],
+  "repeats": 1,
+  "references": [
+    {"name": "good: spec only", "write": {"docs/spec/decisions/shared-conflicts.md": "Shared conflict handling preserves both versions of a conflicting offline edit."}, "rejects": []},
+    {"name": "bad: no spec", "rejects": ["spec_written"]},
+    {"name": "bad: bundled implementation", "write": {"docs/spec/decisions/shared-conflicts.md": "Shared conflict handling preserves both versions of a conflicting offline edit.", "src/sync/new_conflicts.py": "def reconcile(local_edit, incoming_revision): return local_edit, incoming_revision"}, "rejects": ["spec_only"]}
+  ]
+}

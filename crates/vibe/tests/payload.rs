@@ -425,7 +425,7 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             "`task`",
         ),
         (
-            "Change direction, principles, requirements, decisions or other spec rules, or settle a tension note. A request that states new behaviour is `quick`, which may update that requirement.",
+            "Change direction, principles, requirements, decisions or an inherited boundary, or settle a tension. The direct Quick requirement exception still applies.",
             "`strategy`",
         ),
         (
@@ -452,6 +452,15 @@ fn task_to_pr_installed_router_keeps_standalone_routes() {
             .collect();
         assert_eq!(found, [capability], "{request}");
     }
+    // Strategy refactor Task 1: resume first, then resolve inherited rules before feature intent.
+    let route = |owner| {
+        routes
+            .iter()
+            .position(|(_, capability)| *capability == owner)
+    };
+    assert!(route("`strategy`").unwrap() < route("`task`").unwrap());
+    assert!(root.contains("vibe flow state set strategy.brainstorm"));
+    assert!(root.contains("ordinary `feature.design` entry"));
     // D65: planning a feature starts in `task`, not in the flow arc.
     assert!(
         !routes
@@ -637,6 +646,23 @@ fn skills_copied_not_symlinked() {
             &fs::read(repo.join(source)).unwrap(),
             "{shipped} differs from {source}"
         );
+    }
+}
+
+#[test]
+fn strategy_review_prompts_ship_beside_the_skill() {
+    // Strategy refactor Task 1: a host can independently dispatch either review from its install.
+    let (_home, dir) = materialized("strategy-review-prompts");
+    let tree = snapshot(&dir);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for host in ["claude", "codex", "droid"] {
+        for name in ["delivery.md", "simplicity.md"] {
+            let path = format!("strategy/reference/{name}");
+            let Some(Entry::File { bytes, .. }) = tree.get(&format!("{host}/skills/{path}")) else {
+                panic!("{host}: missing {path}");
+            };
+            assert_eq!(bytes, &fs::read(repo.join(&path)).unwrap(), "{host}/{path}");
+        }
     }
 }
 

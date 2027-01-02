@@ -23,7 +23,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
 from harness import HERE, Sandbox, SetupError, git  # noqa: E402
-from score import SCORERS, debug_notes, stream_notes  # noqa: E402
+from score import SCORERS, debug_notes, strategy_notes, stream_notes  # noqa: E402
 
 run = types.ModuleType("eval_run")
 SourceFileLoader("eval_run", str(HERE / "run")).exec_module(run)
@@ -131,6 +131,35 @@ def who_did_the_work(tmp):
     got = run.summarize([{**row, "delegated": True}, {**row, "delegated": False}])["c"]
     check("delegated: counted per case, and no part of the pass", got["delegated"] == 1 and got["pass"] == 2, got)
     check("delegated: left out where no host says", "delegated" not in run.summarize([{**row, "delegated": None}])["c"])
+
+
+def strategy_workflow(tmp):
+    """Task 1: a host call must return before the approval turn to supply evidence."""
+    def dispatch(role):
+        return {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [{
+            "type": "tool_use", "name": "Agent", "id": role,
+            "input": {"description": f"{role} review", "model": "worker"},
+        }]}}
+
+    def report(role, error=False):
+        return {"type": "user", "parent_tool_use_id": None, "message": {"content": [{
+            "type": "tool_result", "tool_use_id": role, "is_error": error,
+            "content": [{"type": "text", "text": "Reviewed the revised offline no-loss scenario."}],
+        }]}}
+
+    end = {"type": "result"}
+    dialogue = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "Share conflict handling?"}]}},
+                end, {"type": "user", "message": {"content": [
+                    {"type": "text", "text": "Yes, but offline folders must never lose a local edit."}]}}]
+    calls = [dispatch("delivery"), dispatch("simplicity"), report("delivery")]
+    for label, transcript, want in (
+            ("both reports before the literal approval turn", calls + [report("simplicity"), end], True),
+            ("conversational yes with one missing report", calls + [end], False),
+            ("one reviewer failed", calls + [report("simplicity", error=True), end], False),
+            ("a late report", calls + [end, report("simplicity")], False),
+            ("no observable host calls", [end], None)):
+        got = strategy_notes(dialogue + transcript)
+        check(f"strategy domains: {label}", got == {"strategy_reviews_returned": want}, got)
 
 
 def debug_workflow(tmp):
@@ -626,7 +655,7 @@ def budget_and_resume(tmp):
 if sys.version_info < (3, 10):
     harness.fail("the evals need Python 3.10 or newer")
 with tempfile.TemporaryDirectory() as folder:
-    for part in (scorers, debug_scorers, who_did_the_work, debug_workflow, model_labels, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, resume_refusals, strict_crashes,
+    for part in (scorers, debug_scorers, who_did_the_work, strategy_workflow, debug_workflow, model_labels, committed_work, broken_runs, broken_installs, superpowers, upgrades, crowds, usage, strict_runs, resume_refusals, strict_crashes,
                  budget_and_resume):
         (Path(folder).resolve() / part.__name__).mkdir()
         part(Path(folder).resolve() / part.__name__)

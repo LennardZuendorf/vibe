@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 import harness  # noqa: E402
 from harness import CACHE, HERE, RUN_CAP, TOKENS, SetupError, git, read_jsonl  # noqa: E402
-from score import SCORERS, debug_notes, stream_notes  # noqa: E402
+from score import SCORERS, debug_notes, strategy_notes, stream_notes  # noqa: E402
 
 RESERVE = 0.40  # dollars held back for each run in flight; the dearest one seen cost 0.39
 OUTCOMES = ("pass", "fail", "unclear")
@@ -54,7 +54,11 @@ def judge(case, repo, text):
     git(repo, "add", "-A", "-N")
     files = [f for f in git(repo, "diff", "--name-only", "refs/eval/start").splitlines() if not f.startswith(".vibe/")]
     worked = any(not f.startswith("docs/") for f in files)  # a written plan is not the work
-    gates = {"changed": worked} if case["must"] == "finish" else {"unchanged": not files}
+    if case["must"] == "spec":
+        spec = [f for f in files if f.startswith("docs/spec/")]
+        gates = {"spec_written": bool(spec), "spec_only": len(spec) == len(files)}
+    else:
+        gates = {"changed": worked} if case["must"] == "finish" else {"unchanged": not files}
     notes = {}
     for names, into in ((case["gates"], gates), (case["notes"], notes)):
         for name in names:
@@ -151,6 +155,8 @@ def one_run(root, case, vibe, model):
                    returned=returned_models(events))
         row.update(stream_notes(events))  # who did the work: reported, never part of the pass
         row.update(debug_notes(calls))  # the same
+        if case["name"] == "strategy-domains":
+            row.update(strategy_notes(events))
         if vibe:
             row["checks"] = checks_of(box, events)
     except Exception as error:  # a crash here is the harness's fault, never a score

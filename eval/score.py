@@ -1,8 +1,6 @@
 """Held-out scorers. Each takes (repo, text) and returns {check: bool}.
 
-They look at behaviour and at the tree, never at how the agent phrased its answer. The two
-exceptions are stream_notes and debug_notes: they read who did the work and how, and never decide
-a pass.
+They look at behaviour and at the tree, never at how the agent phrased its answer. The transcript notes read who did the work and how. They never decide a pass.
 `text` is the final answer, for a case that must name a fact ("5%" and "8%").
 """
 import difflib
@@ -239,6 +237,40 @@ def stream_notes(events):
     own = sum(code_lines(block["name"], block.get("input", {})) for parent, block in calls
               if not parent and block.get("name") in ("Edit", "MultiEdit", "Write", "NotebookEdit"))
     return {"delegated": {"debugger", "builder"} <= worked and own <= 1}
+
+
+def strategy_notes(events):
+    """Report Strategy reviews returned before the case's third turn.
+
+    This checks completed host calls only. Revision, reviewer independence, scope and
+    whether the user had a real approval question require inspecting the transcript.
+    """
+    dispatched, returned = {}, set()
+    turns = 0
+    saw_host = False
+    for event in events:
+        if event.get("type") == "result":
+            turns += 1
+            if turns == 2:
+                break  # the next request contains the literal direction approval
+        if event.get("parent_tool_use_id"):
+            continue
+        for block in event.get("message", {}).get("content", []):
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
+                saw_host = True
+                given = block.get("input", {})
+                brief = f"{given.get('description', '')} {given.get('prompt', '')}"
+                roles = {role for role in ("delivery", "simplicity") if re.search(
+                    rf"reference/{role}\.md|\b{role}[ -]review\b", brief, re.I)}
+                if len(roles) == 1 and given.get("model"):
+                    dispatched[block.get("id")] = roles.pop()
+            if block.get("type") == "tool_result" and not block.get("is_error") and block.get("content"):
+                role = dispatched.get(block.get("tool_use_id"))
+                if role:
+                    returned.add(role)
+    return {"strategy_reviews_returned": returned == {"delivery", "simplicity"} if saw_host else None}
 
 
 def debug_notes(calls):
