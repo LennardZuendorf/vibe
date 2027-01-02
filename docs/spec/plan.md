@@ -3,7 +3,7 @@ type: hub
 scope: implementation
 covers: direction, decisions
 children: [concepts/product-milestones.md, tech/evals.md, decisions/README.md, questions/adherence-follow-ups.md]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # vibe — Plan
@@ -28,7 +28,7 @@ Trust comes from proof. Checks run, something that did not write the change revi
 Shipped skill, template and `CLAUDE.md`/`AGENTS.md` text still describe the old behaviour:
 for example fixed model names. The review models in D66 are today's code.
 
-The per-state orders of `quick` and `strategy` now sit in their own skills; the `feature.*` and `setup.*` orders still sit in the `flow` skill, which [D68](decisions/d68-flow-is-infrastructure.md) moves into the workflow skills as a later change.
+Quick and Strategy own their per-state orders today. Under the [planned ownership transfers](decisions/d68-flow-is-infrastructure.md), Task takes `feature.*` and Config takes `setup.*`. Flow keeps each procedure until its owner takes over.
 
 This plan holds no milestones, backlog or feature status ([D56](decisions/d56-the-spec-is-context.md)).
 Issues and `vibe-spec feature status` answer those. The [product milestones](concepts/product-milestones.md)
