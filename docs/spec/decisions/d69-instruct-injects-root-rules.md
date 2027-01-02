@@ -34,7 +34,9 @@ repository. When unsure, use vibe.
   works without any hook. The core holds the full boundary rule: what goes through vibe, what does not,
   and that when unsure the session uses vibe. A hook adds the block for the detected case, with only
   what differs per folder, and writes nothing into a repository. No text appears in both. The case
-  table describes behaviour, not block text.
+  table describes behaviour, not block text. OpenCode and Hermes have no global instruction file
+  ([adapter contract](../platform/adapter-contract.md)), so they get the core through their shim or
+  hook and the hook-free guarantee does not hold there.
 - *Timing and proof.* The rules of [D58](d58-present-everywhere.md) stay. A hook makes no network
   call and starts no process. The prompt hook must stay silent at `idle`; today it still prints there.
   The captured first request is the proof. A failing hook does not stop the session.
@@ -65,4 +67,6 @@ whatever its version, and the guest case still needs the `.vibe/run/` fix of D61
 and so whether the no-footprint rule of [D61](d61-a-guest-leaves-no-trace.md) covers it (the
 global-spec case raises the same point). For a session that starts in a parent folder with several
 repositories, which event delivers the case block and how differing cases fit the budget
-([D57](d57-claude-code-cloud-install.md)).
+([D57](d57-claude-code-cloud-install.md)). Who registers flow's per-turn orders: flow is
+infrastructure ([D68](d68-flow-is-infrastructure.md)), only workflows register, and the flow provider
+of [D22](d22-provider-payload-contract.md) ends when `instruct` ships.
