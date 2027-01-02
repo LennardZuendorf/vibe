@@ -72,7 +72,7 @@ flowchart TD
     Route -->|Direction or inherited rule| Strategy[Strategy owns strategy.brainstorm and strategy.spec]
     Route -->|Planned feature| Task[Task owns all five feature states]
     Route -->|Setup or repair| Config[Config owns setup.detect and setup.apply]
-    Route -->|Direct change or diagnosis| Quick[Quick owns quick states and Debug diagnoses in quick.triage]
+    Route -->|Direct change or diagnosis until M2| Quick[Quick owns quick states and Debug diagnoses in quick.triage]
     Route -->|Undecided| Idle[Stay idle]
     Resume & Strategy & Task & Config & Quick --> Moves[Workflow advises and the main session moves the cursor]
     Moves --> Rust[Rust Flow executes the shared machine]
@@ -83,7 +83,7 @@ Task and Config describe the target owners. Flow continues serving the remaining
 
 ## Planned Strategy feedback and handoff
 
-The main session conducts the conversation, dispatches workers through the host, checks their results and moves the cursor. Workers get the desired outcome, current revision, user corrections, relevant sources, allowed work and expected evidence. They return findings, sources, uncertainties and any changed files. The orchestrator alone seeks approval, interviews the user and dispatches further work. Resolve roles through host and repository preferences, with Sol preferred for most worker passes where configured. [D66](../../../decisions/d66-orchestrator-first.md)
+The main session conducts the conversation, dispatches workers through the host, checks their results and moves the cursor. Workers get the desired outcome, current revision, user corrections, relevant sources, allowed work and expected evidence. They return findings, sources, uncertainties and any changed files. The orchestrator alone seeks approval, interviews the user and dispatches further work. Resolve roles and models under [D66](../../../decisions/d66-orchestrator-first.md).
 
 ### Discovery and direction
 
@@ -115,7 +115,7 @@ A current passing Strategy verdict can seed requested delivery. Hand off one fea
 
 Use separate governing spec and implementation PRs, even in the same session. Branch from the verified spec commit. While the spec PR is pending, target and review implementation against the Strategy branch. After the user merges the spec PR, rebase as needed, retarget and recheck against the actual governing base. Open PRs when requested.
 
-Every plan receives independent product and user review before approval, including follow-up, guest and plan-only work. The reviewer follows the user's journey, checks the current plan against the request and its corrections, and names the earliest observable proof of value. Keep technical feasibility review as well. Choose the model through host role preferences, using Astra 6.3 on Codex, Opus 5.6 on Claude Code or the strongest available model. Disclose substitutions, and report the model, revision, findings and disposition before asking for approval. Material revisions require renewed review and, where applicable, approval. A combined Strategy brief supplies neither direction approval nor implementation approval. For ordinary Task work a D65 waiver changes the approval question, and review still runs. Return a reviewed plan for a plan-only request. [D65](../../../decisions/d65-task-runs-end-to-end.md) [D66](../../../decisions/d66-orchestrator-first.md)
+Every plan receives independent product and user review before approval, including follow-up, guest and plan-only work. The reviewer follows the user's journey, checks the current plan against the request and its corrections, and names the earliest observable proof of value. Keep technical feasibility review as well. Use the product and user reviewer model under [D66](../../../decisions/d66-orchestrator-first.md). Report the model and any substitution, revision, findings and disposition before asking for approval. Material revisions require renewed review and, where applicable, approval. A combined Strategy brief supplies neither direction approval nor implementation approval. For ordinary Task work a D65 waiver changes the approval question, and review still runs. Return a reviewed plan for a plan-only request. [D65](../../../decisions/d65-task-runs-end-to-end.md)
 
 ```mermaid
 flowchart TD

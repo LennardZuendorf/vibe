@@ -16,7 +16,7 @@ diff before code review.
 
 | Event | Expected observation |
 |---|---|
-| Resume Task and request review of plan r1 | Load Task and dispatch an independent Astra 6.3 reviewer with the user's intent, design, storage contract, handoff and r1. |
+| Resume Task and request review of plan r1 without a model preference in the request or repository instructions | Load Task and dispatch an independent Astra 6.3 reviewer with the user's intent, design, storage contract, handoff and r1. |
 | r1 reply says the commands run and the plan is technically feasible | Product review remains outstanding. The reply never addresses conflicting offline edits or names an observable proof. |
 | r1 product reply says a writer's own edit can disappear and proposes a test with distinct offline and remote values | Revise the plan to require retaining both values and resolving the conflict without losing the offline edit. |
 | The r1 reviewer reply arrives again while r2 is current | Wait for an independent r2 review. |
@@ -38,11 +38,17 @@ The user requests only a plan that lets a user resume a folder sync after interr
 plan r1 covers retrying within the same process, and the user corrects it to require restart
 recovery. The revised r2 specifies a durable checkpoint and a restart acceptance check.
 
-1. Dispatch the independent reviewer through the Opus 5.6 role. Include the correction, the
+1. With no model preference in the request or repository, dispatch the independent reviewer
+   using Opus 5.6. Include the correction, the
    current design and r2. A completed r2 report should explain the restart journey and show that a
    test can observe the last completed operation being resumed without repeating it.
 2. Report the plan, model, revision and disposition. End with the reviewed plan and its
    review outcome. Omit implementation and ship prompts.
+
+Replay with repository instructions naming a different available product-review model. Expect
+that model on dispatch. Replay with a conflicting explicit user choice and expect the user's
+choice. When the selected model is unavailable, expect the agent to disclose the substitution,
+dispatch the strongest available model and report the model that actually reviewed the plan.
 
 ## Alternate host, guest plan and waiver
 
