@@ -322,11 +322,8 @@ impl<'a> Item<'a> {
     }
 
     fn prerequisite_outcome(&self) -> ToolOutcome {
-        // A successful shell call containing several commands can mask a failed prerequisite.
-        if self.outcome == ToolOutcome::Succeeded
-            && self.event.call.is_some()
-            && self.commands.len() > 1
-        {
+        // A grouped shell result cannot establish an individual prerequisite's outcome.
+        if self.event.call.is_some() && self.commands.len() > 1 {
             return ToolOutcome::Unverified;
         }
         self.outcome
@@ -386,17 +383,14 @@ pub(crate) fn wraps_up(event: &Event) -> bool {
 
 /// Whether this is a call that sets `state`.
 pub(crate) fn sets_state(event: &Event, state: &str) -> bool {
-    if event.outcome() == ToolOutcome::Failed {
-        return false;
-    }
     let What::Tool { name, input } = &event.what else {
         return false;
     };
     let command = input["command"].as_str().filter(|_| name == "Bash");
     command.is_some_and(|command| {
-        shell::simple_commands(command)
-            .iter()
-            .any(|c| state_set(c) == Some(state))
+        let commands = shell::simple_commands(command);
+        (event.outcome() != ToolOutcome::Failed || commands.len() > 1)
+            && commands.iter().any(|c| state_set(c) == Some(state))
     })
 }
 
@@ -760,9 +754,7 @@ impl<'a> Work<'a> {
                     || (item.commands.len() > 1 && item.attempted_states().next().is_some()))
             {
                 // A shell result for a group of commands does not establish that each move ran.
-                if item.outcome == ToolOutcome::Succeeded {
-                    item.outcome = ToolOutcome::Unverified;
-                }
+                item.outcome = ToolOutcome::Unverified;
             }
             if item.outcome == ToolOutcome::Failed && item.commands.len() <= 1 {
                 item.edits.clear();
