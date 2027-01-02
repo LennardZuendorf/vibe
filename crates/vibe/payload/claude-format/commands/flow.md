@@ -4,6 +4,8 @@ argument-hint: <flow.phase> [feature] [confirm]
 disable-model-invocation: true
 ---
 
+For inspection use `vibe flow status` and `vibe flow orders`. For recovery follow the Flow skill. For a requested transition, follow the owning workflow’s approval rules.
+
 You have been asked to transition the vibe flow: $ARGUMENTS
 
 `vibe flow state set` owns this move. It refuses an unknown target, a target
@@ -38,4 +40,4 @@ Relay the command's own output verbatim:
   `--confirm` unless the user has approved the gate in this message.
 - **Accepted (exit 0):** print its `-> <state>` line (the `next:` line may follow).
 
-Continue directly into the new state's work now. Do not wait for the next user prompt.
+Return to Vibe to resume the new state's owner. At idle, report completion or abandonment.

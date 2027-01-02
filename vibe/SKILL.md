@@ -36,7 +36,7 @@ holds your orders.
    announce the route in one line.
 3. Load that capability skill and follow it. This skill does not restate its rules.
 4. With a spec root, before you change code, run `vibe spec for <path>...` and read what it lists.
-5. If the work needs two skills, load both: `spec` before `flow`, `flow` before `review`.
+5. The main session takes the owning workflow’s moves. Load `flow` for inspection or recovery.
 6. No spec root is a supported state, not an error: say "spec-less", keep the work repo-local,
    and offer `vibe spec init` once.
 
@@ -50,7 +50,7 @@ finish, and `vibe doctor` is what checks it:
 | Load | It owns |
 |---|---|
 | `spec` | the rules: the spec root, decisions, features, what may be written where |
-| `flow` — the machine | the cursor, the state machine, the hooks that move it between states |
+| Rust `vibe flow` | cursor storage, transitions, gates, hooks and evidence |
 | config data | `.vibe/spec.json`, `vibe.json` at the root — the schema lives in `docs/spec`, not in a skill |
 
 **Workflows** are sequences with an entry condition and an exit verdict. They use infra; they are not infra.
@@ -62,7 +62,7 @@ Take the first row that matches. When the work also needs a later row, load that
 | The request | Load | It owns |
 |---|---|---|
 | About the active flow: continue, approve, abort or where it stands | the owner of the state that `vibe flow status` prints: `task` for `feature.*`, `quick` for `quick.*`, `strategy` for `strategy.*`, `config` for `setup.*`, else `flow` | that state's orders and moves |
-| `/flow` | `flow` | the cursor, the state machine and the gates |
+| `/flow` | `flow` | inspection, recovery and forwarding to the owner |
 | Change direction, principles, requirements, decisions or an inherited boundary, or settle a tension. The direct Quick requirement exception still applies. | `strategy` | the strategy track and the two `strategy.*` states |
 | Plan a feature, or deliver one as a pull request: a wanted plan, a brief or an issue; or continue one | `task` | the five `feature.*` states and feature delivery |
 | "Remember this", or "clean up the lessons" | `memory` | the lessons: format, lookup, capture and cleanup |
@@ -93,6 +93,15 @@ resume.
 - `strategy` or `task`? An inherited boundary change goes to Strategy even for one feature, including a combined direction, roadmap and delivery brief. Work within approved boundaries goes to Task.
 - `strategy` or `spec`? Does it change a requirement or direction, or how a document is written? A requirement or direction is `strategy`.
 - `flow` or `task`? Are they steering the active flow, or asking for a feature to be planned or delivered? Steering takes the first row; the rest is `task`.
+
+## Delegation
+
+The main session asks the user, dispatches workers, checks their results and
+moves the cursor. Give each worker its scope, relevant notes, instructions and
+expected evidence. Set the model explicitly. Repository preferences win.
+Use the session model to orchestrate, a light worker for mechanical checks,
+a mid-tier worker for ordinary changes and a strong worker for difficult work.
+Follow Task’s product-review model guidance when reviewing a plan.
 
 ## The tools
 

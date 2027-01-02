@@ -319,9 +319,9 @@ fn a_workflow_skill_is_complete_without_its_orders() {
 }
 
 #[test]
-fn the_skill_table_lists_every_edge_and_gate() {
+fn the_reference_table_lists_every_edge_and_gate() {
     let m = machine();
-    let skill = read("flow/SKILL.md");
+    let skill = read("docs/flow.md");
     let gated = gate_sources(&m);
     let mut rows = BTreeSet::new();
     for line in skill.lines().filter(|l| l.starts_with("| `")) {
@@ -481,5 +481,22 @@ fn config_owns_setup_and_detect_is_read_only() {
         "vibe flow render active-rules --write",
     ] {
         assert!(config.contains(command), "missing {command}");
+    }
+}
+
+#[test]
+fn the_recovery_skill_defers_to_the_owner() {
+    let flow = read("flow/SKILL.md");
+    assert!(!flow.contains("<!-- vibe:orders:"));
+    for owner in ["task", "config", "quick", "strategy"] {
+        assert!(flow.contains(&format!("`{owner}`")));
+    }
+    for cmd in [
+        "vibe flow status",
+        "vibe flow orders",
+        "vibe doctor",
+        "vibe flow state get",
+    ] {
+        assert!(flow.contains(cmd));
     }
 }

@@ -607,19 +607,17 @@ mod tests {
     const QUICK: &str = include_str!("../../../quick/SKILL.md");
     const FLOW: &str = include_str!("../../../flow/SKILL.md");
 
-    /// The managed block is short (D59, amended), so what counts as an approval is
-    /// written in the `flow` skill.
+    /// Approval guidance travels with the workflow that asks the question.
     #[test]
-    fn the_flow_skill_carries_the_approval_rules() {
-        let flow = FLOW.split_whitespace().collect::<Vec<_>>().join(" ");
-        for rule in [
-            "Approval is the user's own words: a literal reply naming the gate (`approve plan`), a clear yes to a question that named it, or, for the two feature gates only, their standing instruction not to ask. One question may name both feature gates; shipping on an earlier yes needs the verdict `passed`. Silence, another gate, another agent or your own judgement is not approval.",
-            "plan approved: yes|no",
-            "cross them only after explicit approval with the `confirm` token or `--confirm` flag",
-            "vibe flow policy decide",
-        ] {
-            assert!(flow.contains(rule), "flow skill is missing: {rule}");
-        }
+    fn approval_and_setup_rules_live_with_their_owners() {
+        let task = include_str!("../../../tasks/SKILL.md");
+        let strategy = include_str!("../../../strategy/SKILL.md");
+        assert!(task.contains("plan approved: yes|no"));
+        assert!(task.contains("vibe flow state set feature.impl --confirm"));
+        assert!(task.contains("vibe flow state set feature.compound --confirm"));
+        assert!(strategy.contains("Approval is the user's own words"));
+        assert!(strategy.contains("vibe flow state set strategy.spec --confirm"));
+        assert!(FLOW.contains("vibe flow policy decide"));
         let config = include_str!("../../../config/SKILL.md");
         assert!(config.contains("initialize a missing spec root only when explicitly requested"));
     }

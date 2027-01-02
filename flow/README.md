@@ -2,8 +2,10 @@
 
 A state machine for agent work, with your approval where it counts. It tells the agent which step it
 is on, what that step asks for and where it may go next, and it does not enter the coding step until
-the plan is confirmed. It hands writing to the [spec](../spec/README.md) and checking to
-[review](../review/README.md).
+the plan is confirmed. Vibe routes the request and coordinates cursor decisions. Workflow skills own their procedures:
+[Task](../docs/task.md) owns `feature.*`, Config owns `setup.*`, and Strategy and Quick own their
+tracks. Flow provides shared state, gates, policy, evidence and hooks. Its skill offers inspection
+and recovery and points to the active owner.
 
 ## Use
 
@@ -116,7 +118,7 @@ The steps lean on [superpowers](https://github.com/obra/superpowers) and, on Cla
 
 | Path | What it is |
 |---|---|
-| [SKILL.md](SKILL.md) | The flow procedures, and the orders of the feature and setup states |
+| [SKILL.md](SKILL.md) | Inspection, recovery and forwarding to the active workflow; machine-readable doctrine |
 | [state-machine.json](state-machine.json) | States, gates, delegates and legal moves, as data |
 | [content/policy.json](content/policy.json) | The write policy, as data |
 | [content/](content/) | Shipped text blocks and channel defaults |

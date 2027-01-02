@@ -2,12 +2,43 @@
 
 How to configure what the flow injects, how the write policy works, and where runtime state lives.
 [Strategy](strategy.md), [Task](task.md) and [Quick / Debug](quick-debug.md) use Flow to track
-state and enforce gates. See the [flow guide](../flow/README.md) for the machine itself.
+state and enforce gates. Vibe routes requests and coordinates cursor decisions. Flow provides the
+machine, gates, policy, evidence and hooks. The bare Flow skill helps inspect and recover state,
+then points to the active owner. See the [flow guide](../flow/README.md) for the machine itself.
+
+```mermaid
+flowchart LR
+    request[Request or active cursor] --> router[Vibe: route and coordinate]
+    router --> owner[Workflow owner: procedure and orders]
+    owner --> router
+    router --> flow[Flow: state, gates and evidence]
+    flow --> router
+```
+
+## States
+
+The machine uses `idle` and twelve workflow states. Returning to `idle` is always legal. Consult the current owner before abandoning work.
+
+| state | next | gate |
+|---|---|---|
+| `idle` | setup.detect, strategy.brainstorm, feature.design, quick.triage | — |
+| `setup.detect` | setup.apply, idle | — |
+| `setup.apply` | idle | — |
+| `strategy.brainstorm` | strategy.spec, idle | **human approves direction** |
+| `strategy.spec` | strategy.brainstorm, idle | — |
+| `feature.design` | feature.plan, idle | — |
+| `feature.plan` | feature.impl, feature.design, idle | **human approves plan** |
+| `feature.impl` | feature.verify, idle | — |
+| `feature.verify` | feature.compound, feature.impl, feature.plan, idle | **human approves ship** |
+| `feature.compound` | idle | — |
+| `quick.triage` | quick.fix, feature.design, idle | — |
+| `quick.fix` | quick.verify, idle | — |
+| `quick.verify` | quick.fix, idle | — |
 
 ## Injection config (`vibe.json`)
 
-The per-turn orders come from the skill that owns each state. Strategy and Quick hold
-their orders, and Flow holds the feature and setup orders. Everything else vibe injects — the
+The per-turn orders come from the skill that owns each state. Strategy and Quick hold their orders. Task owns all `feature.*` orders and Config owns
+`setup.*` orders. Everything else vibe injects — the
 per-turn style rule, session-start rules, and the standing rules rendered into
 `AGENTS.md` — is **content**: blocks authored once, composed into channels,
 configured as data. Shipped defaults live in

@@ -32,7 +32,7 @@ You conduct: hold the request and the verdicts, dispatch, and accept. You edit y
 docs-only change or one obvious line, with its test if it is code. Everything else goes to the `builder`.
 Claude Code offers `vibe:builder`; any other host gives a general subagent the text of
 [agents/builder.md](../flow/agents/builder.md). Without subagents, say so and do the step inline, once.
-Set the model on every dispatch ([roles](../flow/SKILL.md#delegation-protocol)); the builder is a worker: the model the
+Set the model on every dispatch ([roles](../vibe/SKILL.md#delegation)); the builder is a worker: the model the
 repository's instructions name, else the host's mid tier.
 
 ## The order
@@ -57,7 +57,7 @@ repository's instructions name, else the host's mid tier.
    after a diagnosis goes back to the debugger from `quick.fix`, as [debug](../debug/SKILL.md) says.
 3. Simplify: run `vibe flow simplify`, follow its list, run the tests again and record it with
    `vibe flow simplify done --check "<test command>"`. The move to verify needs it for every code
-   change. [Other skills that help](../flow/SKILL.md#other-skills-that-help) lists more.
+   change. Run user-facing changes and inspect the result. Check security-sensitive changes against the review rubric.
 4. Verify. A docs-only change needs no review: check it, run `vibe flow state set idle`, and go to step 6.
    `vibe flow compound` does not run for it. Put a lesson from it in your final report; it goes
    into `lessons.md` only with a later change. Otherwise run
