@@ -1,6 +1,6 @@
 ---
 type: decision
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # D58 — Installed once, present everywhere
@@ -34,3 +34,6 @@ and the resume line at session start are planned for M3; in M2 the work order gi
 **Amended 2026-12-31:** hooks may also add the lessons that match the work, at session start and
 at later events, within a budget. The timing rule above still holds. Not built
 ([design](../../superpowers/specs/2026-12-28-compound-knowledge-design.md)).
+
+**Amended by [D69](d69-instruct-injects-root-rules.md):** the page becomes a core in the global files plus one case block
+from a hook, within the same 300 words. Not built.

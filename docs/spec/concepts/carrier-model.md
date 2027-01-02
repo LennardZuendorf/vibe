@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-23
+updated: 2027-01-02
 ---
 
 # Carriers and hosts
@@ -9,7 +9,7 @@ Vibe is one product with one binary. It reaches an agent host through three carr
 
 1. **Files.** Global and repository instructions, skills, MCP definitions and the spec itself. Every host reads these, so every capability has a file form. This is the main path: the house rules arrive as a file ([D58](../decisions/d58-present-everywhere.md)).
 2. **Verbs.** The CLI, which the session calls from the shell, and a thin MCP façade over the same functions. One verb surface serves every host.
-3. **Hooks.** Convenience where a host provides them: repository facts at session start, guards on some writes. Nothing correctness-critical depends on a hook.
+3. **Hooks.** Convenience where a host provides them: repository facts at session start, guards on some writes. Nothing correctness-critical depends on a hook. A hook will add the block for the folder's case; the core is complete without it ([D69](../decisions/d69-instruct-injects-root-rules.md), not built).
 
 A host adapter declares which carriers it supports. Doctor reports the result and never calls a capability active before the host confirms it.
 
