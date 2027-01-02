@@ -658,6 +658,7 @@ mod tests {
     fn a_complete_old_install_reports_ok_lines_in_order() {
         let root = scratch("ok");
         copy("flow/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
+        copy("tasks/SKILL.md", &root.join(".agents/skills/task/SKILL.md"));
         for name in ["quick", "strategy"] {
             copy(
                 &format!("{name}/SKILL.md"),
