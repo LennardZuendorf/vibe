@@ -49,6 +49,7 @@ pub struct Call {
     command: Option<String>,
     pub outcome: ToolOutcome,
     pub completed_at: Option<String>,
+    pub ledger_state: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -439,6 +440,7 @@ fn tool(record: &Value, block: &Value) -> Result<Message, String> {
                 .map(str::to_owned),
             outcome: ToolOutcome::Unverified,
             completed_at: None,
+            ledger_state: None,
         }),
     ))
 }

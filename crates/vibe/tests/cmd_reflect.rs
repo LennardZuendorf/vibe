@@ -528,6 +528,98 @@ fn a_failed_or_unconfirmed_triage_does_not_prove_triage_first() {
 }
 
 #[test]
+fn hub_reads_and_config_status_require_a_successful_result() {
+    let home = Home::new("reflect-prerequisites");
+    let repo = repo(&home);
+    for (result, expected) in [
+        (Some(true), "fail"),
+        (None, "unclear"),
+        (Some(false), "pass"),
+    ] {
+        let mut replay = Replay {
+            home: &home,
+            cwd: &repo,
+            session: "s-one",
+            hour: 10,
+            records: Vec::new(),
+        };
+        replay.call(
+            "strategy",
+            "Bash",
+            json!({"command": "vibe flow state set strategy.brainstorm"}),
+        );
+        replay.result("strategy", "Entered strategy.brainstorm", false);
+        replay.call(
+            "read",
+            "Read",
+            json!({"file_path": repo.join("docs/spec/product.md")}),
+        );
+        replay.call("status", "Bash", json!({"command": "vibe config status"}));
+        if let Some(error) = result {
+            replay.result("read", "Read result", error);
+            replay.result("status", "Status result", error);
+        }
+        replay.call(
+            "write",
+            "Write",
+            json!({"file_path": repo.join("docs/spec/decisions/x.md")}),
+        );
+        replay.result("write", "Written", false);
+        replay.call("sync", "Bash", json!({"command": "vibe config sync"}));
+        replay.result("sync", "Synced", false);
+        replay.says("Finished.");
+        replay.save();
+        let report = run(&home, &repo, &["reflect", "--current"], &[CURRENT]);
+        for id in ["strategy.hubs-first", "config.status-first"] {
+            assert_eq!(check(&report, id)["outcome"], expected, "{id}: {report:#}");
+        }
+    }
+}
+
+#[test]
+fn an_opening_ledger_entry_only_confirms_the_recorded_move() {
+    let home = Home::new("reflect-grouped-move");
+    let repo = repo(&home);
+    let mut replay = Replay {
+        home: &home,
+        cwd: &repo,
+        session: "s-one",
+        hour: 10,
+        records: Vec::new(),
+    };
+    replay.call("group", "Bash", json!({
+        "command": "vibe flow state set quick.triage && false && vibe flow state set strategy.spec"
+    }));
+    replay.call(
+        "write",
+        "Write",
+        json!({"file_path": repo.join("docs/spec/product.md")}),
+    );
+    replay.result("write", "Written", false);
+    replay.says("Finished.");
+    replay.save();
+    home.write(
+        "demo/.vibe/run/flow/ledger.jsonl",
+        &line(10, 2, "idle", "quick.triage", "s-one"),
+    );
+
+    let report = run(&home, &repo, &["reflect"], &[CURRENT]);
+    assert_eq!(
+        check(&report, "quick.triage-first")["outcome"],
+        "pass",
+        "{report:#}"
+    );
+    assert!(
+        report["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| { !row["id"].as_str().unwrap().starts_with("strategy.") }),
+        "{report:#}"
+    );
+}
+
+#[test]
 fn resumed_direction_shows_returned_reviews_and_the_literal_later_reply() {
     let home = Home::new("reflect-strategy-evidence");
     let repo = repo(&home);
