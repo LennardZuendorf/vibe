@@ -464,3 +464,22 @@ fn every_declared_dependency_says_how_to_get_it() {
         }
     }
 }
+
+#[test]
+fn config_owns_setup_and_detect_is_read_only() {
+    let m = machine();
+    for state in ["setup.detect", "setup.apply"] {
+        assert_eq!(m["states"][state]["skill"], "config");
+        assert!(orders(&m, state).starts_with("skill=config"));
+    }
+    assert!(strings(&m["states"]["setup.detect"]["writes"]).is_empty());
+    let config = prose("config");
+    for command in [
+        "vibe flow state set setup.detect",
+        "vibe flow state set setup.apply",
+        "vibe flow state set idle",
+        "vibe flow render active-rules --write",
+    ] {
+        assert!(config.contains(command), "missing {command}");
+    }
+}

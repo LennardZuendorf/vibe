@@ -422,8 +422,12 @@ mod tests {
         copy("flow/SKILL.md", &root.join(".agents/flow/SKILL.md"));
         copy("vibe/SKILL.md", &root.join(".agents/skills/vibe/SKILL.md"));
         let paths = FlowPaths::resolve(Some(&root), None, &root, &NoEnv);
+        copy(
+            "config/SKILL.md",
+            &root.join(".agents/skills/config/SKILL.md"),
+        );
         let out = run(&paths, Some("setup.detect"));
-        assert!(out.stdout.starts_with("skill=vibe"), "{}", out.stdout);
+        assert!(out.stdout.starts_with("skill=config"), "{}", out.stdout);
         assert_ne!(out.stdout.trim(), GENERIC_FALLBACK);
     }
 

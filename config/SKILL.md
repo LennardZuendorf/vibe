@@ -1,9 +1,9 @@
 ---
 name: config
 description: >-
-  Use when changing agent setup (vibe install or sync, MCP servers, skills, instructions) or checking drift.
+  Use for repository setup or repair, or when changing agent setup (vibe install or sync, MCP servers, skills, instructions) or checking drift.
 user-invocable: true
-argument-hint: "[init|import-mcp|status|sync]"
+argument-hint: "[setup|repair|init|import-mcp|status|sync]"
 compatibility: "Required: vibe. Optional: none."
 ---
 
@@ -15,6 +15,8 @@ holds your orders.
 </SUBAGENT-STOP>
 
 ## Overview
+
+For repository setup or repair, use the setup states below. For shared host configuration, use the store.
 
 Start with `vibe config status`, preview with `vibe config sync --dry-run`, then run `vibe config sync` to refresh user projections after editing the store. Refresh a repository projection with `vibe install --local` in that repository.
 
@@ -101,6 +103,16 @@ in `.vibe/run/install-state.json`. The store stays global; the local projection 
 repository. A global `vibe config sync` does not refresh a local projection — re-run `vibe install
 --local` in that repository after a store edit.
 
+## Repository setup and repair
+
+Read `vibe flow status` and `vibe flow orders`. Resume an active setup where it stopped. Leave another workflow's cursor alone. From idle run `vibe flow state set setup.detect`.
+
+1. **Detect.** Audit the existing instructions, flow data, adapters and plugin prerequisites. Report what is present, missing or in conflict. Keep this audit read-only. For an audit alone, finish with `vibe flow state set idle`.
+2. **Apply.** For requested changes run `vibe flow state set setup.apply`. Preview the local projection, then use `vibe install --local` for the requested hosts. Preserve unrelated content and existing spec settings. Show conflicting diffs and ask before overwriting. Create optional links only on request. Have the `spec` delegate initialize a missing spec root only when explicitly requested. Otherwise retain the existing root or the installer's spec-less mode.
+3. **Check.** Regenerate the active rules with `vibe flow render active-rules --write`. Inspect the diff against the audit and verify the requested adapters and managed block. Report unresolved items and stay in setup.apply for repair. On success or explicit abandonment run `vibe flow state set idle`.
+
+A Claude Code on the web session starts in a fresh container, so the environment's setup script installs vibe at user scope (`vibe install --claude-cloud`) and writes nothing into the repo. Commit the `AGENTS.md` vibe block from a local checkout first (`vibe install --claude --local`), and the `CLAUDE.md` import it writes; write no hooks or settings into the repo. Point at the README's "Claude Code on the web" recipe for the script. Other cloud agents are not supported yet.
+
 ## The rule
 
 When a user says "add an MCP server", "make this rule apply in Codex too", or "why is Claude not
@@ -122,3 +134,13 @@ Red flags:
 ## Last step
 
 After the change, run `vibe reflect --current`. It checks this session. Give its open questions to one small subagent, then store its answers with `vibe reflect answer <report> --file <answers.json>`. Answer them yourself only with `--self`.
+
+## Orders (D12)
+
+<!-- vibe:orders:setup.detect -->
+skill=config · read-only audit of instructions, adapters, flow data and plugins · report gaps · repair → vibe flow state set setup.apply · audit → vibe flow state set idle
+<!-- /vibe:orders -->
+
+<!-- vibe:orders:setup.apply -->
+skill=config · merge requested setup safely · preserve spec or initialize on request · refresh rules · verify no clobber · done → vibe flow state set idle
+<!-- /vibe:orders -->

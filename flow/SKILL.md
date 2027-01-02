@@ -1,7 +1,7 @@
 ---
 name: flow
 description: >-
-  Use on /flow to inspect or move the cursor, or to set up or repair vibe.
+  Use on /flow to inspect or move the cursor, or to recover an interrupted workflow.
 user-invocable: true
 argument-hint: "[setup|feature|verify|compound]"
 compatibility: "Required: vibe. Optional: bash, jq."
@@ -22,7 +22,7 @@ workflow. It keeps two records apart: `docs/spec/` is durable memory — what th
 and the rules — and `.vibe/run/flow/state.json` is the disposable cursor: which state runs next.
 
 Ten skills ship together. `vibe` is the root: it routes and owns precedence. `spec` writes the
-spec root only. This skill, `flow`, owns the `setup` states and their orders. `task`, `strategy` and
+spec root only. Config owns the `setup` states and their orders. `task`, `strategy` and
 `quick` each hold their own states, orders and procedures. `vibe flow` keeps the shared cursor. `review` holds the severity rubric and the verdict contract. `task`
 takes a feature from a brief to a pull request. `config` owns the store every host is projected from. `debug` finds and proves a cause that reading cannot show. `memory` owns the lessons.
 Hosts: Claude Code, Codex, Factory Droid, OpenCode, Hermes, OMP.
@@ -79,9 +79,7 @@ Each arc has an entry condition and an exit verdict, and each uses the machine a
 
 ## setup
 
-Audit repo files, harness data, the managed instructions block, and adapters; report missing and present items and preflight plugins. Apply only requested setup, merge without clobbering, and regenerate the active rules with `vibe flow render active-rules --write`. Create a spec root only when the user asked. Otherwise record spec-less mode in `.vibe/spec.json` (`"specMode": "spec-less"`) and continue; never create a spec root unasked.
-
-A Claude Code on the web session starts in a fresh container, so the environment's setup script installs vibe at user scope (`vibe install --claude-cloud`) and writes nothing into the repo. Commit the `AGENTS.md` vibe block from a local checkout first (`vibe install --claude --local`), and the `CLAUDE.md` import it writes; write no hooks or settings into the repo. Point at the README's "Claude Code on the web" recipe for the script. Other cloud agents are not supported yet.
+Load `config` for repository setup and repair, including both setup states and their orders.
 
 ## strategy
 
@@ -116,16 +114,3 @@ Output: brief technical English; answer first, one idea per sentence. Keep secur
 
 You conduct; delegates build. A direct request is its own approval. You edit only docs or one obvious line. Each state: dispatch its delegate with the state's orders, accept the result against the order's check, then transition; write only the cursor and verdicts. Decide what spec, plan or code settle; ask the human only at gates, by the request rule (`quick` skill), or after 3 failed dispatches of one state.
 <!-- /vibe:doctrine -->
-
-## Orders (D12)
-
-Per-turn orders use one byte-stable block per state. `vibe flow orders` resolves the current state from
-its owner and interpolates `<feature>`. Task, Strategy and Quick hold their own orders.
-
-<!-- vibe:orders:setup.detect -->
-skill=vibe · read-only audit: .agents/flow machine+policy+skill, AGENTS.md block, adapters · report missing/present · preflight plugins · write nothing · accept: report lists both · done → vibe flow state set setup.apply
-<!-- /vibe:orders -->
-
-<!-- vibe:orders:setup.apply -->
-skill=vibe · apply requested setup: merge instructions, .agents/flow data, spec root if asked else spec-less, opt-in symlinks · never clobber (diff+ask) · regen active rules · accept: items present, no clobbered file · done → vibe flow state set idle
-<!-- /vibe:orders -->
